@@ -229,7 +229,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
     test('3. change validators only, the amount left empty', async () => {
         const c = await card({ data: staker([1, 2, 3]) });
         await c.removePick(V(3));
-        assert.deepEqual(c.lines(), ['Replace your validators with these 2']);
+        // Amended for S12 B2 (CTO ruling): the review reads from nominateLines(diff) (section 2.4), SC-80d is retired.
+        assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 0', 'This sends your full list of 2 validators in one transaction.']);
         assert.equal(c.primary().textContent.trim(), 'Sign and update validators');
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.nominate']);
@@ -240,7 +241,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
         const c = await card({ data: staker([1, 2]) });
         await c.type('10');
         await c.addFromList(V(5));
-        assert.deepEqual(c.lines(), ['Add 10 PDEX to your stake', 'Replace your validators with these 3']);
+        // Amended for S12 B2 (CTO ruling): an add only keeps every current validator: NM-11s and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Add 10 PDEX to your stake', 'Add 1 validator. You keep all 2 you have.', 'This sends your full list of 3 validators in one transaction.']);
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra', 'staking.nominate']);
         assert.deepEqual(signedCalls(c)[1].args[0].map(ss58), [V(1), V(2), V(5)]);
@@ -264,7 +266,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
     test('7. "Change validators" with a keep list: Advanced opens with the keep list selected (as today)', async () => {
         const c = await card({ data: staker([1, 2, 3]), keep: [V(1), V(2)] });
         assert.deepEqual(c.selected(), [V(1), V(2)]);
-        assert.deepEqual(c.lines(), ['Replace your validators with these 2']);
+        // Amended for S12 B2 (CTO ruling): the keep list removes one, so SC-30d and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 0', 'This sends your full list of 2 validators in one transaction.']);
         await c.click('#stake-view-switch');
         assert.equal(c.sc('SC-30b'), '2 validators chosen by you', 'the same state in Simple');
         c.close();
@@ -479,7 +482,8 @@ describe('the rewards destination: signed only when changed in Advanced, exactly
         await c.type('3');
         await c.choosePayee('stash');
         await c.addFromList(V(7));
-        assert.deepEqual(c.lines(), ['Add 3 PDEX to your stake', 'Send rewards to this account', 'Replace your validators with these 3']);
+        // Amended for S12 B2 (CTO ruling): the validators line is NM-11s and NM-13 (section 2.4); the plan's order is unchanged.
+        assert.deepEqual(c.lines(), ['Add 3 PDEX to your stake', 'Send rewards to this account', 'Add 1 validator. You keep all 2 you have.', 'This sends your full list of 3 validators in one transaction.']);
         assert.equal(c.primary().textContent.trim(), 'Sign and stake');
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra', 'staking.setPayee', 'staking.nominate']);
@@ -650,7 +654,8 @@ describe('"Use the automatic choice" asks before it discards a hand selection (S
         await c.click('[data-stake-action="auto"]');
         assert.equal(c.sc('SC-40'), 'This replaces your own selection of 3 validators with 8 chosen for you.');
         await c.click('[data-stake-action="auto-replace"]');
-        assert.deepEqual(c.lines(), ['Replace your validators with these 8']);
+        // Amended for S12 B2 (CTO ruling): the automatic choice replaces all three, so SC-30d and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Replacement: keep 0, remove 3, add 8', 'This sends your full list of 8 validators in one transaction.']);
         c.close();
     });
 });

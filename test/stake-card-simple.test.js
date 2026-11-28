@@ -521,7 +521,8 @@ describe('existing stakers: never re-picked, a replacement only offered (section
         assert.equal(c.sc('SC-03c'), 'Amount to add (PDEX, optional)');
         assert.equal(c.primary().disabled, false, 'the amount is optional once a replacement is shown');
         assert.equal(c.primary().textContent.trim(), 'Sign and update validators', 'SC-51');
-        assert.deepEqual(c.qa('.stake-plan-lines li').map(li => li.textContent.trim()), ['Replace your validators with these 8']);
+        // Amended for S12 B2 (CTO ruling): the review reads from nominateLines(diff) (section 2.4), SC-80d is retired.
+        assert.deepEqual(c.qa('.stake-plan-lines li').map(li => li.textContent.trim()), ['Replacement: keep 1, remove 1, add 7', 'This sends your full list of 8 validators in one transaction.']);
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.nominate']);
         assert.deepEqual(signedCalls(c)[0].args[0].map(ss58), [1, 2, 3, 4, 5, 6, 7, 8].map(V), 'kept, then added');
