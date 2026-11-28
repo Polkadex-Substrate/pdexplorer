@@ -1142,6 +1142,14 @@ const S12_MIXED = () => [srow(ME, 'validator', schain({ bonded: String(90n * PDE
     srow(SB, 'nominator', schain({ validatorEntry: false, nominatorEntry: true, nextKeys: null, inSession: false })), srow(SC3, 'inactive', schain({ validatorEntry: false, nextKeys: null, inSession: false }))];
 const S12_FOUR = () => [srow(ME, 'validator', schain({ bonded: String(90n * PDEX), inSession: false })), srow(SA, 'validator', schain()), srow(SB, 'validator', schain()), srow(SC3, 'validator', schain())];
 const SPARAMS = { ...VPARAMS, minValidatorBond: String(100n * PDEX), minCommission: 0 };
+// The Bond more panel reads the stash's ledger from the fake chain; the row it opens from says 90 PDEX (S12_MIXED), so the ledger agrees.
+function rowManageApi() {
+    const api = fakeManageApi(ME, VKEYS);
+    const n = (v) => ({ toNumber: () => Number(v), toString: () => String(v), toBigInt: () => BigInt(v) });
+    const base = api.query.staking.ledger;
+    api.query.staking.ledger = async (...a) => { const o = await base(...a); const l = o.unwrap(); return { isSome: true, isNone: false, unwrap: () => ({ ...l, total: n(90n * PDEX), active: n(90n * PDEX) }) }; };
+    return api;
+}
 async function stashesWorld({ rows = S12_MIXED(), active = ME, steps = null } = {}) {
     const window = new Window({ url: 'https://explorer.test/validate/stashes', width: 1280, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
     const doc = window.document;
@@ -1163,7 +1171,7 @@ async function stashesWorld({ rows = S12_MIXED(), active = ME, steps = null } = 
         readChain: async () => ({ rows: rows.map(r => ({ ...r })), era: { active: 1884, current: 1884 }, consts: { historyDepth: 84, sessionsPerEra: 6 } }),
         readQuota: async () => 16, readMinStake: async () => String(10n * PDEX), readFree: async () => ({}), fetchJson, isMultisig: () => false,
         select: (a) => { act = a; }, navigate() {}, copy() {}, openIntent() {}, onActiveChange: () => () => {}, setTimer: (f) => setTimeout(f, 0),
-        manageDeps: () => ({ account: getActive(), getApi: () => fakeManageApi(ME, VKEYS), isMultisig: () => false, revision: () => 'r1', submit: () => {}, fetchJson, esc: escapeHtml, helpIcon, shortAddr, isAddress: () => true, isSame: (a, b) => a === b, apiWaitMs: 50 }) };
+        manageDeps: () => ({ account: getActive(), getApi: () => rowManageApi(), isMultisig: () => false, revision: () => 'r1', submit: () => {}, fetchJson, esc: escapeHtml, helpIcon, shortAddr, isAddress: () => true, isSame: (a, b) => a === b, apiWaitMs: 50 }) };
     await mountStashesPage(root, d);
     await tickv(60);
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));

@@ -6014,6 +6014,7 @@ a.validate-secondary { text-decoration: none; }
     .stake-modal-body.is-advanced #stake-modal-error { order: 12; }
     .stake-modal-body.is-advanced #submit-stake-tx-btn { order: 13; }
     .stake-modal-body.is-advanced .stake-primary-reason { order: 14; }
+    .stake-modal-body.is-advanced .stake-primary-fix { order: 15; }
     .stake-calls, .stake-payee-msg { overflow-wrap: anywhere; word-break: break-all; }
 }
 /* S12 B2, the validators editor (design 2026-11-27, 2.2 and 2.6): the stake card opened on the staker's own list. Rows
@@ -6263,10 +6264,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 }
 
 /* S12 C: the validator page's "Add to my validators" control sits in the header line after the watchlist star. */
-.validator-add { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; vertical-align: middle; margin-left: 8px; font-size: 0.9rem; font-weight: 400; }
+.validator-add { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; vertical-align: middle; font-size: 0.9rem; font-weight: 400; }
 .validator-add:empty { display: none; }
-/* S12 C: NM-44 and NM-48 (below a limit, or not added) are amber lines; the other status lines stay plain. */
-.stake-editor-status.is-warn { color: var(--warning); }
+/* S12 C: the status line is a line panel: NM-44, NM-48 and NM-49 (not added) amber, the others info. */
 /* S12: the link under the NM-21 refusal, to Bond more on the validator page. */
 .stake-primary-fix { margin: 4px 0 0; font-size: 0.82rem; }
 .stake-primary-fix[hidden] { display: none; }

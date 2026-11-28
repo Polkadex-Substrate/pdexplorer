@@ -43,6 +43,7 @@ import { NOMINATOR_APY_FIELD, compareNominatorApy, formatNominatorApy, nominator
 import { validatorsWithStakeState } from './lib/stake-display.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { ogCardFor, ogImageUrl } from './lib/og-route.js';
+import { ogPathNoindex } from './lib/og-route.js';
 // Audit F-154/F-155 — /developers is rendered TWICE (this SPA copy, and the
 // server-rendered DEVELOPERS_HTML in server.js for hard loads and crawlers).
 // Both build their endpoint lists from this one table, so the two documents
@@ -6863,7 +6864,7 @@ async function fetchValidatorDetails(address) {
 
         container.innerHTML = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)} <span id="validator-add-slot" class="validator-add"></span></h2>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2><span id="validator-add-slot" class="validator-add"></span></div>
                 <a href="#" data-close-detail="validators" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             
@@ -7332,12 +7333,16 @@ function initValidatePage(address) {
     pageScope.add(() => { validatePageOpen = false; markHeaderOutline(); });
     const settleHeader = (p) => { markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); return p; };
     if (address === 'node') return settleHeader(mountNodeGuide(document.getElementById('validate-root'), { fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, nodeName, setNodeParam }));
+    if (address === 'setup') { updateSeoMeta('validate', { canonicalPath: '/validate/setup', noindex: true }); }   // a tool page: not indexed
     if (address === 'setup') return settleHeader(mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(true)));
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
-    if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes' }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
-    const mount = (a) => settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
+    if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes', noindex: true }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
+    const mount = (a) => {
+        updateSeoMeta('validate', { canonicalPath: a ? '/validate/' + a : '/validate', noindex: ogPathNoindex('/validate/' + a) });
+        return settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
         fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r),
         manageStart: () => { const s = manageStart; manageStart = null; return s; }, isAddress: isSearchableAddress, nodeName }));
+    };
     pageScope.add(walletSession.onActiveAccountChange((change) => {
         const viewed = readRouteFromLocation().slice('validate/'.length);
         const follow = viewFollowsWallet({ viewed, previous: change.previous, isSame: isSameAddress });
@@ -8360,10 +8365,18 @@ function maybeRunWalletEntryIntent() {
         if (u && !u.disabled) openUnstakeModal();
         return;
     }
-    if (intent && typeof intent === 'object') return runWalletIntent(intent, { button: (id) => document.getElementById(id), openStake: openStakeModal, openPayout: openPayoutModal, openUnstake: openUnstakeModal });
+    // A stake intent (the string, or an object that opens the stake card) on a read-only dashboard: SC-121 in the callout, once.
+    const readOnlyNote = () => {
+        const callout = document.querySelector && document.querySelector('.wallet-readonly-callout');
+        if (!document.getElementById('wallet-act-stake') && callout && !callout.querySelector('#stake-intent-note')) callout.insertAdjacentHTML('beforeend', stakeIntentNoteHtml('SC-121', stakingEscapeHtml));
+    };
+    if (intent && typeof intent === 'object') {
+        if (intent.kind === 'validators' || intent.kind === 'rewards') readOnlyNote();
+        return runWalletIntent(intent, { button: (id) => document.getElementById(id), openStake: openStakeModal, openPayout: openPayoutModal, openUnstake: openUnstakeModal });
+    }
     if (intent !== 'stake') return;
-    const btn = document.getElementById('wallet-act-stake'), callout = document.querySelector && document.querySelector('.wallet-readonly-callout');
-    if (!btn && callout && !callout.querySelector('#stake-intent-note')) callout.insertAdjacentHTML('beforeend', stakeIntentNoteHtml('SC-121', stakingEscapeHtml));
+    readOnlyNote();
+    const btn = document.getElementById('wallet-act-stake');
     if (!btn || btn.disabled) return;
     openStakeModal();
 }
