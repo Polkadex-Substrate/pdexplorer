@@ -8962,7 +8962,7 @@ function mountWalletTxTable(data, live) {
 // "Your validators" (lib/nomination-status-view.js); also re-read in place after a stake (lib/stake-refresh.js).
 function mountWalletNominations(address, isOwnWallet) {
     mountNominationStatus(document.getElementById('wallet-nominations-slot'), address, { fetchJson: fetchApiJson, helpIcon,
-        canChange: () => isOwnWallet && isSameAddress(getStoredWallet(), address), openPicker: (keep) => openStakeModal(keep) });
+        canChange: () => isOwnWallet && isSameAddress(getStoredWallet(), address), openPicker: (keep) => openStakeModal(keep), openEditor: (o) => openStakeModal({ intent: 'validators', ...o }), api: () => globalApi });
 }
 
 function refreshWalletMultisigs() {
@@ -9182,7 +9182,7 @@ async function openStakeModal(keep) {
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
-    clearStakeError();
+    clearStakeError(); const intent = keep && keep.intent === 'validators' ? keep.intent : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
     document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
@@ -9192,7 +9192,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, tracked: stakeRefresh.tracked(data.address) });
+    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
     await loadStakeChoice(token);
@@ -9266,7 +9266,7 @@ function addStakeValidator(address) {
     const searchEl = document.getElementById('stake-validator-search');
     renderStakeValidatorList(searchEl ? searchEl.value : '');
     clearStakeError();
-    if (stakeCard) stakeCard.markManual();
+    if (stakeCard) stakeCard.markManual(address);
 }
 
 // "Your selection" (rows, count, past return, warnings) is drawn by the card (lib/stake-card-view.js).

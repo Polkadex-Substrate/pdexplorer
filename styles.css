@@ -6016,6 +6016,42 @@ a.validate-secondary { text-decoration: none; }
     .stake-modal-body.is-advanced .stake-primary-reason { order: 14; }
     .stake-calls, .stake-payee-msg { overflow-wrap: anywhere; word-break: break-all; }
 }
+/* S12 B2, the validators editor (design 2026-11-27, 2.2 and 2.6): the stake card opened on the staker's own list. Rows
+   neutral (R1), words for a validator that earns and the amber chip only for one that does not (R2); Kept, Added and
+   Removed one accent each; the rule and timing as blue lines. The view's one gradient stays the sign button. */
+.stake-editor-row { gap: 8px; }
+.stake-editor-row .stake-val-meta { color: var(--text-secondary); }
+.stake-editor-status-cell { flex: 0 0 auto; font-size: 0.82rem; color: var(--text-primary); }
+.stake-row-btn { flex: 0 0 auto; min-height: 36px; }
+.stake-validator-item.is-removed { opacity: 0.85; }
+.stake-capacity { margin: 0; padding: 8px 12px 0; color: var(--text-secondary); }
+.stake-capacity .ui-panel { margin: 0; }
+.stake-editor-status { margin: 8px 12px 0; font-size: 0.82rem; color: var(--text-primary); }
+.stake-editor-status:empty { display: none; }
+.stake-removed:empty { display: none; }
+.stake-removed { padding: 8px 12px 0; }
+.stake-removed-note { margin: 0; font-size: 0.82rem; color: var(--text-secondary); }
+#stake-selected-list .stake-proposal-group { padding: 8px 0 0; }
+#stake-selected-list .stake-proposal-group > .ui-chip { align-self: flex-start; margin-left: 12px; }
+.stake-not-earning .validate-secondary { margin-top: 8px; }
+.stake-optional { margin: 12px 0; }
+.stake-optional[open] > .stake-row { margin-top: 12px; }
+.stake-edit-row { margin: 4px 0 12px; }
+.stake-edit-row .validate-secondary { display: inline-flex; align-items: center; gap: 6px; }
+.stake-edit-row .validate-secondary .bx { color: var(--accent-violet-text); }
+.stake-foot-summary { margin: 8px 0 0; font-size: 0.82rem; color: var(--text-secondary); }
+@media (min-width: 641px) { .stake-foot-summary { display: none; } }
+@media (max-width: 899px) {
+    .stake-modal-body.is-editor .stake-optional { order: 11; }
+    .stake-modal-body.is-editor .stake-foot-summary { order: 12; }
+}
+@media (max-width: 640px) {
+    .stake-row-btn, .stake-edit-row .validate-secondary, .stake-not-earning .validate-secondary { min-height: 44px; }
+    .stake-not-earning .validate-secondary { width: 100%; justify-content: center; }
+    .stake-editor-row { flex-wrap: wrap; }
+    .stake-modal-body.is-editor .stake-foot-summary { position: sticky; bottom: 56px; margin: 0; padding: 8px 0; background: var(--bg-surface); border-top: 1px solid var(--border-color); z-index: 1; }
+    .stake-modal-body.is-editor #submit-stake-tx-btn { position: sticky; bottom: 0; z-index: 1; }
+}
 
 /* Sprint 11 WP2: what script.js used to write inline, as classes and data-state (patterns P1 to P11, rows I11 to I44). */
 .status-indicator[data-state="ok"] { background: var(--success); }
@@ -6140,4 +6176,11 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .ca-args td { padding: 0; border-bottom: 0; }
     .ca-args td:first-child { margin-bottom: 2px; font-size: 0.82rem; color: var(--text-secondary); }
     .ca-nested { padding: 8px; }
+}
+/* S12 B2, E1: "Add or change validators" on the "Your validators" card, with the capacity line under the title. */
+.nom-status .list-header { flex-wrap: wrap; gap: 8px; }
+.nom-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nom-capacity { margin: 0; color: var(--text-secondary); }
+@media (max-width: 640px) {
+    .nom-status .list-header .ui-action[data-nom-action="edit"] { width: 100%; min-height: 44px; justify-content: center; }
 }
