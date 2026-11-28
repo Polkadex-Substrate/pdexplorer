@@ -110,8 +110,8 @@ import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-mana
 import { validatorCallGuard, validatorCallNote, readWalletValidator, readProxyDefs } from './lib/validator-delegate-chain.js';
 import { mountManageLink } from './lib/validator-manage-link.js';
 import { walletValidatorCard, proxyPrefill, proxyTypesOf } from './lib/validator-delegate.js';
-// The Validate area: off unless FEATURE_FLAGS.validate or ?validate=1 in this browser. Its help topics follow the flag.
-const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage, search: window.location.search });
+// The Validate area: on for everyone (FEATURE_FLAGS.validate). Its help topics follow the flag; an old per-browser key is removed.
+const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage });
 const SHOWN_HELP_TOPICS = visibleHelpTopics(HELP_TOPICS, { validate: VALIDATE_ON });
 if (VALIDATE_ON) document.querySelectorAll('#nav-validate, .validate-flag-link').forEach(n => { n.hidden = false; });
 // The release buttons in the balance breakdown sign through submitSignedTx (fee preflight, watchdog).
