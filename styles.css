@@ -6267,3 +6267,6 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .validator-add:empty { display: none; }
 /* S12 C: NM-44 and NM-48 (below a limit, or not added) are amber lines; the other status lines stay plain. */
 .stake-editor-status.is-warn { color: var(--warning); }
+/* S12: the link under the NM-21 refusal, to Bond more on the validator page. */
+.stake-primary-fix { margin: 4px 0 0; font-size: 0.82rem; }
+.stake-primary-fix[hidden] { display: none; }

@@ -3522,7 +3522,7 @@ const ROUTE_SEO = {
                             description: 'Live event log from the Polkadex Mainnet runtime: balances, staking rewards, council motions, treasury approvals, democracy referenda — filterable by section and method.' },
     'validators':         { title: 'Validators — Polkadex Mainnet Explorer',
                             description: 'Active and waiting validators on the Polkadex Mainnet: commission, total stake (own + nominated), estimated APY, slash history, and identity. The data you need to pick who to nominate.' },
-    'validate':           { title: 'Validator status | Polkadex Mainnet Explorer', description: 'The status of a Polkadex validator stash, and a session keys checker.', noindex: true },
+    'validate':           { title: 'Validate | Polkadex Mainnet Explorer', description: 'Set up and run a Polkadex validator: bond, keys, commission and alerts.' },
     'staking-rewards':    { title: 'Staking Rewards Lookup — Polkadex Mainnet Explorer',
                             description: 'Look up any Polkadex address to see full staking reward history, realized 30-day / 90-day / all-time APR, claim payouts, stake more, unstake, and export year-end tax CSV.' },
     'democracy':          { title: 'Democracy & Referenda — Polkadex Mainnet Explorer',
@@ -7322,6 +7322,10 @@ function onStakingRewardsWalletChange(change) {
 // /validate/keys: the session keys checker (lib/validator-status-view.js mountKeysPage), its own title.
 function initValidatePage(address) {
     const nodeName = new URLSearchParams(window.location.search).get('node') || '';
+    // S12: ?manage=<form> (the stake card's NM-21 link) opens that manage form on the first mount only, and leaves the URL.
+    const MANAGE_FORMS = ['commission', 'keys', 'bondExtra', 'payee', 'rebond'];
+    let manageStart = MANAGE_FORMS.find(f => f === new URLSearchParams(window.location.search).get('manage')) || null;
+    if (manageStart) { const u = new URL(window.location.href); u.searchParams.delete('manage'); try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { /* sandboxed */ } }
     const setNodeParam = (n) => { const u = new URL(window.location.href); u.searchParams.set('node', n); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     // The page draws its own primary on most views: the header button follows (markHeaderOutline).
     validatePageOpen = true;
@@ -7332,7 +7336,8 @@ function initValidatePage(address) {
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
     if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes' }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
     const mount = (a) => settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
-        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), isAddress: isSearchableAddress, nodeName }));
+        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), isAddress: isSearchableAddress, nodeName,
+        manageStart: () => { const s = manageStart; manageStart = null; return s; } }));
     pageScope.add(walletSession.onActiveAccountChange((change) => {
         const viewed = readRouteFromLocation().slice('validate/'.length);
         const follow = viewFollowsWallet({ viewed, previous: change.previous, isSame: isSameAddress });
