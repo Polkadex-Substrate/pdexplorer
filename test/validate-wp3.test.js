@@ -55,7 +55,9 @@ const ZERO = new Set(['wiz-restoring', 'wiz-chain-down', 'wiz-refusal', 'wiz-ste
     'steps-S3', 'steps-S6-blocked', 'steps-S7', 'steps-S8',
     'man-idle', 'man-unbonding', 'man-legacy', 'man-chain-down', 'man-disabled', 'man-keys-mismatch', 'man-result-done', 'man-result-waiting', 'man-proxy', 'man-proxy-delay', 'man-ms-approval', 'man-ms-pending',
     // C-1 (CEO approval 2026-11-25): the Stop validating confirm step signs from a secondary, so it has no primary.
-    'man-chill', 'man-ms-review']);
+    'man-chill', 'man-ms-review',
+    // Block new nominations (CEO request 2026-11-28): nothing to sign when the chain already shows it, and the result.
+    'man-nominations-already', 'man-nominations-done']);
 const ALL = [...SETUP_STATES.map(s => s[0]), ...MANAGE_STATES.map(s => s[0])];
 
 describe('WP3: one primary per view state, never an accent on an action', () => {
@@ -276,9 +278,10 @@ describe('WP3 5.3: the manage panel', () => {
     });
     test('action buttons: secondary, a leading icon each, a 2 by 2 grid, 44 px; Stop validating out of the grid as a neutral text button (C-1)', async () => {
         const w = await state('man-unbonding');
-        const ICON = { commission: 'bx-purchase-tag', keys: 'bx-key', bondExtra: 'bx-plus-circle', payee: 'bx-wallet', rebond: 'bx-revision' };
+        // Stop new nominations (CEO request 2026-11-28, block new nominations): a block icon, after Change commission.
+        const ICON = { commission: 'bx-purchase-tag', nominations: 'bx-block', keys: 'bx-key', bondExtra: 'bx-plus-circle', payee: 'bx-wallet', rebond: 'bx-revision' };
         const bs = qa(w.el, '.validate-manage-actions button');
-        assert.deepEqual(bs.map(b => b.getAttribute('data-manage-action')), ['commission', 'keys', 'bondExtra', 'payee', 'rebond']);
+        assert.deepEqual(bs.map(b => b.getAttribute('data-manage-action')), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'rebond']);
         const stop = qa(w.el, '.validate-manage-stop button');
         assert.equal(stop.length, 1);
         assert.ok(stop[0].classList.contains('validate-text-btn') && !stop[0].classList.contains('validate-secondary'));

@@ -331,7 +331,13 @@ export const MANAGE_STATES = [
     ['man-proxy-delay', { account: PROXIED.account, api: { proxies: [{ delegate: PROXY, type: 'Staking', delay: 10 }] } }],
     ['man-ms-review', { ms: true }, (w) => w.click('[data-manage-action="chill"]')],
     ['man-ms-approval', { ms: true }, async (w) => { await w.click('[data-manage-action="chill"]'); await w.click('[data-manage-action="sign"]'); lastSubmit(w).onMultisigEnd('approved'); await settle(); }],
-    ['man-ms-pending', { ms: true, pending: true }]
+    ['man-ms-pending', { ms: true, pending: true }],
+    // Stop or accept new nominations (spec 2026-11-28 block-new-nominations, section 7): the one confirm step both ways, the
+    // chain already showing the offered state at press (changed elsewhere since mount), and the confirmed result.
+    ['man-nominations-stop', {}, (w) => w.click('[data-manage-action="nominations"]')],
+    ['man-nominations-accept', { api: { blocked: true } }, (w) => w.click('[data-manage-action="nominations"]')],
+    ['man-nominations-already', {}, async (w) => { w.api.st.blocked = true; await w.click('[data-manage-action="nominations"]'); }],
+    ['man-nominations-done', {}, async (w) => { await w.click('[data-manage-action="nominations"]'); await w.click('[data-manage-action="sign"]'); w.api.st.blocked = true; lastSubmit(w).onStage('inBlock', { stageText: 'In block #8,124,001' }); lastSubmit(w).onSuccess(); await settle(); }]
 ];
 
 // ── the node guide (a pure render; the release pending and published) ──

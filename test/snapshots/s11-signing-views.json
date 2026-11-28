@@ -1450,5 +1450,53 @@
     "idleText": "Save identity",
     "signingAccount": null,
     "expectedWallet": null
+  },
+  "manage-nominations-stop.call": {
+    "section": "staking",
+    "method": "validate",
+    "args": [
+      {
+        "commission": 70000000,
+        "blocked": true
+      }
+    ],
+    "label": "Stop new nominations",
+    "action": {
+      "key": "validator.manage",
+      "params": {
+        "kind": "nominations",
+        "expectEvents": [
+          "staking.ValidatorPrefsSet"
+        ],
+        "summary": "New nominations stopped.",
+        "stash": "espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez"
+      }
+    },
+    "idleText": "Sign and submit",
+    "expectedWallet": "espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez"
+  },
+  "manage-nominations-accept.call": {
+    "section": "staking",
+    "method": "validate",
+    "args": [
+      {
+        "commission": 50000000,
+        "blocked": false
+      }
+    ],
+    "label": "Accept new nominations",
+    "action": {
+      "key": "validator.manage",
+      "params": {
+        "kind": "nominations",
+        "expectEvents": [
+          "staking.ValidatorPrefsSet"
+        ],
+        "summary": "New nominations accepted again.",
+        "stash": "espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez"
+      }
+    },
+    "idleText": "Sign and submit",
+    "expectedWallet": "espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez"
   }
 }

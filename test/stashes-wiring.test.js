@@ -86,6 +86,26 @@ describe('S12 wiring: a fixing action with a form opens the manage panel inside 
         assert.equal(w.mounts.length, 1);
         assert.deepEqual([w.mounts[0].opts.stash, w.mounts[0].opts.start, w.mounts[0].opts.prefill ?? null], [S1, 'payee', null]);
     });
+    // Block new nominations (CEO request 2026-11-28, spec 3.1): the row menu item opens the panel on its review.
+    test('the row menu\'s Stop new nominations item carries data-form="nominations" and mounts the panel in that row on it', async () => {
+        const w = world({ active: S1, rows: [crow(S1, 'validator', chain())] });
+        await w.mount();
+        const item = w.card(S1).querySelector('.stashes-menu [data-item="nominations"]');
+        assert.ok(item, 'the menu item');
+        assert.equal(txt(item), 'Stop new nominations');
+        assert.equal(item.getAttribute('data-form'), 'nominations');
+        assert.equal(item.getAttribute('href'), `/validate/${S1}#validate-manage-title`);
+        const ev = await w.press(item);
+        assert.equal(ev.defaultPrevented, true);
+        assert.equal(w.mounts.length, 1);
+        assert.ok(w.card(S1).contains(w.mounts[0].slot));
+        assert.deepEqual([w.mounts[0].opts.stash, w.mounts[0].opts.start], [S1, 'nominations']);
+    });
+    test('a stopped validator row: the item reads Accept new nominations', async () => {
+        const w = world({ active: S1, rows: [crow(S1, 'validator', chain({ blocked: true }))] });
+        await w.mount();
+        assert.equal(txt(w.card(S1).querySelector('.stashes-menu [data-item="nominations"]')), 'Accept new nominations');
+    });
     test('the real manage panel (no spy) is what mounts in the row', async () => {
         const w = world({ active: S2, realMount: true });
         await w.mount();

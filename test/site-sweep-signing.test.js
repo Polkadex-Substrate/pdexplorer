@@ -496,3 +496,36 @@ describe('Identity (SIGNING VIEW, WP3b row 6): the call is unchanged (spy)', () 
         same('identity.call', await callOf(w.calls[0]));
     });
 });
+
+// ── Block new nominations (CEO request 2026-11-28; cto-team/plans/2026-11-28-block-new-nominations.md, 3.2 and 3.3) ──
+// The new manage action through the same spy: the real manage panel (lib/validator-manage-view.js) on the wp3 world's fake
+// chain (spec 393 codecs), d.submit the spy. The facts were written by hand from the spec's expected call,
+// staking.validate({ commission: <fresh current>, blocked: <flipped> }), not taken from the code: mounted at 5%, the chain
+// moves to 7% behind the panel, Stop signs 7% with blocked true; on a stopped stash, Accept signs 5% with blocked false.
+describe('Stop or accept new nominations (SIGNING VIEW, S12): the call is the spec\'s (spy)', () => {
+    const manageCall = async (w) => {
+        assert.equal(w.submits.length, 1);
+        const o = w.submits[0];
+        const tx = await o.buildTx(w.api);
+        return { section: tx.section, method: tx.method, args: tx.args.map(x => x.toJSON()), label: o.label, action: o.action, idleText: o.idleText, expectedWallet: o.expectedWallet };
+    };
+    test('Stop new nominations: the commission read at press (7%), blocked true, signed by the stash', async () => {
+        const { manageWorld, closeWorld } = await import('./helpers/wp3-world.js');
+        const w = await manageWorld({});
+        try {
+            w.api.st.commission = 70_000_000;
+            await w.click('[data-manage-action="nominations"]');
+            await w.click('[data-manage-action="sign"]');
+            same('manage-nominations-stop.call', await manageCall(w));
+        } finally { await closeWorld(w); }
+    });
+    test('Accept new nominations on a stopped stash: the same commission (5%), blocked false', async () => {
+        const { manageWorld, closeWorld } = await import('./helpers/wp3-world.js');
+        const w = await manageWorld({ api: { blocked: true } });
+        try {
+            await w.click('[data-manage-action="nominations"]');
+            await w.click('[data-manage-action="sign"]');
+            same('manage-nominations-accept.call', await manageCall(w));
+        } finally { await closeWorld(w); }
+    });
+});
