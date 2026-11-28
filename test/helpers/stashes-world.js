@@ -59,6 +59,10 @@ export function world(over = {}) {
         w.urls.push(url);
         if (url === '/api/validator/params') return PARAMS;
         let m;
+        if ((m = /^\/api\/validator\/statuses\?addresses=([^&]*)$/.exec(url))) {   // the batch route (finding O1)
+            const list = decodeURIComponent(m[1]).split(',');
+            return { statuses: list.map(a => { try { return { ...status(a), address: a }; } catch (e) { if (e && e.status === 429) throw e; return { address: a, error: 'unavailable' }; } }) };
+        }
         if ((m = /^\/api\/validator\/([^/?]+)\/status/.exec(url))) return status(decodeURIComponent(m[1]));
         if ((m = /^\/api\/account\/([^/?]+)\/staking-status/.exec(url))) {
             const f = routes.staking ? routes.staking(m[1]) : { nominating: true, targets: [tgt(V1), tgt(V2, 'waiting'), tgt(V3, 'active', ['offline'])], banners: [], earning: true };
