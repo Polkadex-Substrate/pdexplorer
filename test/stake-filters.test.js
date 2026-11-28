@@ -86,7 +86,9 @@ describe('each filter on its own', () => {
         assert.ok(matchesSearch(v('abcdef'), 'cde'));
         assert.ok(!matchesSearch(v('abc'), 'zzz'));
         assert.ok(matchesSearch(v('abc'), '  '));
-        assert.deepEqual(applyFilters([v('abc'), v('xyz')], ALL(), { search: 'xy' }).map(x => x.address), ['xyz']);
+        // Amended for S12 B1 (design 2026-11-27, section 2.7, FS3 and FS4): the search no longer sits behind the
+        // filters. applyFilters is the filters alone; the search runs over every validator (test/stake-search.test.js).
+        assert.deepEqual(applyFilters([v('abc'), v('xyz')], ALL(), { search: 'xy' }).map(x => x.address), ['abc', 'xyz']);
     });
 
     test('every filter has a plain-language why', () => {
