@@ -71,7 +71,7 @@ export function world(over = {}) {
     w.getActive = () => (active ? { status: 'connected', address: active, source: (accounts.find(a => a.address === active) || {}).source || '' } : { status: 'none', address: '', source: '' });
     const listeners = [];
     w.setActive = (a) => { active = a; for (const cb of listeners) cb({ current: a, previous: '', reason: 'switch-account' }); };
-    w.manageDeps = { marker: 'the deps the hub passes (script.js validateSetupDeps(false))', account: { status: 'connected', address: '' }, getApi: () => null, apiWaitMs: 10, esc: escapeHtml,
+    w.manageDeps = { marker: 'the deps the hub passes (script.js validateSetupDeps(false))', get account() { return w.getActive(); }, getApi: () => null, apiWaitMs: 10, esc: escapeHtml,
         fetchJson: async () => PARAMS, isSame: (a, b) => a === b, shortAddr: (a) => a };
     w.d = {
         account: over.account || w.getActive(), getActive: w.getActive, isSame: (a, b) => a === b, esc: escapeHtml, shortAddr: (a) => `${a.slice(0, 6)}...${a.slice(-4)}`, helpIcon: () => '',
