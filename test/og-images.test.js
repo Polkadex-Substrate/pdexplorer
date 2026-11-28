@@ -298,3 +298,76 @@ describe('serving and in-app sync', () => {
         assert.match(page, /<meta name="twitter:card" content="summary_large_image">/);
     });
 });
+
+// The Validate area (/validate and everything under it) has its own card. The route table matches a first
+// segment, so one entry covers the sub-pages and any /validate/<address> link (deep shell, no canonical).
+describe('OG card for the Validate area', () => {
+    const VALIDATE_PATHS = ['/validate', '/validate/keys', '/validate/node', '/validate/setup', '/validate/stashes',
+        '/validate/15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5'];
+    const SAMPLE_ADDRESS_PATH = VALIDATE_PATHS[VALIDATE_PATHS.length - 1];
+
+    test('OG_CARDS.validate is a 1200x630 PNG on disk, titled Validate, with alt text in the usual pattern', () => {
+        const card = OG_CARDS.validate;
+        assert.ok(card, 'no OG_CARDS.validate');
+        assert.deepEqual([card.width, card.height], [1200, 630]);
+        const file = path.join(ROOT, 'public', card.file);
+        assert.ok(existsSync(file), `${card.file} missing from public/`);
+        assert.deepEqual(pngSize(readFileSync(file)), { width: 1200, height: 630 });
+        assert.match(card.alt, /^Polkadex Explorer: Validate\. \S/);
+        assert.ok(!/[–—]/.test(card.alt), 'alt text has a dash character');
+        const section = SECTIONS.find(c => c.id === 'validate');
+        assert.ok(section, 'no validate entry in tools/og/sections.json');
+        assert.equal(section.title, 'Validate');
+        assert.ok(section.tagline.length > 0 && section.tagline.length <= 71, `tagline is ${section.tagline.length} characters`);
+        assert.ok(!/[–—]/.test(section.tagline), 'tagline has a dash character');
+    });
+
+    test('/validate is a section route and every validate page, including an address link, shows the validate card', () => {
+        const route = OG_ROUTES.find(r => r.path === '/validate');
+        assert.ok(route, 'no OG route for /validate');
+        assert.equal(route.card, 'validate');
+        assert.equal(route.seo, 'validate');
+        assert.ok(ROUTE_SEO.validate, 'ROUTE_SEO has no validate entry');
+        for (const p of VALIDATE_PATHS) {
+            assert.equal(ogCardFor(p), OG_CARDS.validate, `${p} does not map to the validate card`);
+            assert.equal(ogCardFor(p + '/'), OG_CARDS.validate, `${p}/ does not map to the validate card`);
+        }
+        assert.equal(ogRouteFor('/validate').deep, false);
+        assert.equal(ogRouteFor('/validate/stashes').deep, true);
+    });
+
+    test('the crawler shell for /validate carries the validate card, its title and its description', () => {
+        const route = OG_ROUTES.find(r => r.path === '/validate');
+        assert.ok(route, 'no OG route for /validate');
+        const html = buildShell(read('index.html'), { route, seo: ROUTE_SEO });
+        const img = ogImageUrl(OG_CARDS.validate);
+        assert.equal(meta(html, 'property', 'og:image'), img);
+        assert.equal(meta(html, 'name', 'twitter:image'), img);
+        assert.equal(meta(html, 'property', 'og:image:alt'), escapeAttr(OG_CARDS.validate.alt));
+        const seo = ROUTE_SEO.validate;
+        assert.ok(html.includes(`<title>${escapeAttr(seo.title)}</title>`));
+        assert.equal(meta(html, 'property', 'og:title'), escapeAttr(seo.title));
+        assert.equal(meta(html, 'property', 'og:description'), escapeAttr(seo.description));
+        assert.equal(meta(html, 'name', 'robots'), 'noindex, nofollow', 'the area stays out of search results');
+        assert.equal(canonicalOf(html), OG_ORIGIN + '/validate');
+    });
+
+    test('a shared /validate/<page> link keeps the validate card through the deep shell', () => {
+        const route = OG_ROUTES.find(r => r.path === '/validate');
+        assert.ok(route, 'no OG route for /validate');
+        const html = buildShell(read('index.html'), { route, seo: ROUTE_SEO, deep: true });
+        assert.equal(meta(html, 'property', 'og:image'), ogImageUrl(OG_CARDS.validate));
+        assert.equal(canonicalOf(html), null);
+        assert.equal(meta(html, 'property', 'og:url'), null);
+    });
+
+    test('the in-app meta takes its card from the path, so it switches to the validate card on the validate pages', () => {
+        const src = stripComments(read('script.js'));
+        const fn = src.slice(src.indexOf('function updateSeoMeta('), src.indexOf('function setMetaContent('));
+        assert.match(fn, /ogCardFor\(window\.location\.pathname\)/);
+        assert.match(fn, /setMetaContent\('property', 'og:image', ogImageUrl\(ogCard\)\)/);
+        for (const p of VALIDATE_PATHS) assert.equal(ogImageUrl(ogCardFor(p)), ogImageUrl(OG_CARDS.validate), p);
+        assert.notEqual(ogImageUrl(ogCardFor('/blocks')), ogImageUrl(OG_CARDS.validate));
+        assert.ok(SAMPLE_ADDRESS_PATH.startsWith('/validate/'));
+    });
+});
