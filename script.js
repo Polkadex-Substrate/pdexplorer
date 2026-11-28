@@ -7330,12 +7330,12 @@ function initValidatePage(address) {
 
 // /validate/stashes (lib/stashes-view.js): read-only. Its one wallet action is select (the existing walletSession.select); nothing here signs.
 function stashesDeps() {
-    const waitApi = async () => { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => setTimeout(r, 250)); return globalApi || null; };
+    const waitApi = async () => { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => walletSections.timer(r, 250)); return globalApi || null; };
     const replaceShow = (k) => { const u = new URL(window.location.href); if (k === 'all') u.searchParams.delete('show'); else u.searchParams.set('show', k); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
         search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
         isMultisig: (a) => !!multisigStore.find(a), select: (a, src) => walletSession.select(toPolkadexAddress(a), src), navigate: (r) => navigateTo(r),
-        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
+        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer, onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
 }
 
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
