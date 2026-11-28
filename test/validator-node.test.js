@@ -584,11 +584,11 @@ function page(scenario) {
 }
 
 describe('/validate/node in the real page', () => {
-    test('flag off: the not-found page, and nothing about telemetry is fetched', async () => {
-        const r = await page({ path: 'validate/node?node=hotel' });
-        assert.equal(r.page, 'not-found');
-        assert.equal(r.probe['.validate-guide'].count, 0);
-        assert.ok(!r.fetched.some(u => u.includes('telemetry')));
+    // Amended 27 Nov 2026: asserted the not-found page with the flag off by default; it is on for everyone now.
+    test('no parameter and nothing stored: the guide renders', async () => {
+        const r = await page({ path: 'validate/node' });
+        assert.equal(r.page, 'validate');
+        assert.equal(r.probe['.validate-guide'].count, 1);
     });
     test('flag on: the guide; ?node=NAME asks the explorer API, never a telemetry host', async () => {
         const r = await page({ path: 'validate/node?node=hotel', seed: { pdex_validate_enabled: '1' }, api: { '/api/telemetry/node': ok({ name: 'hotel' }) }, steps: [{ wait: 200 }] });

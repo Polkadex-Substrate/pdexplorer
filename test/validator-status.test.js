@@ -27,6 +27,7 @@ import { encodeAddress } from '@polkadot/util-crypto';
 import { deriveHeadline, validatorStatusModel, formatPdex, perbillToPercent, aboutDuration, ctaFor } from '../lib/validator-status.js';
 import { readValidatorStatus, readValidatorParams, readKeyOwners, keysToMap } from '../lib/validator-status-chain.js';
 import { registerValidatorRoutes, VALIDATOR_PARAMS_ROUTE, VALIDATOR_STATUS_ROUTE, SESSION_KEYS_CHECK_ROUTE, createKeyCheckLimiter, FRESH_REUSE_MS } from '../lib/validator-status-api.js';
+import * as statusApi from '../lib/validator-status-api.js';
 import { renderValidatorStatus, renderKeysPage, mountValidatePage, mountKeysPage, VALIDATE_STATEMENT } from '../lib/validator-status-view.js';
 import { validateEnabled, VALIDATE_FLAG_KEY } from '../lib/validate-gate.js';
 import { FEATURE_FLAGS } from '../lib/wallet-links.js';
@@ -408,7 +409,7 @@ function fakeLayoutRegistry(fields) {
     return { metadata: { pallets: [{ name: { toString: () => 'Session' }, calls: { isSome: true, unwrap: () => ({ type: 1 }) } }] }, lookup: { getSiType: (id) => types[Number(id)] } };
 }
 describe('the routes', () => {
-    let server, base, api, ready = true, clock = 1_000_000, allow = true, statusAllow = true;
+    let server, base, api, ready = true, clock = 1_000_000, allow = true, statusAllow = true, statusHits = 0;
     const SHORT = 'public, max-age=5, s-maxage=10, stale-while-revalidate=30';
     const MEDIUM = 'public, max-age=30, s-maxage=60, stale-while-revalidate=120';
     const isAddr = (s) => /^e[1-9A-HJ-NP-Za-km-z]{46,}$/.test(String(s || ''));
@@ -435,7 +436,7 @@ describe('the routes', () => {
             serverError: (res) => { res.set('Cache-Control', 'no-store'); res.status(500).json({ error: 'Internal error.' }); },
             incidents: () => [], nameOf: async () => null,
             rateOk: () => allow,
-            statusRateOk: () => statusAllow,
+            statusRateOk: () => { statusHits++; return statusAllow; },
             now: () => clock
         });
         await new Promise(r => { server = app.listen(0, '127.0.0.1', r); });
@@ -524,6 +525,101 @@ describe('the routes', () => {
         api.query.staking.bonded = async () => { throw new Error('rpc blip'); };
         try { assert.equal((await get(`/api/validator/${a}/status`)).status, 500); } finally { api.query.staking.bonded = real; }
         assert.equal((await get(`/api/validator/${a}/status`)).status, 200);
+    });
+
+    // S12 (finding O1, CTO decision): GET /api/validator/statuses?addresses=a,b,... for "My stashes". The same per-address model as
+    // the status route, from the same 30 s memo and the same in-flight reads, counted as ONE request by the status limiter; at most
+    // 16 addresses after de-duplication, each a valid address. The status route itself is unchanged.
+    const batch = (list) => get(`/api/validator/statuses?addresses=${list.map(encodeURIComponent).join(',')}`);
+    test('statuses: one request for up to 16 addresses answers the status route\'s model for each, in request order', async () => {
+        assert.equal(statusApi.VALIDATOR_STATUSES_ROUTE, '/api/validator/statuses');
+        assert.equal(statusApi.MAX_STATUS_BATCH, 16);
+        const list = [STASH, V2, addr(90)];
+        const r = await batch(list);
+        assert.equal(r.status, 200);
+        assert.equal(r.cache, SHORT);
+        assert.deepEqual(r.body.statuses.map(b => b.address), list);
+        for (const a of list) assert.deepEqual(r.body.statuses[list.indexOf(a)], (await get(`/api/validator/${a}/status`)).body, a);
+        assert.equal(r.body.statuses[0].state, 'active');
+    });
+    test('statuses: 16 addresses are ONE hit on the status limiter; a 429 (no-store) reads nothing from the node', async () => {
+        const list = Array.from({ length: 16 }, (_, k) => addr(100 + k));
+        const before = statusHits;
+        const r = await batch(list);
+        assert.equal(r.status, 200);
+        assert.equal(r.body.statuses.length, 16);
+        assert.equal(statusHits - before, 1, 'one request on the limiter');
+        statusAllow = false;
+        const reads = api.reads.length;
+        try {
+            const l = await batch([addr(120), addr(121)]);
+            assert.equal(l.status, 429); assert.equal(l.cache, 'no-store'); assert.equal(l.body.code, 'RATE_LIMITED');
+            assert.equal(api.reads.length, reads, 'nothing read');
+        } finally { statusAllow = true; }
+    });
+    test('statuses: the same memo as the status route, both ways (no second node read within 30 s)', async () => {
+        const bonded = () => api.reads.filter(x => x === 'bonded').length;
+        const a = addr(130), b = addr(131);
+        let n = bonded();
+        await get(`/api/validator/${a}/status`);
+        await batch([a]);
+        assert.equal(bonded() - n, 1, 'the batch reused what the status route read');
+        n = bonded();
+        await batch([b]);
+        await get(`/api/validator/${b}/status`);
+        assert.equal(bonded() - n, 1, 'the status route reused what the batch read');
+        clock += 31_000;
+        n = bonded();
+        await batch([a, b]);
+        assert.equal(bonded() - n, 2, 'after 30 s both are read again');
+    });
+    test('statuses: de-duplicated; 16 distinct with a repeat is fine, 17 distinct is refused', async () => {
+        const a = addr(140), b = addr(141);
+        const n = api.reads.filter(x => x === 'bonded').length;
+        const r = await batch([a, b, a]);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body.statuses.map(x => x.address), [a, b]);
+        assert.equal(api.reads.filter(x => x === 'bonded').length - n, 2);
+        const sixteen = Array.from({ length: 16 }, (_, k) => addr(150 + k));
+        assert.equal((await batch(sixteen.concat([sixteen[0]]))).status, 200);
+        const over = await batch(sixteen.concat([addr(170)]));
+        assert.equal(over.status, 400);
+        assert.equal(over.cache, 'no-store');
+        assert.match(over.body.error, /at most 16/);
+    });
+    test('statuses: validation errors are 400 and read nothing: missing, empty, an invalid address (named by position)', async () => {
+        const reads = api.reads.length, hits = statusHits;
+        for (const q of ['', '?addresses=', '?addresses=,']) {
+            const r = await get('/api/validator/statuses' + q);
+            assert.equal(r.status, 400, q); assert.equal(r.cache, 'no-store');
+        }
+        const bad = await batch([STASH, 'nope']);
+        assert.equal(bad.status, 400);
+        assert.equal(bad.body.error, 'Invalid Polkadex address at position 2.');
+        assert.ok(!JSON.stringify(bad.body).includes('nope'), 'the input is not echoed');
+        assert.equal(api.reads.length, reads);
+        assert.equal(statusHits, hits, 'a refused request does not spend the limiter');
+    });
+    test('statuses: one address that fails answers { address, error } and the others their model; it is not remembered', async () => {
+        const a = addr(180), b = addr(181);
+        const real = api.query.staking.bonded;
+        api.query.staking.bonded = async (x) => { if (String(x) === b) throw new Error('rpc blip'); return real(x); };
+        let r;
+        try { r = await batch([a, b]); } finally { api.query.staking.bonded = real; }
+        assert.equal(r.status, 200);
+        assert.equal(r.body.statuses[0].address, a); assert.ok(Array.isArray(r.body.statuses[0].rows));
+        assert.deepEqual(r.body.statuses[1], { address: b, error: 'unavailable' });
+        assert.equal(r.cache, 'no-store', 'a partial answer is not cached by the CDN');
+        const again = await batch([b]);
+        assert.ok(Array.isArray(again.body.statuses[0].rows), 'read again, not served the failure');
+    });
+    test('statuses: 503 without the node when something must be read; what the memo holds is served without it', async () => {
+        await batch([addr(185)]);
+        ready = false;
+        try {
+            assert.equal((await batch([addr(185)])).status, 200, 'from the memo');
+            assert.equal((await batch([addr(185), addr(186)])).status, 503);
+        } finally { ready = true; }
     });
     // R5 (post-action refresh design, section 5 "validator.status"): ?fresh=1 bypasses the 30 s memo for that
     // stash, and every status body says which head it was read at (freshness.chainHead, read BEFORE the state).
@@ -908,29 +1004,38 @@ describe('mountValidatePage: wallet-aware, read-only', () => {
     });
 });
 
-describe('the flag (FEATURE_FLAGS.validate, ?validate=1)', () => {
+describe('the flag (FEATURE_FLAGS.validate: on for everyone since 27 Nov 2026)', () => {
     const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
-    test('off by default for everyone', () => assert.equal(FEATURE_FLAGS.validate, false));
-    test('?validate=1 opts this browser in (pdex_validate_enabled), ?validate=0 opts out', () => {
+    // Amended: this asserted false (off by default for everyone). The CEO turned it on permanently.
+    test('on for everyone', () => assert.equal(FEATURE_FLAGS.validate, true));
+    // Amended: this tested ?validate=1 opt-in and ?validate=0 opt-out per browser. Nothing depends on either now.
+    test('no URL parameter and no stored value switches it: ?validate=0 and ?validate=1 are ignored', () => {
         const s = store();
         assert.equal(VALIDATE_FLAG_KEY, 'pdex_validate_enabled');
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '' }), false);
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=1' }), true);
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '' }), true, 'remembered');
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=0' }), false);
-        assert.equal(s.m.size, 0);
         assert.equal(validateEnabled({ flag: true, storage: s, search: '' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: s, search: '?validate=0' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: s, search: '?validate=1' }), true);
+        assert.equal(s.m.size, 0, 'nothing is stored any more');
+        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=1' }), false, 'the rollback (flag false) is for everyone and no parameter overrides it');
     });
-    test('a storage that throws (private mode) is off, not a crash', () => {
+    test('an old stored pdex_validate_enabled (whatever its value) is removed and never hides the area', () => {
+        for (const v of ['1', '0', '', 'junk']) {
+            const s = store(); s.setItem(VALIDATE_FLAG_KEY, v);
+            assert.equal(validateEnabled({ flag: true, storage: s, search: '' }), true, 'stored ' + JSON.stringify(v));
+            assert.equal(s.getItem(VALIDATE_FLAG_KEY), null, 'removed: ' + JSON.stringify(v));
+        }
+    });
+    test('a storage that throws (private mode) does not turn it off, and is not a crash', () => {
         const bad = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
-        assert.equal(validateEnabled({ flag: false, storage: bad, search: '?validate=1' }), false);
+        assert.equal(validateEnabled({ flag: true, storage: bad, search: '' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: null, search: '' }), true);
     });
     test('the validate route manages its own wallet changes (like /staking-rewards)', () => {
         assert.equal(selfManagedRoute('validate'), true);
         assert.equal(selfManagedRoute('validate/' + STASH), true);
         assert.equal(selfManagedRoute('validators'), false);
     });
-    test('help topics for the flag are hidden while it is off', () => {
+    test('help topics carrying the flag are hidden only when it is off (rollback), shown with it on', () => {
         const flagged = HELP_TOPICS.filter(t => t.flag === 'validate').map(t => t.slug);
         assert.deepEqual(flagged.sort(), ['run-a-validator', 'session-keys', 'validator-manage', 'validator-setup', 'validator-status'], 'Sprint 5 adds validator-manage');
         assert.ok(!visibleHelpTopics(HELP_TOPICS, { validate: false }).some(t => t.flag));
@@ -950,27 +1055,39 @@ describe('wiring: server, docs, shell, script, brand', () => {
         assert.match(server, /import \{ registerValidatorRoutes, createKeyCheckLimiter \} from '\.\/lib\/validator-status-api\.js'/);
     });
     test('documented: API reference (params Medium, status Short, check no shared cache), README, llms.txt', () => {
-        for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/session-keys/check?keys=0x...&for=<address>']) assert.ok(allRoutes().some(r => r.method === 'GET' && r.path === p), p);
+        for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/validator/statuses?addresses=<a>,<b>', '/api/session-keys/check?keys=0x...&for=<address>']) assert.ok(allRoutes().some(r => r.method === 'GET' && r.path === p), p);
+        assert.equal(CACHE_TIERS.find(t => t.routes.includes('/api/validator/statuses'))?.name, 'Short', 'the batch is in the Short tier');
         const tier = (r) => CACHE_TIERS.find(t => t.routes.includes(r))?.name;
         assert.deepEqual([tier('/api/validator/params'), tier('/api/validator/:address/status'), tier('/api/session-keys/check')], ['Medium', 'Short', 'No shared cache']);
-        for (const f of ['README.md', 'public/llms.txt']) for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/session-keys/check']) assert.ok(readRepo(f, import.meta.url).includes(p), `${f} ${p}`);
+        for (const f of ['README.md', 'public/llms.txt']) for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/validator/statuses', '/api/session-keys/check']) assert.ok(readRepo(f, import.meta.url).includes(p), `${f} ${p}`);
     });
     test('index.html: a hidden sidebar entry under Stake PDEX (bx-server), the page section, the cookie documented', () => {
         assert.match(html, /<a href="\/validate" class="nav-item" data-target="validate" id="nav-validate" hidden><i class='bx bx-server'><\/i> Validate<\/a>/);
         assert.ok(html.indexOf('id="nav-validate"') > html.indexOf('id="nav-stake"'));
         assert.ok(html.indexOf('id="nav-validate"') < html.indexOf('>Governance</div>'));
         assert.match(html, /data-page="validate"/);
-        assert.match(html, /<code[^>]*>pdex_validate_enabled<\/code>/);
+        // Amended: the cookie table said pdex_validate_enabled was "only used while the Validate page is being tested".
+        // The key stays listed (test/bugfix-batch F-105 ties the table to the code, which still removes it), but as a leftover
+        // that nothing sets and the explorer removes on load; no mention of the ?validate parameters.
+        const row = (html.match(/<tr>(?:(?!<\/tr>)[\s\S])*<code>pdex_validate_enabled<\/code>[\s\S]*?<\/tr>/) || [''])[0];
+        assert.ok(row, 'the cookie table row for the old key');
+        assert.match(row, /Nothing sets it now/);
+        assert.match(row, /removed when the explorer loads/);
+        assert.doesNotMatch(row, /being tested|before it is switched on/);
+        assert.doesNotMatch(html, /\?validate=[01]/);
     });
     test('script.js: the flag gate, the route (not-found when off), self-managed, the help filter, under its 15,000 line ceiling', () => {
-        assert.match(script, /validateEnabled\(\{ flag: FEATURE_FLAGS\.validate, storage: localStorage, search: window\.location\.search \}\)/);
+        // Amended: the gate no longer reads window.location.search (no per-browser parameter).
+        assert.match(script, /validateEnabled\(\{ flag: FEATURE_FLAGS\.validate, storage: localStorage \}\)/);
+        assert.doesNotMatch(script, /validateEnabled\([^)]*location\.search/);
         assert.match(script, /target === 'validate' \|\| target\.startsWith\('validate\/'\)/);
         assert.match(script, /mainTarget = VALIDATE_ON \? 'validate' : 'not-found'/);
         assert.match(script, /mountValidatePage\(/);
         assert.match(script, /const SHOWN_HELP_TOPICS = visibleHelpTopics\(HELP_TOPICS, \{ validate: VALIDATE_ON \}\)/);
         assert.ok(!/\bHELP_TOPICS\b/.test(script.slice(script.indexOf('\n', script.indexOf('const HELP_BY_SLUG')))), 'the help centre reads the filtered list');
         assert.match(script, /const HELP_BY_SLUG = Object\.fromEntries\(HELP_TOPICS\.map\(t => \[t\.slug, t\]\)\.filter\(\(\[, t\]\) => SHOWN_HELP_TOPICS\.includes\(t\)\)\)/);
-        assert.match(script, /'validate':\s*\{[^}]*noindex: true/);
+        // Amended (S12, CTO 28 Nov): the Validate area is public, so its ROUTE_SEO entry is no longer noindex (test/og-images.test.js).
+        assert.doesNotMatch(script, /'validate':\s*\{[^}]*noindex: true/);
         assert.ok(readRepo('script.js', import.meta.url).split('\n').length <= 15000);
     });
     test('help articles: no dashes; not in the sitemap while the flag is off', () => {

@@ -5,7 +5,7 @@
 // everyone, the wallet dashboard "Validator" card, the "Add a staking proxy"
 // prefill of the existing proxy form, the corrected /api/proxy-types, the
 // multisig review's final-approval guard wired in script.js, and the flag
-// default still off (the flip is a CEO action).
+// on for everyone (the CEO's decision of 27 Nov 2026).
 //
 // Synthetic accounts only.
 
@@ -26,10 +26,12 @@ const STASH = addr(151);
 const src = (p) => stripComments(readRepo(p, import.meta.url));
 
 describe('the flag', () => {
-    test('FEATURE_FLAGS.validate stays false: turning it on for everyone is a CEO action', () => {
-        assert.equal(FEATURE_FLAGS.validate, false);
+    // Amended 27 Nov 2026: this asserted false ("turning it on for everyone is a CEO action"). The CEO decided it.
+    test('FEATURE_FLAGS.validate is true: the Validate area is on for everyone', () => {
+        assert.equal(FEATURE_FLAGS.validate, true);
     });
-    test('the nav entry and the validators page links are hidden in the shell until the flag shows them', () => {
+    test('the shell still carries the nav entry and the validators page links hidden (the rollback switch reveals them), and script.js shows them when the flag is on', () => {
+        assert.match(src('script.js'), /if \(VALIDATE_ON\) document\.querySelectorAll\('#nav-validate, \.validate-flag-link'\)/);
         const html = readRepo('index.html', import.meta.url);
         assert.match(html, /<a href="\/validate" class="nav-item" data-target="validate" id="nav-validate" hidden>/);
         // Amended (page head plan 2026-11-25): the two links sit in one actions row that carries the flag class and is hidden.

@@ -332,8 +332,10 @@ describe('Active Validators head', () => {
         assert.ok(row && row.classList.contains('validate-flag-link'), 'Active Validators: the actions row does not carry validate-flag-link');
         assert.equal(row.querySelectorAll('a.item-link').length, 2, 'Active Validators: link count in the actions row');
         assert.ok(row.hasAttribute('hidden'), 'Active Validators: the actions row is not hidden in the shell');
-        assert.equal(pages.validatorsOff.probe['.validators-page .ui-page-head-actions'].shown, 0, 'Active Validators: the links row is shown with the flag off');
-        assert.equal(pages.validatorsOn.probe['.validators-page .ui-page-head-actions'].shown, 1, 'Active Validators: the links row stays hidden with the flag on');
+        // Amended 27 Nov 2026: the row was hidden with no parameter (flag off by default); it is shown for everyone,
+        // with or without an old stored pdex_validate_enabled.
+        assert.equal(pages.validatorsOff.probe['.validators-page .ui-page-head-actions'].shown, 1, 'Active Validators: the links row is hidden with no parameter');
+        assert.equal(pages.validatorsOn.probe['.validators-page .ui-page-head-actions'].shown, 1, 'Active Validators: the links row is hidden with an old stored value');
     });
 });
 

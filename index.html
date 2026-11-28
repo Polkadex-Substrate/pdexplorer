@@ -214,8 +214,8 @@
                      points stakers at this explorer instead. routeTo() resolves
                      /stake to the wallet page and opens Stake & Nominate. -->
                 <a href="/stake" class="nav-item" data-target="stake" id="nav-stake"><i class='bx bx-coin'></i> Stake PDEX <span class="badge">NEW</span></a>
-                <!-- Validator status (lib/validator-status-view.js). Hidden until
-                     FEATURE_FLAGS.validate or ?validate=1 (lib/validate-gate.js). -->
+                <!-- Validator status (lib/validator-status-view.js). Shown by script.js
+                     while FEATURE_FLAGS.validate is on (lib/validate-gate.js). -->
                 <a href="/validate" class="nav-item" data-target="validate" id="nav-validate" hidden><i class='bx bx-server'></i> Validate</a>
 
                 <div class="nav-section-title">Governance</div>
@@ -805,10 +805,11 @@
                 <div class="glass stake-modal-body is-simple" role="dialog" aria-modal="true" aria-labelledby="stake-title">
                     <button type="button" id="close-stake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
                     <div class="stake-title-row">
-                        <h3 id="stake-title" tabindex="-1">Stake PDEX <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3>
-                        <button type="button" id="stake-view-switch" class="validate-secondary stake-view-switch" aria-pressed="false" title="Choose validators, rewards and amounts yourself"><i class='bx bx-slider-alt' aria-hidden="true"></i>Advanced</button>
+                        <h3 id="stake-title" tabindex="-1"><span id="stake-title-text">Stake PDEX</span> <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3>
+                        <button type="button" id="stake-view-switch" class="validate-secondary stake-view-switch" data-stake-plain aria-pressed="false" title="Choose validators, rewards and amounts yourself"><i class='bx bx-slider-alt' aria-hidden="true"></i>Advanced</button>
                     </div>
-                    <p class="stake-intro" data-stake-view="advanced" data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
+                    <p class="stake-intro" data-stake-view="advanced" data-stake-plain data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
+                    <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
                     <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
                     <div id="stake-tracked" class="stake-tracked"></div>
 
@@ -838,7 +839,9 @@
                     <div class="stake-advanced" data-stake-view="advanced" hidden>
                         <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
                         <div class="stake-search-row">
-                            <input type="text" id="stake-validator-search" data-input-kind="search" placeholder="Search by name or address" aria-label="Search by name or address" autocomplete="off">
+                            <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
+                            <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
+                            <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
                         </div>
                         <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
 
@@ -856,9 +859,12 @@
                                     <span id="stake-selected-count" data-sc="SC-74">Your selection, 0 of 16</span>
                                     <button type="button" id="stake-clear-btn" class="stake-clear-btn" data-stake-action="remove-all" data-sc="SC-75">Remove all</button>
                                 </div>
+                                <div id="stake-capacity" class="ui-caption stake-capacity" hidden></div>
+                                <div id="stake-editor-status" class="stake-editor-status" role="status" aria-live="polite"></div>
                                 <div id="stake-selected-list" class="stake-picker-list">
                                     <div class="stake-empty" data-sc="SC-76">No validators selected. Add from the list, or use the automatic choice.</div>
                                 </div>
+                                <div id="stake-removed" class="stake-removed"></div>
                                 <div id="stake-spread-note" aria-live="polite"></div>
                                 <div id="stake-selection-extra" class="stake-selection-extra"></div>
                             </div>
@@ -866,8 +872,10 @@
                     </div>
 
                     <section id="stake-sign" class="stake-sign" data-stake-view="advanced" hidden></section>
+                    <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
 
                     <div id="stake-modal-error" class="staking-error" role="alert" style="display: none; margin-top: 16px;"></div>
+                    <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
                     <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
                     <p id="stake-primary-reason" class="stake-primary-reason" hidden></p>
                 </div>
@@ -1185,8 +1193,8 @@
             </div>
 
             <!-- /validate and /validate/<address>: validator status and the session
-                 keys checker, rendered by lib/validator-status-view.js. Behind
-                 FEATURE_FLAGS.validate; with it off routeTo() shows the 404 pane. -->
+                 keys checker, rendered by lib/validator-status-view.js. On for
+                 everyone (FEATURE_FLAGS.validate); with it switched off routeTo() shows the 404 pane. -->
             <div class="validate-page page-section" data-page="validate" style="display: none;">
                 <div id="validate-root"></div>
             </div>
@@ -1364,7 +1372,7 @@
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_last_source</code></td><td style="padding: 10px 12px;">The wallet (for example <code>polkadot-js</code> or <code>talisman</code>) you last connected an account from. Removed when you click Disconnect.</td><td style="padding: 10px 12px;">So we only ever ask that wallet without a click, and never show another wallet's permission popup you did not ask for.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_disconnected</code></td><td style="padding: 10px 12px;">A flag set when you click Disconnect and cleared when you connect an account.</td><td style="padding: 10px 12px;">So we do not reconnect an account for you on the next visit; you see the account picker instead.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_session_rev</code></td><td style="padding: 10px 12px;">A number that goes up each time the connected account, its wallet extension or a Disconnect changes, in any tab.</td><td style="padding: 10px 12px;">So a signing request started before such a change is refused instead of being sent, even if you switch back to the same account.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_validate_enabled</code></td><td style="padding: 10px 12px;">A flag set when you open the explorer with <code>?validate=1</code> and removed with <code>?validate=0</code>. Only used while the Validate page is being tested.</td><td style="padding: 10px 12px;">So this browser shows the Validate page (validator status and the session keys checker) before it is switched on for everyone.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_validate_enabled</code></td><td style="padding: 10px 12px;">Left in some browsers by earlier testing of the Validate page. Nothing sets it now; it is removed when the explorer loads.</td><td style="padding: 10px 12px;">None. The Validate area is on for everyone and does not read it.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wc_enabled</code></td><td style="padding: 10px 12px;">Set to 0 if you open the explorer with <code>?wc=0</code> (1 with <code>?wc=1</code>). Absent for most visitors.</td><td style="padding: 10px 12px;">So this browser remembers that you switched the Phone wallet option (WalletConnect) off.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wc_debug</code></td><td style="padding: 10px 12px;">A flag set when you open the explorer with <code>?wcdebug=1</code> and removed with <code>?wcdebug=0</code>. Only used to diagnose WalletConnect signing problems.</td><td style="padding: 10px 12px;">So a failed phone-wallet signature shows support details (the transaction and signature, nothing secret) that you can copy and send to us.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wc_session</code></td><td style="padding: 10px 12px;">A flag set when you connect a phone wallet with WalletConnect, removed when the connection ends.</td><td style="padding: 10px 12px;">So the explorer reconnects to your phone wallet when you come back. Without it no WalletConnect code is loaded.</td></tr>

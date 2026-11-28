@@ -376,6 +376,49 @@ describe('renderNominationStatus and mountNominationStatus', () => {
         handlers.click({ target: { closest: () => button } });
         assert.deepEqual(opened, [[V1]]);
     });
+    // S12 B2 (design 2026-11-27-nominate-more-and-my-stashes.md, 2.1 E1 and E2, 2.6): one visible way to change the
+    // validators where they are shown, healthy or not, for the owner only; the capacity line from the chain quota.
+    const healthyModel = () => nominationModel(snap([tgt(V1), tgt(V2)]));
+    test('E1: "Add or change validators" in the header for the owner on a healthy set, never for a visitor', () => {
+        const m = healthyModel();
+        assert.deepEqual(m.banners, [], 'precondition: a healthy set has no banner');
+        const html = renderNominationStatus(m, { canChange: true });
+        assert.match(html, /<button type="button" class="ui-action"[^>]*data-nom-action="edit"[^>]*><i class="bx bx-edit-alt" aria-hidden="true"><\/i>Add or change validators<\/button>/);
+        assert.doesNotMatch(renderNominationStatus(m, { canChange: false }), /data-nom-action|Add or change validators/);
+    });
+    test('NM-20 under the title from the chain quota; NM-20f at the most; absent when the quota is unknown', () => {
+        const m = healthyModel();
+        assert.match(renderNominationStatus(m, { canChange: true, quota: 24 }), /<p class="ui-caption nom-capacity" data-sc="NM-20">2 of 24 chosen\. You can add 22 more\.<\/p>/);
+        assert.match(renderNominationStatus(m, { canChange: true, quota: 2 }), /data-sc="NM-20f">2 of 2 chosen\. That is the most the network allows\.</);
+        for (const quota of [null, undefined, 0, NaN]) assert.doesNotMatch(renderNominationStatus(m, { canChange: true, quota }), /nom-capacity|chosen\./, String(quota));
+        assert.doesNotMatch(renderNominationStatus(m, { canChange: false, quota: 24 }), /nom-capacity/, 'the capacity line is for the owner');
+    });
+    test('mount: the header button opens the editor, the banner opens it with the validators to keep; the quota is read from the chain once', async () => {
+        const opened = [];
+        const handlers = {};
+        let html = '';
+        const el = { set innerHTML(v) { html = v; }, get innerHTML() { return html; }, isConnected: true, addEventListener: (t, fn) => { handlers[t] = fn; } };
+        const m = nominationModel(snap([tgt(V1), tgt(V2, { heartbeat: false, blocks: 0 })]));
+        let calls = 0;
+        const fakeApi = { call: { stakingApi: { nominationsQuota: async () => { calls++; return 24; } } }, query: { staking: { minNominatorBond: async () => 0 } } };
+        await mountNominationStatus(el, ME, { fetchJson: async () => ({ address: ME, ...m }), canChange: () => true, openPicker: () => opened.push('picker'),
+            openEditor: (o) => opened.push(o), api: () => fakeApi });
+        assert.equal(calls, 1);
+        assert.match(html, /2 of 24 chosen\. You can add 22 more\./);
+        const btn = (attrs) => ({ getAttribute: (k) => attrs[k] });
+        handlers.click({ target: { closest: () => btn({ 'data-nom-action': 'edit' }) } });
+        handlers.click({ target: { closest: () => btn({ 'data-nom-action': 'change', 'data-banner': 'offline' }) } });
+        assert.deepEqual(opened, [{}, { keep: [V1] }]);
+    });
+    test('mount: no api, or a quota read that fails, draws no capacity line', async () => {
+        for (const api of [() => null, () => ({ call: { stakingApi: { nominationsQuota: async () => { throw new Error('rpc'); } } } })]) {
+            let html = '';
+            const el = { set innerHTML(v) { html = v; }, get innerHTML() { return html; }, isConnected: true, addEventListener: () => {} };
+            await mountNominationStatus(el, ME, { fetchJson: async () => ({ address: ME, ...healthyModel() }), canChange: () => true, openEditor: () => {}, api });
+            assert.match(html, /Add or change validators/);
+            assert.doesNotMatch(html, /nom-capacity/);
+        }
+    });
     test('mount: a failed fetch leaves the slot empty (the locks panel already explains the stake)', async () => {
         const el = { innerHTML: 'x', isConnected: true };
         await mountNominationStatus(el, ME, { fetchJson: async () => { throw new Error('boom'); } });

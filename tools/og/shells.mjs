@@ -29,7 +29,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'no
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { OG_CARDS, OG_ROUTES } from '../../lib/og-images.js';
-import { OG_DEEP_SHELL, ogImageUrl, OG_ORIGIN } from '../../lib/og-route.js';
+import { OG_DEEP_SHELL, OG_DEEP_NOINDEX, OG_INDEXABLE_SUBPAGES, ogImageUrl, OG_ORIGIN } from '../../lib/og-route.js';
 
 // ROUTE_SEO is a plain object literal of strings in script.js, which is a
 // browser bundle with no export surface. Lift the literal out and evaluate it
@@ -76,7 +76,7 @@ const TITLE_RE = /<title>[^<]*<\/title>/;
 const HOME_LD_RE = /<script\s+type="application\/ld\+json"\s+id="home-jsonld">/;
 
 // One shell. `route` is an OG_ROUTES entry; `seo` the ROUTE_SEO map.
-export function buildShell(template, { route, seo, deep = false }) {
+export function buildShell(template, { route, seo, deep = false, noindex = false }) {
     const card = OG_CARDS[route.card];
     if (!card) throw new Error(`og shells: route ${route.path} names unknown card ${route.card}`);
     const image = ogImageUrl(card);
@@ -101,7 +101,7 @@ export function buildShell(template, { route, seo, deep = false }) {
     html = setMeta(html, 'property', 'og:type', 'article');   // as updateSeoMeta does off home
     html = setMeta(html, 'name', 'twitter:title', meta.title);
     html = setMeta(html, 'name', 'twitter:description', meta.description);
-    if (meta.noindex) {
+    if (meta.noindex || noindex) {
         html = setMeta(html, 'name', 'robots', 'noindex, nofollow');
         html = setMeta(html, 'name', 'googlebot', 'noindex, nofollow');
     }
@@ -146,7 +146,13 @@ export function writeShells({ distDir, scriptPath }) {
             throw new Error(`og shells: ${route.path} collides with a file in the build output`);
         }
         outputs.push([route.path.slice(1) + '/index.html', buildShell(template, { route, seo })]);
-        outputs.push([route.path.slice(1) + '/' + OG_DEEP_SHELL, buildShell(template, { route, seo, deep: true })]);
+        outputs.push([route.path.slice(1) + '/' + OG_DEEP_SHELL, buildShell(template, { route, seo, deep: true, noindex: OG_DEEP_NOINDEX.includes(route.path) })]);
+    }
+    // The indexable pages under a noindex deep shell: their own exact shell (nginx's $uri/index.html finds it first).
+    for (const path of OG_INDEXABLE_SUBPAGES) {
+        const parent = OG_ROUTES.find(r => r.path === '/' + path.split('/')[1]);
+        if (!parent) throw new Error(`og shells: ${path} has no section route`);
+        outputs.push([path.slice(1) + '/index.html', buildShell(template, { route: { ...parent, path }, seo })]);
     }
     for (const [rel, html] of outputs) {
         mkdirSync(join(distDir, rel, '..'), { recursive: true });

@@ -60,6 +60,7 @@ ICONS = {
     'book-content': 0xE9E5, 'group': 0xEAFF, 'wallet': 0xEC78, 'calendar': 0xEA15,
     'chat': 0xEA40, 'code-alt': 0xEA69, 'chip': 0xEA5A, 'data': 0xEA95,
     'wrench': 0xEC8C, 'file-find': 0xEAD7, 'help-circle': 0xEB0D, 'home': 0xEB12,
+    'server': 0xEBFD,
 }
 
 LAYOUT = ImageFont.Layout.BASIC  # same output whether or not libraqm is installed

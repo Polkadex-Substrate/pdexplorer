@@ -353,6 +353,7 @@ describe('stop validating: the confirmation says what happens and when', () => {
     });
 });
 
+const bodyOfInit = () => { const src = stripComments(readRepo('script.js', import.meta.url)); const at = src.indexOf('function initValidatePage('); return at < 0 ? '' : src.slice(at, src.indexOf('\nfunction ', at + 10)); };
 describe('the status page mounts the manage panel for the connected wallet only', () => {
     function pageDeps(over = {}) {
         const md = deps(over.manage || {});
@@ -378,6 +379,26 @@ describe('the status page mounts the manage panel for the connected wallet only'
             assert.equal(calls.length, expected, `hash "${hash}"`);
             if (expected) { assert.equal(calls[0].id, 'validate-manage-title'); assert.deepEqual(calls[0].o, { block: 'start' }); }
         }
+    });
+    // S12 small item: the stake card's NM-21 link goes to /validate?manage=bondExtra; the page opens the panel on that form, once.
+    test('manageStart: the panel opens on the form the link names, on the first mount only', async () => {
+        const { el } = dom();
+        let start = 'bondExtra';
+        const d = { ...pageDeps(), manageStart: () => { const s = start; start = null; return s; } };
+        await mountValidatePage(el, d);
+        await settle();
+        assert.equal(el.querySelector('#validate-manage-slot #validate-manage-panel-title').textContent, 'Bond more');
+        const again = dom();
+        await mountValidatePage(again.el, d);
+        await settle();
+        assert.equal(again.el.querySelector('#validate-manage-slot #validate-manage-panel-title'), null, 'a later mount shows the menu');
+        assert.ok(again.el.querySelector('#validate-manage-slot .validate-manage-actions'));
+    });
+    test('script.js: /validate?manage=<form> is read once and handed to the first mount; the parameter leaves the URL', () => {
+        const body = bodyOfInit();
+        assert.match(body, /const MANAGE_FORMS = \['commission', 'keys', 'bondExtra', 'payee', 'rebond'\];/);
+        assert.match(body, /manageStart: \(\) => \{ const s = manageStart; manageStart = null; return s; \}/);
+        assert.match(body, /searchParams\.delete\('manage'\)/);
     });
     test('no wallet connected: no manage section', async () => {
         const { el } = dom();
@@ -632,5 +653,47 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         await click(el, '[data-manage-action="ms-approve"]');
         assert.equal(reviews.length, 1);
         assert.deepEqual([reviews[0].mode, reviews[0].callHash, reviews[0].callHex, reviews[0].multisig.address], ['approve', hash, chill.toHex(), MS]);
+    });
+});
+
+// S12 (design cto-team/plans/2026-11-27-nominate-more-and-my-stashes.md, 4.5 W3 and 4.6): "My stashes" mounts this same panel
+// inside a row and opens it on the form its fixing action or menu item names. `start` is the only addition: it opens the
+// form the menu button would (and only when that button is there and usable); `prefill` is the amount field's default for
+// Bond more (the shortfall to the minimum), which the user can change. Signing is untouched.
+describe('S12 start: the panel opened on one form', () => {
+    test('start bondExtra opens Bond more at once, the shortfall as the amount; the review signs what is typed', async () => {
+        const { el, d } = await mount({}, { mount: { start: 'bondExtra', prefill: String(10n * PDEX) } });
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Bond more');
+        assert.equal(el.querySelector('#validate-manage-amount').value, '10');
+        await click(el, '[data-manage-action="review"]');
+        assert.deepEqual(reviewTexts(el), [['Add 10 PDEX to the bond', 'staking.bondExtra']]);
+        await click(el, '[data-manage-action="sign"]');
+        assert.equal(d.submits.length, 1);
+        assert.equal(d.submits[0].action.params.bondRequested, String(10n * PDEX));
+    });
+    test('start commission opens the commission form; Cancel returns to the menu with focus on its button', async () => {
+        const { el, doc } = await mount({}, { mount: { start: 'commission' } });
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Change commission');
+        await click(el, '[data-manage-action="cancel"]');
+        assert.ok(el.querySelector('.validate-manage-actions'), 'the menu');
+        assert.equal(doc.activeElement && doc.activeElement.getAttribute('data-manage-action'), 'commission');
+    });
+    test('the shortfall is the default of the first opening only: Bond more pressed again starts empty', async () => {
+        const { el } = await mount({}, { mount: { start: 'bondExtra', prefill: String(10n * PDEX) } });
+        await click(el, '[data-manage-action="cancel"]');
+        await click(el, '[data-manage-action="bondExtra"]');
+        assert.equal(el.querySelector('#validate-manage-amount').value, '');
+    });
+    test('a start the menu does not offer (rebond with nothing unbonding) leaves the menu as it is', async () => {
+        const { el } = await mount({}, { mount: { start: 'rebond' } });
+        assert.equal(el.querySelector('#validate-manage-panel-title'), null);
+        assert.ok(el.querySelector('.validate-manage-actions'));
+    });
+    test('a start whose button is disabled for this signer (a legacy controller\'s stash action) opens nothing', async () => {
+        const { el } = await mount({ account: { status: 'connected', address: CTRL }, api: fakeApi({ bonded: CTRL, ledger: { controller: CTRL, stash: STASH, active: 500n * PDEX, total: 500n * PDEX, unlocking: [] } }) },
+            { mount: { start: 'bondExtra', prefill: String(10n * PDEX) } });
+        const b = el.querySelector('[data-manage-action="bondExtra"]');
+        assert.ok(b && b.disabled, 'bond more is the stash\'s to sign');
+        assert.equal(el.querySelector('#validate-manage-panel-title'), null);
     });
 });

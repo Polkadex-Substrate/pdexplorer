@@ -33,6 +33,7 @@ import { payeeOf } from '../lib/validator-manage.js';
 import { describeValidatorCall } from '../lib/validator-delegate.js';
 import { callToTree } from '../lib/call-tree.js';
 import { renderCallHtml } from '../lib/call-args-format.js';
+import { enhanceInputActions } from '../lib/input-actions.js';
 
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -58,7 +59,10 @@ function lift(name) {
 let api;
 before(async () => {
     const fx = loadFixture('metadata-mainnet-394.json');
-    const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion });
+    // Fixture (S12 package A): Staking.Validators for the stash reads as absent (stored size 0), so the card's rule V6
+    // read says "not validating" and every plan here is planned as before.
+    const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion,
+        extra: { state_getStorageSize: () => 0 } });
     api = await ApiPromise.create({ provider: mock.provider, noInitWarn: true });
 });
 after(async () => { await api?.disconnect(); });
@@ -225,7 +229,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
     test('3. change validators only, the amount left empty', async () => {
         const c = await card({ data: staker([1, 2, 3]) });
         await c.removePick(V(3));
-        assert.deepEqual(c.lines(), ['Replace your validators with these 2']);
+        // Amended for S12 B2 (CTO ruling): the review reads from nominateLines(diff) (section 2.4), SC-80d is retired.
+        assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 0', 'This sends your full list of 2 validators in one transaction.']);
         assert.equal(c.primary().textContent.trim(), 'Sign and update validators');
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.nominate']);
@@ -236,7 +241,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
         const c = await card({ data: staker([1, 2]) });
         await c.type('10');
         await c.addFromList(V(5));
-        assert.deepEqual(c.lines(), ['Add 10 PDEX to your stake', 'Replace your validators with these 3']);
+        // Amended for S12 B2 (CTO ruling): an add only keeps every current validator: NM-11s and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Add 10 PDEX to your stake', 'Add 1 validator. You keep all 2 you have.', 'This sends your full list of 3 validators in one transaction.']);
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra', 'staking.nominate']);
         assert.deepEqual(signedCalls(c)[1].args[0].map(ss58), [V(1), V(2), V(5)]);
@@ -260,7 +266,8 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
     test('7. "Change validators" with a keep list: Advanced opens with the keep list selected (as today)', async () => {
         const c = await card({ data: staker([1, 2, 3]), keep: [V(1), V(2)] });
         assert.deepEqual(c.selected(), [V(1), V(2)]);
-        assert.deepEqual(c.lines(), ['Replace your validators with these 2']);
+        // Amended for S12 B2 (CTO ruling): the keep list removes one, so SC-30d and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 0', 'This sends your full list of 2 validators in one transaction.']);
         await c.click('#stake-view-switch');
         assert.equal(c.sc('SC-30b'), '2 validators chosen by you', 'the same state in Simple');
         c.close();
@@ -475,7 +482,8 @@ describe('the rewards destination: signed only when changed in Advanced, exactly
         await c.type('3');
         await c.choosePayee('stash');
         await c.addFromList(V(7));
-        assert.deepEqual(c.lines(), ['Add 3 PDEX to your stake', 'Send rewards to this account', 'Replace your validators with these 3']);
+        // Amended for S12 B2 (CTO ruling): the validators line is NM-11s and NM-13 (section 2.4); the plan's order is unchanged.
+        assert.deepEqual(c.lines(), ['Add 3 PDEX to your stake', 'Send rewards to this account', 'Add 1 validator. You keep all 2 you have.', 'This sends your full list of 3 validators in one transaction.']);
         assert.equal(c.primary().textContent.trim(), 'Sign and stake');
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra', 'staking.setPayee', 'staking.nominate']);
@@ -646,7 +654,8 @@ describe('"Use the automatic choice" asks before it discards a hand selection (S
         await c.click('[data-stake-action="auto"]');
         assert.equal(c.sc('SC-40'), 'This replaces your own selection of 3 validators with 8 chosen for you.');
         await c.click('[data-stake-action="auto-replace"]');
-        assert.deepEqual(c.lines(), ['Replace your validators with these 8']);
+        // Amended for S12 B2 (CTO ruling): the automatic choice replaces all three, so SC-30d and NM-13 (section 2.4).
+        assert.deepEqual(c.lines(), ['Replacement: keep 0, remove 3, add 8', 'This sends your full list of 8 validators in one transaction.']);
         c.close();
     });
 });
@@ -835,6 +844,160 @@ describe('one primary per state, and no accent on an action (sections 6, 8)', ()
         const d = await card({ data: firstTimer(), snapshots: [new Error('x')] });
         assert.equal(d.q('#stake-validator-list').textContent.trim().startsWith(SC['SC-112']), true, d.q('#stake-validator-list').textContent);
         d.close();
+    });
+});
+
+// S12 B1: the search field (design 2026-11-27-nominate-more-and-my-stashes.md, section 2.7, strings 3.1). The real card,
+// the real picker and the real page glue; the matcher itself is tested in test/stake-search.test.js.
+describe('finding a validator: the search field (2.7)', () => {
+    const search = (c) => c.q('#stake-validator-search');
+    const typeSearch = async (c, v) => { const s = search(c); s.value = v; c.ev(s, 'input'); await flush(); };
+    const countLine = (c) => c.q('#stake-search-count');
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const waitingList = () => [...fullList(), val(13, 18, { active: false, name: 'Validator M' }), val(14, 18, { blocked: true, name: 'Validator N' })];
+    test('one labelled field: a visible label[for] "Find a validator", no aria-label, type search, the count line it points to', async () => {
+        const c = await card({ data: firstTimer() });
+        const s = search(c);
+        const label = c.q('label[for="stake-validator-search"]');
+        assert.ok(label && c.shown(label), 'a visible label');
+        assert.equal(label.textContent.trim(), 'Find a validator');
+        assert.equal(label.getAttribute('data-sc'), 'VS-01');
+        assert.equal(s.hasAttribute('aria-label'), false, 'the label names the field');
+        assert.equal(s.getAttribute('type'), 'search');
+        assert.equal(s.getAttribute('placeholder'), 'Search by name or address');
+        assert.equal(s.getAttribute('enterkeyhint'), 'search');
+        assert.equal(s.getAttribute('aria-describedby'), 'stake-search-count');
+        assert.equal(s.getAttribute('aria-controls'), 'stake-validator-list');
+        assert.equal(countLine(c).getAttribute('role'), 'status');
+        assert.equal(countLine(c).textContent, '', 'empty while the field is empty');
+        c.close();
+    });
+    test('a waiting validator hidden by the default filters is found under "Outside your filters, 1", and the count says so after the wait', async () => {
+        const c = await card({ data: firstTimer(), snapshots: [await snapshotOf(waitingList())] });
+        assert.ok(!c.listRows().includes(V(13)), 'precondition: the default filters hide it');
+        await typeSearch(c, 'validator m');
+        assert.deepEqual(c.listRows(), [V(13)]);
+        assert.equal(c.sc('VS-06'), 'Outside your filters, 1');
+        assert.equal(c.sc('VS-06c'), SC['VS-06c']);
+        assert.equal(countLine(c).textContent, '', 'not yet: the count is written 400 ms after the last keystroke');
+        await wait(450);
+        assert.equal(countLine(c).textContent, '1 validator matches. It is outside your filters.');
+        assert.equal(c.q('[data-count-shown]').textContent, 'showing 12 of 14', 'the filter bar still describes the filters');
+        c.close();
+    });
+    test('adding from the second group works like any add, and at the quota it shows SC-108', async () => {
+        const c = await card({ data: staker([1, 2]), snapshots: [await snapshotOf(waitingList(), { quota: 3 })] });
+        await typeSearch(c, 'validator m');
+        await c.addFromList(V(13));
+        assert.deepEqual(c.selected(), [V(1), V(2), V(13)]);
+        assert.equal(c.sc('SC-90'), '1 of your 3 validators are not active this era and earn nothing until they are elected.', 'the selection\'s existing warning');
+        await c.removePick(V(13));
+        await typeSearch(c, 'validator e');
+        await c.addFromList(V(5));
+        await typeSearch(c, 'validator m');
+        await c.addFromList(V(13));
+        assert.equal(c.errorText(), SC['SC-108'].replace('{max}', '3'));
+        assert.deepEqual(c.selected(), [V(1), V(2), V(5)]);
+        c.close();
+    });
+    test('a blocked match has no add button in either group, and onAdd is never reached for it (V7)', async () => {
+        const c = await card({ data: staker([1, 2]), snapshots: [await snapshotOf(waitingList())] });
+        await typeSearch(c, 'validator n');
+        const row = c.q(`#stake-validator-list .stake-validator-item[data-addr="${V(14)}"]`);
+        assert.ok(row, 'found');
+        assert.equal(row.querySelector('.stake-val-add'), null);
+        assert.equal(row.querySelector('[data-sc="NM-45"]').textContent.trim(), SC['NM-45']);
+        row.click();
+        await flush();
+        assert.deepEqual(c.selected(), [V(1), V(2)]);
+        c.close();
+    });
+    test('the search never filters Your selection; a selected match shows as added and pressing it changes nothing', async () => {
+        const c = await card({ data: staker([1, 2, 3]) });
+        await typeSearch(c, 'validator j');
+        assert.deepEqual(c.selected(), [V(1), V(2), V(3)], 'every row of Your selection stays');
+        await typeSearch(c, 'validator b');
+        assert.equal(c.q(`#stake-validator-list [data-addr="${V(2)}"] .stake-val-add`).disabled, true);
+        await c.addFromList(V(2));
+        assert.deepEqual(c.selected(), [V(1), V(2), V(3)]);
+        assert.equal(c.primary().disabled, true, 'nothing to sign');
+        c.close();
+    });
+    test('the text survives an add, a remove, the view switch and a list that arrives late; it is cleared when the card opens again', async () => {
+        const c = await card({ data: staker([1, 2]) });
+        await typeSearch(c, 'validator');
+        await c.addFromList(V(5));
+        assert.equal(search(c).value, 'validator', 'after an add');
+        await c.removePick(V(5));
+        assert.equal(search(c).value, 'validator', 'after a remove');
+        await c.click('#stake-view-switch');
+        await c.click('#stake-view-switch');
+        assert.equal(search(c).value, 'validator', 'across the switch');
+        assert.equal(c.listRows().length, 12);
+        await typeSearch(c, 'validator c');
+        await c.tab.fn('loadStakeChoice')();
+        await flush();
+        assert.equal(search(c).value, 'validator c', 'the list arriving keeps what was typed (S6)');
+        assert.deepEqual(c.listRows(), [V(3)], 'and applies it');
+        await c.tab.fn('openStakeModal')();
+        await flush();
+        assert.equal(search(c).value, '', 'a new opening starts empty: the text is never kept past the card');
+        c.close();
+    });
+    test('Clear (the site\'s input actions) empties the field and resets the list', async () => {
+        const c = await card({ data: firstTimer() });
+        enhanceInputActions(c.q('.stake-search-row'));
+        await typeSearch(c, 'validator c');
+        assert.deepEqual(c.listRows(), [V(3)]);
+        const clear = c.q('.stake-search-row .ia-clear');
+        assert.ok(clear, 'the Clear button of lib/input-actions.js');
+        clear.click();
+        await flush();
+        assert.equal(search(c).value, '');
+        assert.equal(c.listRows().length, 12);
+        c.close();
+    });
+    test('Escape with text clears it and the card stays open; Enter adds nothing', async () => {
+        const c = await card({ data: firstTimer() });
+        const reached = [];
+        c.doc.addEventListener('keydown', (e) => reached.push(e.key));
+        await typeSearch(c, 'validator c');
+        const key = (k) => search(c).dispatchEvent(new c.doc.defaultView.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        key('Enter');
+        await flush();
+        assert.deepEqual(c.selected(), [1, 2, 3, 4, 5, 6, 7, 8].map(V), 'Enter added nothing');
+        key('Escape');
+        await flush();
+        assert.equal(search(c).value, '');
+        assert.equal(c.q('.stake-modal-body').closest('#stake-modal').style.display, 'flex', 'the card is still open');
+        assert.deepEqual(reached, ['Enter'], 'the dialog did not see the Escape');
+        c.close();
+    });
+    test('the field is disabled when the list failed', async () => {
+        const c = await card({ data: firstTimer(), snapshots: [new Error('down')] });
+        assert.equal(search(c).disabled, true);
+        c.close();
+    });
+    test('Simple: "Find a validator" for a first stake and for staked with none (state 8), not for an existing staker', async () => {
+        for (const [data, want] of [[firstTimer(), true], [staker([]), true], [staker([1, 2]), false]]) {
+            const c = await card({ data, view: 'simple' });
+            const b = c.q('#stake-simple [data-stake-action="find"]');
+            assert.equal(!!(b && c.shown(b)), want, `${data.staking.nominating.length} validators, staked ${data.staking.totalStaked}`);
+            if (b) {
+                assert.equal(b.textContent.trim(), 'Find a validator');
+                assert.equal(b.getAttribute('data-sc'), 'VS-01');
+                assert.equal(b.closest('details'), null, 'visible without opening anything');
+            }
+            c.close();
+        }
+    });
+    test('pressing it opens Advanced with focus in the field, for this opening only', async () => {
+        const c = await card({ data: firstTimer(), view: 'simple' });
+        await c.click('#stake-simple [data-stake-action="find"]');
+        assert.equal(c.q('#stake-view-switch').getAttribute('aria-pressed'), 'true');
+        assert.equal(c.doc.activeElement && c.doc.activeElement.id, 'stake-validator-search');
+        assert.equal(c.profile.local.getItem('pdex_stake_view_v1'), 'simple', 'the remembered view is not changed');
+        c.close();
     });
 });
 

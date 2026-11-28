@@ -43,6 +43,7 @@ import { NOMINATOR_APY_FIELD, compareNominatorApy, formatNominatorApy, nominator
 import { validatorsWithStakeState } from './lib/stake-display.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { ogCardFor, ogImageUrl } from './lib/og-route.js';
+import { ogPathNoindex } from './lib/og-route.js';
 // Audit F-154/F-155 — /developers is rendered TWICE (this SPA copy, and the
 // server-rendered DEVELOPERS_HTML in server.js for hard loads and crawlers).
 // Both build their endpoint lists from this one table, so the two documents
@@ -103,6 +104,9 @@ import { createScrollMemory } from './lib/scroll-reset.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
+import { mountStashesPage } from './lib/stashes-view.js';
+import { runWalletIntent } from './lib/wallet-intent.js';
+import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
@@ -110,8 +114,8 @@ import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-mana
 import { validatorCallGuard, validatorCallNote, readWalletValidator, readProxyDefs } from './lib/validator-delegate-chain.js';
 import { mountManageLink } from './lib/validator-manage-link.js';
 import { walletValidatorCard, proxyPrefill, proxyTypesOf } from './lib/validator-delegate.js';
-// The Validate area: off unless FEATURE_FLAGS.validate or ?validate=1 in this browser. Its help topics follow the flag.
-const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage, search: window.location.search });
+// The Validate area: on for everyone (FEATURE_FLAGS.validate). Its help topics follow the flag; an old per-browser key is removed.
+const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage });
 const SHOWN_HELP_TOPICS = visibleHelpTopics(HELP_TOPICS, { validate: VALIDATE_ON });
 if (VALIDATE_ON) document.querySelectorAll('#nav-validate, .validate-flag-link').forEach(n => { n.hidden = false; });
 // The release buttons in the balance breakdown sign through submitSignedTx (fee preflight, watchdog).
@@ -3519,7 +3523,7 @@ const ROUTE_SEO = {
                             description: 'Live event log from the Polkadex Mainnet runtime: balances, staking rewards, council motions, treasury approvals, democracy referenda — filterable by section and method.' },
     'validators':         { title: 'Validators — Polkadex Mainnet Explorer',
                             description: 'Active and waiting validators on the Polkadex Mainnet: commission, total stake (own + nominated), estimated APY, slash history, and identity. The data you need to pick who to nominate.' },
-    'validate':           { title: 'Validator status | Polkadex Mainnet Explorer', description: 'The status of a Polkadex validator stash, and a session keys checker.', noindex: true },
+    'validate':           { title: 'Validate | Polkadex Mainnet Explorer', description: 'Set up and run a Polkadex validator: bond, keys, commission and alerts.' },
     'staking-rewards':    { title: 'Staking Rewards Lookup — Polkadex Mainnet Explorer',
                             description: 'Look up any Polkadex address to see full staking reward history, realized 30-day / 90-day / all-time APR, claim payouts, stake more, unstake, and export year-end tax CSV.' },
     'democracy':          { title: 'Democracy & Referenda — Polkadex Mainnet Explorer',
@@ -4634,6 +4638,7 @@ function routeTo(target) {
         // lands on the 404 pane.
         mainTarget = 'wallet';
         walletEntryIntent = 'stake';
+        if (armedWalletIntent) { walletEntryIntent = armedWalletIntent; armedWalletIntent = null; }   // an object intent from My stashes or a validator page (openWalletIntent)
         canonicalOverride = '/wallet';
     } else if (target === 'unstake') {
         // /unstake: the manage panel's "Unbond or withdraw" (Sprint 4) opens the existing Unstake modal.
@@ -6748,6 +6753,16 @@ function mountValidatorManageLink(data) {
     mount();
 }
 
+// S12 C (design 2026-11-27, 2.5): "Add to my validators" or "Stake with this validator" (lib/validator-add-view.js); it never signs,
+// it hands a one-shot wallet intent to My Account.
+function mountValidatorAddControl(data) {
+    const mount = () => mountValidatorAdd(document.getElementById('validator-add-slot'), { validator: data.address, account: () => walletSession.getActiveAccount(), same: isSameAddress,
+        esc: stakingEscapeHtml, returnTo: '/validator/' + data.address, go: (i) => openWalletIntent(i),
+        read: async (viewer, v) => { const api = await waitGlobalApi(); if (!api) throw new Error('not connected'); return readValidatorAddFacts(api, viewer, v); } });
+    pageScope.add(walletSession.onActiveAccountChange(mount));
+    mount();
+}
+
 function renderValidatorChart(history, address) {
     const canvas = document.getElementById('validatorChartCanvas');
     if (!canvas || !history.length || typeof Chart === 'undefined') { releaseChart(validatorChartSlot); return; }
@@ -6849,7 +6864,7 @@ async function fetchValidatorDetails(address) {
 
         container.innerHTML = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2><span id="validator-add-slot" class="validator-add"></span></div>
                 <a href="#" data-close-detail="validators" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             
@@ -6898,6 +6913,7 @@ async function fetchValidatorDetails(address) {
             </div>
         `;
         mountValidatorManageLink(data);
+        mountValidatorAddControl(data);
 
         // Audit F-122: copy bound via listener + escaped data-address, not an
         // inline onclick holding a raw string in a JS-in-HTML context.
@@ -7307,16 +7323,26 @@ function onStakingRewardsWalletChange(change) {
 // /validate/keys: the session keys checker (lib/validator-status-view.js mountKeysPage), its own title.
 function initValidatePage(address) {
     const nodeName = new URLSearchParams(window.location.search).get('node') || '';
+    // S12: ?manage=<form> (the stake card's NM-21 link) opens that manage form on the first mount only, and leaves the URL.
+    const MANAGE_FORMS = ['commission', 'keys', 'bondExtra', 'payee', 'rebond'];
+    let manageStart = MANAGE_FORMS.find(f => f === new URLSearchParams(window.location.search).get('manage')) || null;
+    if (manageStart) { const u = new URL(window.location.href); u.searchParams.delete('manage'); try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { /* sandboxed */ } }
     const setNodeParam = (n) => { const u = new URL(window.location.href); u.searchParams.set('node', n); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     // The page draws its own primary on most views: the header button follows (markHeaderOutline).
     validatePageOpen = true;
     pageScope.add(() => { validatePageOpen = false; markHeaderOutline(); });
     const settleHeader = (p) => { markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); return p; };
     if (address === 'node') return settleHeader(mountNodeGuide(document.getElementById('validate-root'), { fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, nodeName, setNodeParam }));
+    if (address === 'setup') { updateSeoMeta('validate', { canonicalPath: '/validate/setup', noindex: true }); }   // a tool page: not indexed
     if (address === 'setup') return settleHeader(mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(true)));
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
-    const mount = (a) => settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
-        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), isAddress: isSearchableAddress, nodeName }));
+    if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes', noindex: true }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
+    const mount = (a) => {
+        updateSeoMeta('validate', { canonicalPath: a ? '/validate/' + a : '/validate', noindex: ogPathNoindex('/validate/' + a) });
+        return settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
+        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r),
+        manageStart: () => { const s = manageStart; manageStart = null; return s; }, isAddress: isSearchableAddress, nodeName }));
+    };
     pageScope.add(walletSession.onActiveAccountChange((change) => {
         const viewed = readRouteFromLocation().slice('validate/'.length);
         const follow = viewFollowsWallet({ viewed, previous: change.previous, isSame: isSameAddress });
@@ -7324,6 +7350,19 @@ function initValidatePage(address) {
         mount(follow ? '' : viewed);
     }));
     mount(address || '');
+}
+
+// /validate/stashes (lib/stashes-view.js): its wallet action is select (the existing walletSession.select); the row actions open the
+// existing flows (the manage panel with the hub's own deps, or a one-shot wallet intent to /stake), which sign as they always did.
+async function waitGlobalApi() { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => walletSections.timer(r, 250)); return globalApi || null; }
+function stashesDeps() {
+    const waitApi = waitGlobalApi;
+    const replaceShow = (k) => { const u = new URL(window.location.href); if (k === 'all') u.searchParams.delete('show'); else u.searchParams.set('show', k); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
+    return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
+        search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
+        isMultisig: (a) => !!multisigStore.find(a), select: (a, src) => walletSession.select(toPolkadexAddress(a), src), navigate: (r) => navigateTo(r),
+        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer,
+        openIntent: (i) => openWalletIntent(i), manageDeps: () => validateSetupDeps(false), onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
 }
 
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
@@ -8302,6 +8341,9 @@ function disconnectWallet() {
 // address — by the time the dashboard paints, the URL no longer records what
 // the user clicked.
 let walletEntryIntent = null;
+// An object intent (lib/wallet-intent.js) armed by a page that is not My Account, handed to walletEntryIntent by the /stake route.
+let armedWalletIntent = null;
+function openWalletIntent(intent) { armedWalletIntent = intent; navigateTo('stake'); }
 
 // Act on a pending shortcut intent once the dashboard is on screen with live
 // data. Called from the FRESH paint only, never the cache-first paint: the
@@ -8323,9 +8365,18 @@ function maybeRunWalletEntryIntent() {
         if (u && !u.disabled) openUnstakeModal();
         return;
     }
+    // A stake intent (the string, or an object that opens the stake card) on a read-only dashboard: SC-121 in the callout, once.
+    const readOnlyNote = () => {
+        const callout = document.querySelector && document.querySelector('.wallet-readonly-callout');
+        if (!document.getElementById('wallet-act-stake') && callout && !callout.querySelector('#stake-intent-note')) callout.insertAdjacentHTML('beforeend', stakeIntentNoteHtml('SC-121', stakingEscapeHtml));
+    };
+    if (intent && typeof intent === 'object') {
+        if (intent.kind === 'validators' || intent.kind === 'rewards') readOnlyNote();
+        return runWalletIntent(intent, { button: (id) => document.getElementById(id), openStake: openStakeModal, openPayout: openPayoutModal, openUnstake: openUnstakeModal });
+    }
     if (intent !== 'stake') return;
-    const btn = document.getElementById('wallet-act-stake'), callout = document.querySelector && document.querySelector('.wallet-readonly-callout');
-    if (!btn && callout && !callout.querySelector('#stake-intent-note')) callout.insertAdjacentHTML('beforeend', stakeIntentNoteHtml('SC-121', stakingEscapeHtml));
+    readOnlyNote();
+    const btn = document.getElementById('wallet-act-stake');
     if (!btn || btn.disabled) return;
     openStakeModal();
 }
@@ -8962,7 +9013,7 @@ function mountWalletTxTable(data, live) {
 // "Your validators" (lib/nomination-status-view.js); also re-read in place after a stake (lib/stake-refresh.js).
 function mountWalletNominations(address, isOwnWallet) {
     mountNominationStatus(document.getElementById('wallet-nominations-slot'), address, { fetchJson: fetchApiJson, helpIcon,
-        canChange: () => isOwnWallet && isSameAddress(getStoredWallet(), address), openPicker: (keep) => openStakeModal(keep) });
+        canChange: () => isOwnWallet && isSameAddress(getStoredWallet(), address), openPicker: (keep) => openStakeModal(keep), openEditor: (o) => openStakeModal({ intent: 'validators', ...o }), api: () => globalApi });
 }
 
 function refreshWalletMultisigs() {
@@ -9182,8 +9233,8 @@ async function openStakeModal(keep) {
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
-    clearStakeError();
-    document.getElementById('stake-amount-input').value = '';
+    clearStakeError(); const intent = keep && (keep.intent === 'validators' || keep.intent === 'rewards') ? keep.intent : null; const add = intent && keep.add ? String(keep.add) : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
+    document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
     for (const v of (data.staking && data.staking.nominating) || []) {
@@ -9192,7 +9243,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, tracked: stakeRefresh.tracked(data.address) });
+    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
     await loadStakeChoice(token);
@@ -9208,9 +9259,9 @@ async function loadStakeChoice(token = stakeCardView().token()) {
     stakeValidators = pick.validators;
     stakePickerView().setData(pick);
     stakeCardView().setSnapshot(pick, token);
-    const searchEl = document.getElementById('stake-validator-search');
-    if (searchEl) { searchEl.value = ''; searchEl.oninput = () => renderStakeValidatorList(searchEl.value); }
-    renderStakeValidatorList('');
+    const searchEl = document.getElementById('stake-validator-search');   // what was typed while the list loaded applies now (2.7 S6)
+    if (searchEl) searchEl.oninput = () => renderStakeValidatorList(searchEl.value);
+    renderStakeValidatorList(searchEl ? searchEl.value : '');
 }
 // Where rewards go now (Staking.Payee), for the simple view's rewards line; 'failed' when unread.
 async function readStakePayee(address) {
@@ -9242,7 +9293,7 @@ function stakePickerView() {
     stakePicker = createStakePicker({
         barEl: document.getElementById('stake-filter-bar'),
         listEl: document.getElementById('stake-validator-list'),
-        noteEl: document.getElementById('stake-spread-note'),
+        noteEl: document.getElementById('stake-spread-note'), searchEl: document.getElementById('stake-validator-search'), countEl: document.getElementById('stake-search-count'),
         storage,
         escapeHtml: stakingEscapeHtml,
         shortAddress: stakingShortAddress,
@@ -9266,7 +9317,7 @@ function addStakeValidator(address) {
     const searchEl = document.getElementById('stake-validator-search');
     renderStakeValidatorList(searchEl ? searchEl.value : '');
     clearStakeError();
-    if (stakeCard) stakeCard.markManual();
+    if (stakeCard) stakeCard.markManual(address);
 }
 
 // "Your selection" (rows, count, past return, warnings) is drawn by the card (lib/stake-card-view.js).
