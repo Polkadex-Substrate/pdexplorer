@@ -27,6 +27,7 @@ import { encodeAddress } from '@polkadot/util-crypto';
 import { deriveHeadline, validatorStatusModel, formatPdex, perbillToPercent, aboutDuration, ctaFor } from '../lib/validator-status.js';
 import { readValidatorStatus, readValidatorParams, readKeyOwners, keysToMap } from '../lib/validator-status-chain.js';
 import { registerValidatorRoutes, VALIDATOR_PARAMS_ROUTE, VALIDATOR_STATUS_ROUTE, SESSION_KEYS_CHECK_ROUTE, createKeyCheckLimiter, FRESH_REUSE_MS } from '../lib/validator-status-api.js';
+import * as statusApi from '../lib/validator-status-api.js';
 import { renderValidatorStatus, renderKeysPage, mountValidatePage, mountKeysPage, VALIDATE_STATEMENT } from '../lib/validator-status-view.js';
 import { validateEnabled, VALIDATE_FLAG_KEY } from '../lib/validate-gate.js';
 import { FEATURE_FLAGS } from '../lib/wallet-links.js';
@@ -408,7 +409,7 @@ function fakeLayoutRegistry(fields) {
     return { metadata: { pallets: [{ name: { toString: () => 'Session' }, calls: { isSome: true, unwrap: () => ({ type: 1 }) } }] }, lookup: { getSiType: (id) => types[Number(id)] } };
 }
 describe('the routes', () => {
-    let server, base, api, ready = true, clock = 1_000_000, allow = true, statusAllow = true;
+    let server, base, api, ready = true, clock = 1_000_000, allow = true, statusAllow = true, statusHits = 0;
     const SHORT = 'public, max-age=5, s-maxage=10, stale-while-revalidate=30';
     const MEDIUM = 'public, max-age=30, s-maxage=60, stale-while-revalidate=120';
     const isAddr = (s) => /^e[1-9A-HJ-NP-Za-km-z]{46,}$/.test(String(s || ''));
@@ -435,7 +436,7 @@ describe('the routes', () => {
             serverError: (res) => { res.set('Cache-Control', 'no-store'); res.status(500).json({ error: 'Internal error.' }); },
             incidents: () => [], nameOf: async () => null,
             rateOk: () => allow,
-            statusRateOk: () => statusAllow,
+            statusRateOk: () => { statusHits++; return statusAllow; },
             now: () => clock
         });
         await new Promise(r => { server = app.listen(0, '127.0.0.1', r); });
@@ -524,6 +525,101 @@ describe('the routes', () => {
         api.query.staking.bonded = async () => { throw new Error('rpc blip'); };
         try { assert.equal((await get(`/api/validator/${a}/status`)).status, 500); } finally { api.query.staking.bonded = real; }
         assert.equal((await get(`/api/validator/${a}/status`)).status, 200);
+    });
+
+    // S12 (finding O1, CTO decision): GET /api/validator/statuses?addresses=a,b,... for "My stashes". The same per-address model as
+    // the status route, from the same 30 s memo and the same in-flight reads, counted as ONE request by the status limiter; at most
+    // 16 addresses after de-duplication, each a valid address. The status route itself is unchanged.
+    const batch = (list) => get(`/api/validator/statuses?addresses=${list.map(encodeURIComponent).join(',')}`);
+    test('statuses: one request for up to 16 addresses answers the status route\'s model for each, in request order', async () => {
+        assert.equal(statusApi.VALIDATOR_STATUSES_ROUTE, '/api/validator/statuses');
+        assert.equal(statusApi.MAX_STATUS_BATCH, 16);
+        const list = [STASH, V2, addr(90)];
+        const r = await batch(list);
+        assert.equal(r.status, 200);
+        assert.equal(r.cache, SHORT);
+        assert.deepEqual(r.body.statuses.map(b => b.address), list);
+        for (const a of list) assert.deepEqual(r.body.statuses[list.indexOf(a)], (await get(`/api/validator/${a}/status`)).body, a);
+        assert.equal(r.body.statuses[0].state, 'active');
+    });
+    test('statuses: 16 addresses are ONE hit on the status limiter; a 429 (no-store) reads nothing from the node', async () => {
+        const list = Array.from({ length: 16 }, (_, k) => addr(100 + k));
+        const before = statusHits;
+        const r = await batch(list);
+        assert.equal(r.status, 200);
+        assert.equal(r.body.statuses.length, 16);
+        assert.equal(statusHits - before, 1, 'one request on the limiter');
+        statusAllow = false;
+        const reads = api.reads.length;
+        try {
+            const l = await batch([addr(120), addr(121)]);
+            assert.equal(l.status, 429); assert.equal(l.cache, 'no-store'); assert.equal(l.body.code, 'RATE_LIMITED');
+            assert.equal(api.reads.length, reads, 'nothing read');
+        } finally { statusAllow = true; }
+    });
+    test('statuses: the same memo as the status route, both ways (no second node read within 30 s)', async () => {
+        const bonded = () => api.reads.filter(x => x === 'bonded').length;
+        const a = addr(130), b = addr(131);
+        let n = bonded();
+        await get(`/api/validator/${a}/status`);
+        await batch([a]);
+        assert.equal(bonded() - n, 1, 'the batch reused what the status route read');
+        n = bonded();
+        await batch([b]);
+        await get(`/api/validator/${b}/status`);
+        assert.equal(bonded() - n, 1, 'the status route reused what the batch read');
+        clock += 31_000;
+        n = bonded();
+        await batch([a, b]);
+        assert.equal(bonded() - n, 2, 'after 30 s both are read again');
+    });
+    test('statuses: de-duplicated; 16 distinct with a repeat is fine, 17 distinct is refused', async () => {
+        const a = addr(140), b = addr(141);
+        const n = api.reads.filter(x => x === 'bonded').length;
+        const r = await batch([a, b, a]);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body.statuses.map(x => x.address), [a, b]);
+        assert.equal(api.reads.filter(x => x === 'bonded').length - n, 2);
+        const sixteen = Array.from({ length: 16 }, (_, k) => addr(150 + k));
+        assert.equal((await batch(sixteen.concat([sixteen[0]]))).status, 200);
+        const over = await batch(sixteen.concat([addr(170)]));
+        assert.equal(over.status, 400);
+        assert.equal(over.cache, 'no-store');
+        assert.match(over.body.error, /at most 16/);
+    });
+    test('statuses: validation errors are 400 and read nothing: missing, empty, an invalid address (named by position)', async () => {
+        const reads = api.reads.length, hits = statusHits;
+        for (const q of ['', '?addresses=', '?addresses=,']) {
+            const r = await get('/api/validator/statuses' + q);
+            assert.equal(r.status, 400, q); assert.equal(r.cache, 'no-store');
+        }
+        const bad = await batch([STASH, 'nope']);
+        assert.equal(bad.status, 400);
+        assert.equal(bad.body.error, 'Invalid Polkadex address at position 2.');
+        assert.ok(!JSON.stringify(bad.body).includes('nope'), 'the input is not echoed');
+        assert.equal(api.reads.length, reads);
+        assert.equal(statusHits, hits, 'a refused request does not spend the limiter');
+    });
+    test('statuses: one address that fails answers { address, error } and the others their model; it is not remembered', async () => {
+        const a = addr(180), b = addr(181);
+        const real = api.query.staking.bonded;
+        api.query.staking.bonded = async (x) => { if (String(x) === b) throw new Error('rpc blip'); return real(x); };
+        let r;
+        try { r = await batch([a, b]); } finally { api.query.staking.bonded = real; }
+        assert.equal(r.status, 200);
+        assert.equal(r.body.statuses[0].address, a); assert.ok(Array.isArray(r.body.statuses[0].rows));
+        assert.deepEqual(r.body.statuses[1], { address: b, error: 'unavailable' });
+        assert.equal(r.cache, 'no-store', 'a partial answer is not cached by the CDN');
+        const again = await batch([b]);
+        assert.ok(Array.isArray(again.body.statuses[0].rows), 'read again, not served the failure');
+    });
+    test('statuses: 503 without the node when something must be read; what the memo holds is served without it', async () => {
+        await batch([addr(185)]);
+        ready = false;
+        try {
+            assert.equal((await batch([addr(185)])).status, 200, 'from the memo');
+            assert.equal((await batch([addr(185), addr(186)])).status, 503);
+        } finally { ready = true; }
     });
     // R5 (post-action refresh design, section 5 "validator.status"): ?fresh=1 bypasses the 30 s memo for that
     // stash, and every status body says which head it was read at (freshness.chainHead, read BEFORE the state).
@@ -959,10 +1055,11 @@ describe('wiring: server, docs, shell, script, brand', () => {
         assert.match(server, /import \{ registerValidatorRoutes, createKeyCheckLimiter \} from '\.\/lib\/validator-status-api\.js'/);
     });
     test('documented: API reference (params Medium, status Short, check no shared cache), README, llms.txt', () => {
-        for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/session-keys/check?keys=0x...&for=<address>']) assert.ok(allRoutes().some(r => r.method === 'GET' && r.path === p), p);
+        for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/validator/statuses?addresses=<a>,<b>', '/api/session-keys/check?keys=0x...&for=<address>']) assert.ok(allRoutes().some(r => r.method === 'GET' && r.path === p), p);
+        assert.equal(CACHE_TIERS.find(t => t.routes.includes('/api/validator/statuses'))?.name, 'Short', 'the batch is in the Short tier');
         const tier = (r) => CACHE_TIERS.find(t => t.routes.includes(r))?.name;
         assert.deepEqual([tier('/api/validator/params'), tier('/api/validator/:address/status'), tier('/api/session-keys/check')], ['Medium', 'Short', 'No shared cache']);
-        for (const f of ['README.md', 'public/llms.txt']) for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/session-keys/check']) assert.ok(readRepo(f, import.meta.url).includes(p), `${f} ${p}`);
+        for (const f of ['README.md', 'public/llms.txt']) for (const p of ['/api/validator/params', '/api/validator/:address/status', '/api/validator/statuses', '/api/session-keys/check']) assert.ok(readRepo(f, import.meta.url).includes(p), `${f} ${p}`);
     });
     test('index.html: a hidden sidebar entry under Stake PDEX (bx-server), the page section, the cookie documented', () => {
         assert.match(html, /<a href="\/validate" class="nav-item" data-target="validate" id="nav-validate" hidden><i class='bx bx-server'><\/i> Validate<\/a>/);

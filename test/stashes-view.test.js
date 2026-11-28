@@ -66,6 +66,15 @@ function world(over = {}) {
         w.urls.push(url);
         if (url === '/api/validator/params') return PARAMS;
         let m;
+        if ((m = /^\/api\/validator\/statuses\?addresses=([^&]*)$/.exec(url))) {
+            // S12 O1: the batch route. A limiter answer (429) is the whole request's; any other failure is that address's.
+            w.batches = (w.batches || 0) + 1;
+            const list = decodeURIComponent(m[1]).split(',');
+            const out = list.map(a => { const f = routes.status ? routes.status(a) : statusModel(); return f instanceof Error ? f : { ...f, address: a }; });
+            const limited = out.find(f => f instanceof Error && f.status === 429);
+            if (limited) throw limited;
+            return { statuses: out.map((f, k) => (f instanceof Error ? { address: list[k], error: 'unavailable' } : f)) };
+        }
         if ((m = /^\/api\/validator\/([^/?]+)\/status/.exec(url))) { const f = routes.status ? routes.status(m[1]) : statusModel(); if (f instanceof Error) throw f; return f; }
         if ((m = /^\/api\/account\/([^/?]+)\/staking-status/.exec(url))) {
             const f = routes.staking ? routes.staking(m[1]) : { nominating: true, targets: [tgt(V1), tgt(V2, 'waiting'), tgt(V3, 'active', ['offline'])], banners: [], earning: true };
@@ -316,7 +325,8 @@ describe('S12 E failed rows, failed reads, the limiter (4.10, O1)', () => {
         await w.mount();
         assert.ok(!w.urls.some(u => u.includes(S5)));
         const of = (re) => w.urls.filter(u => re.test(u)).map(u => /\/api\/(?:validator|account|staking-rewards)\/([^/?]+)/.exec(u)[1]).sort();
-        assert.deepEqual(of(/\/api\/validator\/[^/]+\/status/), [S1, S2].sort());
+        assert.deepEqual(of(/\/api\/validator\/[^/]+\/status/), [], 'no per-row status request (O1)');
+        assert.deepEqual(w.urls.filter(u => u.startsWith('/api/validator/statuses?')), [`/api/validator/statuses?addresses=${S1},${S2}`], 'one batch for the validator rows');
         assert.deepEqual(of(/staking-status/), [S3]);
         assert.deepEqual(of(/\/api\/staking-rewards\//), [S1, S2, S3, S4].sort());
         assert.equal(w.urls.filter(u => u === '/api/validator/params').length, 1);
@@ -327,9 +337,30 @@ describe('S12 E failed rows, failed reads, the limiter (4.10, O1)', () => {
         let n = 0;
         const w = world({ rows, accounts: rows.map(r => ({ address: r.stash, name: 'V' + r.stash.slice(-3), source: 'talisman' })), fetch: { status: () => { n++; return Object.assign(new Error('Too many lookups'), { status: 429, code: 'RATE_LIMITED' }); } } });
         await w.mount();
-        assert.ok(n <= 2, 'status requests after a 429: ' + n);
+        assert.equal(w.batches, 1, 'one batch request for five validator rows (O1)');
         assert.equal(w.qa('.stashes-card').length, 5);
         for (const c of w.qa('.stashes-card')) assert.match(txt(c), /Could not be read/);
+    });
+    test('O1: the validator rows are read in batches of 16 through /api/validator/statuses; a 429 on one batch stops the rest', async () => {
+        const rows = Array.from({ length: 20 }, (_, k) => crow(addr(90 + k), 'validator', chain()));
+        const accounts = rows.map(r => ({ address: r.stash, name: 'V' + r.stash.slice(-3), source: 'talisman' }));
+        const w = world({ rows, accounts });
+        await w.mount();
+        const bat = w.urls.filter(u => u.startsWith('/api/validator/statuses?'));
+        assert.equal(bat.length, 2);
+        assert.deepEqual(bat.map(u => decodeURIComponent(u.split('=')[1]).split(',').length), [16, 4]);
+        assert.ok(!w.urls.some(u => /\/api\/validator\/[^/]+\/status/.test(u)));
+        let n = 0;
+        const l = world({ rows, accounts, fetch: { status: () => { n++; return Object.assign(new Error('Too many lookups'), { status: 429 }); } } });
+        await l.mount();
+        assert.equal(l.batches, 1, 'no second batch after a 429');
+        for (const c of l.qa('.stashes-card')) assert.match(txt(c), /Could not be read/);
+    });
+    test('O1: one address the server could not read reads "Could not be read" and the others their status', async () => {
+        const w = world({ fetch: { status: (a) => (a === S2 ? Object.assign(new Error('boom'), { status: 500 }) : statusModel()) } });
+        await w.mount();
+        assert.match(txt(w.card(S2).querySelector('[data-fact="nominators"]')), /Could not be read/);
+        assert.doesNotMatch(txt(w.card(S1).querySelector('[data-fact="nominators"]')), /Could not be read/);
     });
     test('unclaimed rewards that are still being computed read "Checking", then the figure once the server has it (loaded automatically, no press)', async () => {
         let calls = 0;
