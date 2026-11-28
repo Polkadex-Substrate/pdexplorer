@@ -186,7 +186,7 @@ describe('S12 review: the stashes-row-bond-more preview scene is consistent', ()
         assert.ok(panel, 'the manage panel is open');
         const t = panel.textContent.replace(/\s+/g, ' ');
         assert.match(t, /Bonded: 90 PDEX\./, 'the panel and the row agree');
-        const facts = w.qa('.stashes-card .stashes-facts').map(f => f.textContent.replace(/\s+/g, ' ')).join(' | ');
-        assert.match(facts, /Bonded\s*90 PDEX/, 'the row says 90 PDEX');
+        const bonded = w.qa('.stashes-card.is-active .stashes-bonded[data-fact="bonded"]').map(f => f.textContent.replace(/\s+/g, ' ')).join(' | ');
+        assert.match(bonded, /Bonded 90 PDEX/, 'the row says 90 PDEX');
     });
 });
