@@ -276,7 +276,9 @@ describe('copy', () => {
             'SC-120', 'SC-121', 'SC-122', 'SC-130', 'SC-131', 'SC-132', 'SC-133', 'SC-134', 'SC-140', 'SC-141', 'SC-150', 'SC-150s', 'SC-151', 'SC-151s', 'SC-160', 'SC-160s', 'SC-161a', 'SC-161b', 'SC-163a', 'SC-163b', 'SC-163c',
             'SC-164a', 'SC-164b', 'SC-164c', 'SC-164d', 'SC-164e', 'SC-164f',
             // S12 package A (design 2026-11-27-nominate-more-and-my-stashes.md, section 3; verbatim in test/stake-nominate-diff.test.js).
-            'NM-01', 'NM-02', 'NM-03', 'NM-04', 'NM-05', 'NM-05s', 'NM-07', 'NM-08', 'NM-09a', 'NM-09b', 'NM-09c', 'NM-11', 'NM-11s', 'NM-13', 'NM-14', 'NM-15', 'NM-16', 'NM-17', 'NM-18', 'NM-19', 'NM-20', 'NM-20f', 'NM-21', 'NM-30', 'NM-30s', 'NM-31', 'NM-40', 'NM-41', 'NM-42', 'NM-43', 'NM-44', 'NM-45', 'NM-46', 'NM-47', 'NM-47b', 'NM-48']);
+            'NM-01', 'NM-02', 'NM-03', 'NM-04', 'NM-05', 'NM-05s', 'NM-07', 'NM-08', 'NM-09a', 'NM-09b', 'NM-09c', 'NM-11', 'NM-11s', 'NM-13', 'NM-14', 'NM-15', 'NM-16', 'NM-17', 'NM-18', 'NM-19', 'NM-20', 'NM-20f', 'NM-21', 'NM-30', 'NM-30s', 'NM-31', 'NM-40', 'NM-41', 'NM-42', 'NM-43', 'NM-44', 'NM-45', 'NM-46', 'NM-47', 'NM-47b', 'NM-48',
+            // S12 package B, the search (section 3.1; verbatim in test/stake-search.test.js).
+            'VS-01', 'VS-02', 'VS-03', 'VS-03s', 'VS-04', 'VS-04s', 'VS-04o', 'VS-05', 'VS-06', 'VS-06c', 'VS-07', 'VS-08', 'VS-09']);
         assert.equal(stakeCopy('SC-32'), 'Chosen by past return, highest first, from validators that are active now, have at least 7 eras of reward history, accept new stake, take 10% commission or less with no recent raise, were not penalised in the last 84 eras, rarely miss blocks, and paid at least three quarters of the typical return. One per operator identity.');
         assert.equal(stakeCopy('SC-115', { need: '101.05', min: '100', have: '101.02' }), 'To stake you need at least 101.05 PDEX free: the smallest stake of 100 PDEX, 1 PDEX that must stay in the account, and the network fee. This account has 101.02 PDEX free.');
         assert.deepEqual(['SC-164a', 'SC-164b', 'SC-164c', 'SC-164d', 'SC-164e', 'SC-164f'].map(k => STAKE_COPY[k]),
