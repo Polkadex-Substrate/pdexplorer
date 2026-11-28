@@ -90,7 +90,7 @@ function world(over = {}) {
         onActiveChange: (cb) => { listeners.push(cb); return () => { const i = listeners.indexOf(cb); if (i >= 0) listeners.splice(i, 1); }; },
         setTimer: (f, ms) => setTimeout(f, 0), clearTimer: (t) => clearTimeout(t), now: () => 1_700_000_000_000, ...(over.d || {})
     };
-    w.mount = async () => { const p = mountStashesPage(el, w.d); await settle(); return p; };
+    w.mount = async () => { w.p = mountStashesPage(el, w.d); await settle(); };
     w.q = (s) => el.querySelector(s); w.qa = (s) => Array.from(el.querySelectorAll(s));
     w.card = (a) => el.querySelector(`.stashes-card[data-stash="${a}"]`);
     return w;
@@ -219,7 +219,7 @@ describe('S12 E the cards (4.4, 4.5, 4.7)', () => {
         assert.equal(w.doc.activeElement, w.card(S2));
         assert.equal(w.card(S2).querySelectorAll('.ui-panel .ui-action').length, 1, 'its fixing action is live now');
         assert.equal(w.card(S2).querySelectorAll('[data-stashes-switch]').length, 0);
-        assert.equal(w.card(S1).querySelectorAll('[data-stashes-switch]').length, 0, 'no panel on S1, so the switch sits in its actions area');
+        assert.equal(w.card(S1).querySelectorAll('[data-stashes-switch]').length, 1, 'S1 is another account now: no panel, so its switch sits in its actions area');
     });
     test('a stash the active account is a proxy for: tagged, a Manage link to its status, and one proxied-stashes request for the active account', async () => {
         const w = world({
