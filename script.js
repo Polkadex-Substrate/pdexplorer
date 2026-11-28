@@ -7336,8 +7336,8 @@ function initValidatePage(address) {
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
     if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes' }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
     const mount = (a) => settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
-        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), isAddress: isSearchableAddress, nodeName,
-        manageStart: () => { const s = manageStart; manageStart = null; return s; } }));
+        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r),
+        manageStart: () => { const s = manageStart; manageStart = null; return s; }, isAddress: isSearchableAddress, nodeName }));
     pageScope.add(walletSession.onActiveAccountChange((change) => {
         const viewed = readRouteFromLocation().slice('validate/'.length);
         const follow = viewFollowsWallet({ viewed, previous: change.previous, isSame: isSameAddress });
