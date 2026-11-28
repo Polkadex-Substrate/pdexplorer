@@ -275,7 +275,7 @@ describe('the NM strings (section 3)', () => {
         assert.deepEqual(nm, Object.keys(NM), 'exactly the ids of section 3');
         for (const k of nm) {
             const t = STAKE_COPY[k];
-            assert.ok(!/[–—]/.test(t), `${k}: a dash`);
+            assert.ok(!/[\u2013\u2014]/.test(t), `${k}: a dash`);
             assert.ok(!t.includes('!'), `${k}: an exclamation mark`);
             assert.ok(!/\b16\b/.test(t), `${k}: a literal 16`);
             assert.ok(!/nominat/i.test(t), `${k}: says nominate`);
