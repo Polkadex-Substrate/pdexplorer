@@ -210,7 +210,7 @@ describe('S12 D warnings W1 to W11 (4.5), one row each', () => {
     });
     test('order and precedence: W1, W3, W5, W6, W9 in that order; the first is the panel, the rest are "Also:" lines with the same action', () => {
         const all = validator({ status: statusOf({ disabled: true }), chain: chain({ bonded: String(90n * PDEX), commission: 0, payee: { kind: 'none', account: '' } }),
-            rewards: { state: 'ok', total: '1', count: 1, oldestEra: 430 } });
+            rewards: { state: 'ok', total: '1', count: 1, oldestEra: 423 } });
         const c = ctx({ limits: { ...LIMITS, minCommission: 30_000_000 } });
         assert.deepEqual(ids(all, c), ['W1', 'W3', 'W5', 'W6', 'W9']);
         const m = stashRowModel(all, c);
