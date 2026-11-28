@@ -6261,3 +6261,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .stashes-pick, .stashes-empty .validate-primary, .stashes-empty .ui-action, .stashes-dialog .validate-secondary { min-height: 44px; }
     .stashes-empty .validate-text-btn, .stashes-filter-empty .validate-text-btn { min-height: 44px; }
 }
+
+/* S12 C: the validator page's "Add to my validators" control sits in the header line after the watchlist star. */
+.validator-add { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; vertical-align: middle; margin-left: 8px; font-size: 0.9rem; font-weight: 400; }
+.validator-add:empty { display: none; }
+/* S12 C: NM-44 and NM-48 (below a limit, or not added) are amber lines; the other status lines stay plain. */
+.stake-editor-status.is-warn { color: var(--warning); }

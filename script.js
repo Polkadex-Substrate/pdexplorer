@@ -105,6 +105,7 @@ import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
 import { mountStashesPage } from './lib/stashes-view.js';
 import { runWalletIntent } from './lib/wallet-intent.js';
+import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
@@ -6751,6 +6752,16 @@ function mountValidatorManageLink(data) {
     mount();
 }
 
+// S12 C (design 2026-11-27, 2.5): "Add to my validators" or "Stake with this validator" (lib/validator-add-view.js); it never signs,
+// it hands a one-shot wallet intent to My Account.
+function mountValidatorAddControl(data) {
+    const mount = () => mountValidatorAdd(document.getElementById('validator-add-slot'), { validator: data.address, account: () => walletSession.getActiveAccount(), same: isSameAddress,
+        esc: stakingEscapeHtml, returnTo: '/validator/' + data.address, go: (i) => openWalletIntent(i),
+        read: async (viewer, v) => { const api = await waitGlobalApi(); if (!api) throw new Error('not connected'); return readValidatorAddFacts(api, viewer, v); } });
+    pageScope.add(walletSession.onActiveAccountChange(mount));
+    mount();
+}
+
 function renderValidatorChart(history, address) {
     const canvas = document.getElementById('validatorChartCanvas');
     if (!canvas || !history.length || typeof Chart === 'undefined') { releaseChart(validatorChartSlot); return; }
@@ -6852,7 +6863,7 @@ async function fetchValidatorDetails(address) {
 
         container.innerHTML = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2>
+                <h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)} <span id="validator-add-slot" class="validator-add"></span></h2>
                 <a href="#" data-close-detail="validators" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             
@@ -6901,6 +6912,7 @@ async function fetchValidatorDetails(address) {
             </div>
         `;
         mountValidatorManageLink(data);
+        mountValidatorAddControl(data);
 
         // Audit F-122: copy bound via listener + escaped data-address, not an
         // inline onclick holding a raw string in a JS-in-HTML context.
@@ -7332,8 +7344,9 @@ function initValidatePage(address) {
 
 // /validate/stashes (lib/stashes-view.js): its wallet action is select (the existing walletSession.select); the row actions open the
 // existing flows (the manage panel with the hub's own deps, or a one-shot wallet intent to /stake), which sign as they always did.
+async function waitGlobalApi() { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => walletSections.timer(r, 250)); return globalApi || null; }
 function stashesDeps() {
-    const waitApi = async () => { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => walletSections.timer(r, 250)); return globalApi || null; };
+    const waitApi = waitGlobalApi;
     const replaceShow = (k) => { const u = new URL(window.location.href); if (k === 'all') u.searchParams.delete('show'); else u.searchParams.set('show', k); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
         search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
@@ -9202,7 +9215,7 @@ async function openStakeModal(keep) {
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
-    clearStakeError(); const intent = keep && (keep.intent === 'validators' || keep.intent === 'rewards') ? keep.intent : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
+    clearStakeError(); const intent = keep && (keep.intent === 'validators' || keep.intent === 'rewards') ? keep.intent : null; const add = intent && keep.add ? String(keep.add) : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
     document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
@@ -9212,7 +9225,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, tracked: stakeRefresh.tracked(data.address) });
+    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
     await loadStakeChoice(token);
