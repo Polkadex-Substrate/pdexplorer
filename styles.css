@@ -5960,6 +5960,27 @@ a.validate-secondary { text-decoration: none; }
     color: var(--text-primary); border-radius: var(--radius-sm); font: inherit; font-size: 0.9rem;
 }
 .stake-search-row input:focus { outline: none; border-color: var(--brand-primary); }
+/* S12 B1, the search field (design 2026-11-27, section 2.7): a visible label, the count line under the field, the
+   second group's heading, the empty state, and Simple's "Find a validator". Neutral surfaces; no new hue. */
+.stake-search-row .stake-label { display: block; margin-bottom: 6px; color: var(--text-primary); }
+.stake-search-row .stake-search-count { margin: 4px 0 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.stake-search-row .stake-search-count:empty { display: none; }
+.stake-search-group { margin: 12px 12px 4px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
+.stake-picker-list > .ui-panel.is-line { margin: 0 12px 8px; }
+.stake-search-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.stake-search-empty > .bx { font-size: 1.4rem; color: var(--text-secondary); }
+.stake-search-empty p { margin: 0; overflow-wrap: anywhere; }
+.stake-val-blocked { color: var(--text-secondary); }
+.stake-validator-item.is-blocked { cursor: default; }
+.stake-find-row { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.stake-find-btn { display: inline-flex; align-items: center; gap: 6px; }
+.stake-find-btn .bx { color: var(--accent-violet-text); text-decoration: none; }
+@media (max-width: 720px) {
+    .stake-search-row input { min-height: 44px; font-size: 16px; }
+    .stake-search-row .ia-clear { min-width: 44px; min-height: 44px; }
+    .stake-find-row { justify-content: flex-start; }
+    .stake-find-btn, .stake-search-clear { min-height: 44px; }
+}
 .stake-val-meta .ui-chip { vertical-align: middle; margin: 2px 0; }
 .stake-selection-extra { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 12px 12px; }
 .stake-selection-extra:empty { display: none; }

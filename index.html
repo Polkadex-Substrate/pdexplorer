@@ -838,7 +838,9 @@
                     <div class="stake-advanced" data-stake-view="advanced" hidden>
                         <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
                         <div class="stake-search-row">
-                            <input type="text" id="stake-validator-search" data-input-kind="search" placeholder="Search by name or address" aria-label="Search by name or address" autocomplete="off">
+                            <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
+                            <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
+                            <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
                         </div>
                         <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
 

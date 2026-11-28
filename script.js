@@ -9183,7 +9183,7 @@ async function openStakeModal(keep) {
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
     clearStakeError();
-    document.getElementById('stake-amount-input').value = '';
+    document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
     for (const v of (data.staking && data.staking.nominating) || []) {
@@ -9208,9 +9208,9 @@ async function loadStakeChoice(token = stakeCardView().token()) {
     stakeValidators = pick.validators;
     stakePickerView().setData(pick);
     stakeCardView().setSnapshot(pick, token);
-    const searchEl = document.getElementById('stake-validator-search');
-    if (searchEl) { searchEl.value = ''; searchEl.oninput = () => renderStakeValidatorList(searchEl.value); }
-    renderStakeValidatorList('');
+    const searchEl = document.getElementById('stake-validator-search');   // what was typed while the list loaded applies now (2.7 S6)
+    if (searchEl) searchEl.oninput = () => renderStakeValidatorList(searchEl.value);
+    renderStakeValidatorList(searchEl ? searchEl.value : '');
 }
 // Where rewards go now (Staking.Payee), for the simple view's rewards line; 'failed' when unread.
 async function readStakePayee(address) {
@@ -9242,7 +9242,7 @@ function stakePickerView() {
     stakePicker = createStakePicker({
         barEl: document.getElementById('stake-filter-bar'),
         listEl: document.getElementById('stake-validator-list'),
-        noteEl: document.getElementById('stake-spread-note'),
+        noteEl: document.getElementById('stake-spread-note'), searchEl: document.getElementById('stake-validator-search'), countEl: document.getElementById('stake-search-count'),
         storage,
         escapeHtml: stakingEscapeHtml,
         shortAddress: stakingShortAddress,
