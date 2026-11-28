@@ -701,10 +701,11 @@ function page(scenario) {
 }
 describe('13: /validate/keys in the real page', () => {
     const API = { '/api/validator/params': params() };
-    test('flag off: the not-found page', async () => {
+    // Amended 27 Nov 2026: asserted the not-found page with the flag off by default; it is on for everyone now.
+    test('no parameter: the keys page renders', async () => {
         const r = await page({ path: 'validate/keys', api: API });
-        assert.equal(r.page, 'not-found');
-        assert.equal(r.probe['#validate-keys-form'].count, 0);
+        assert.equal(r.page, 'validate');
+        assert.equal(r.probe['#validate-keys-form'].count, 1);
     });
     test('deep link: the keys page, its title, the nav entry active; the hub tool card goes there and Back returns to the hub', async () => {
         const r = await page({ path: 'validate/keys', seed: { pdex_validate_enabled: '1' }, api: API, steps: [{ click: 'a.validate-back' }, { click: 'a.validate-tool[href="/validate/keys"]' }, { back: true }, { go: '/validate/keys' }] });

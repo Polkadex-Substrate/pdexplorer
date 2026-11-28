@@ -1,10 +1,11 @@
 // The /validate page in the REAL index.html and script.js (happy-dom, one page
 // load per child process: test/helpers/full-page.js). Sprint 1 of the validator
 // onboarding design (cto-team/plans/2026-11-17-validator-onboarding-design.md,
-// section 7): behind FEATURE_FLAGS.validate, off by default, ?validate=1 per
-// browser. With the flag off there is no nav entry and the routes render the
-// not-found page; with it on, /validate shows the connected wallet's status
-// and /validate/<address> any stash.
+// section 7). Amended 27 Nov 2026 (CEO decision): FEATURE_FLAGS.validate is on
+// for everyone, so with no URL parameter and nothing stored there is a nav
+// entry and the routes render; /validate shows the connected wallet's status
+// and /validate/<address> any stash. ?validate=1 and ?validate=0 no longer do
+// anything, and a stored pdex_validate_enabled from earlier testing is removed.
 //
 // Synthetic accounts: 32 bytes of one repeated value. They belong to no one.
 
@@ -34,21 +35,37 @@ function page(scenario) {
     });
 }
 
-describe('flag off (the default)', () => {
-    test('/validate is the not-found page, the nav entry stays hidden, nothing is fetched for it', async () => {
-        const r = await page({ path: 'validate' });
-        assert.equal(r.page, 'not-found');
-        assert.deepEqual([r.probe[NAV].count, r.probe[NAV].shown], [1, 0]);
-        assert.ok(!r.fetched.some(u => u.includes('/api/validator/params')));
+describe('on for everyone (no parameter, nothing stored)', () => {
+    // Amended 27 Nov 2026: these three asserted the not-found page and a hidden nav entry (flag off by default).
+    test('/validate renders the page, the nav entry is shown, the wallet page links are shown', async () => {
+        const r = await page({ path: 'validate', probe: [NAV, '#validate-root .validate-path', '.validators-page .ui-page-head-actions'] });
+        assert.equal(r.page, 'validate');
+        assert.deepEqual([r.probe[NAV].count, r.probe[NAV].shown], [1, 1]);
+        assert.equal(r.probe['#validate-root .validate-path'].count, 1);
+        assert.equal(r.probe['.validators-page .ui-page-head-actions'].shown, 1, 'the Validators page links to the validator tools');
     });
     test('/validate/<address> too', async () => {
         const r = await page({ path: 'validate/' + B });
-        assert.equal(r.page, 'not-found');
+        assert.equal(r.page, 'validate');
+        assert.ok(r.fetched.includes(`/api/validator/${B}/status`));
+    });
+    test('the other Validate routes render with no parameter: /validate/node, /validate/keys, /validate/setup', async () => {
+        for (const path of ['validate/node', 'validate/keys', 'validate/setup']) {
+            const r = await page({ path });
+            assert.equal(r.page, 'validate', path);
+        }
+    });
+    test('the validator help articles are in the help centre with no parameter', async () => {
+        const r = await page({ path: 'help/validator-status', probe: ['#help-article', '#help-sidebar-nav a[href="/help/validator-setup"]'] });
+        assert.equal(r.page, 'help');
+        assert.match(r.probe['#help-article'].text, /Validator status/);
+        assert.equal(r.probe['#help-sidebar-nav a[href="/help/validator-setup"]'].count, 1);
     });
 });
 
-describe('flag on in this browser', () => {
-    test('?validate=1 turns it on: the page, the nav entry, and the choice is remembered', async () => {
+describe('the old per-browser switch is gone', () => {
+    // Amended: ?validate=1 was the per-browser opt-in; it is now a harmless parameter (the area is on without it).
+    test('?validate=1 changes nothing: the page and the nav entry are there, and nothing is stored', async () => {
         const r = await page({ path: 'validate?validate=1' });
         assert.equal(r.page, 'validate');
         assert.equal(r.probe[NAV].shown, 1);
@@ -57,7 +74,7 @@ describe('flag on in this browser', () => {
         assert.equal(r.probe['#validate-root .validate-path'].count, 1);
         assert.ok(!r.fetched.includes('/api/validator/params'));
     });
-    test('remembered (pdex_validate_enabled=1): /validate/<address> shows that stash', async () => {
+    test('a stored pdex_validate_enabled=1 from earlier testing is harmless: /validate/<address> shows that stash', async () => {
         const r = await page({ path: 'validate/' + B, seed: { pdex_validate_enabled: '1' } });
         assert.equal(r.page, 'validate');
         assert.ok(r.fetched.includes(`/api/validator/${B}/status`));
@@ -68,9 +85,20 @@ describe('flag on in this browser', () => {
         assert.equal(r.page, 'validate');
         assert.ok(r.fetched.includes(`/api/validator/${A}/status`), r.fetched.filter(u => u.includes('validator')).join(', '));
     });
-    test('?validate=0 turns it off again', async () => {
-        const r = await page({ path: 'validate?validate=0', seed: { pdex_validate_enabled: '1' } });
-        assert.equal(r.page, 'not-found');
-        assert.equal(r.probe[NAV].shown, 0);
+    // Amended: ?validate=0 was the per-browser opt-out, used only by earlier testing. Nothing in the product depends on
+    // it, and a stored opt-out never existed (it removed the key), so no stored value can hide the area. It is ignored.
+    test('?validate=0 no longer turns it off: with or without an old stored opt-in the page and nav entry stay', async () => {
+        for (const seed of [{}, { pdex_validate_enabled: '1' }]) {
+            const r = await page({ path: 'validate?validate=0', seed });
+            assert.equal(r.page, 'validate');
+            assert.equal(r.probe[NAV].shown, 1);
+        }
+    });
+    test('an odd stored value (0, empty, garbage) does not hide the area either', async () => {
+        for (const v of ['0', '', 'off', 'false']) {
+            const r = await page({ path: 'validate', seed: { pdex_validate_enabled: v } });
+            assert.equal(r.page, 'validate', 'stored ' + JSON.stringify(v));
+            assert.equal(r.probe[NAV].shown, 1);
+        }
     });
 });

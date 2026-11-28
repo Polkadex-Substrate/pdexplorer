@@ -442,10 +442,11 @@ function page(scenario) {
     });
 }
 describe('/validate/setup in the real page', () => {
-    test('flag off: the not-found page, no wizard', async () => {
-        const r = await page({ path: 'validate/setup' });
-        assert.equal(r.page, 'not-found');
-        assert.equal(r.probe['#validate-root .validate-setup'].count, 0);
+    // Amended 27 Nov 2026: asserted the not-found page with the flag off by default; it is on for everyone now.
+    test('no parameter and nothing stored: the wizard renders', async () => {
+        const r = await page({ path: 'validate/setup', steps: [{ wait: 200 }] });
+        assert.equal(r.page, 'validate');
+        assert.equal(r.probe['#validate-root .validate-setup'].count, 1);
     });
     test('flag on: the wizard', async () => {
         const r = await page({ path: 'validate/setup', seed: { pdex_validate_enabled: '1' }, steps: [{ wait: 200 }] });

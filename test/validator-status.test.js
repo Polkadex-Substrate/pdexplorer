@@ -908,29 +908,38 @@ describe('mountValidatePage: wallet-aware, read-only', () => {
     });
 });
 
-describe('the flag (FEATURE_FLAGS.validate, ?validate=1)', () => {
+describe('the flag (FEATURE_FLAGS.validate: on for everyone since 27 Nov 2026)', () => {
     const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
-    test('off by default for everyone', () => assert.equal(FEATURE_FLAGS.validate, false));
-    test('?validate=1 opts this browser in (pdex_validate_enabled), ?validate=0 opts out', () => {
+    // Amended: this asserted false (off by default for everyone). The CEO turned it on permanently.
+    test('on for everyone', () => assert.equal(FEATURE_FLAGS.validate, true));
+    // Amended: this tested ?validate=1 opt-in and ?validate=0 opt-out per browser. Nothing depends on either now.
+    test('no URL parameter and no stored value switches it: ?validate=0 and ?validate=1 are ignored', () => {
         const s = store();
         assert.equal(VALIDATE_FLAG_KEY, 'pdex_validate_enabled');
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '' }), false);
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=1' }), true);
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '' }), true, 'remembered');
-        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=0' }), false);
-        assert.equal(s.m.size, 0);
         assert.equal(validateEnabled({ flag: true, storage: s, search: '' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: s, search: '?validate=0' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: s, search: '?validate=1' }), true);
+        assert.equal(s.m.size, 0, 'nothing is stored any more');
+        assert.equal(validateEnabled({ flag: false, storage: s, search: '?validate=1' }), false, 'the rollback (flag false) is for everyone and no parameter overrides it');
     });
-    test('a storage that throws (private mode) is off, not a crash', () => {
+    test('an old stored pdex_validate_enabled (whatever its value) is removed and never hides the area', () => {
+        for (const v of ['1', '0', '', 'junk']) {
+            const s = store(); s.setItem(VALIDATE_FLAG_KEY, v);
+            assert.equal(validateEnabled({ flag: true, storage: s, search: '' }), true, 'stored ' + JSON.stringify(v));
+            assert.equal(s.getItem(VALIDATE_FLAG_KEY), null, 'removed: ' + JSON.stringify(v));
+        }
+    });
+    test('a storage that throws (private mode) does not turn it off, and is not a crash', () => {
         const bad = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
-        assert.equal(validateEnabled({ flag: false, storage: bad, search: '?validate=1' }), false);
+        assert.equal(validateEnabled({ flag: true, storage: bad, search: '' }), true);
+        assert.equal(validateEnabled({ flag: true, storage: null, search: '' }), true);
     });
     test('the validate route manages its own wallet changes (like /staking-rewards)', () => {
         assert.equal(selfManagedRoute('validate'), true);
         assert.equal(selfManagedRoute('validate/' + STASH), true);
         assert.equal(selfManagedRoute('validators'), false);
     });
-    test('help topics for the flag are hidden while it is off', () => {
+    test('help topics carrying the flag are hidden only when it is off (rollback), shown with it on', () => {
         const flagged = HELP_TOPICS.filter(t => t.flag === 'validate').map(t => t.slug);
         assert.deepEqual(flagged.sort(), ['run-a-validator', 'session-keys', 'validator-manage', 'validator-setup', 'validator-status'], 'Sprint 5 adds validator-manage');
         assert.ok(!visibleHelpTopics(HELP_TOPICS, { validate: false }).some(t => t.flag));
@@ -960,10 +969,20 @@ describe('wiring: server, docs, shell, script, brand', () => {
         assert.ok(html.indexOf('id="nav-validate"') > html.indexOf('id="nav-stake"'));
         assert.ok(html.indexOf('id="nav-validate"') < html.indexOf('>Governance</div>'));
         assert.match(html, /data-page="validate"/);
-        assert.match(html, /<code[^>]*>pdex_validate_enabled<\/code>/);
+        // Amended: the cookie table said pdex_validate_enabled was "only used while the Validate page is being tested".
+        // The key stays listed (test/bugfix-batch F-105 ties the table to the code, which still removes it), but as a leftover
+        // that nothing sets and the explorer removes on load; no mention of the ?validate parameters.
+        const row = (html.match(/<tr>(?:(?!<\/tr>)[\s\S])*<code>pdex_validate_enabled<\/code>[\s\S]*?<\/tr>/) || [''])[0];
+        assert.ok(row, 'the cookie table row for the old key');
+        assert.match(row, /Nothing sets it now/);
+        assert.match(row, /removed when the explorer loads/);
+        assert.doesNotMatch(row, /being tested|before it is switched on/);
+        assert.doesNotMatch(html, /\?validate=[01]/);
     });
     test('script.js: the flag gate, the route (not-found when off), self-managed, the help filter, under its 15,000 line ceiling', () => {
-        assert.match(script, /validateEnabled\(\{ flag: FEATURE_FLAGS\.validate, storage: localStorage, search: window\.location\.search \}\)/);
+        // Amended: the gate no longer reads window.location.search (no per-browser parameter).
+        assert.match(script, /validateEnabled\(\{ flag: FEATURE_FLAGS\.validate, storage: localStorage \}\)/);
+        assert.doesNotMatch(script, /validateEnabled\([^)]*location\.search/);
         assert.match(script, /target === 'validate' \|\| target\.startsWith\('validate\/'\)/);
         assert.match(script, /mainTarget = VALIDATE_ON \? 'validate' : 'not-found'/);
         assert.match(script, /mountValidatePage\(/);
