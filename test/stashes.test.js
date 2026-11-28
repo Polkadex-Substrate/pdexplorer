@@ -12,7 +12,7 @@ import { encodeAddress } from '@polkadot/util-crypto';
 import { validatorStatusModel } from '../lib/validator-status.js';
 import {
     STASH_COPY, stashCopy, stashKind, parseShow, filterStashes, stashCounts, bondShortfall, stashWarnings, stashRowModel,
-    canActNow, rewardsFrom, statusRequestPlan, loadBudget, SHOW_KEYS
+    canActNow, rewardsFrom, rowRole, statusRequestPlan, loadBudget, SHOW_KEYS
 } from '../lib/stashes.js';
 
 const addr = (n) => encodeAddress(new Uint8Array(32).fill(n), 88);
@@ -311,6 +311,14 @@ describe('S12 D the row menu (4.6)', () => {
         const row = validator({ controller: CTRL, account: CTRL, via: 'controller' });
         const items = idsOf(stashRowModel(row, ctx({ active: CTRL })));
         assert.ok(items.includes('commission') && !items.includes('keys') && !items.includes('bondExtra'));
+    });
+    test('an active nominator reached as the controller offers no stake-intent item (S12 review): those flows sign as the stash', () => {
+        const row = nominator([tgt(1)], { via: 'controller', account: CTRL, controller: CTRL });
+        assert.equal(rowRole(row, ctx({ active: CTRL })), 'active');
+        const items = stashRowModel(row, ctx({ active: CTRL })).menu;
+        assert.deepEqual(items.map(i => i.id), ['unbond', 'account', 'copy']);
+        assert.ok(!items.some(i => i.route === '/stake'), 'no item goes to the stake card');
+        assert.ok(idsOf(stashRowModel(nominator([tgt(1)]), ctx({ active: S2 }))).includes('stake-more'), 'the stash itself keeps them');
     });
     test('a row that is not the active account offers no signing item at all, only links and the switch', () => {
         const SAFE = new Set(['status', 'account', 'copy', 'switch']);

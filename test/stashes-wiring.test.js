@@ -178,3 +178,15 @@ describe('S12 wiring: the rows still render the same links (no regression in wha
         assert.equal(a.getAttribute('data-spa-link'), 'true');
     });
 });
+
+describe('S12 review: the stashes-row-bond-more preview scene is consistent', () => {
+    test('the Bond more panel says 90 PDEX bonded, as the row it was opened from does', async () => {
+        const w = await (await import('../tools/preview-scenes.mjs')).sceneWorld('s12', 'stashes-row-bond-more');
+        const panel = w.q('[data-stashes-manage]');
+        assert.ok(panel, 'the manage panel is open');
+        const t = panel.textContent.replace(/\s+/g, ' ');
+        assert.match(t, /Bonded: 90 PDEX\./, 'the panel and the row agree');
+        const facts = w.qa('.stashes-card .stashes-facts').map(f => f.textContent.replace(/\s+/g, ' ')).join(' | ');
+        assert.match(facts, /Bonded\s*90 PDEX/, 'the row says 90 PDEX');
+    });
+});

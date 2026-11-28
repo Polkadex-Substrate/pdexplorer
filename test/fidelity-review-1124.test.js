@@ -273,3 +273,14 @@ describe('S10: the Advanced card has two columns from 900 px, one below', () => 
         assert.equal(decls('.stake-modal-body.is-advanced .stake-row', '@media (max-width: 899px)').order, '4', 'the one-column order rules follow the breakpoint');
     });
 });
+
+describe('S12 review: the NM-21 link keeps its place under the primary on the one-column Advanced card', () => {
+    test('below 900 px the link has an order after the reason (14), so it is not drawn above the title', () => {
+        const m = '@media (max-width: 899px)';
+        assert.equal(decls('.stake-modal-body.is-advanced .stake-primary-reason', m).order, '14');
+        assert.equal(decls('.stake-modal-body.is-advanced .stake-primary-fix', m).order, '15');
+    });
+    test('the status line colours come from the line panel: no .is-warn rule on the status element any more', () => {
+        assert.deepEqual(decls('.stake-editor-status.is-warn'), {});
+    });
+});

@@ -260,10 +260,11 @@ describe('S12 the NM-21 refusal points to Bond more on the validator page', () =
         const a = c.q('#stake-primary-fix a');
         assert.ok(a, 'the link under the refusal');
         assert.equal(a.textContent.trim(), LINK);
+        assert.equal(stakePlan.STAKE_COPY['NM-21l'], LINK, 'the words live in STAKE_COPY (S12 review)');
         assert.equal(a.getAttribute('href'), '/validate?manage=bondExtra');
         assert.equal(a.getAttribute('data-spa-link'), 'true');
         assert.equal(a.getAttribute('data-sc'), 'NM-21l');
-        assert.ok(!/[–—!]/.test(LINK));
+        assert.ok(!/[\u2013\u2014!]/.test(LINK));
         a.click();
         await flush();
         assert.equal(c.doc.getElementById('stake-modal').style.display, 'none', 'the card closes so the page underneath is seen');

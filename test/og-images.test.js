@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { stripComments } from './helpers/source.js';
 import { OG_CARDS, OG_ROUTES, OG_RENDERER } from '../lib/og-images.js';
 import { ogRouteFor, ogCardFor, ogImageUrl, OG_ORIGIN, OG_DEEP_SHELL, normalizeOgPath } from '../lib/og-route.js';
+import * as OGR from '../lib/og-route.js';
 import { writeShells, buildShell, extractRouteSeo, escapeAttr } from '../tools/og/shells.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -136,9 +137,10 @@ describe('crawler shells (tools/og/shells.mjs)', () => {
     after(() => rmSync(dist, { recursive: true, force: true }));
     const shell = (rel) => readFileSync(path.join(dist, rel), 'utf8');
 
-    test('one exact and one deep shell per section route, plus the home shell', () => {
+    test('one exact and one deep shell per section route, plus the home shell and the two indexable /validate pages (S12 review)', () => {
         const expected = ['index.html', ...OG_ROUTES.filter(r => r.path !== '/')
-            .flatMap(r => [`${r.path.slice(1)}/index.html`, `${r.path.slice(1)}/${OG_DEEP_SHELL}`])];
+            .flatMap(r => [`${r.path.slice(1)}/index.html`, `${r.path.slice(1)}/${OG_DEEP_SHELL}`]),
+            'validate/node/index.html', 'validate/keys/index.html'];
         assert.deepEqual([...written].sort(), expected.sort());
     });
 
@@ -249,7 +251,7 @@ describe('crawler shells (tools/og/shells.mjs)', () => {
             if (isFile(shellUri)) return shellUri;
             return '/index.html';
         };
-        const cases = ['/', '/blocks', '/blocks/', '/democracy/referendum/5', '/council/motion/0xabc',
+        const cases = ['/', '/blocks', '/blocks/', '/validate/node', '/validate/keys/', '/validate/setup', '/validate/stashes', '/democracy/referendum/5', '/council/motion/0xabc',
             '/treasury/proposal/3', '/stake', '/staking', '/unstake', '/wallet/esabc', '/staking-rewards/esabc',
             '/discussions/12', '/chain-state', '/block/123', '/help/brand-kit', '/nope', '/og'];
         for (const uri of cases) {
@@ -257,6 +259,13 @@ describe('crawler shells (tools/og/shells.mjs)', () => {
             assert.equal(meta(served, 'property', 'og:image'), ogImageUrl(ogCardFor(uri)), `${uri}: nginx and the SPA disagree on the card`);
             const r = ogRouteFor(uri);
             if (r && r.deep) assert.equal(canonicalOf(served), null, `${uri}: deep link served a section canonical`);
+        }
+        // S12 review: through nginx's own rules a crawler gets the indexable shell for node and keys, the noindex deep shell for the rest.
+        const served = (uri) => shell(resolve(uri).replace(/^\/+/, ''));
+        assert.equal(canonicalOf(served('/validate/node')), OG_ORIGIN + '/validate/node');
+        assert.equal(canonicalOf(served('/validate/keys/')), OG_ORIGIN + '/validate/keys');
+        for (const uri of ['/validate/setup', '/validate/stashes', '/validate/15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5']) {
+            assert.equal(meta(served(uri), 'name', 'robots'), 'noindex, nofollow', uri);
         }
     });
 });
@@ -314,12 +323,12 @@ describe('OG card for the Validate area', () => {
         assert.ok(existsSync(file), `${card.file} missing from public/`);
         assert.deepEqual(pngSize(readFileSync(file)), { width: 1200, height: 630 });
         assert.match(card.alt, /^Polkadex Explorer: Validate\. \S/);
-        assert.ok(!/[–—]/.test(card.alt), 'alt text has a dash character');
+        assert.ok(!/[\u2013\u2014]/.test(card.alt), 'alt text has a dash character');
         const section = SECTIONS.find(c => c.id === 'validate');
         assert.ok(section, 'no validate entry in tools/og/sections.json');
         assert.equal(section.title, 'Validate');
         assert.ok(section.tagline.length > 0 && section.tagline.length <= 71, `tagline is ${section.tagline.length} characters`);
-        assert.ok(!/[–—]/.test(section.tagline), 'tagline has a dash character');
+        assert.ok(!/[\u2013\u2014]/.test(section.tagline), 'tagline has a dash character');
     });
 
     test('/validate is a section route and every validate page, including an address link, shows the validate card', () => {
@@ -375,5 +384,69 @@ describe('OG card for the Validate area', () => {
         for (const p of VALIDATE_PATHS) assert.equal(ogImageUrl(ogCardFor(p)), ogImageUrl(OG_CARDS.validate), p);
         assert.notEqual(ogImageUrl(ogCardFor('/blocks')), ogImageUrl(OG_CARDS.validate));
         assert.ok(SAMPLE_ADDRESS_PATH.startsWith('/validate/'));
+    });
+});
+
+// S12 review: /validate/<address>, /validate/setup and /validate/stashes are personal or tool pages and are noindex;
+// /validate, /validate/node and /validate/keys stay indexable. Both the client meta and the crawler shells say so.
+describe('S12 review: which /validate pages are indexable', () => {
+    const NOINDEX = 'noindex, nofollow';
+    const ADDRESS = '/validate/15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5';
+    test('ogPathNoindex: the address, setup and stashes are noindex; the hub, node and keys are not; nothing else is touched', () => {
+        assert.equal(typeof OGR.ogPathNoindex, 'function');
+        for (const p of [ADDRESS, ADDRESS + '/', '/validate/setup', '/validate/stashes']) assert.equal(OGR.ogPathNoindex(p), true, p);
+        for (const p of ['/validate', '/validate/', '/validate/node', '/validate/keys', '/validate/keys/', '/blocks', '/validator/abc', '/']) assert.equal(OGR.ogPathNoindex(p), false, p);
+        assert.deepEqual(OGR.OG_INDEXABLE_SUBPAGES, ['/validate/node', '/validate/keys']);
+    });
+    test('ogRouteFor: node and keys are exact pages with their own canonical path; the others stay deep links', () => {
+        for (const p of ['/validate/node', '/validate/keys']) {
+            const r = ogRouteFor(p);
+            assert.equal(r.deep, false, p);
+            assert.equal(r.route.path, p);
+            assert.equal(r.route.card, 'validate');
+            assert.equal(ogCardFor(p), OG_CARDS.validate);
+        }
+        for (const p of ['/validate/setup', '/validate/stashes', ADDRESS]) assert.equal(ogRouteFor(p).deep, true, p);
+    });
+    describe('the crawler shells as written to the build', () => {
+        let dist;
+        before(() => {
+            dist = mkdtempSync(path.join(tmpdir(), 'og-shells-nx-'));
+            cpSync(path.join(ROOT, 'index.html'), path.join(dist, 'index.html'));
+            cpSync(path.join(ROOT, 'public/og'), path.join(dist, 'og'), { recursive: true });
+            writeShells({ distDir: dist, scriptPath: path.join(ROOT, 'script.js') });
+        });
+        after(() => rmSync(dist, { recursive: true, force: true }));
+        const shell = (rel) => readFileSync(path.join(dist, rel), 'utf8');
+        test('the deep shell (the address, setup, stashes) is noindex for robots and googlebot, and keeps no canonical', () => {
+            const html = shell('validate/' + OG_DEEP_SHELL);
+            assert.equal(meta(html, 'name', 'robots'), NOINDEX);
+            assert.equal(meta(html, 'name', 'googlebot'), NOINDEX);
+            assert.equal(canonicalOf(html), null);
+        });
+        test('the hub, node and keys shells are indexable, each with its own canonical and the validate card', () => {
+            for (const [rel, canonical] of [['validate/index.html', '/validate'], ['validate/node/index.html', '/validate/node'], ['validate/keys/index.html', '/validate/keys']]) {
+                const html = shell(rel);
+                assert.notEqual(meta(html, 'name', 'robots'), NOINDEX, rel);
+                assert.notEqual(meta(html, 'name', 'googlebot'), NOINDEX, rel);
+                assert.equal(canonicalOf(html), OG_ORIGIN + canonical, rel);
+                assert.equal(meta(html, 'property', 'og:image'), ogImageUrl(OG_CARDS.validate), rel);
+            }
+        });
+        test('no other section\'s deep shell is noindex', () => {
+            for (const r of OG_ROUTES.filter(x => x.path !== '/' && x.path !== '/validate' && !ROUTE_SEO[x.seo].noindex)) {
+                assert.notEqual(meta(shell(`${r.path.slice(1)}/${OG_DEEP_SHELL}`), 'name', 'robots'), NOINDEX, r.path);
+            }
+        });
+    });
+    test('the client meta: script.js marks setup, stashes and the address noindex through the same rule, keys and the hub not', () => {
+        const src = stripComments(read('script.js'));
+        const page = src.slice(src.indexOf('function initValidatePage('));
+        const body = page.slice(0, page.indexOf('\n}\n'));
+        assert.match(body, /if \(address === 'setup'\) \{ updateSeoMeta\('validate', \{ canonicalPath: '\/validate\/setup', noindex: true \}\);/);
+        assert.match(body, /if \(address === 'stashes'\) \{ updateSeoMeta\('validate', \{ title: 'My stashes \| Polkadex Mainnet Explorer', canonicalPath: '\/validate\/stashes', noindex: true \}\);/);
+        assert.match(body, /if \(address === 'keys'\) \{ updateSeoMeta\('validate', \{ title: KEYS_PAGE_TITLE, canonicalPath: '\/validate\/keys' \}\);/);
+        assert.match(body, /const mount = \(a\) => \{\s*updateSeoMeta\('validate', \{ canonicalPath: a \? '\/validate\/' \+ a : '\/validate', noindex: ogPathNoindex\('\/validate\/' \+ a\) \}\);/);
+        assert.match(src, /import \{[^}]*\bogPathNoindex\b[^}]*\} from '\.\/lib\/og-route\.js'/);
     });
 });

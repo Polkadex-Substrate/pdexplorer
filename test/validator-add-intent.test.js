@@ -244,6 +244,7 @@ describe('C: the stake card opened with add (staking)', () => {
         assert.deepEqual(c.group('added'), [V(5)]);
         assert.equal(c.q('#stake-editor-status').getAttribute('role'), 'status');
         assert.match(c.status(), /^Validator E was added to your list\. Review and sign to make it count\./);
+        assert.ok(c.q('#stake-editor-status .ui-panel.is-info.is-line i.bx-info-circle'), 'NM-43 is an info line');
         assert.deepEqual(c.lines(), ['Add 1 validator. You keep all 2 you have.', 'This sends your full list of 3 validators in one transaction.']);
         await c.submit();
         assert.deepEqual(c.signed().map(name), ['staking.nominate']);
@@ -253,6 +254,7 @@ describe('C: the stake card opened with add (staking)', () => {
     test('already one of them: NM-46, nothing added, nothing to sign', async () => {
         const c = await card({ data: staker([1, 5]), open: ADD(5) });
         assert.equal(c.status(), 'Validator E is already one of your validators.');
+        assert.ok(c.q('#stake-editor-status .ui-panel.is-info.is-line i.bx-info-circle'), 'NM-46 is an info line');
         assert.deepEqual(c.selected(), [V(1), V(5)]);
         assert.equal(c.primary().disabled, true);
         assert.equal(c.reason(), SC['NM-14']);
@@ -261,7 +263,13 @@ describe('C: the stake card opened with add (staking)', () => {
     test('the list is full: nothing added, nothing dropped to make room, NM-44 as an amber line', async () => {
         const c = await card({ data: staker([1, 2, 3]), snapshots: [await snapshotOf(fullList(), { quota: 3 })], open: ADD(5) });
         assert.equal(c.status(), 'Validator E is not added: your list is full. Remove one to add it.');
-        assert.ok(c.q('#stake-editor-status').classList.contains('is-warn'), 'amber (below a limit)');
+        const panel = c.q('#stake-editor-status .ui-panel');
+        assert.ok(panel && panel.classList.contains('is-warn') && panel.classList.contains('is-line'), 'an amber line panel (below a limit)');
+        assert.ok(panel.querySelector('i.bx-error'), 'with the warn icon, as the other warn lines');
+        assert.equal(c.q('#stake-editor-status').getAttribute('role'), 'status');
+        assert.equal(c.q('#stake-editor-status').tagName, 'DIV', 'a block that can hold the line panel, which is a paragraph');
+        assert.equal(c.q('#stake-validator-search').value, V(5), 'FS5: the address is in the search field, so the list shows the validator first');
+        assert.equal(c.qa('#stake-validator-list .stake-validator-item')[0].getAttribute('data-addr'), V(5));
         assert.deepEqual(c.selected(), [V(1), V(2), V(3)]);
         assert.equal(c.primary().disabled, true);
         c.close();
@@ -269,10 +277,31 @@ describe('C: the stake card opened with add (staking)', () => {
     test('the list could not load: NM-48; Try again loads it and the validator is then added', async () => {
         const c = await card({ data: staker([1, 2]), snapshots: [new Error('down'), await snapshotOf(fullList())], open: ADD(5) });
         assert.match(c.status(), /^The validator list could not be loaded, so \S+ was not added\.$/);
+        assert.ok(c.q('#stake-editor-status .ui-panel.is-warn.is-line i.bx-error'), 'NM-48 is an amber line');
         assert.deepEqual(c.selected(), [V(1), V(2)]);
         await c.click('[data-stake-action="retry"]');
         assert.deepEqual(c.group('added'), [V(5)]);
         assert.match(c.status(), /^Validator E was added to your list\./);
+        c.close();
+    });
+});
+
+describe('C: a validator to add that is not in the list says so (S12 review, NM-49)', () => {
+    const NM49 = /^\S+ is not added: it is not in the list of validators you can choose from\.$/;
+    test('staking: NM-49 as an amber line, nothing added, nothing to sign', async () => {
+        const c = await card({ data: staker([1, 2]), open: { intent: 'validators', add: V(30) } });
+        assert.match(c.status(), NM49);
+        assert.equal(c.q('#stake-editor-status').getAttribute('data-sc'), 'NM-49');
+        assert.ok(c.q('#stake-editor-status .ui-panel.is-warn.is-line i.bx-error'));
+        assert.deepEqual(c.selected(), [V(1), V(2)]);
+        assert.equal(c.primary().disabled, true);
+        c.close();
+    });
+    test('no stake: NM-49 too, and the rule\'s picks are untouched', async () => {
+        const c = await card({ data: firstTimer(), open: { intent: 'validators', add: V(30) } });
+        assert.match(c.status(), NM49);
+        assert.equal(c.selected().length, 8, 'the rule\'s eight and no more');
+        assert.ok(!c.selected().includes(V(30)));
         c.close();
     });
 });
@@ -286,6 +315,7 @@ describe('C: the stake card opened with add (no stake, decision Q2)', () => {
         assert.equal(sel.length, 9, 'the rule\'s eight and this one');
         assert.equal(sel[sel.length - 1], V(20));
         assert.equal(c.status(), 'Validator T was added to the validators chosen for you.');
+        assert.ok(c.q('#stake-editor-status .ui-panel.is-info.is-line i.bx-info-circle'), 'NM-47 is an info line');
         c.close();
     });
     test('the rule already picked it: nothing added twice and no NM-47', async () => {
@@ -331,6 +361,9 @@ describe('C: the intent reaches the card once', () => {
         const body = bodyOf(code, 'fetchValidatorDetails');
         const star = body.indexOf("watchlistStarButton('validator'"), slot = body.indexOf('id="validator-add-slot"');
         assert.ok(star > 0 && slot > star, 'the slot follows the star');
+        const heading = body.slice(body.indexOf('<h2', star - 400), body.indexOf('</h2>', star));
+        assert.ok(!heading.includes('validator-add-slot'), 'the control is not inside the h2 (S12 review)');
+        assert.ok(slot > body.indexOf('</h2>', star), 'the slot sits after the heading');
         assert.match(body, /mountValidatorAddControl\(data\);/);
         assert.match(bodyOf(code, 'mountValidatorAddControl'), /go: \(i\) => openWalletIntent\(i\)/);
     });

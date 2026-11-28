@@ -83,6 +83,22 @@ describe('what a query matches (FS1, FS2)', () => {
         assert.equal(none.whole, true, 'a valid address that is no validator is still a whole address (VS-08)');
         assert.deepEqual(none.matches, []);
     });
+    test('a word of one or two characters matches only the start of a name word, and never an address (S12 review)', () => {
+        const list = [val(51, 'Validator T'), val(52, 'Validator X'), val(53, 'Tango Nodes'), val(54, 'Alpha Net'), val(55, 'Delta/Omega')];
+        assert.deepEqual(found('validator t', list), ['Validator T'], 'not every "Validator X" (the t of validaTor)');
+        assert.deepEqual(found('t', list), ['Validator T', 'Tango Nodes']);
+        assert.deepEqual(found('no', list), ['Tango Nodes'], 'start of "Nodes", not the middle of anything');
+        assert.deepEqual(found('om', list), ['Delta/Omega'], 'words split on anything that is not a letter or a digit');
+        assert.deepEqual(found('ph', list), [], 'the middle of "Alpha" is not a start');
+        assert.deepEqual(found('lph', list), ['Alpha Net'], 'three characters match anywhere in a name, as before');
+        const digitPair = (n) => { const a = addr(n); for (let i = 0; i < a.length - 1; i++) if (/\d/.test(a.slice(i, i + 2))) return a.slice(i, i + 2); return null; };
+        for (const n of [51, 52, 53, 54, 55]) {
+            const two = digitPair(n);
+            assert.ok(two, `precondition: ${n} has two characters with a digit`);
+            assert.deepEqual(found(two, list), [], `"${two}" is part of an address, and two characters never match an address`);
+        }
+        assert.deepEqual(found('d', list), ['Delta/Omega'], 'one character: the start of a name word only');
+    });
     test('a blank query is no search', () => {
         for (const q of ['', '   ', null, undefined]) assert.equal(F.searchValidators(LIST(), q, OPTS()), null, String(q));
     });
@@ -152,7 +168,7 @@ describe('the strings of section 3.1, verbatim', () => {
     test('each VS id is in STAKE_COPY with its exact words, no dash, no exclamation mark', () => {
         for (const [id, text] of Object.entries(VS)) {
             assert.equal(STAKE_COPY[id], text, id);
-            assert.ok(!/[–—!]/.test(STAKE_COPY[id]), `${id} has a dash or an exclamation mark`);
+            assert.ok(!/[\u2013\u2014!]/.test(STAKE_COPY[id]), `${id} has a dash or an exclamation mark`);
         }
     });
     test('the composed count lines read as the spec writes them', () => {

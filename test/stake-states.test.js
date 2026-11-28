@@ -41,6 +41,7 @@ import { effectsFor } from '../lib/action-effects.js';
 import { caughtUp, pollDeadlineMs } from '../lib/freshness.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { escapeHtml } from '../lib/html-escape.js';
+import { runWalletIntent } from '../lib/wallet-intent.js';
 
 // WP4's new module; missing before WP4, so each test that needs it fails on its own assertion.
 const refresh = await import('../lib/stake-refresh.js').then((m) => m, () => ({}));
@@ -874,6 +875,32 @@ describe('Opus review 2 2026-11-23: a tracked stake no chain read has reached is
 
 // ── My Account's labels, /stake with no wallet, /stake read-only ──
 describe('My Account by stake, and the /stake shortcut where the card cannot open (section 6 rows 14, 15; SC-120, SC-121, SC-150, SC-151)', () => {
+    test('an object intent for the stake card on a read-only dashboard shows SC-121 as the string intent does (S12 review); Pay Out and Unstake do not', () => {
+        const run = (intent, html) => {
+            const w = new Window({ url: 'https://explorer.test/wallet' });
+            const doc = w.document;
+            const opened = [];
+            const ctx = { document: doc, walletEntryIntent: intent, openStakeModal: (o) => opened.push(o || 'stake'), openPayoutModal: () => opened.push('payout'), openUnstakeModal: () => opened.push('unstake'),
+                stakingEscapeHtml: escapeHtml, runWalletIntent, ...refresh };
+            vm.createContext(ctx);
+            vm.runInContext(bodyOf(SCRIPT, 'maybeRunWalletEntryIntent'), ctx);
+            doc.body.innerHTML = html;
+            ctx.maybeRunWalletEntryIntent();
+            const notes = doc.querySelectorAll('.wallet-readonly-callout [data-sc="SC-121"]').length;
+            w.happyDOM.close();
+            return { notes, opened };
+        };
+        const READONLY = '<div id="wallet-dashboard"><div id="wallet-actions-slot"><div class="wallet-readonly-callout"><div class="wallet-readonly-head"><strong>Read-only mode</strong></div></div></div></div>';
+        for (const intent of [{ kind: 'validators' }, { kind: 'validators', add: 'x' }, { kind: 'rewards' }]) {
+            const r = run(intent, READONLY);
+            assert.equal(r.notes, 1, `${intent.kind}: SC-121 in the callout`);
+            assert.deepEqual(r.opened, [], 'no card');
+        }
+        for (const kind of ['payout', 'unstake']) assert.equal(run({ kind }, READONLY).notes, 0, `${kind} is not a stake intent`);
+        const live = run({ kind: 'validators' }, '<div id="wallet-dashboard"><div id="wallet-action-bar"><button id="wallet-act-stake"></button></div></div>');
+        assert.equal(live.notes, 0);
+        assert.deepEqual(live.opened, [{ intent: 'validators' }], 'a signing session: the editor opens, no line');
+    });
     test('the Stake button: SC-150 with no stake, SC-151 with one (both the dashboard and the action bar a session restores)', async () => {
         const c = await card({ data: firstTimer(), flow: true });
         assert.deepEqual(c.dash.label(), ['Stake', 'Stake PDEX and earn rewards']);

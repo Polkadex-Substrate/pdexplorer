@@ -252,6 +252,7 @@ const NM = {
     'NM-20': '{n} of {max} chosen. You can add {m} more.',
     'NM-20f': '{n} of {max} chosen. That is the most the network allows.',
     'NM-21': 'This account is a validator. Choosing validators from it would stop it validating, so it is not done here.',
+    'NM-21l': "To add PDEX to this validator's bond, use Bond more on your validator page.",
     'NM-30': '{a} validators added. You now have {n}.',
     'NM-30s': '1 validator added. You now have {n}.',
     'NM-31': 'Your validators were updated: {k} kept, {r} removed, {a} added.',
@@ -264,7 +265,8 @@ const NM = {
     'NM-46': '{name} is already one of your validators.',
     'NM-47': '{name} was added to the validators chosen for you.',
     'NM-47b': '{name} was added in place of {other}, the last of the validators chosen for you.',
-    'NM-48': 'The validator list could not be loaded, so {name} was not added.'
+    'NM-48': 'The validator list could not be loaded, so {name} was not added.',
+    'NM-49': '{name} is not added: it is not in the list of validators you can choose from.'
 };
 describe('the NM strings (section 3)', () => {
     test('every one exists, verbatim', () => {
