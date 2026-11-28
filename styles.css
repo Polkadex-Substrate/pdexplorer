@@ -6120,3 +6120,80 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .ca-args td:first-child { margin-bottom: 2px; font-size: 0.82rem; color: var(--text-secondary); }
     .ca-nested { padding: 8px; }
 }
+
+/* My stashes (/validate/stashes, spec 2026-11-27 section 4.9): cards with a fact grid, filter chips, one warning panel per
+   row. Tokens only; rows are neutral surfaces, the active account's card has a 2 px violet edge. */
+.stashes-head .stashes-create { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.stashes-filters { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; max-width: 100%; }
+.stashes-chip { flex: 0 0 auto; height: 32px; padding: 0 12px; background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); font-family: inherit; cursor: pointer; }
+.stashes-chip .bx { color: var(--accent-violet-text); }
+.stashes-chip[aria-pressed="true"] { background: var(--accent-violet-tint); border-color: var(--accent-violet-text); }
+.stashes-chip:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stashes-count { color: var(--text-secondary); font-weight: 500; }
+.stashes-search { display: flex; flex-direction: column; gap: 4px; max-width: 420px; }
+.stashes-search input { padding: 10px 12px; }
+.stashes-list { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.stashes-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 20px; box-sizing: border-box; }
+.stashes-card:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stashes-card.is-active { border-left: 2px solid var(--accent-violet-text); }
+.stashes-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
+.stashes-id { display: flex; align-items: center; gap: 12px; flex: 1 1 220px; min-width: 0; }
+.stashes-who { min-width: 0; }
+.stashes-name { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.stashes-addr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 0; font-size: 0.82rem; color: var(--text-secondary); }
+.stashes-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 1 auto; }
+.stashes-state { font-size: 0.82rem; color: var(--text-secondary); }
+.stashes-bonded { display: flex; flex-direction: column; gap: 2px; flex: 0 1 220px; min-width: 0; }
+.stashes-label { font-size: 0.82rem; color: var(--text-secondary); }
+.stashes-value { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
+.stashes-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.stashes-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+.stashes-fact { min-width: 0; }
+.stashes-facts dt { margin: 0 0 2px; font-size: 0.82rem; color: var(--text-secondary); }
+.stashes-facts dd { margin: 0; font-size: 0.9rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.stashes-also { margin: 0; font-size: 0.82rem; }
+.stashes-switch-line { margin: 8px 0; }
+.stashes-failed { margin: 0; font-size: 0.9rem; color: var(--text-secondary); }
+.stashes-foot { margin: 0; }
+.stashes-empty, .stashes-filter-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 0; }
+.stashes-empty-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.stashes-menu-wrap { position: relative; }
+.stashes-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: transparent; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; }
+.stashes-menu-btn:hover { border-color: var(--border-hover); }
+.stashes-menu-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stashes-menu { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 220px; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.stashes-menu-item { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); font-family: inherit; font-size: 0.9rem; text-align: left; text-decoration: none; cursor: pointer; }
+.stashes-menu-item:hover, .stashes-menu-item:focus-visible { background: var(--accent-violet-tint); outline: none; }
+.stashes-menu-item.is-divided { margin-top: 4px; border-top: 1px solid var(--border-color); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.stashes-dialog { width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; padding: 20px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.stashes-dialog h3 { margin: 0 0 12px; font-size: 1.05rem; }
+.stashes-dialog h3:focus { outline: none; }
+.stashes-dialog p { margin: 0 0 12px; font-size: 0.9rem; color: var(--text-secondary); }
+.stashes-dialog-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.stashes-steps { display: flex; flex-direction: column; gap: 16px; margin: 0; padding-left: 20px; }
+.stashes-picks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.stashes-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; box-sizing: border-box; padding: 8px 12px; background: transparent; border: 1px solid var(--border-color); border-radius: var(--radius-md); color: var(--text-primary); font-family: inherit; text-align: left; cursor: pointer; }
+.stashes-pick:hover { border-color: var(--border-hover); }
+.stashes-pick:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stashes-pick-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.stashes-pick-name { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+    .stashes-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    .stashes-card { padding: 16px; }
+    .stashes-chip { min-height: 44px; }
+    .stashes-bonded { flex-basis: 100%; }
+    .stashes-actions { width: 100%; }
+    .stashes-actions .ui-action, .stashes-card .ui-panel .ui-action { width: 100%; min-height: 44px; margin-top: 8px; }
+    .stashes-actions .validate-secondary, .stashes-card .ui-panel .validate-secondary { flex: 1; min-height: 44px; justify-content: center; }
+    .stashes-menu-btn { width: 44px; height: 44px; }
+    .stashes-menu { right: 0; left: auto; min-width: 200px; max-width: calc(100vw - 48px); }
+    .stashes-menu-item { min-height: 44px; }
+    .stashes-create > * { flex: 1 1 100%; min-height: 44px; }
+    .stashes-facts { grid-template-columns: 1fr; gap: 8px; }
+    .stashes-fact { display: flex; justify-content: space-between; gap: 12px; }
+    .stashes-facts dd { text-align: right; }
+    .stashes-pick, .stashes-empty .validate-primary, .stashes-empty .ui-action, .stashes-dialog .validate-secondary { min-height: 44px; }
+    .stashes-empty .validate-text-btn, .stashes-filter-empty .validate-text-btn { min-height: 44px; }
+}

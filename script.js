@@ -103,6 +103,7 @@ import { createScrollMemory } from './lib/scroll-reset.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
+import { mountStashesPage } from './lib/stashes-view.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
@@ -7315,6 +7316,7 @@ function initValidatePage(address) {
     if (address === 'node') return settleHeader(mountNodeGuide(document.getElementById('validate-root'), { fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, nodeName, setNodeParam }));
     if (address === 'setup') return settleHeader(mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(true)));
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
+    if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes' }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
     const mount = (a) => settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
         fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), isAddress: isSearchableAddress, nodeName }));
     pageScope.add(walletSession.onActiveAccountChange((change) => {
@@ -7324,6 +7326,16 @@ function initValidatePage(address) {
         mount(follow ? '' : viewed);
     }));
     mount(address || '');
+}
+
+// /validate/stashes (lib/stashes-view.js): read-only. Its one wallet action is select (the existing walletSession.select); nothing here signs.
+function stashesDeps() {
+    const waitApi = async () => { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => setTimeout(r, 250)); return globalApi || null; };
+    const replaceShow = (k) => { const u = new URL(window.location.href); if (k === 'all') u.searchParams.delete('show'); else u.searchParams.set('show', k); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
+    return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
+        search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
+        isMultisig: (a) => !!multisigStore.find(a), select: (a, src) => walletSession.select(toPolkadexAddress(a), src), navigate: (r) => navigateTo(r),
+        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
 }
 
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
