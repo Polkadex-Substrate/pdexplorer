@@ -1086,7 +1086,8 @@ describe('wiring: server, docs, shell, script, brand', () => {
         assert.match(script, /const SHOWN_HELP_TOPICS = visibleHelpTopics\(HELP_TOPICS, \{ validate: VALIDATE_ON \}\)/);
         assert.ok(!/\bHELP_TOPICS\b/.test(script.slice(script.indexOf('\n', script.indexOf('const HELP_BY_SLUG')))), 'the help centre reads the filtered list');
         assert.match(script, /const HELP_BY_SLUG = Object\.fromEntries\(HELP_TOPICS\.map\(t => \[t\.slug, t\]\)\.filter\(\(\[, t\]\) => SHOWN_HELP_TOPICS\.includes\(t\)\)\)/);
-        assert.match(script, /'validate':\s*\{[^}]*noindex: true/);
+        // Amended (S12, CTO 28 Nov): the Validate area is public, so its ROUTE_SEO entry is no longer noindex (test/og-images.test.js).
+        assert.doesNotMatch(script, /'validate':\s*\{[^}]*noindex: true/);
         assert.ok(readRepo('script.js', import.meta.url).split('\n').length <= 15000);
     });
     test('help articles: no dashes; not in the sitemap while the flag is off', () => {
