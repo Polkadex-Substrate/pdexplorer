@@ -171,9 +171,11 @@ describe('validatorStatusModel: the rows under the headline', () => {
         assert.ok(!row(model(), 'nominators').retry);
         assert.ok(!row(model({ inSession: false, exposure: null }), 'nominators').retry);
     });
-    test('commission: value, the live minimum, the median, and the blocked flag', () => {
+    // Not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4): the flag leaves the Commission row for the headline chip and the
+    // Nominators row (BN-06, visible words).
+    test('commission: value, the live minimum, the median; the flag is no longer part of it', () => {
         assert.equal(row(model(), 'commission').text, '5%. Minimum on Polkadex: 3%. Median of active validators: 10%.');
-        assert.match(row(model({ prefs: { commission: 1_000_000_000, blocked: true } }), 'commission').text, /^100%\..*Blocked: accepts no new nominations\.$/);
+        assert.equal(row(model({ prefs: { commission: 1_000_000_000, blocked: true } }), 'commission').text, '100%. Minimum on Polkadex: 3%. Median of active validators: 10%.');
         assert.equal(row(model({ prefs: null, intent: false }), 'commission').text, 'Not set: this stash is not asking to validate.');
     });
     test('identity: name and judgement, or none', () => {
@@ -751,6 +753,42 @@ describe('the routes', () => {
         assert.deepEqual([lim('a'), lim('a'), lim('a'), lim('b')], [true, true, false, true]);
         t += 61_000;
         assert.equal(lim('a'), true);
+    });
+});
+
+// ── not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4) ──
+describe('the dashboard: a validator that stopped new nominations', () => {
+    const BN06 = 'Not taking new nominators: you stopped new nominations. Current nominators stay and keep earning.';
+    const BN05 = 'You stopped new nominations. Your current nominators stay and keep earning. Use Accept new nominations to open again.';
+    const shut = (o = {}) => model({ prefs: { commission: 50_000_000, blocked: true }, ...o });
+    test('the model: a second headline chip, neutral, after the state pill; BN-06 in the Nominators row; no chip on the Commission tile or row', () => {
+        const m = shut();
+        assert.deepEqual(m.chips, [{ id: 'nominations', word: 'Not taking new nominators', tone: 'neutral', title: BN05 }]);
+        assert.ok(row(m, 'nominators').text.endsWith(' ' + BN06), row(m, 'nominators').text);
+        assert.equal(row(m, 'commission').word, '');
+        assert.equal(m.tiles.find(t => t.id === 'commission').chip, null);
+        for (const o of [{ exposure: null }, { exposure: null, inSession: false, inQueued: false }]) assert.ok(row(shut(o), 'nominators').text.endsWith(' ' + BN06), JSON.stringify(o));
+    });
+    test('not stopped: no chip, no sentence', () => {
+        const m = model();
+        assert.deepEqual(m.chips, []);
+        assert.ok(!row(m, 'nominators').text.includes('Not taking'));
+    });
+    test('rendered: the neutral chip with bx-block and the owner tooltip, right after the state pill; the row says it in words', () => {
+        const { doc } = dom();
+        doc.body.innerHTML = renderValidatorStatus(shut(), { esc: escapeHtml, shortAddr: short });
+        const line = doc.querySelector('.validate-head-line');
+        const chip = line.querySelector('.ui-chip');
+        assert.ok(chip, 'the headline chip');
+        assert.equal(chip.previousElementSibling, line.querySelector('.validate-pill'), 'after the state pill');
+        assert.ok(chip.classList.contains('is-neutral'));
+        assert.ok(chip.querySelector('i.bx.bx-block'));
+        assert.equal(chip.textContent.trim(), 'Not taking new nominators');
+        assert.equal(chip.getAttribute('title'), BN05);
+        assert.ok(doc.body.textContent.includes(BN06));
+        for (const c of doc.querySelectorAll('.ui-chip, .validate-word, .validate-pill')) assert.ok(!/is-error|is-wait|is-info/.test(c.className) || c.textContent.trim() !== 'Not taking new nominators');
+        doc.body.innerHTML = renderValidatorStatus(model(), { esc: escapeHtml, shortAddr: short });
+        assert.equal(doc.querySelectorAll('.validate-head-line .ui-chip').length, 0);
     });
 });
 

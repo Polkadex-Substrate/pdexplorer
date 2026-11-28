@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { Window } from 'happy-dom';
 import { classifyTarget, nominationModel, offlineSlashThreshold, OFFLINE_PROGRESS } from '../lib/nomination-status.js';
 import { readNominationStatus } from '../lib/nomination-status-chain.js';
 import { registerStakingStatusRoute, STAKING_STATUS_ROUTE } from '../lib/nomination-status-api.js';
@@ -73,6 +74,9 @@ describe('classifyTarget: one validator, from the nominator\'s side', () => {
     });
     test('blocked and 100% commission are flags', () => {
         assert.ok(flags(tgt(V1, { blocked: true })).includes('blocked'));
+        // Not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4): the nominator's note.
+        assert.ok(classifyTarget(tgt(V1, { blocked: true }), ctx()).notes.includes('Not taking new nominators. Your nomination stays and keeps earning.'));
+        assert.ok(!classifyTarget(tgt(V1, { blocked: true }), ctx()).notes.some(n => /Blocked/.test(n)));
         assert.ok(flags(tgt(V1, { commission: FULL })).includes('commission100'));
         assert.ok(!flags(tgt(V1, { commission: FULL - 1 })).includes('commission100'));
     });
@@ -515,5 +519,18 @@ describe('testnet spec 393 metadata: the storage the status reads', () => {
         const c1 = m.targets.find(t => t.address === V1);
         for (const f of ['commission100', 'blocked', 'offline', 'disabled', 'slashed']) assert.ok(c1.flags.includes(f), f);
         assert.ok(m.banners.some(b => b.kind === 'no-rewards'));
+    });
+});
+
+// ── not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4) ──
+describe('nomination status: a validator that stopped taking new nominators', () => {
+    test('the flag word is "Not taking new nominators", neutral (not a warning badge), and the note says the nomination stays', () => {
+        const w = new Window();
+        w.document.body.innerHTML = renderNominationStatus({ nominating: true, targets: [classifyTarget(tgt(V1, { blocked: true }), ctx())], banners: [] }, {});
+        const badge = Array.from(w.document.querySelectorAll('.balance-locks-badge')).find(b => b.textContent.trim() === 'Not taking new nominators');
+        assert.ok(badge, 'the flag word');
+        assert.ok(badge.classList.contains('balance-locks-unknown') && !badge.classList.contains('balance-locks-orphan'), 'neutral, not the warning badge');
+        assert.match(w.document.body.textContent, /Not taking new nominators\. Your nomination stays and keeps earning\./);
+        assert.doesNotMatch(w.document.body.textContent, /Blocked/);
     });
 });

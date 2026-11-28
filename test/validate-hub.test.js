@@ -237,9 +237,15 @@ describe('9: tones, icons and words (section 4)', () => {
         ['offences', { incidents: [{ kind: 'imOnline.SomeOffline' }] }, 'Reported offline', 'wait', 'bx-error'],
         ['offences', {}, 'None', 'neutral', 'bx-check'],
         ['stake', { ledger: { total: '1', active: '1' } }, 'Below minimum', 'wait', 'bx-error'],
-        ['access', { controller: OTHER }, 'Legacy controller', 'wait', 'bx-error'],
-        ['commission', { prefs: { commission: 50_000_000, blocked: true } }, 'Blocked', 'info', 'bx-info-circle']
+        ['access', { controller: OTHER }, 'Legacy controller', 'wait', 'bx-error']
     ];
+    // Not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4): a neutral headline chip, no longer a word on the Commission row.
+    test('commission: no word when new nominations are stopped; the headline carries the neutral chip with bx-block', () => {
+        const m = model({ prefs: { commission: 50_000_000, blocked: true } });
+        assert.deepEqual([row(m, 'commission').word, row(m, 'commission').tone], ['', 'neutral']);
+        assert.deepEqual(m.chips, [{ id: 'nominations', word: 'Not taking new nominators', tone: 'neutral', title: 'You stopped new nominations. Your current nominators stay and keep earning. Use Accept new nominations to open again.' }]);
+        assert.deepEqual(chipFor('headline', 'Not taking new nominators', 'neutral'), { cls: 'is-neutral', icon: 'bx-block' });
+    });
     for (const [id, o, word, tone, icon] of rows) {
         test(`${id}: ${word} is ${tone} with ${icon}`, () => {
             const r = row(model(o), id);
@@ -287,13 +293,13 @@ describe('10: m.tiles', () => {
         assert.deepEqual([p.value, p.note, p.chip], ['1,200', 'Rank 10 of 200. Last era 7,000.', null]);
         assert.ok(row(m, 'points').text.includes('1,200 (rank 10 of 200)'));
     });
-    test('not elected: the minimum to validate, "Not elected this era", Below minimum as a wait chip, Blocked as an info chip', () => {
+    test('not elected: the minimum to validate, "Not elected this era", Below minimum as a wait chip, no chip on Commission when new nominations are stopped', () => {
         const m = model({ ...STATES.waiting, ledger: { total: String(100n * PDEX), active: String(100n * PDEX) }, prefs: { commission: 70_000_000, blocked: true } });
         const self = tile(m, 'self');
         assert.deepEqual([self.value, self.note], ['100 PDEX', `Minimum to validate ${formatPdex(String(123n * PDEX))}`]);
         assert.deepEqual(self.chip, { word: 'Below minimum', tone: 'wait' });
         assert.equal(tile(m, 'nominators').note, 'Not elected this era');
-        assert.deepEqual(tile(m, 'commission').chip, { word: 'Blocked', tone: 'info' });
+        assert.equal(tile(m, 'commission').chip, null, 'CEO request 2026-11-28, block new nominations, spec section 4: the chip moved to the headline');
         assert.equal(tile(m, 'commission').value, perbillToPercent(70_000_000));
     });
     test('exposure unread while active: the nominators tile is Unknown with a retry, never a number', () => {
@@ -307,7 +313,7 @@ describe('10: m.tiles', () => {
         const m = model();
         const { tiles, ...rest } = m;
         assert.ok(Array.isArray(tiles));
-        assert.deepEqual(Object.keys(rest).sort(), ['address', 'era', 'headline', 'limits', 'pill', 'rows', 'session', 'state'].sort());
+        assert.deepEqual(Object.keys(rest).sort(), ['address', 'chips', 'era', 'headline', 'limits', 'pill', 'rows', 'session', 'state'].sort());
     });
     test('pure: the same snapshot twice gives the same tiles, and the snapshot is not changed', () => {
         const s = snap(); const before = JSON.stringify(s);

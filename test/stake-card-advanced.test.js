@@ -772,7 +772,7 @@ describe('Your selection: past return, warnings and chips (5.2, states 5 to 7; S
         const chip = (a, key) => c.q(`#stake-validator-list .stake-validator-item[data-addr="${a}"] [data-chip="${key}"]`);
         const want = [
             [V(4), 'waiting', 'is-wait', 'bx-time-five', 'Waiting'],
-            [V(5), 'blocked', 'is-error', 'bx-block', 'Blocked'],
+            [V(5), 'blocked', 'is-neutral', 'bx-block', 'Not taking new nominators'],   // CEO request 2026-11-28, block new nominations, spec section 4
             [V(10), 'raised', 'is-wait', 'bx-trending-up', 'Raised recently'],
             [V(11), 'raising', 'is-wait', 'bx-trending-up', 'Raising now'],
             [V(8), 'slashed', 'is-error', 'bx-error-circle', 'Slashed'],

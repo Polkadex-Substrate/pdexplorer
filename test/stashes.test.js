@@ -367,10 +367,15 @@ describe('S12 D facts (4.4)', () => {
         const calm = stashRowModel(validator(), ctx());
         assert.ok(!by(calm, 'unlocking')); assert.equal(by(calm, 'bonded').chip, null); assert.equal(by(calm, 'rewards').value, 'None');
     });
-    test('validator not elected: nominators read "Not counted: not elected this era"; blocked adds a Blocked chip; keys fall back to the chain read when status is missing', () => {
+    // Not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4): a neutral row chip after the state chip, never on the Commission fact.
+    test('validator not elected: nominators read "Not counted: not elected this era"; not taking new nominators is a row chip, not on Commission; keys fall back to the chain read when status is missing', () => {
         const waiting = statusOf({ inQueued: false, inSession: false, exposure: null });
         const m = stashRowModel(validator({ status: waiting, chain: chain({ blocked: true, inSession: false }) }), ctx());
-        assert.equal(by(m, 'nominators').value, STASH_COPY['MS-08c']); assert.equal(by(m, 'commission').chip.word, 'Blocked');
+        assert.equal(by(m, 'nominators').value, STASH_COPY['MS-08c']); assert.equal(by(m, 'commission').chip, null);
+        const at = m.chips.findIndex(c => c.kind === 'state');
+        assert.deepEqual(m.chips[at + 1], { kind: 'nominations', tone: 'neutral', icon: 'bx-block', word: 'Not taking new nominators',
+            title: 'You stopped new nominations. Your current nominators stay and keep earning. Use Accept new nominations to open again.' });
+        assert.equal(stashRowModel(validator({ status: waiting }), ctx()).chips.some(c => c.kind === 'nominations'), false, 'open: no chip');
         const noStatus = stashRowModel(validator({ status: null, statusFailed: true }), ctx());
         assert.equal(by(noStatus, 'keys').word, 'Registered'); assert.equal(by(noStatus, 'nominators').value, STASH_COPY['MS-08h']);
         assert.equal(by(stashRowModel(validator({ status: null, chain: chain({ nextKeys: null }) }), ctx()), 'keys').word, 'None');
