@@ -19,7 +19,7 @@ const addr = (n) => encodeAddress(new Uint8Array(32).fill(n), 88);
 const S1 = addr(71), S2 = addr(72), S3 = addr(73), CTRL = addr(74), PXY = addr(75);
 const PDEX = 10n ** 12n;
 const isSame = (a, b) => a === b;
-const NO_DASH = /[–—]/;
+const NO_DASH = /[\u2013\u2014]/;
 
 const snap = (over = {}) => ({
     address: S1, bonded: true, controller: S1, ledger: { total: String(500n * PDEX), active: String(500n * PDEX) },
