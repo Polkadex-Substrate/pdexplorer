@@ -67,6 +67,8 @@ import { caughtUp, pollDeadlineMs } from '../lib/freshness.js';
 import { createStakeCard } from '../lib/stake-card-view.js';
 import { stakeListFailedHtml } from '../lib/stake-plan.js';
 import { renderNominationStatus } from '../lib/nomination-status-view.js';
+import { mountValidatorAdd } from '../lib/validator-add-view.js';
+import { mountStashesPage } from '../lib/stashes-view.js';
 import { loadPickerData, createStakePicker } from '../lib/stake-picker-view.js';
 import { ApiPromise } from '@polkadot/api';
 import { loadFixture } from '../test/helpers/extrinsic-builders.js';
@@ -1113,13 +1115,94 @@ function checkNominateScene(w, s, err) {
     if (s.need && w.qa(s.need).filter(w.visible).length < 1) err.push(`no visible ${s.need}`);
 }
 
+// ── S12 C, E and F (cto-team/plans/2026-11-27-nominate-more-and-my-stashes.md, section 8): the validator page control, the
+// editor opened with a pending add, and My stashes with its row actions. The REAL lib/validator-add-view.js, lib/stake-card-view.js
+// and lib/stashes-view.js (with the REAL manage panel on a fake chain for the row form) in the real shell.
+const S12_STATUS = (over = {}) => ({ ...validatorStatusModel(vsnap({ address: ME, ...over }), VPARAMS) });
+async function validatorPageWorld(facts, account = { status: 'connected', address: ME }) {
+    const window = new Window({ url: 'https://explorer.test/validator/' + P1 });
+    const doc = window.document;
+    doc.body.innerHTML = shellHtml('validator-details', '.nav-item[data-target="validators"]');
+    doc.getElementById('validator-details-container').innerHTML = `<div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">`
+        + `<h2 style="font-size: 18px;">Validator history - Harbour Light <button type="button" class="watchlist-star" aria-pressed="false" aria-label="Add to watchlist"><i class='bx bx-star'></i></button> <span id="validator-add-slot" class="validator-add"></span></h2>`
+        + `<a href="#" class="close-control" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a></div>`
+        + `<div style="padding: 20px;"><div style="margin-bottom: 15px;"><strong>Validator:</strong> Harbour Light</div><div style="margin-bottom: 15px;"><strong style="display: block; margin-bottom: 5px;">Address:</strong><span class="address-cell">${P1}</span></div></div>`;
+    await mountValidatorAdd(doc.getElementById('validator-add-slot'), { validator: P1, account: () => account, same: (a, b) => a === b, esc: escapeHtml, returnTo: '/validator/' + P1, read: async () => facts, go: () => {} });
+    const qa = (sel) => Array.from(doc.querySelectorAll(sel));
+    return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), d: { account } };
+}
+const VFACTS = (over = {}) => ({ blocked: false, bonded: true, nominating: [vaddr(41), vaddr(42)], validates: false, quota: 16, ...over });
+const SA = vaddr(61), SB = vaddr(62), SC3 = vaddr(63), SD = vaddr(64), SE = vaddr(65), SF = vaddr(66);
+const S12_ACCOUNTS = [{ address: ME, name: 'Harbour Main', source: 'talisman' }, { address: SA, name: 'North Stash', source: 'talisman' }, { address: SB, name: 'Savings', source: 'talisman' },
+    { address: SC3, name: 'Long Term', source: 'subwallet-js' }, { address: SE, name: 'Spare', source: 'talisman' }];
+const schain = (over = {}) => ({ bonded: String(500n * PDEX), unlocking: '0', validatorEntry: true, commission: 0, blocked: false, nominatorEntry: false, targets: [],
+    payee: { kind: 'staked', account: '' }, payeeRead: true, nextKeys: '0x8a3f12c4d5e6f708', inSession: true, ...over });
+const srow = (stash, kind, ch) => ({ stash, account: stash, via: 'own', controller: stash, failed: false, multisig: false, kind, chain: ch });
+const S12_MIXED = () => [srow(ME, 'validator', schain({ bonded: String(90n * PDEX), inSession: false })), srow(SA, 'validator', schain()),
+    srow(SB, 'nominator', schain({ validatorEntry: false, nominatorEntry: true, nextKeys: null, inSession: false })), srow(SC3, 'inactive', schain({ validatorEntry: false, nextKeys: null, inSession: false }))];
+const S12_FOUR = () => [srow(ME, 'validator', schain({ bonded: String(90n * PDEX), inSession: false })), srow(SA, 'validator', schain()), srow(SB, 'validator', schain()), srow(SC3, 'validator', schain())];
+const SPARAMS = { ...VPARAMS, minValidatorBond: String(100n * PDEX), minCommission: 0 };
+async function stashesWorld({ rows = S12_MIXED(), active = ME, steps = null } = {}) {
+    const window = new Window({ url: 'https://explorer.test/validate/stashes', width: 1280, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
+    const doc = window.document;
+    doc.body.innerHTML = VALIDATE_SHELL;
+    const root = doc.getElementById('validate-root');
+    let act = active;
+    const getActive = () => ({ status: 'connected', address: act, source: 'talisman' });
+    const fetchJson = async (u) => {
+        if (u === '/api/validator/params') return SPARAMS;
+        let m;
+        if ((m = /^\/api\/validator\/statuses\?addresses=(.*)$/.exec(u))) return { statuses: decodeURIComponent(m[1]).split(',').map(a => ({ ...S12_STATUS({ address: a, inSession: a !== ME, ledger: a === ME ? { total: String(90n * PDEX), active: String(90n * PDEX) } : undefined }), address: a })) };
+        if (/staking-status/.test(u)) return { nominating: true, targets: [{ address: vaddr(41), state: 'active', flags: [], label: 'Active', notes: [] }, { address: vaddr(42), state: 'waiting', flags: [], label: 'Waiting', notes: [] }, { address: vaddr(43), state: 'active', flags: ['offline'], label: 'Active', notes: [] }], banners: [], earning: true };
+        if (/staking-rewards/.test(u)) return u.includes(SA) ? { unclaimed: [{ era: 1880, amount: 12.4 }, { era: 1881, amount: 6.1 }, { era: 1882, amount: 3 }], summary: { unclaimedTotal: 21.5 } } : { unclaimed: [], summary: { unclaimedTotal: 0 } };
+        if (/proxied-stashes/.test(u)) return { stashes: [] };
+        throw new Error('unexpected ' + u);
+    };
+    const d = { account: getActive(), getActive, isSame: (a, b) => a === b, esc: escapeHtml, shortAddr, helpIcon, search: '', replaceShow() {},
+        getAccounts: async () => S12_ACCOUNTS, refreshAccounts: async () => S12_ACCOUNTS, waitApi: async () => ({ fake: true }),
+        readChain: async () => ({ rows: rows.map(r => ({ ...r })), era: { active: 1884, current: 1884 }, consts: { historyDepth: 84, sessionsPerEra: 6 } }),
+        readQuota: async () => 16, readMinStake: async () => String(10n * PDEX), readFree: async () => ({}), fetchJson, isMultisig: () => false,
+        select: (a) => { act = a; }, navigate() {}, copy() {}, openIntent() {}, onActiveChange: () => () => {}, setTimer: (f) => setTimeout(f, 0),
+        manageDeps: () => ({ account: getActive(), getApi: () => fakeManageApi(ME, VKEYS), isMultisig: () => false, revision: () => 'r1', submit: () => {}, fetchJson, esc: escapeHtml, helpIcon, shortAddr, isAddress: () => true, isSame: (a, b) => a === b, apiWaitMs: 50 }) };
+    await mountStashesPage(root, d);
+    await tickv(60);
+    const qa = (sel) => Array.from(doc.querySelectorAll(sel));
+    const w = { window, doc, root, d, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'),
+        press: async (sel) => { doc.querySelector(sel).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); await tickv(150); } };
+    if (steps) await steps(w);
+    return w;
+}
+const S12_SCENES = [
+    { id: 'nominate-validator-page-add', primary: 0, page: true, need: '[data-validator-add="add"]', build: () => validatorPageWorld(VFACTS()) },
+    { id: 'nominate-validator-page-stake-with', primary: 0, page: true, need: '[data-validator-add="stake"]', build: () => validatorPageWorld(VFACTS({ bonded: false, nominating: [] })) },
+    { id: 'nominate-validator-page-in-list', primary: 0, page: true, need: '[data-validator-add="edit"]', build: () => validatorPageWorld(VFACTS({ nominating: [vaddr(41), P1] })) },
+    { id: 'nominate-validator-page-blocked', primary: 0, page: true, need: '.validator-add .ui-chip.is-error', build: () => validatorPageWorld(VFACTS({ blocked: true })) },
+    { id: 'nominate-validator-page-no-wallet', primary: 0, page: true, need: '[data-validator-add="connect"]', build: () => validatorPageWorld(VFACTS(), { status: 'none', address: '' }) },
+    { id: 'nominate-editor-pending-add', primary: 1, need: '#stake-editor-status[data-sc="NM-43"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: { intent: 'validators', add: vaddr(50) } }) },
+    { id: 'nominate-editor-pending-full', primary: 1, need: '#stake-editor-status[data-sc="NM-44"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: { intent: 'validators', add: vaddr(50) }, quota: 8 }) },
+    { id: 'nominate-stake-with-picks', primary: 1, need: '#stake-editor-status[data-sc="NM-47"]', build: () => stakeWorld({ data: sfirst(), typed: '250', open: { intent: 'validators', add: vaddr(52) } }) },
+    { id: 'stashes-mixed', primary: 0, page: true, need: '.stashes-card', build: () => stashesWorld() },
+    { id: 'stashes-four-validators', primary: 0, page: true, need: '.stashes-card .ui-panel.is-warn', build: () => stashesWorld({ rows: S12_FOUR() }) },
+    { id: 'stashes-menu-open', primary: 0, page: true, need: '.stashes-menu:not([hidden])', build: () => stashesWorld({ steps: (w) => w.press(`.stashes-card[data-stash="${SA}"] [data-stashes-menu]`) }) },
+    { id: 'stashes-row-bond-more', primary: 1, page: true, need: '[data-stashes-manage] #validate-manage-amount', build: () => stashesWorld({ steps: (w) => w.press(`.stashes-card[data-stash="${ME}"] .ui-panel .ui-action`) }) },
+    { id: 'stashes-row-other-account', primary: 0, page: true, need: `[data-stashes-switch]`, build: () => stashesWorld({ active: SA }) },
+    { id: 'stashes-row-after-switch', primary: 0, page: true, need: '.stashes-card.is-active', build: () => stashesWorld({ active: SA, steps: (w) => w.press(`.stashes-card[data-stash="${ME}"] [data-stashes-switch]`) }) }
+].map(s => ({ ...s, connected: ME, widths: [1280, 375, 320] }));
+function checkS12Scene(w, s, err) {
+    if (!s.page) return checkStakeScene(w, s, err);
+    const n = w.qa(PAGE_PRIMARY_SELECTOR).filter(w.visible).length;
+    if (n !== s.primary) err.push(`${n} primary actions visible, the spec table wants ${s.primary}`);
+    if (s.need && w.qa(s.need).filter(w.visible).length < 1) err.push(`no visible ${s.need}`);
+}
+
 // ── work packages: later rounds add theirs here ──
 const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes: VALIDATE_SCENES, check: checkValidateScene }, 3: { scenes: WP3_SCENES, check: checkWp3Scene }, r1: { scenes: R1_SCENES, check: checkR1Scene, prefix: 'r1' }, locks: { scenes: LOCKS_SCENES, check: checkLocksScene, prefix: 'locks' },
     stake: { scenes: STAKE_SCENES.concat(STAKE_ADV_SCENES), check: checkStakeScene, prefix: '' },
     stake4: { scenes: STAKE4_SCENES, check: checkStakeScene, prefix: '' }, account4: { scenes: ACCOUNT4_SCENES, check: checkAccount4Scene, prefix: '' },
     nowallet4: { scenes: NOWALLET4_SCENES, prefix: '' }, sections: { scenes: SECTIONS_SCENES, check: checkSectionsScene, prefix: 'sections' },
     advanced: { scenes: ADVANCED_SCENES, check: checkAdvancedScene, prefix: '' }, heads: { scenes: HEADS_SCENES, check: checkHeadsScene, prefix: 'heads' },
-    site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' } };
+    site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' },
+    s12: { scenes: S12_SCENES, check: checkS12Scene, prefix: '' } };
 
 // A scene is markup: a radio or checkbox changed after render keeps its old `checked` attribute, so the file would show
 // the first choice selected beside the second's field (fidelity review S12). The property becomes the attribute.
@@ -1257,7 +1340,9 @@ async function main() {
     if (args.includes('--selftest')) { await guardSelfTest(); return 0; }
     const out = arg('--out');
     if (!out) { console.error('usage: node --experimental-sqlite tools/preview-scenes.mjs --out <dir> [--wp 1] [--scene <id>] [--selftest]'); return 2; }
-    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES);
+    // s12 is written on request only (--wp s12): test/helpers/phone-width.js parses every scene of a full run in one process,
+    // and with these fourteen more it ran out of heap.
+    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12');
     const only = arg('--scene');
     // Each file is checked, then written at once: holding every file (each inlines styles.css and the fonts) until the end ran
     // the whole set out of heap once sprint 11 added its scenes. A refused scene still writes nothing more after it.
