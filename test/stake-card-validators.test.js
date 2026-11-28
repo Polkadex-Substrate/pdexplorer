@@ -406,3 +406,23 @@ describe('Simple: one way in for an existing staker (E3)', () => {
         c.close();
     });
 });
+
+// S12 wiring (the merge bug, design 4.5 W6, W7, W10): "My stashes" opens the card through a one-shot wallet intent. A row with
+// rewards paid to no account opens it on Rewards; a stash with no validators opens the plain card (state 8), not an empty editor.
+describe('S12 wiring: the card opened by an intent from My stashes', () => {
+    test('intent rewards: the Advanced layout for this opening only, not the editor, focus on the rewards choice', async () => {
+        const c = await card({ data: staker([1, 2]), open: { intent: 'rewards' }, view: 'simple' });
+        assert.equal(c.shown(c.q('#stake-simple')), false, 'the Advanced layout');
+        assert.ok(!c.q('#stake-title').textContent.trim().startsWith('Your validators'), 'not the validators editor');
+        assert.equal(c.profile.local.getItem('pdex_stake_view_v1'), 'simple', 'the remembered view is untouched');
+        const a = c.doc.activeElement;
+        assert.ok(a && a.name === 'stake-payee' && c.q('#stake-rewards').contains(a), 'focus is on the rewards choice');
+        c.close();
+    });
+    test('intent validators for a stake with no validators (state 8) opens the plain card, not an empty editor', async () => {
+        const c = await card({ data: staker([]), open: EDIT, view: 'simple' });
+        assert.ok(!c.q('#stake-title').textContent.trim().startsWith('Your validators'), 'not the editor');
+        assert.equal(c.sc('NM-03'), '');
+        c.close();
+    });
+});
