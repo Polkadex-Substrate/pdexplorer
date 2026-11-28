@@ -66,6 +66,7 @@ import { mountBalanceLocks } from '../lib/balance-locks-view.js';
 import { caughtUp, pollDeadlineMs } from '../lib/freshness.js';
 import { createStakeCard } from '../lib/stake-card-view.js';
 import { stakeListFailedHtml } from '../lib/stake-plan.js';
+import { renderNominationStatus } from '../lib/nomination-status-view.js';
 import { loadPickerData, createStakePicker } from '../lib/stake-picker-view.js';
 import { ApiPromise } from '@polkadot/api';
 import { loadFixture } from '../test/helpers/extrinsic-builders.js';
@@ -539,6 +540,9 @@ const STAKE_T = (over = {}) => sval(20, 17.9, { name: 'Validator T', active: fal
 const ssnap = (list, full = true) => loadPickerData(async (url) => (url.endsWith('validator-choice')
     ? (full ? { validators: list, activeEra: 1884, maxNominations: 16, exposurePageSize: 256 } : { status: 'Initializing', validators: [] })
     : { validators: list.map(v => ({ address: v.address, name: v.name, commission: v.commission, totalStake: v.totalStake })), commissionHistoryEra: 1884 }));
+const ssnapQ = (list, full, quota) => loadPickerData(async (url) => (url.endsWith('validator-choice')
+    ? (full ? { validators: list, activeEra: 1884, maxNominations: quota, exposurePageSize: 256 } : { status: 'Initializing', validators: [] })
+    : { validators: list.map(v => ({ address: v.address, name: v.name, commission: v.commission, totalStake: v.totalStake })), commissionHistoryEra: 1884 }));
 const sfirst = (balance = { free: 1204.55, transferable: 1203.55 }) => ({ address: ME, balance, staking: { totalStaked: 0, nominating: [], ledgerRead: 'ok', controller: null }, network: STAKE_NET });
 const sstaker = (ns, totalStaked = 1150) => ({ address: ME, balance: { free: 1204.55, transferable: 54.55 },
     staking: { totalStaked, nominating: ns.map(n => ({ address: vaddr(40 + n), name: `Validator ${String.fromCharCode(64 + n)}` })), ledgerRead: 'ok', controller: totalStaked > 0 ? ME : null }, network: STAKE_NET });
@@ -549,7 +553,17 @@ const stakeApi = () => (stakeApiP = stakeApiP || (async () => {
     const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion });
     return ApiPromise.create({ provider: mock.provider, noInitWarn: true });
 })());
-async function stakeWorld({ data, list = slist(), full = true, payee = { kind: 'staked', account: '' }, typed = '', steps = null, view = 'simple', failed = false, dashboard = null, tracked = null }) {
+// S12 B: the stash's Staking.Validators read (rule V6) answers "not validating" (stored size 0) unless a scene says otherwise.
+let stakeApiV0P = null;
+const stakeApiV0 = () => (stakeApiV0P = stakeApiV0P || (async () => {
+    const fx = loadFixture('metadata-mainnet-394.json');
+    const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion, extra: { state_getStorageSize: () => 0 } });
+    return ApiPromise.create({ provider: mock.provider, noInitWarn: true });
+})());
+// open: what the card is opened with (S12 B: { intent: 'validators', keep }); quota: the chain's nominations quota;
+// validating: the stash validates (rule V6, a refused editor).
+async function stakeWorld({ data, list = slist(), full = true, payee = { kind: 'staked', account: '' }, typed = '', steps = null, view = 'simple', failed = false, dashboard = null, tracked = null,
+    open = null, quota = 16, validating = false }) {
     const window = new Window({ url: 'https://explorer.test/wallet' });
     const doc = window.document;
     doc.body.innerHTML = shellHtml('wallet', '#nav-my-account');
@@ -559,25 +573,26 @@ async function stakeWorld({ data, list = slist(), full = true, payee = { kind: '
     doc.querySelector('.app-container').insertAdjacentHTML('beforeend', modal);
     let selected = [];
     const storage = { getItem: (k) => (k === 'pdex_stake_view_v1' ? view : null), setItem() {} };
-    const api = view === 'advanced' ? await stakeApi() : null;
+    const api = validating ? { query: { staking: { validators: { size: async () => 2 } } } } : open ? await stakeApiV0() : view === 'advanced' ? await stakeApi() : null;
     let picker = null;
     const sel = () => new Map(selected.map(r => [r.address, r]));
     const relist = () => { if (picker) picker.render(doc.getElementById('stake-validator-search').value, sel()); };
     const card = createStakeCard({ root: doc.getElementById('stake-modal'), storage, esc: escapeHtml, short: shortAddr, duration: sdur, same: (a, b) => a === b,
-        connected: () => ME, feeFloorPlanck: FEE_MARGIN, quota: () => 16, reload: () => {}, api: () => api, onView: () => relist(),
+        connected: () => ME, feeFloorPlanck: FEE_MARGIN, quota: () => quota, reload: () => {}, api: () => api, onView: () => relist(),
         selection: { get: () => selected.slice(), set: (rows) => { selected = rows.map(r => ({ address: r.address, name: r.name })); card && card.render(); } } });
     picker = createStakePicker({ barEl: doc.getElementById('stake-filter-bar'), listEl: doc.getElementById('stake-validator-list'), noteEl: doc.getElementById('stake-spread-note'),
         storage: null, escapeHtml, shortAddress: shortAddr, helpIcon: (slug, label) => `<a href="/help/${slug}" class="help-inline-icon" aria-label="${escapeHtml(label)}"><i class='bx bx-help-circle'></i></a>`,
-        onAdd: (a) => { if (!selected.some(r => r.address === a)) { const v = list.find(x => x.address === a); selected.push({ address: a, name: v ? v.name : null }); card.markManual(); relist(); } },
-        marks: () => card.marks() });
-    selected = (data.staking.nominating || []).map(v => ({ address: v.address, name: v.name }));
-    card.open({ data, tracked });
+        onAdd: (a) => { if (!selected.some(r => r.address === a)) { const v = list.find(x => x.address === a); selected.push({ address: a, name: v ? v.name : null }); card.markManual(open ? a : null); relist(); } },
+        marks: () => card.marks(), searchEl: doc.getElementById('stake-validator-search'), countEl: doc.getElementById('stake-search-count') });
+    doc.getElementById('stake-validator-search').addEventListener('input', () => relist());
+    selected = (data.staking.nominating || []).filter(v => !(open && open.keep) || open.keep.includes(v.address)).map(v => ({ address: v.address, name: v.name }));
+    card.open({ data, tracked, ...(open || {}) });
     if (data.staking.totalStaked > 0) card.setPayee(payee);
     if (failed) {
         card.setSnapshot(new Error('down'));
         doc.getElementById('stake-validator-list').innerHTML = stakeListFailedHtml();   // the markup script.js loadStakeChoice draws
     } else {
-        const snap = await ssnap(list, full);
+        const snap = await ssnapQ(list, full, quota);
         card.setSnapshot(snap);
         picker.setData(snap);
         relist();
@@ -588,7 +603,10 @@ async function stakeWorld({ data, list = slist(), full = true, payee = { kind: '
         payee: (v) => { const r = doc.querySelector(`#stake-rewards input[value="${v}"]`); r.checked = true; r.dispatchEvent(new window.Event('change', { bubbles: true })); },
         account: (v) => { const i = doc.getElementById('stake-payee-account'); i.value = v; i.dispatchEvent(new window.Event('input', { bubbles: true })); },
         add: (n) => { doc.querySelector(`#stake-validator-list .stake-validator-item[data-addr="${vaddr(40 + n)}"]`).click(); },
-        dropOne: () => { selected = selected.slice(0, -1); card.markManual(); } };
+        dropOne: () => { selected = selected.slice(0, -1); card.markManual(); },
+        search: (v) => { const i = doc.getElementById('stake-validator-search'); i.value = v; i.dispatchEvent(new window.Event('input', { bubbles: true })); },
+        press: (sel) => { doc.querySelector(sel).click(); },
+        removeRow: (n) => { doc.querySelector(`#stake-selected-list .stake-validator-item[data-addr="${vaddr(40 + n)}"] [data-stake-action="remove"]`).click(); } };
     if (typed) w.type(typed);
     if (steps) await steps(w);
     return w;
@@ -1048,13 +1066,60 @@ function checkSiteScene(w, s, err) {
     for (const e of [focus, ...focus.querySelectorAll('[style]')]) if (e.hasAttribute('style') && SITE_COLOUR.test(';' + e.getAttribute('style'))) err.push(`a colour written in markup: <${e.tagName.toLowerCase()} style="${e.getAttribute('style').slice(0, 60)}">`);
 }
 
+// ── S12 B (cto-team/plans/2026-11-27-nominate-more-and-my-stashes.md, section 8): "Add or change validators" and the search ──
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const EDIT = { intent: 'validators' };
+const STAKER8 = [1, 2, 3, 4, 5, 7, 8, 9];
+const NAMED = () => slist({ 2: { name: 'Northwind One' }, 4: { name: 'Northwind Two' }, 6: { name: 'Northwind Three' }, 20: {} });
+const WAITING_T = () => [...slist(), STAKE_T()];
+const WAITING_NAMED = () => [...slist(), STAKE_T({ name: 'Harbour Light' })];
+const BLOCKED_D = () => slist({ 4: { blocked: true, name: 'Stone Bridge' } });
+// My Account's "Your validators" card for the owner on a healthy set: the real renderNominationStatus.
+async function nominateCardWorld() {
+    const window = new Window({ url: 'https://explorer.test/wallet' });
+    const doc = window.document;
+    doc.body.innerHTML = shellHtml('wallet', '#nav-my-account');
+    const targets = STAKER8.map(n => ({ address: vaddr(40 + n), name: `Validator ${String.fromCharCode(64 + n)}`, state: 'active', label: 'Active this era', flags: [], notes: [] }));
+    const model = { address: ME, nominating: true, activeEra: 1884, targets, banners: [], earning: true, offline: { source: 'imOnline' } };
+    doc.querySelector('#wallet-dashboard').innerHTML = `<div class="list-container glass"><div class="list-header"><h2><i class='bx bx-wallet'></i> My Account</h2></div></div>`
+        + renderNominationStatus(model, { helpIcon, canChange: true, quota: 16 });
+    const qa = (sel) => Array.from(doc.querySelectorAll(sel));
+    return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), d: { account: { status: 'connected', address: ME } } };
+}
+const NOMINATE_SCENES = [
+    { id: 'nominate-card-entry', primary: 0, page: true, need: '[data-nom-action="edit"]', build: () => nominateCardWorld() },
+    { id: 'nominate-simple-entry', primary: 1, need: '#stake-simple [data-sc="NM-01"]', build: () => stakeWorld({ data: sstaker(STAKER8) }) },
+    { id: 'nominate-editor-unchanged', primary: 1, need: '[data-sc="NM-14"], #stake-primary-reason', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT }) },
+    { id: 'nominate-editor-added-two', primary: 1, need: '[data-group="added"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.add(10); w.add(11); await wait(5); } }) },
+    { id: 'nominate-editor-keep-remove-add', primary: 1, need: '#stake-removed [data-group="removed"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.removeRow(3); w.add(10); await wait(5); } }) },
+    { id: 'nominate-editor-not-earning', primary: 1, need: '[data-sc="NM-15"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 20]), list: WAITING_T(), open: EDIT }) },
+    { id: 'nominate-editor-full', primary: 1, need: '#stake-capacity [data-sc="SC-108"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, quota: 8 }) },
+    { id: 'nominate-editor-from-banner', primary: 1, need: '[data-sc="NM-16"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 20]), list: WAITING_T(), open: { intent: 'validators', keep: [1, 2, 3].map(n => vaddr(40 + n)) } }) },
+    { id: 'nominate-editor-list-failed', primary: 1, need: '#stake-validator-list [data-stake-action="retry"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, failed: true }) },
+    { id: 'nominate-editor-validator-refused', primary: 1, need: '#stake-primary-reason', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, validating: true, steps: async (w) => { w.removeRow(9); await wait(20); } }) },
+    { id: 'stake-search-matches', primary: 1, need: '#stake-search-count', build: () => stakeWorld({ data: sfirst(), list: NAMED(), view: 'advanced', typed: '250', steps: async (w) => { w.search('northwind'); await wait(450); } }) },
+    { id: 'stake-search-outside-filters', primary: 1, need: '[data-sc="VS-06c"]', build: () => stakeWorld({ data: sfirst(), list: WAITING_NAMED(), view: 'advanced', typed: '250', steps: async (w) => { w.search('harbour'); await wait(450); } }) },
+    { id: 'stake-search-no-match', primary: 1, need: '[data-sc="VS-07"]', build: () => stakeWorld({ data: sfirst(), view: 'advanced', typed: '250', steps: async (w) => { w.search('Southwind'); await wait(450); } }) },
+    { id: 'stake-search-not-a-validator', primary: 1, need: '[data-sc="VS-08"]', build: () => stakeWorld({ data: sfirst(), view: 'advanced', typed: '250', steps: async (w) => { w.search(vaddr(99)); await wait(450); } }) },
+    { id: 'stake-search-blocked-match', primary: 1, need: '#stake-validator-list [data-sc="NM-45"]', build: () => stakeWorld({ data: sfirst(), list: BLOCKED_D(), view: 'advanced', typed: '250', steps: async (w) => { w.search('stone bridge'); await wait(450); } }) },
+    { id: 'stake-search-editor-kept-visible', primary: 1, need: '[data-group="kept"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.removeRow(3); w.add(10); await wait(5); w.search('validator k'); await wait(450); } }) },
+    { id: 'stake-simple-find-entry', primary: 1, need: '#stake-simple [data-sc="VS-01"]', build: () => stakeWorld({ data: sfirst() }) }
+].map(s => ({ ...s, connected: ME, widths: [1280, 375, 320] }));
+function checkNominateScene(w, s, err) {
+    if (!s.page) return checkStakeScene(w, s, err);
+    if (!w.doc.querySelector('aside.sidebar .nav-item.active#nav-my-account')) err.push('no active #nav-my-account in the sidebar');
+    const n = w.qa(PAGE_PRIMARY_SELECTOR).filter(w.visible).length;
+    if (n !== s.primary) err.push(`${n} primary actions visible, the spec table wants ${s.primary}`);
+    if (s.need && w.qa(s.need).filter(w.visible).length < 1) err.push(`no visible ${s.need}`);
+}
+
 // ── work packages: later rounds add theirs here ──
 const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes: VALIDATE_SCENES, check: checkValidateScene }, 3: { scenes: WP3_SCENES, check: checkWp3Scene }, r1: { scenes: R1_SCENES, check: checkR1Scene, prefix: 'r1' }, locks: { scenes: LOCKS_SCENES, check: checkLocksScene, prefix: 'locks' },
     stake: { scenes: STAKE_SCENES.concat(STAKE_ADV_SCENES), check: checkStakeScene, prefix: '' },
     stake4: { scenes: STAKE4_SCENES, check: checkStakeScene, prefix: '' }, account4: { scenes: ACCOUNT4_SCENES, check: checkAccount4Scene, prefix: '' },
     nowallet4: { scenes: NOWALLET4_SCENES, prefix: '' }, sections: { scenes: SECTIONS_SCENES, check: checkSectionsScene, prefix: 'sections' },
     advanced: { scenes: ADVANCED_SCENES, check: checkAdvancedScene, prefix: '' }, heads: { scenes: HEADS_SCENES, check: checkHeadsScene, prefix: 'heads' },
-    site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' } };
+    site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' } };
 
 // A scene is markup: a radio or checkbox changed after render keeps its old `checked` attribute, so the file would show
 // the first choice selected beside the second's field (fidelity review S12). The property becomes the attribute.
