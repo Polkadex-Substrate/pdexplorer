@@ -887,7 +887,9 @@ describe('finding a validator: the search field (2.7)', () => {
         assert.deepEqual(c.selected(), [V(1), V(2), V(13)]);
         assert.equal(c.sc('SC-90'), '1 of your 3 validators are not active this era and earn nothing until they are elected.', 'the selection\'s existing warning');
         await c.removePick(V(13));
+        await typeSearch(c, 'validator e');
         await c.addFromList(V(5));
+        await typeSearch(c, 'validator m');
         await c.addFromList(V(13));
         assert.equal(c.errorText(), SC['SC-108'].replace('{max}', '3'));
         assert.deepEqual(c.selected(), [V(1), V(2), V(5)]);
