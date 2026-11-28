@@ -58,7 +58,10 @@ function lift(name) {
 let api;
 before(async () => {
     const fx = loadFixture('metadata-mainnet-394.json');
-    const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion });
+    // Fixture (S12 package A): Staking.Validators for the stash reads as absent (stored size 0), so the card's rule V6
+    // read says "not validating" and every plan here is planned as before.
+    const mock = mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion,
+        extra: { state_getStorageSize: () => 0 } });
     api = await ApiPromise.create({ provider: mock.provider, noInitWarn: true });
 });
 after(async () => { await api?.disconnect(); });
