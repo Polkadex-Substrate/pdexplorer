@@ -104,6 +104,7 @@ import { startInputActionsObserver, enhanceInputActions } from './lib/input-acti
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
 import { mountStashesPage } from './lib/stashes-view.js';
+import { runWalletIntent } from './lib/wallet-intent.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
@@ -4635,6 +4636,7 @@ function routeTo(target) {
         // lands on the 404 pane.
         mainTarget = 'wallet';
         walletEntryIntent = 'stake';
+        if (armedWalletIntent) { walletEntryIntent = armedWalletIntent; armedWalletIntent = null; }   // an object intent from My stashes or a validator page (openWalletIntent)
         canonicalOverride = '/wallet';
     } else if (target === 'unstake') {
         // /unstake: the manage panel's "Unbond or withdraw" (Sprint 4) opens the existing Unstake modal.
@@ -7328,14 +7330,16 @@ function initValidatePage(address) {
     mount(address || '');
 }
 
-// /validate/stashes (lib/stashes-view.js): read-only. Its one wallet action is select (the existing walletSession.select); nothing here signs.
+// /validate/stashes (lib/stashes-view.js): its wallet action is select (the existing walletSession.select); the row actions open the
+// existing flows (the manage panel with the hub's own deps, or a one-shot wallet intent to /stake), which sign as they always did.
 function stashesDeps() {
     const waitApi = async () => { for (let i = 0; i < 40 && !globalApi; i++) await new Promise(r => walletSections.timer(r, 250)); return globalApi || null; };
     const replaceShow = (k) => { const u = new URL(window.location.href); if (k === 'all') u.searchParams.delete('show'); else u.searchParams.set('show', k); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
         search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
         isMultisig: (a) => !!multisigStore.find(a), select: (a, src) => walletSession.select(toPolkadexAddress(a), src), navigate: (r) => navigateTo(r),
-        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer, onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
+        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer,
+        openIntent: (i) => openWalletIntent(i), manageDeps: () => validateSetupDeps(false), onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
 }
 
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
@@ -8314,6 +8318,9 @@ function disconnectWallet() {
 // address — by the time the dashboard paints, the URL no longer records what
 // the user clicked.
 let walletEntryIntent = null;
+// An object intent (lib/wallet-intent.js) armed by a page that is not My Account, handed to walletEntryIntent by the /stake route.
+let armedWalletIntent = null;
+function openWalletIntent(intent) { armedWalletIntent = intent; navigateTo('stake'); }
 
 // Act on a pending shortcut intent once the dashboard is on screen with live
 // data. Called from the FRESH paint only, never the cache-first paint: the
@@ -8335,6 +8342,7 @@ function maybeRunWalletEntryIntent() {
         if (u && !u.disabled) openUnstakeModal();
         return;
     }
+    if (intent && typeof intent === 'object') return runWalletIntent(intent, { button: (id) => document.getElementById(id), openStake: openStakeModal, openPayout: openPayoutModal, openUnstake: openUnstakeModal });
     if (intent !== 'stake') return;
     const btn = document.getElementById('wallet-act-stake'), callout = document.querySelector && document.querySelector('.wallet-readonly-callout');
     if (!btn && callout && !callout.querySelector('#stake-intent-note')) callout.insertAdjacentHTML('beforeend', stakeIntentNoteHtml('SC-121', stakingEscapeHtml));
@@ -9194,7 +9202,7 @@ async function openStakeModal(keep) {
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
-    clearStakeError(); const intent = keep && keep.intent === 'validators' ? keep.intent : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
+    clearStakeError(); const intent = keep && (keep.intent === 'validators' || keep.intent === 'rewards') ? keep.intent : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
     document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
