@@ -97,6 +97,7 @@ export const ALLOW = [
     { file: 'lib/identity-cache.js', has: /createIdentityResolver/, why: 'server: the identity read timeout' },
     { file: 'lib/identity-cache.js', has: /createDebouncedRefresher/, why: 'server: debounce of identity re-reads from chain events' },
     { file: 'lib/input-actions.js', has: /hintTimer = win\.setTimeout/, why: 'ui: a paste hint fades' },
+    { file: 'lib/stake-picker-view.js', has: /setTimer = \(f, ms\) => setTimeout\(f, ms\)/, why: 'debounce: the validator search count line, written once 400 ms after typing (S12, design 2026-11-27, 2.7)' },
     { file: 'lib/input-actions.js', has: /requestAnimationFrame/, why: 'ui: next-frame fallback' },
     { file: 'lib/json-rpc-client.js', has: /timed out/, why: 'timeout: one JSON-RPC call' },
     { file: 'lib/metadata-hash.js', has: /no metadata from the node/, why: 'timeout: the metadata read' },
