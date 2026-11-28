@@ -353,6 +353,7 @@ describe('stop validating: the confirmation says what happens and when', () => {
     });
 });
 
+const bodyOfInit = () => { const src = stripComments(readRepo('script.js', import.meta.url)); const at = src.indexOf('function initValidatePage('); return at < 0 ? '' : src.slice(at, src.indexOf('\nfunction ', at + 10)); };
 describe('the status page mounts the manage panel for the connected wallet only', () => {
     function pageDeps(over = {}) {
         const md = deps(over.manage || {});
@@ -378,6 +379,26 @@ describe('the status page mounts the manage panel for the connected wallet only'
             assert.equal(calls.length, expected, `hash "${hash}"`);
             if (expected) { assert.equal(calls[0].id, 'validate-manage-title'); assert.deepEqual(calls[0].o, { block: 'start' }); }
         }
+    });
+    // S12 small item: the stake card's NM-21 link goes to /validate?manage=bondExtra; the page opens the panel on that form, once.
+    test('manageStart: the panel opens on the form the link names, on the first mount only', async () => {
+        const { el } = dom();
+        let start = 'bondExtra';
+        const d = { ...pageDeps(), manageStart: () => { const s = start; start = null; return s; } };
+        await mountValidatePage(el, d);
+        await settle();
+        assert.equal(el.querySelector('#validate-manage-slot #validate-manage-panel-title').textContent, 'Bond more');
+        const again = dom();
+        await mountValidatePage(again.el, d);
+        await settle();
+        assert.equal(again.el.querySelector('#validate-manage-slot #validate-manage-panel-title'), null, 'a later mount shows the menu');
+        assert.ok(again.el.querySelector('#validate-manage-slot .validate-manage-actions'));
+    });
+    test('script.js: /validate?manage=<form> is read once and handed to the first mount; the parameter leaves the URL', () => {
+        const body = bodyOfInit();
+        assert.match(body, /const MANAGE_FORMS = \['commission', 'keys', 'bondExtra', 'payee', 'rebond'\];/);
+        assert.match(body, /manageStart: \(\) => \{ const s = manageStart; manageStart = null; return s; \}/);
+        assert.match(body, /searchParams\.delete\('manage'\)/);
     });
     test('no wallet connected: no manage section', async () => {
         const { el } = dom();

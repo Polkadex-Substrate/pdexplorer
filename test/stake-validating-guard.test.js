@@ -246,3 +246,34 @@ describe('the singular summaries in Simple (finding F3)', () => {
         c.close();
     });
 });
+
+// S12 small item (CTO, 28 Nov): the NM-21 refusal leaves a validator nowhere to go when what it wanted was more bond, and the
+// stake card cannot add bond to a validating stash. Under the refusal, one link to the manage panel's Bond more on the
+// validator's own page (/validate follows the wallet; ?manage=bondExtra opens that form, lib/validator-status-view.js).
+// The refusal text itself is unchanged.
+describe('S12 the NM-21 refusal points to Bond more on the validator page', () => {
+    const LINK = "To add PDEX to this validator's bond, use Bond more on your validator page.";
+    test('under NM-21: one link to /validate?manage=bondExtra; pressing it closes the card', async () => {
+        chain.size = 2;
+        const c = await card({ data: staker([]) });
+        assert.equal(c.reason(), NM21, 'the refusal is unchanged');
+        const a = c.q('#stake-primary-fix a');
+        assert.ok(a, 'the link under the refusal');
+        assert.equal(a.textContent.trim(), LINK);
+        assert.equal(a.getAttribute('href'), '/validate?manage=bondExtra');
+        assert.equal(a.getAttribute('data-spa-link'), 'true');
+        assert.equal(a.getAttribute('data-sc'), 'NM-21l');
+        assert.ok(!/[–—!]/.test(LINK));
+        a.click();
+        await flush();
+        assert.equal(c.doc.getElementById('stake-modal').style.display, 'none', 'the card closes so the page underneath is seen');
+        c.close();
+    });
+    test('no link when the stash does not validate', async () => {
+        chain.size = 0;
+        const c = await card({ data: staker([]) });
+        const f = c.q('#stake-primary-fix');
+        assert.ok(!f || f.hidden || !f.querySelector('a'));
+        c.close();
+    });
+});

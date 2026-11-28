@@ -348,7 +348,13 @@ describe('OG card for the Validate area', () => {
         assert.ok(html.includes(`<title>${escapeAttr(seo.title)}</title>`));
         assert.equal(meta(html, 'property', 'og:title'), escapeAttr(seo.title));
         assert.equal(meta(html, 'property', 'og:description'), escapeAttr(seo.description));
-        assert.equal(meta(html, 'name', 'robots'), 'noindex, nofollow', 'the area stays out of search results');
+        // S12 (CTO, 28 Nov): the area is public now, so it is indexed, with the OG card's words. ROUTE_SEO has one entry for
+        // every /validate page (it does not tell /validate/<address> apart), so none of them is noindex.
+        assert.notEqual(meta(html, 'name', 'robots'), 'noindex, nofollow', 'the area is public and indexable');
+        assert.equal(seo.noindex, undefined);
+        assert.equal(seo.title, 'Validate | Polkadex Mainnet Explorer');
+        assert.equal(seo.description, 'Set up and run a Polkadex validator: bond, keys, commission and alerts.');
+        assert.equal(seo.description, SECTIONS.find(c => c.id === 'validate').tagline, 'the description is the OG card\'s tagline');
         assert.equal(canonicalOf(html), OG_ORIGIN + '/validate');
     });
 
