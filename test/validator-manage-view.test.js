@@ -18,6 +18,7 @@ import { decorateExtrinsics } from '@polkadot/types/metadata/decorate';
 import { mountValidatorManage } from '../lib/validator-manage-view.js';
 import { mountValidatePage } from '../lib/validator-status-view.js';
 import { ROTATE_RULE, COMMISSION_NOTE } from '../lib/validator-manage.js';
+import * as M from '../lib/validator-manage.js';
 import { EXPECTED_LAYOUT } from '../lib/session-keys.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { renderCallHtml } from '../lib/call-args-format.js';
@@ -121,10 +122,10 @@ const check = async (el, sel, on = true) => { const i = el.querySelector(sel); a
 const reviewTexts = (el) => Array.from(el.querySelectorAll('ol.validate-review > li')).map(li => [li.querySelector('.validate-review-text').textContent, li.querySelector('code').textContent]);
 
 describe('the menu for an active validator: secondary actions, no primary, links to the existing flows', () => {
-    test('heading, the four routine actions as secondary buttons and Stop validating as a text button (C-1), no primary; unbond and withdraw link to /unstake', async () => {
+    test('heading, the five routine actions as secondary buttons and Stop validating as a text button (C-1), no primary; unbond and withdraw link to /unstake', async () => {
         const { el } = await mount();
         assert.equal(el.querySelector('#validate-manage-title').textContent.trim(), 'Manage this validator');
-        assert.deepEqual(Array.from(el.querySelectorAll('[data-manage-action]')).map(b => b.textContent.trim()), ['Change commission', 'Rotate keys', 'Bond more', 'Change where rewards go', 'Stop validating']);
+        assert.deepEqual(Array.from(el.querySelectorAll('[data-manage-action]')).map(b => b.textContent.trim()), ['Change commission', 'Stop new nominations', 'Rotate keys', 'Bond more', 'Change where rewards go', 'Stop validating']);
         for (const b of el.querySelectorAll('.validate-manage-actions [data-manage-action]')) assert.ok(b.classList.contains('validate-secondary'), b.textContent);
         assert.ok(el.querySelector('.validate-manage-stop [data-manage-action="chill"]').classList.contains('validate-text-btn'));
         assert.deepEqual(primaries(el), []);
@@ -182,7 +183,9 @@ describe('change commission: old to new, the live minimum, when it applies', () 
         assert.match(f.getAttribute('aria-describedby'), /validate-manage-msg/);
         assert.match(el.textContent, /Current commission: 5%\./);
         assert.match(el.textContent, /Minimum: 3%\./);
-        assert.ok(el.querySelector('input[type="checkbox"]#validate-manage-blocked'));
+        assert.equal(!!el.querySelector('#validate-manage-blocked'), false, 'the flag left the commission form (spec 2026-11-28 D3)');
+        assert.equal(el.querySelectorAll('input[type="checkbox"]').length, 0);
+        assert.ok(el.textContent.includes('Changing commission does not change who can nominate you.'));
         await click(el, '[data-manage-action="cancel"]');
         assert.equal(doc.activeElement && doc.activeElement.getAttribute('data-manage-action'), 'commission');
         assert.ok(trigger);
@@ -542,7 +545,7 @@ describe('a Staking proxy of the stash: the allowed actions through proxy.proxy,
     const asProxy = (o = {}) => ({ api: fakeApi({ proxies: [{ delegate: PROXY, type: 'Staking', delay: 0 }], ...o }), account: { status: 'connected', address: PROXY } });
     test('menu: commission, bond more, payee and stop validating enabled; rotate keys disabled, "Key rotation needs the stash on this runtime"', async () => {
         const { el } = await mount(asProxy());
-        assert.deepEqual(enabled(el), ['commission', 'bondExtra', 'payee', 'chill']);
+        assert.deepEqual(enabled(el), ['commission', 'nominations', 'bondExtra', 'payee', 'chill']);
         const keys = el.querySelector('[data-manage-action="keys"]');
         assert.equal(keys.disabled, true);
         assert.match(describedBy(el, 'keys'), /^Key rotation needs the stash on this runtime\./);
@@ -605,7 +608,7 @@ describe('a multisig stash: the existing multisig review, pending validator chan
     }
     test('the actions are offered to the multisig wallet (the multisig is the stash); the review names the signer fee and the change warning', async () => {
         const { el, d } = await mountMs(msApi());
-        assert.deepEqual(enabled(el), ['commission', 'keys', 'bondExtra', 'payee', 'chill']);
+        assert.deepEqual(enabled(el), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'chill']);
         await click(el, '[data-manage-action="chill"]');
         assert.ok(el.textContent.includes(MULTISIG_FEE_NOTE));
         assert.ok(el.textContent.includes(MULTISIG_CHANGE_WARNING));
@@ -695,5 +698,269 @@ describe('S12 start: the panel opened on one form', () => {
         const b = el.querySelector('[data-manage-action="bondExtra"]');
         assert.ok(b && b.disabled, 'bond more is the stash\'s to sign');
         assert.equal(el.querySelector('#validate-manage-panel-title'), null);
+    });
+});
+
+// ── Stop or accept new nominations (CEO request 2026-11-28; cto-team/plans/2026-11-28-block-new-nominations.md, 3) ──
+// Real mount, fake chain. The press reads the chain again; the call is staking.validate with the chain's commission and the
+// flag flipped, through the same submitSignedTx path (d.submit), the same signer rules as Change commission.
+describe('block new nominations: the press reads the chain, one confirm step, the current commission signed again', () => {
+    const BN = M.NOMINATIONS_TEXT;
+    const press = (el) => click(el, '[data-manage-action="nominations"]');
+    const notes = (el) => Array.from(el.querySelectorAll('.validate-manage-panel .ui-panel')).map(p => [p.classList.contains('is-info') ? 'info' : p.classList.contains('is-warn') ? 'warn' : 'other', p.textContent.replace(/\s+/g, ' ').trim()]);
+    const built = async (o, api) => { const tx = await o.buildTx(api); const c = registry.createType('Call', tx.toHex()); return c; };
+    test('the button: after Change commission, a block icon, labelled Stop new nominations; Accept new nominations with an open lock when stopped', async () => {
+        const { el } = await mount();
+        const grid = Array.from(el.querySelectorAll('.validate-manage-actions [data-manage-action]'));
+        const b = el.querySelector('[data-manage-action="nominations"]');
+        assert.equal(grid.indexOf(b), grid.findIndex(x => x.getAttribute('data-manage-action') === 'commission') + 1);
+        assert.ok(b.classList.contains('validate-secondary'));
+        assert.equal(b.textContent.trim(), 'Stop new nominations');
+        assert.ok(b.firstElementChild.classList.contains('bx-block'));
+        const shut = await mount({ api: fakeApi({ blocked: true }) });
+        const a = shut.el.querySelector('[data-manage-action="nominations"]');
+        assert.equal(a.textContent.trim(), 'Accept new nominations');
+        assert.ok(a.firstElementChild.classList.contains('bx-lock-open-alt'));
+        assert.match(shut.el.querySelector('.validate-setup-note').textContent, /Commission: 5%, not taking new nominators\./);
+    });
+    test('mounted at 5%, the chain moves to 7% behind the panel: the review and the built call carry 7% and blocked true', async () => {
+        const { el, d } = await mount();
+        d.api.st.commission = 70_000_000;
+        await press(el);
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Stop new nominations');
+        assert.deepEqual(reviewTexts(el), [['Stop new nominations', 'staking.validate']]);
+        assert.ok(el.textContent.includes('Commission stays 7%. This signs your current commission again; nothing else changes.'));
+        await click(el, '[data-manage-action="sign"]');
+        assert.equal(d.submits.length, 1);
+        const c = await built(d.submits[0], d.api);
+        assert.equal(`${c.section}.${c.method}`, 'staking.validate');
+        assert.equal(c.args[0].commission.toNumber(), 70_000_000);
+        assert.equal(c.args[0].blocked.isTrue, true);
+    });
+    test('the stop review: who signs, the call, the blue lines, one amber caution, the fee; Cancel and a primary Sign and submit; the submit as the commission change', async () => {
+        const { el, d } = await mount();
+        await press(el);
+        assert.match(el.textContent, new RegExp('Signed by the stash ' + STASH));
+        assert.ok(el.querySelector('.validate-review-args'), 'the person sees commission and blocked');
+        assert.deepEqual(notes(el), [['info', BN['BN-10']], ['info', BN['BN-11']], ['info', 'Commission stays 5%. This signs your current commission again; nothing else changes.'], ['warn', BN['BN-14']]]);
+        assert.match(el.textContent, /Estimated network fee: 0\.02 PDEX\./);
+        assert.deepEqual(primaries(el).map(b => b.textContent.trim()), ['Sign and submit']);
+        assert.deepEqual(Array.from(el.querySelectorAll('[data-manage-action]')).map(b => b.getAttribute('data-manage-action')), ['cancel', 'sign']);
+        assert.equal(el.querySelector('[data-manage-action="cancel"]').textContent.trim(), 'Cancel');
+        assert.equal(el.querySelectorAll('input').length, 0, 'no form');
+        d.setRevision('r2');
+        await click(el, '[data-manage-action="sign"]');
+        const o = d.submits[0];
+        assert.equal(o.label, 'Stop new nominations');
+        assert.deepEqual(o.action, { key: 'validator.manage', params: { kind: 'nominations', expectEvents: ['staking.ValidatorPrefsSet'], summary: 'New nominations stopped.', stash: STASH } });
+        assert.equal(o.expectedWallet, STASH);
+        assert.equal(o.expectedRevision, 'r1');
+        assert.equal(o.idleText, 'Sign and submit');
+        assert.equal(typeof o.verify, 'function');
+    });
+    test('the accept review on a stopped validator: blue lines only, no caution; the call clears the flag at the same commission', async () => {
+        const { el, d } = await mount({ api: fakeApi({ blocked: true }) });
+        await press(el);
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Accept new nominations');
+        assert.deepEqual(notes(el), [['info', BN['BN-20']], ['info', BN['BN-21']], ['info', 'Commission stays 5%. This signs your current commission again; nothing else changes.']]);
+        await click(el, '[data-manage-action="sign"]');
+        assert.equal(d.submits[0].label, 'Accept new nominations');
+        assert.equal(d.submits[0].action.params.summary, 'New nominations accepted again.');
+        const c = await built(d.submits[0], d.api);
+        assert.deepEqual([c.args[0].commission.toNumber(), c.args[0].blocked.isTrue], [50_000_000, false]);
+    });
+    test('the chain already blocked at press: BN-40, nothing to sign; Back to manage reads the menu again and the label flips', async () => {
+        const { el, d } = await mount();
+        d.api.st.blocked = true;
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, BN['BN-40']);
+        assert.equal(!!el.querySelector('[data-manage-action="sign"]'), false);
+        assert.equal(primaries(el).length, 0);
+        await click(el, '[data-manage-action="done"]');
+        assert.equal(el.querySelector('[data-manage-action="nominations"]').textContent.trim(), 'Accept new nominations');
+        assert.equal(d.submits.length, 0);
+    });
+    test('the chain already open at press on a stopped validator: BN-41', async () => {
+        const { el, d } = await mount({ api: fakeApi({ blocked: true }) });
+        d.api.st.blocked = false;
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, BN['BN-41']);
+        assert.equal(!!el.querySelector('[data-manage-action="sign"]'), false);
+    });
+    test('the read fails at press: BN-45, Cancel only, nothing signed', async () => {
+        const { el, d } = await mount();
+        d.api.query.staking.validators = Object.assign(async () => { throw new Error('rpc down'); }, { size: d.api.query.staking.validators.size });
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, BN['BN-45']);
+        assert.deepEqual(Array.from(el.querySelectorAll('[data-manage-action]')).map(b => b.getAttribute('data-manage-action')), ['cancel']);
+        assert.equal(d.submits.length, 0);
+    });
+    test('MinCommission raised above the rate: BN-42, and its Change commission text button opens that form', async () => {
+        const { el, d } = await mount();
+        d.api.st.minComm = 80_000_000;
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, 'The minimum commission on Polkadex is now 8% and yours is 5%. The chain refuses this until your commission is at least 8%. Change commission first.');
+        const go = el.querySelector('[data-manage-action="goto-commission"]');
+        assert.ok(go.classList.contains('validate-text-btn'));
+        assert.equal(go.textContent.trim(), 'Change commission');
+        assert.equal(!!el.querySelector('[data-manage-action="sign"]'), false);
+        await click(el, '[data-manage-action="goto-commission"]');
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Change commission');
+        assert.ok(el.querySelector('#validate-manage-commission'));
+    });
+    test('the bond below the live MinValidatorBond: BN-43 with the Bond more text button', async () => {
+        const { el, d } = await mount();
+        d.api.st.minBond = 600n * PDEX;
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, 'The chain now requires at least 600 PDEX bonded to change this setting, and this stash has 500 PDEX bonded. Use Bond more to add 100 PDEX first.');
+        await click(el, '[data-manage-action="goto-bond"]');
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Bond more');
+    });
+    test('not asking to validate any more: the existing text, nothing to sign', async () => {
+        const { el, d } = await mount();
+        d.api.st.validating = false;
+        await press(el);
+        assert.equal(el.querySelector('[role="status"]').textContent, M.notValidatingProblem('commission', false));
+        assert.equal(!!el.querySelector('[data-manage-action="sign"]'), false);
+    });
+    test('Cancel returns to the menu with focus on the button', async () => {
+        const { el, doc } = await mount();
+        await press(el);
+        await click(el, '[data-manage-action="cancel"]');
+        assert.ok(el.querySelector('.validate-manage-actions'));
+        assert.equal(doc.activeElement && doc.activeElement.getAttribute('data-manage-action'), 'nominations');
+    });
+    test('sign time: the commission moved after the review is refused with BN-44 before the wallet', async () => {
+        const { el, d } = await mount();
+        await press(el);
+        await click(el, '[data-manage-action="sign"]');
+        d.api.st.commission = 60_000_000;
+        await assert.rejects(d.submits[0].buildTx(d.api), { message: 'Your commission or your nominations setting changed since you reviewed this: commission is now 6% and new nominations are accepted. Start again.' });
+        d.api.st.commission = 50_000_000; d.api.st.blocked = true;
+        await assert.rejects(d.submits[0].buildTx(d.api), /new nominations are stopped\. Start again\./);
+    });
+    test('confirmed only once the chain shows the flag; the result says so with the commission; Back to manage refreshes the page', async () => {
+        let refreshed = 0;
+        const { el, d } = await mount({}, { mount: { refresh: () => { refreshed++; } } });
+        await press(el);
+        await click(el, '[data-manage-action="sign"]');
+        const o = d.submits[0];
+        o.onStage('inBlock', { stageText: 'In block #42' });
+        o.onSuccess();
+        await settle();
+        assert.match(el.textContent, /the chain does not show the change/);
+        d.api.st.blocked = true;
+        await click(el, '[data-manage-action="recheck"]');
+        assert.equal(el.querySelector('[role="status"]').textContent, 'Submitted and confirmed in block #42. New nominations are stopped. Current nominators stay and keep earning. Commission is still 5%.');
+        await click(el, '[data-manage-action="done"]');
+        assert.equal(refreshed, 1);
+    });
+    test('start nominations (the My stashes item) opens the review at once', async () => {
+        const { el } = await mount({}, { mount: { start: 'nominations' } });
+        assert.equal(el.querySelector('#validate-manage-panel-title').textContent, 'Stop new nominations');
+        assert.deepEqual(reviewTexts(el), [['Stop new nominations', 'staking.validate']]);
+    });
+    test('a legacy controller stash: the button is disabled with the commission reason; the controller connected can press it', async () => {
+        const api = () => fakeApi({ bonded: CTRL, ledger: { controller: CTRL, stash: STASH, active: 500n * PDEX, total: 500n * PDEX, unlocking: [] } });
+        const { el } = await mount({ api: api() });
+        const b = el.querySelector('[data-manage-action="nominations"]');
+        assert.equal(b.disabled, true);
+        assert.equal(b.getAttribute('aria-describedby'), el.querySelector('[data-manage-action="commission"]').getAttribute('aria-describedby'));
+        const c = await mount({ api: api(), account: { status: 'connected', address: CTRL } });
+        await press(c.el);
+        await click(c.el, '[data-manage-action="sign"]');
+        assert.equal(c.d.submits[0].expectedWallet, CTRL);
+    });
+    test('a Staking proxy: wrapped in proxy.proxy(stash, Staking, staking.validate) with the current commission, the proxy signs and pays', async () => {
+        const { el, d } = await mount({ api: fakeApi({ proxies: [{ delegate: PROXY, type: 'Staking', delay: 0 }] }), account: { status: 'connected', address: PROXY } });
+        await press(el);
+        assert.deepEqual(reviewTexts(el)[0], ['Stop new nominations', 'proxy.proxy > staking.validate']);
+        await click(el, '[data-manage-action="sign"]');
+        const o = d.submits[0];
+        assert.equal(o.expectedWallet, PROXY);
+        const c = await built(o, d.api);
+        assert.equal(`${c.section}.${c.method}`, 'proxy.proxy');
+        assert.equal(c.args[1].unwrap().toString(), 'Staking');
+        assert.equal(`${c.args[2].section}.${c.args[2].method}`, 'staking.validate');
+        assert.deepEqual([c.args[2].args[0].commission.toNumber(), c.args[2].args[0].blocked.isTrue], [50_000_000, true]);
+    });
+    test('the commission form: no checkbox; the first line says when new nominations are stopped; the step carries the chain\'s flag', async () => {
+        const shut = await mount({ api: fakeApi({ blocked: true }) });
+        await click(shut.el, '[data-manage-action="commission"]');
+        assert.equal(shut.el.querySelector('.validate-manage-panel .validate-setup-note').textContent, 'Current commission: 5%. Not taking new nominators.');
+        assert.equal(!!shut.el.querySelector('#validate-manage-blocked'), false);
+        await type(shut.el, '#validate-manage-commission', '7');
+        await click(shut.el, '[data-manage-action="review"]');
+        assert.deepEqual(reviewTexts(shut.el), [['Change commission from 5% to 7%', 'staking.validate']]);
+        await click(shut.el, '[data-manage-action="sign"]');
+        let c = await built(shut.d.submits[0], shut.d.api);
+        assert.deepEqual([c.args[0].commission.toNumber(), c.args[0].blocked.isTrue], [70_000_000, true]);
+        const open = await mount();
+        await click(open.el, '[data-manage-action="commission"]');
+        assert.equal(open.el.querySelector('.validate-manage-panel .validate-setup-note').textContent, 'Current commission: 5%.');
+        await type(open.el, '#validate-manage-commission', '7');
+        await click(open.el, '[data-manage-action="review"]');
+        await click(open.el, '[data-manage-action="sign"]');
+        c = await built(open.d.submits[0], open.d.api);
+        assert.deepEqual([c.args[0].commission.toNumber(), c.args[0].blocked.isTrue], [70_000_000, false]);
+    });
+    test('the commission form reads the chain when it opens: a flag stopped elsewhere since mount is the one preserved', async () => {
+        const { el, d } = await mount();
+        d.api.st.blocked = true; d.api.st.commission = 60_000_000;
+        await click(el, '[data-manage-action="commission"]');
+        assert.equal(el.querySelector('.validate-manage-panel .validate-setup-note').textContent, 'Current commission: 6%. Not taking new nominators.');
+        await type(el, '#validate-manage-commission', '7');
+        await click(el, '[data-manage-action="review"]');
+        assert.deepEqual(reviewTexts(el), [['Change commission from 6% to 7%', 'staking.validate']]);
+        await click(el, '[data-manage-action="sign"]');
+        const c = await built(d.submits[0], d.api);
+        assert.deepEqual([c.args[0].commission.toNumber(), c.args[0].blocked.isTrue], [70_000_000, true]);
+    });
+    test('the same rate is simply nothing to change', async () => {
+        const { el } = await mount();
+        await click(el, '[data-manage-action="commission"]');
+        await type(el, '#validate-manage-commission', '5');
+        await click(el, '[data-manage-action="review"]');
+        assert.equal(el.querySelector('#validate-manage-msg').textContent, 'That is the current commission. Nothing would change.');
+    });
+});
+
+describe('block new nominations on a multisig stash: the multisig review, and the pending change named as what it is', () => {
+    const m = normalizeMultisig({ signers: [SA, SB, SC], threshold: 2, name: 'Validator stash' });
+    const MS = m.address;
+    const msApi = (o = {}) => fakeApi({ stash: MS, bonded: MS, ledger: { controller: MS, stash: MS, active: 500n * PDEX, total: 500n * PDEX, unlocking: [] }, ...o });
+    async function mountMs(api, extra = {}) {
+        const x = dom();
+        const d = deps({ api, account: { status: 'connected', address: MS }, isMultisig: (a) => a === MS, findMultisig: (a) => (a === MS ? m : null), multisigReview: () => {}, ...extra });
+        await mountValidatorManage(x.el, d, { stash: MS, model: MODEL('active') });
+        await settle();
+        return { ...x, d };
+    }
+    const pendingOf = (call) => {
+        const hash = blake2AsHex(registry.createType('Call', call.toHex()).toU8a());
+        return [[{ args: [{ toString: () => MS }, { toHex: () => hash }] }, { isSome: true, isNone: false, unwrap: () => ({ when: { height: num(900), index: num(2) }, approvals: [SB], depositor: SB, deposit: num(1) }) }]];
+    };
+    test('the stop hands over to the multisig review: the signer fee, the change warning, the inner call at the current commission', async () => {
+        const { el, d } = await mountMs(msApi());
+        await click(el, '[data-manage-action="nominations"]');
+        assert.ok(el.textContent.includes(MULTISIG_FEE_NOTE));
+        assert.ok(el.textContent.includes(MULTISIG_CHANGE_WARNING));
+        await click(el, '[data-manage-action="sign"]');
+        const o = d.submits[0];
+        assert.equal(o.expectedWallet, MS);
+        assert.equal(typeof o.onMultisigEnd, 'function');
+        const c = registry.createType('Call', (await o.buildTx(d.api)).toHex());
+        assert.deepEqual([`${c.section}.${c.method}`, c.args[0].commission.toNumber(), c.args[0].blocked.isTrue], ['staking.validate', 50_000_000, true]);
+    });
+    test('pending: a validate that keeps the commission and sets the flag reads BN-34; one that clears it on a stopped stash BN-35; a rate change keeps its label', async () => {
+        const stop = ex.staking.validate({ commission: 50_000_000, blocked: true });
+        let x = await mountMs(msApi({ pending: pendingOf(stop) }), { recoverCall: async () => stop.toHex() });
+        assert.match(x.el.querySelector('.validate-manage-pending').textContent, /Stop new nominations \(commission stays 5%\)/);
+        const accept = ex.staking.validate({ commission: 50_000_000, blocked: false });
+        x = await mountMs(msApi({ blocked: true, pending: pendingOf(accept) }), { recoverCall: async () => accept.toHex() });
+        assert.match(x.el.querySelector('.validate-manage-pending').textContent, /Accept new nominations \(commission stays 5%\)/);
+        const rate = ex.staking.validate({ commission: 70_000_000, blocked: true });
+        x = await mountMs(msApi({ pending: pendingOf(rate) }), { recoverCall: async () => rate.toHex() });
+        assert.match(x.el.querySelector('.validate-manage-pending').textContent, /Change commission to 7%, not taking new nominators/);
     });
 });

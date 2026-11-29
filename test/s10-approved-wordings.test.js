@@ -6,7 +6,9 @@
 // (1) The WP3 snapshot (test/snapshots/wp3-frozen-text.json) was re-baselined for these items only. This
 //     file proves it: the snapshot minus the listed entries hashes to the snapshot before the re-baseline
 //     minus the same entries, and each listed entry, with its approved edits reversed, hashes to the entry
-//     before. The hashes were taken from the snapshot at a0c0361.
+//     before. The hashes were taken from the snapshot at a0c0361. The snapshot was re-baselined again on 2026-11-28
+//     (CEO request, block new nominations): the proof runs on the snapshot with that request's edits reversed
+//     (test/helpers/wp3-rebaselines.js, proved byte for byte in test/s12-block-nominations-wordings.test.js).
 // (2) The rendered manage panel and wizard (the real mounts on fake chains, test/helpers/wp3-world.js).
 // (3) The sign calls for Stop validating and Change where rewards go: the same pallet, method and arguments.
 //
@@ -17,6 +19,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { buildState, closeWorld, PAYEE } from './helpers/wp3-world.js';
+import { beforeBlockNominations } from './helpers/wp3-rebaselines.js';
 import { parseRules } from './helpers/css-rules.js';
 import { renderNodeGuide } from '../lib/validator-node-guide.js';
 import { escapeHtml } from '../lib/html-escape.js';
@@ -24,7 +27,7 @@ import * as M from '../lib/validator-manage.js';
 import { trackSignedTx } from '../lib/tx-submit.js';
 import { buildTxModel } from '../lib/tx-status.js';
 
-const SNAP = JSON.parse(readFileSync(new URL('./snapshots/wp3-frozen-text.json', import.meta.url), 'utf8'));
+const SNAP = beforeBlockNominations(JSON.parse(readFileSync(new URL('./snapshots/wp3-frozen-text.json', import.meta.url), 'utf8')));
 const RULES = parseRules(readFileSync(new URL('../styles.css', import.meta.url), 'utf8'));
 const sha = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const qa = (el, sel) => Array.from(el.querySelectorAll(sel));
@@ -107,9 +110,10 @@ async function withState(id, fn) {
 
 // ── (2) the manage panel ──
 describe('C-1: Stop validating leaves the grid and comes last, alone, under a divider', () => {
-    test('idle: the four routine actions are the grid; Stop validating is the one text button after it, with the pause icon', () => withState('man-idle', (w) => {
+    // Stop new nominations joins the grid after Change commission (CEO request 2026-11-28, block new nominations).
+    test('idle: the five routine actions are the grid; Stop validating is the one text button after it, with the pause icon', () => withState('man-idle', (w) => {
         const grid = w.el.querySelector('ul.validate-manage-actions');
-        assert.deepEqual(qa(grid, '[data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'keys', 'bondExtra', 'payee']);
+        assert.deepEqual(qa(grid, '[data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'nominations', 'keys', 'bondExtra', 'payee']);
         assert.equal(qa(grid, '[data-manage-action="chill"]').length, 0, 'chill is not in the grid');
         const stop = qa(w.el, '.validate-manage-stop');
         assert.equal(stop.length, 1);
@@ -124,9 +128,9 @@ describe('C-1: Stop validating leaves the grid and comes last, alone, under a di
         const all = qa(w.el, '[data-manage-action]').map(b => b.getAttribute('data-manage-action'));
         assert.equal(all[all.length - 1], 'chill', 'the last action');
     }));
-    test('with Rebond: the grid holds the five routine actions and Stop validating still comes last', () => withState('man-unbonding', (w) => {
-        assert.deepEqual(qa(w.el, 'ul.validate-manage-actions [data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'keys', 'bondExtra', 'payee', 'rebond']);
-        assert.deepEqual(qa(w.el, '[data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'keys', 'bondExtra', 'payee', 'rebond', 'chill']);
+    test('with Rebond: the grid holds the six routine actions and Stop validating still comes last', () => withState('man-unbonding', (w) => {
+        assert.deepEqual(qa(w.el, 'ul.validate-manage-actions [data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'rebond']);
+        assert.deepEqual(qa(w.el, '[data-manage-action]').map(b => b.getAttribute('data-manage-action')), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'rebond', 'chill']);
     }));
     test('a legacy controller: Stop validating stays disabled with its reason, as before', () => withState('man-legacy', (w) => {
         const b = w.el.querySelector('.validate-manage-stop [data-manage-action="chill"]');

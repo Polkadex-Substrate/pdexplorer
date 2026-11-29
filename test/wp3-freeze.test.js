@@ -15,6 +15,15 @@
 // wordings and the Stop validating style (Group B Q3 Q14 Q15 Q26 Q30 Q31 Q32 Q36 and C-1 of
 // cto-team/plans/2026-11-25-explorer-open-followups.md): the snapshot entries those items change and the hash
 // of lib/validator-manage.js. test/s10-approved-wordings.test.js proves nothing else in the snapshot moved.
+// Re-baselined again, 2026-11-28, CEO request "give an option for validators to stop taking new nominators" (block new
+// nominations, cto-team/plans/2026-11-28-block-new-nominations.md section 7). Changed entries:
+//   tables: manage.BLOCKED_NOTE removed; manage.FULL_COMMISSION_TEXT (last sentence); added manage.KIND_CALLS.nominations[0]
+//           and [1] and manage.NOMINATIONS_TEXT.BN-01 to BN-50 (the 23 strings lib/validator-manage.js exports);
+//   states: man-idle, man-offline, man-unbonding, man-legacy, man-proxy, man-proxy-delay, man-ms-pending (the action
+//           nominations after commission); man-commission, man-commission-error, man-commission-100 (the checkbox gone,
+//           BN-50; the last also FULL_COMMISSION_TEXT); added man-nominations-stop, -accept, -already, -done;
+//   hashes: lib/validator-manage.js and lib/validator-delegate.js (the pending label only).
+// test/s12-block-nominations-wordings.test.js proves nothing else in the snapshot moved.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,9 +68,9 @@ const HASHED = {
     'lib/validator-setup-steps.js': '4ad3e541678fcfdd13c972b0093347cfa16ffbd7801a0c5ec01a176913f95d12',
     'lib/validator-setup.js': 'aaf17f814c6a034824d7664a8db14fe3d751633b7b71738e38b48e8a71c4a447',
     'lib/validator-setup-chain.js': '9fbe94f5721400638d7201e36ee8e6194868da0505ad9a6fc3521cab5fad1c64',
-    'lib/validator-manage.js': '47b5f72124068f92a585d32bf49bc265dd42606cd846bb578d1dd5c8ad66fa15',   // re-baselined 2026-11-25 (Q3, Q26)
+    'lib/validator-manage.js': '464ee102e8028b21859fe6d27b18b8466087955a45461f48e29df8fc5f8ecd29',   // re-baselined 2026-11-25 (Q3, Q26), 2026-11-28 (block new nominations)
     'lib/validator-manage-chain.js': 'd3de9f260db4c62f9f9e2c270f21cec8bc12bb8f74e8639761cb6243b1963019',
-    'lib/validator-delegate.js': 'ecbd376003238af103bdb198e605128a0ed642ba0d3042bc5f000d3896fa0f3d',
+    'lib/validator-delegate.js': 'abff32a976095470fd1eaf05fdcfd855232789fd0f6adfa73e94aa914aefd70a',   // re-baselined 2026-11-28 (block new nominations: the pending label)
     'lib/validator-delegate-chain.js': '8db6e24bdef45e7e3cf21268f3eea15f7d37e73b73f8eae26ad0eb198a37e701',
     'lib/tx-submit.js': '11ed4abe0df4cb4f536cfdd61c54a44cf4910b87e86ee54b4e3d618e5a5d2567',
     'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27'

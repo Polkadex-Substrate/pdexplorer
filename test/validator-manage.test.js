@@ -50,25 +50,37 @@ const T = Object.freeze({ activeEra: 500, currentEra: 500, eraEndsIn: 5 * 3600, 
 // ── the menu (design 5.2) ──
 describe('the manage menu follows the headline state: secondary actions, at most one primary', () => {
     const kinds = (m) => m.actions.map(a => a.kind);
-    test('active and elected-next: change commission, rotate keys, bond more, change where rewards go, stop validating; no primary', () => {
+    test('active and elected-next: change commission, stop new nominations, rotate keys, bond more, change where rewards go, stop validating; no primary', () => {
         for (const s of ['active', 'elected-next']) {
             const m = M.manageMenu(s);
-            assert.deepEqual(kinds(m), ['commission', 'keys', 'bondExtra', 'payee', 'chill'], s);
-            assert.deepEqual(m.actions.map(a => a.label), ['Change commission', 'Rotate keys', 'Bond more', 'Change where rewards go', 'Stop validating'], s);
+            assert.deepEqual(kinds(m), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'chill'], s);
+            assert.deepEqual(m.actions.map(a => a.label), ['Change commission', 'Stop new nominations', 'Rotate keys', 'Bond more', 'Change where rewards go', 'Stop validating'], s);
             assert.equal(m.primary, null, s);
         }
     });
-    test('waiting: "Add to your bond" first, then commission and keys (and stop validating)', () => {
+    test('waiting: "Add to your bond" first, then commission, the nominations flag and keys (and stop validating)', () => {
         const m = M.manageMenu('waiting');
-        assert.deepEqual(kinds(m), ['bondExtra', 'commission', 'keys', 'chill']);
+        assert.deepEqual(kinds(m), ['bondExtra', 'commission', 'nominations', 'keys', 'chill']);
         assert.equal(m.actions[0].label, 'Add to your bond');
         assert.equal(m.primary, null);
     });
     test('active and offline this session: one primary, Check my node, to the check step of the node guide (Q26)', () => {
         assert.deepEqual(M.manageMenu('active', { offline: true }).primary, { label: 'Check my node', href: '/validate/node#node-step-check' });
     });
-    test('active-leaving: no commission (validate would ask to validate again) and no stop', () => {
+    test('active-leaving: no commission and no nominations flag (validate would ask to validate again) and no stop', () => {
         assert.deepEqual(kinds(M.manageMenu('active-leaving')), ['keys', 'bondExtra', 'payee']);
+        assert.deepEqual(kinds(M.manageMenu('active-leaving', { blocked: true })), ['keys', 'bondExtra', 'payee']);
+    });
+    test('block new nominations: the label follows the flag the chain shows (stop when open, accept when stopped), directly after Change commission', () => {
+        for (const s of ['active', 'elected-next', 'waiting']) {
+            const open = M.manageMenu(s, { blocked: false }).actions, shut = M.manageMenu(s, { blocked: true }).actions;
+            const at = open.findIndex(a => a.kind === 'nominations');
+            assert.equal(open[at - 1].kind, 'commission', s);
+            assert.equal(open[at].label, 'Stop new nominations', s);
+            assert.equal(shut.find(a => a.kind === 'nominations').label, 'Accept new nominations', s);
+            assert.deepEqual(shut.map(a => a.kind), open.map(a => a.kind), `${s}: the flag changes the label only`);
+        }
+        assert.equal(M.manageMenu('active').actions.find(a => a.kind === 'nominations').label, 'Stop new nominations', 'no flag given: open');
     });
     test('disabled: nothing to do; setup states and an unbonded account: no manage menu', () => {
         for (const s of ['disabled', 'not-bonded', 'bonded-no-keys', 'keys-not-validating']) assert.deepEqual(kinds(M.manageMenu(s)), [], s);
@@ -84,11 +96,23 @@ describe('the manage menu follows the headline state: secondary actions, at most
 // ── who signs (design 1.6, 1.10) ──
 describe('the signer: the stash, or the legacy controller for controller calls; proxies are Sprint 5', () => {
     test('stash calls (bond_extra, set_keys) and controller calls (validate, chill, set_payee, rebond)', () => {
-        assert.deepEqual(['commission', 'keys', 'bondExtra', 'payee', 'chill', 'rebond'].map(k => M.signerFor(k, { ...STATE, controller: CTRL })),
-            [CTRL, STASH, STASH, CTRL, CTRL, CTRL]);
+        assert.deepEqual(['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'chill', 'rebond'].map(k => M.signerFor(k, { ...STATE, controller: CTRL })),
+            [CTRL, CTRL, STASH, STASH, CTRL, CTRL, CTRL]);
     });
     test('the stash that is its own controller signs everything', () => {
-        for (const k of ['commission', 'keys', 'bondExtra', 'payee', 'chill', 'rebond']) assert.equal(M.signerProblem(k, STATE, STASH, { isSame }), null, k);
+        for (const k of ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'chill', 'rebond']) assert.equal(M.signerProblem(k, STATE, STASH, { isSame }), null, k);
+    });
+    test('the nominations flag has the signer rules of Change commission: staking.validate, the controller or a Staking proxy', () => {
+        assert.deepEqual(M.KIND_CALLS.nominations, ['Staking', 'validate']);
+        assert.deepEqual(M.KIND_CALLS.nominations, M.KIND_CALLS.commission);
+        const legacy = { ...STATE, controller: CTRL };
+        assert.equal(M.signerProblem('nominations', legacy, STASH, { isSame }), M.signerProblem('commission', legacy, STASH, { isSame }));
+        assert.equal(M.signerProblem('nominations', legacy, CTRL, { isSame }), null);
+        const proxied = { ...STATE, proxies: [{ delegate: PROXY, type: 'Staking', delay: 0 }] };
+        assert.equal(M.signerProblem('nominations', proxied, PROXY, { isSame }), null);
+        const gov = { ...STATE, proxies: [{ delegate: PROXY, type: 'Governance', delay: 0 }] };
+        assert.equal(M.signerProblem('nominations', gov, PROXY, { isSame }), M.signerProblem('commission', gov, PROXY, { isSame }));
+        assert.notEqual(M.signerProblem('nominations', gov, PROXY, { isSame }), null);
     });
     test('a legacy controller: the stash is told to connect the controller for controller calls', () => {
         const s = { ...STATE, controller: CTRL };
@@ -114,7 +138,7 @@ describe('the signer: the stash, or the legacy controller for controller calls; 
 
 // ── commission (design 4.3, 5.4) ──
 describe('commission change: old to new, the live minimum, 100% behind a confirmation', () => {
-    const ctx = { current: 50_000_000, currentBlocked: false, blocked: false, minCommission: 30_000_000, median: 50_000_000 };
+    const ctx = { current: 50_000_000, minCommission: 30_000_000, median: 50_000_000 };
     test('below the live MinCommission is refused with the chain value; the minimum is never a literal', () => {
         assert.deepEqual(M.commissionChange(20_000_000, ctx), { ok: false, message: 'The minimum commission on Polkadex is 3%. The chain refuses a lower rate.', warning: '', needsConfirm: false });
         assert.equal(M.commissionChange(20_000_000, { ...ctx, minCommission: 0 }).ok, true);
@@ -123,15 +147,16 @@ describe('commission change: old to new, the live minimum, 100% behind a confirm
     test('an unread minimum refuses', () => {
         assert.match(M.commissionChange(70_000_000, { ...ctx, minCommission: null }).message, /could not read the minimum commission/);
     });
-    test('the same rate and the same blocked flag: nothing would change', () => {
+    // The flag left the commission form (spec 2026-11-28 D3): the same rate is simply nothing to change.
+    test('the same rate: nothing would change, whatever flag is passed', () => {
         assert.equal(M.commissionChange(50_000_000, ctx).message, 'That is the current commission. Nothing would change.');
-        assert.equal(M.commissionChange(50_000_000, { ...ctx, blocked: true }).ok, true, 'blocking alone is a change');
+        assert.equal(M.commissionChange(50_000_000, { ...ctx, blocked: true, currentBlocked: false }).message, 'That is the current commission. Nothing would change.');
     });
-    test('100% needs the extra confirmation, then passes; Block new nominations is suggested', () => {
+    test('100% needs the extra confirmation, then passes; Stop new nominations is suggested', () => {
         const r = M.commissionChange(1_000_000_000, ctx);
         assert.equal(r.ok, false);
         assert.equal(r.needsConfirm, true);
-        assert.equal(r.message, 'At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Block new nominations.');
+        assert.equal(r.message, 'At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Stop new nominations.');
         assert.equal(M.commissionChange(1_000_000_000, { ...ctx, confirmed: true }).ok, true);
     });
     test('above 20% warns with the median; not a block', () => {
@@ -139,17 +164,17 @@ describe('commission change: old to new, the live minimum, 100% behind a confirm
         assert.equal(r.ok, true);
         assert.equal(r.warning, 'The median commission of active validators is 5%. Nominators sort by commission.');
     });
-    test('the review line says old to new and the blocked change', () => {
+    test('the review line says old to new; the flag is never part of it', () => {
         assert.equal(M.commissionText({ commission: 70_000_000, blocked: false }, { commission: 50_000_000, blocked: false }), 'Change commission from 5% to 7%');
-        assert.equal(M.commissionText({ commission: 50_000_000, blocked: true }, { commission: 50_000_000, blocked: false }), 'Keep commission at 5% and block new nominations');
-        assert.equal(M.commissionText({ commission: 70_000_000, blocked: false }, { commission: 50_000_000, blocked: true }), 'Change commission from 5% to 7% and accept new nominations again');
+        assert.equal(M.commissionText({ commission: 70_000_000, blocked: true }, { commission: 50_000_000, blocked: true }), 'Change commission from 5% to 7%');
+        assert.equal(M.commissionText({ commission: 70_000_000, blocked: false }, { commission: 50_000_000, blocked: true }), 'Change commission from 5% to 7%');
     });
     test('nominators see it, and when it takes effect (the next era, or the one after when the next is already planned)', () => {
         assert.equal(M.COMMISSION_NOTE, 'Your nominators see this change. The explorer keeps a commission history for every validator.');
         assert.equal(M.commissionTimingText(T), 'Applies from era 501, which starts in about 5 h. Rewards until then use the current rate.');
         assert.equal(M.commissionTimingText({ ...T, currentEra: 501 }), 'Applies from era 502, which starts in about 1 d 5 h. Rewards until then use the current rate.');
         assert.equal(M.commissionTimingText({}), 'Applies from the next era. Rewards until then use the current rate.');
-        assert.equal(M.BLOCKED_NOTE, 'Blocking new nominations applies at once. Nominators who already nominate you stay.');
+        assert.equal('BLOCKED_NOTE' in M, false, 'BLOCKED_NOTE is removed (spec 2026-11-28 section 5)');
     });
 });
 
@@ -426,6 +451,104 @@ describe('sign time: read again right before the wallet is asked (design 4.6)', 
     });
     test('a limit that cannot be read again blocks a commission change', () => {
         assert.match(M.manageSignTimeProblems(fresh({ limits: { ...LIMITS, minCommission: null } }), rv({ kind: 'commission', commission: 70_000_000, blocked: false }))[0], /could not read the minimum commission again/);
+    });
+});
+
+// ── stop or accept new nominations (CEO request 2026-11-28; cto-team/plans/2026-11-28-block-new-nominations.md, 3 and 5) ──
+describe('block new nominations: one flip of the flag, signed with the commission the chain has now', () => {
+    const decode = (tx) => registry.createType('Call', tx.toHex());
+    const BN = M.NOMINATIONS_TEXT;
+    const stop = { kind: 'nominations', commission: 50_000_000, blocked: true }, accept = { kind: 'nominations', commission: 50_000_000, blocked: false };
+    const SHUT = { ...STATE, prefs: { commission: 50_000_000, blocked: true } };
+    test('the call: staking.validate with exactly the commission given and the flag given, both directions (the commission line\'s own builder)', () => {
+        for (const [step, flag] of [[stop, true], [accept, false], [{ ...stop, commission: 70_000_000 }, true]]) {
+            const c = decode(M.buildManageCall({ tx: ex }, step));
+            assert.equal(`${c.section}.${c.method}`, 'staking.validate');
+            assert.equal(c.args[0].commission.toNumber(), step.commission, 'the commission in is the commission out');
+            assert.equal(c.args[0].blocked.isTrue, flag);
+            assert.equal(c.toHex(), decode(M.buildManageCall({ tx: ex }, { ...step, kind: 'commission' })).toHex(), 'byte for byte the commission call with the same fields');
+        }
+    });
+    test('the step a press makes: the commission the chain shows, the flag flipped', () => {
+        assert.deepEqual(M.nominationsStep(STATE), { kind: 'nominations', commission: 50_000_000, blocked: true });
+        assert.deepEqual(M.nominationsStep({ ...STATE, prefs: { commission: 70_000_000, blocked: true } }), { kind: 'nominations', commission: 70_000_000, blocked: false });
+    });
+    test('the review line, the summary, the events, the result text', () => {
+        assert.deepEqual(M.reviewItem(stop), { call: 'staking.validate', text: 'Stop new nominations' });
+        assert.deepEqual(M.reviewItem(accept), { call: 'staking.validate', text: 'Accept new nominations' });
+        assert.equal(M.manageSummary(stop), 'New nominations stopped.');
+        assert.equal(M.manageSummary(accept), 'New nominations accepted again.');
+        assert.deepEqual(M.expectedManageEvents(stop), ['staking.ValidatorPrefsSet']);
+        assert.equal(M.appliedText({ step: { ...stop, commission: 70_000_000 } }, {}, { t: T }), 'New nominations are stopped. Current nominators stay and keep earning. Commission is still 7%.');
+        assert.equal(M.appliedText({ step: accept }, {}, { t: T }), 'This validator accepts new nominations again. Commission is still 5%.');
+        assert.equal(M.nominationsText('BN-12', { x: '5%' }), 'Commission stays 5%. This signs your current commission again; nothing else changes.');
+    });
+    test('the commission result says the rate only (the flag is no longer part of a commission change)', () => {
+        assert.equal(M.appliedText({ step: { kind: 'commission', commission: 70_000_000, blocked: true } }, {}, { t: T }), 'Commission is now 7%. Applies from era 501, which starts in about 5 h. Rewards until then use the current rate.');
+    });
+    test('manageApplied: validating, the same commission and the flag as signed; a wrong commission or a wrong flag is not applied', () => {
+        const r = { step: stop, state: STATE };
+        assert.equal(M.manageApplied(SHUT, r).applied, true);
+        assert.equal(M.manageApplied(STATE, r).applied, false, 'the flag did not move');
+        assert.equal(M.manageApplied({ ...SHUT, prefs: { commission: 60_000_000, blocked: true } }, r).applied, false, 'the commission moved');
+        assert.equal(M.manageApplied({ ...SHUT, validating: false }, r).applied, false);
+        assert.equal(M.manageApplied(STATE, { step: accept, state: SHUT }).applied, true);
+    });
+    test('at press, in the order of the spec: not validating, already in the offered state, bond below the minimum, commission below MinCommission', () => {
+        assert.equal(M.nominationsPressProblem({ ...STATE, validating: false, prefs: null }, LIMITS, true).text, M.notValidatingProblem('commission', false));
+        assert.deepEqual(M.nominationsPressProblem(SHUT, LIMITS, true), { id: 'BN-40', text: BN['BN-40'] });
+        assert.deepEqual(M.nominationsPressProblem(STATE, LIMITS, false), { id: 'BN-41', text: BN['BN-41'] });
+        assert.deepEqual(M.nominationsPressProblem({ ...STATE, active: String(100n * PDEX) }, LIMITS, true),
+            { id: 'BN-43', text: 'The chain now requires at least 123 PDEX bonded to change this setting, and this stash has 100 PDEX bonded. Use Bond more to add 23 PDEX first.' });
+        assert.deepEqual(M.nominationsPressProblem(STATE, { ...LIMITS, minCommission: 80_000_000 }, true),
+            { id: 'BN-42', text: 'The minimum commission on Polkadex is now 8% and yours is 5%. The chain refuses this until your commission is at least 8%. Change commission first.' });
+        assert.equal(M.nominationsPressProblem({ ...STATE, active: String(100n * PDEX) }, { ...LIMITS, minCommission: 80_000_000 }, true).id, 'BN-43', 'the bond comes before the commission');
+        assert.equal(M.nominationsPressProblem(SHUT, { ...LIMITS, minCommission: 80_000_000 }, true).id, 'BN-40', 'already done comes before the limits');
+        assert.equal(M.nominationsPressProblem(STATE, LIMITS, true), null);
+        assert.equal(M.nominationsPressProblem(SHUT, LIMITS, false), null);
+        assert.match(M.nominationsPressProblem(STATE, { ...LIMITS, minCommission: null }, true).text, /could not read the minimum commission/);
+        assert.equal(M.notValidatingProblem('nominations', false), M.notValidatingProblem('commission', false));
+        assert.equal(M.notValidatingProblem('nominations', true), null);
+    });
+    describe('sign time: read again; a commission or flag that moved since the review refuses with BN-44', () => {
+        const fresh = (over = {}) => ({ limits: LIMITS, state: STATE, owners: null, fee: null, ...over });
+        const rv = (step, state = STATE) => ({ kind: step.kind, stash: STASH, step, state, limits: LIMITS });
+        test('nothing moved: no problem, both directions', () => {
+            assert.deepEqual(M.manageSignTimeProblems(fresh(), rv(stop)), []);
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: SHUT }), rv(accept, SHUT)), []);
+        });
+        test('the commission moved since the review', () => {
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: { ...STATE, prefs: { commission: 70_000_000, blocked: false } } }), rv(stop)),
+                ['Your commission or your nominations setting changed since you reviewed this: commission is now 7% and new nominations are accepted. Start again.']);
+        });
+        test('the flag moved since the review', () => {
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: SHUT }), rv(stop)),
+                ['Your commission or your nominations setting changed since you reviewed this: commission is now 5% and new nominations are stopped. Start again.']);
+        });
+        test('a step that carries a stale commission is refused even when the reviewed state matches the chain', () => {
+            const now = { ...STATE, prefs: { commission: 70_000_000, blocked: false } };
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: now }), rv(stop, now)),
+                ['Your commission or your nominations setting changed since you reviewed this: commission is now 7% and new nominations are accepted. Start again.']);
+            assert.deepEqual(M.manageSignTimeProblems(fresh(), rv({ ...stop, blocked: false })).length, 1, 'a step that does not flip the flag');
+        });
+        test('MinCommission raised above the rate, and the bond below MinValidatorBond, each refuse with its id', () => {
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ limits: { ...LIMITS, minCommission: 80_000_000 } }), rv(stop)),
+                ['The minimum commission on Polkadex is now 8% and yours is 5%. The chain refuses this until your commission is at least 8%. Change commission first.']);
+            const low = { ...STATE, active: String(100n * PDEX) };
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: low }), rv(stop, low)),
+                ['The chain now requires at least 123 PDEX bonded to change this setting, and this stash has 100 PDEX bonded. Use Bond more to add 23 PDEX first.']);
+            assert.match(M.manageSignTimeProblems(fresh({ limits: { ...LIMITS, minCommission: null } }), rv(stop))[0], /could not read the minimum commission again/);
+        });
+        test('the stash stopped validating meanwhile', () => {
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: { ...STATE, validating: false, prefs: null } }), rv(stop)), ['This stash\'s staking state changed since you reviewed this. Start again.']);
+        });
+        test('Change commission: the flag alone moving now says BN-44 (not "the commission changed")', () => {
+            const step = { kind: 'commission', commission: 70_000_000, blocked: false };
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: SHUT }), rv(step)),
+                ['Your commission or your nominations setting changed since you reviewed this: commission is now 5% and new nominations are stopped. Start again.']);
+            assert.deepEqual(M.manageSignTimeProblems(fresh({ state: { ...STATE, prefs: { commission: 60_000_000, blocked: true } } }), rv(step)),
+                ['The commission changed since you reviewed this: it is now 6%. Start again.']);
+        });
     });
 });
 

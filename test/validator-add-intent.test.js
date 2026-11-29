@@ -195,11 +195,29 @@ describe('C: the control on a validator\'s page, one per state of 2.5 (seven row
         assert.equal(txt(b.querySelector('[data-validator-add="edit"]')), SC['NM-01']);
         b = html('blocked');
         assert.equal(b.querySelectorAll('button, a').length, 0, 'no button');
-        const bl = b.querySelector('.ui-chip.is-error');
-        assert.ok(bl && bl.querySelector('i.bx-block')); assert.equal(txt(bl), 'Blocked');
+        // CEO request 2026-11-28, block new nominations, spec section 4: neutral, never red; the nominator sentence NM-45 unchanged.
+        const bl = b.querySelector('.ui-chip.is-neutral');
+        assert.ok(bl && bl.querySelector('i.bx-block')); assert.equal(txt(bl), 'Not taking new nominators');
+        assert.equal(bl.getAttribute('title'), 'This validator chose to stop taking new nominators. Its current nominators stay and keep earning.');
+        assert.equal(b.querySelectorAll('.ui-chip.is-error').length, 0);
         assert.match(txt(b), new RegExp(SC['NM-45'].replace('.', '\\.')));
         assert.equal(html('none').innerHTML, '');
         assert.equal(b.querySelectorAll('.validate-primary').length, 0);
+    });
+    test('in your list on a stopped validator: the in-list chip and Edit, then the neutral chip and "Your nomination stays and keeps earning."', async () => {
+        const w = new Window();
+        w.document.body.innerHTML = validatorAddHtml('in-list', { esc: escapeHtml, returnTo: '/', blocked: true });
+        const b = w.document.body;
+        const order = Array.from(b.children).map(e => e.matches('[data-validator-add="edit"]') ? 'edit' : e.matches('.ui-chip.is-positive') ? 'in-list' : e.matches('.ui-chip.is-neutral') ? 'not-taking' : e.className);
+        assert.deepEqual(order, ['in-list', 'edit', 'not-taking', 'ui-caption']);
+        assert.ok(b.querySelector('.ui-chip.is-neutral i.bx-block'));
+        assert.equal(txt(b.querySelector('.ui-caption')), 'Not taking new nominators. Your nomination stays and keeps earning.');
+        w.document.body.innerHTML = validatorAddHtml('in-list', { esc: escapeHtml, returnTo: '/' });
+        assert.equal(w.document.body.querySelectorAll('.ui-chip.is-neutral').length, 0, 'open: the in-list chip only');
+        const w2 = new Window({ url: 'https://explorer.test/validator/' + V(5) });
+        const el = w2.document.createElement('span'); w2.document.body.appendChild(el);
+        await mountValidatorAdd(el, { validator: V(5), account: () => acc(ME), same: (x, y) => x === y, esc: escapeHtml, read: async () => facts({ blocked: true, nominating: [V(5)] }), go: () => {}, returnTo: '/' });
+        assert.ok(el.querySelector('[data-validator-add="edit"]') && el.querySelector('.ui-chip.is-neutral'), 'the mount passes the flag');
     });
     test('pressing it never signs: it hands the intent over (add for a new one, none for one already in the list); no wallet goes to connect', async () => {
         const run = async (fx, account) => {

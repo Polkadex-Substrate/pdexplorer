@@ -293,7 +293,7 @@ describe('S12 D the row menu (4.6)', () => {
     const idsOf = (m) => m.menu.map(i => i.id);
     test('active validator: the manage items by state, then the links, and Stop validating last under a divider; nothing for a nominator', () => {
         const m = stashRowModel(validator(), ctx());
-        assert.deepEqual(idsOf(m), ['commission', 'keys', 'bondExtra', 'payee', 'unbond', 'status', 'account', 'copy', 'chill']);
+        assert.deepEqual(idsOf(m), ['commission', 'nominations', 'keys', 'bondExtra', 'payee', 'unbond', 'status', 'account', 'copy', 'chill']);
         assert.equal(m.menu[m.menu.length - 1].divider, true);
         assert.equal(m.menu[0].route, `/validate/${S1}#validate-manage-title`); assert.equal(m.menu[0].form, 'commission');
         const withUnlock = stashRowModel(validator({ chain: chain({ unlocking: String(5n * PDEX) }) }), ctx());
@@ -306,6 +306,25 @@ describe('S12 D the row menu (4.6)', () => {
         assert.deepEqual(idsOf(stashRowModel(inactive(), ctx({ active: S3 }))), ['edit-validators', 'stake-more', 'setup', 'unbond', 'account', 'copy']);
         const paid = nominator([tgt(1)], { rewards: { state: 'ok', total: '3', count: 1, oldestEra: 480 } });
         assert.ok(idsOf(stashRowModel(paid, ctx({ active: S2 }))).includes('pay-out'));
+    });
+    // Block new nominations (CEO request 2026-11-28, spec 3.1): the item after Change commission, labelled by the chain's flag,
+    // opening the manage panel on its review; offered exactly where Change commission is.
+    test('the active validator row: Stop new nominations after Change commission, Accept new nominations when stopped, data-form nominations', () => {
+        const m = stashRowModel(validator(), ctx());
+        const it = m.menu.find(i => i.id === 'nominations');
+        assert.deepEqual(it, { id: 'nominations', label: 'Stop new nominations', route: `/validate/${S1}#validate-manage-title`, form: 'nominations' });
+        assert.equal(m.menu[m.menu.indexOf(it) - 1].id, 'commission');
+        const shut = stashRowModel(validator({ chain: chain({ blocked: true }) }), ctx());
+        assert.equal(shut.menu.find(i => i.id === 'nominations').label, 'Accept new nominations');
+    });
+    test('the nominations item goes where Change commission goes: a controller row yes; a leaving, proxy, multisig, other or nominator row no', () => {
+        const has = (row, c) => { const ids = idsOf(stashRowModel(row, c)); return [ids.includes('commission'), ids.includes('nominations')]; };
+        assert.deepEqual(has(validator({ controller: CTRL, account: CTRL, via: 'controller' }), ctx({ active: CTRL })), [true, true]);
+        assert.deepEqual(has(validator({ chain: chain({ validatorEntry: false }) }), ctx()), [false, false]);
+        assert.deepEqual(has(validator({ multisig: true }), ctx()), [false, false]);
+        assert.deepEqual(has(validator({ via: 'proxy', proxies: [{ type: 'Staking', delay: 0 }] }), ctx()), [false, false]);
+        assert.deepEqual(has(validator(), ctx({ active: addr(99) })), [false, false]);
+        assert.deepEqual(has(nominator([tgt(1)]), ctx({ active: S2 })), [false, false]);
     });
     test('a menu item the signer cannot make is not offered: a controller that is active gets no stash-only items', () => {
         const row = validator({ controller: CTRL, account: CTRL, via: 'controller' });
@@ -348,10 +367,15 @@ describe('S12 D facts (4.4)', () => {
         const calm = stashRowModel(validator(), ctx());
         assert.ok(!by(calm, 'unlocking')); assert.equal(by(calm, 'bonded').chip, null); assert.equal(by(calm, 'rewards').value, 'None');
     });
-    test('validator not elected: nominators read "Not counted: not elected this era"; blocked adds a Blocked chip; keys fall back to the chain read when status is missing', () => {
+    // Not taking new nominators (CEO request 2026-11-28, block new nominations, spec section 4): a neutral row chip after the state chip, never on the Commission fact.
+    test('validator not elected: nominators read "Not counted: not elected this era"; not taking new nominators is a row chip, not on Commission; keys fall back to the chain read when status is missing', () => {
         const waiting = statusOf({ inQueued: false, inSession: false, exposure: null });
         const m = stashRowModel(validator({ status: waiting, chain: chain({ blocked: true, inSession: false }) }), ctx());
-        assert.equal(by(m, 'nominators').value, STASH_COPY['MS-08c']); assert.equal(by(m, 'commission').chip.word, 'Blocked');
+        assert.equal(by(m, 'nominators').value, STASH_COPY['MS-08c']); assert.equal(by(m, 'commission').chip, null);
+        const at = m.chips.findIndex(c => c.kind === 'state');
+        assert.deepEqual(m.chips[at + 1], { kind: 'nominations', tone: 'neutral', icon: 'bx-block', word: 'Not taking new nominators',
+            title: 'You stopped new nominations. Your current nominators stay and keep earning. Use Accept new nominations to open again.' });
+        assert.equal(stashRowModel(validator({ status: waiting }), ctx()).chips.some(c => c.kind === 'nominations'), false, 'open: no chip');
         const noStatus = stashRowModel(validator({ status: null, statusFailed: true }), ctx());
         assert.equal(by(noStatus, 'keys').word, 'Registered'); assert.equal(by(noStatus, 'nominators').value, STASH_COPY['MS-08h']);
         assert.equal(by(stashRowModel(validator({ status: null, chain: chain({ nextKeys: null }) }), ctx()), 'keys').word, 'None');

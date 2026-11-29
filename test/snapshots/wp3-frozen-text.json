@@ -172,12 +172,13 @@
   "setup.SETUP_WARNINGS[2]": "Two nodes running with the same keys are slashed. Never copy a keystore.",
   "setup.SETUP_WARNINGS[3]": "Slashes also hit the people who nominate you.",
   "setup.SLASH_ACK": "I understand that my bond can be slashed.",
-  "manage.BLOCKED_NOTE": "Blocking new nominations applies at once. Nominators who already nominate you stay.",
   "manage.COMMISSION_NOTE": "Your nominators see this change. The explorer keeps a commission history for every validator.",
   "manage.CONFIRM_100": "I want a 100% commission: my nominators earn nothing.",
-  "manage.FULL_COMMISSION_TEXT": "At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Block new nominations.",
+  "manage.FULL_COMMISSION_TEXT": "At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Stop new nominations.",
   "manage.KIND_CALLS.commission[0]": "Staking",
   "manage.KIND_CALLS.commission[1]": "validate",
+  "manage.KIND_CALLS.nominations[0]": "Staking",
+  "manage.KIND_CALLS.nominations[1]": "validate",
   "manage.KIND_CALLS.keys[0]": "Session",
   "manage.KIND_CALLS.keys[1]": "set_keys",
   "manage.KIND_CALLS.bondExtra[0]": "Staking",
@@ -189,6 +190,29 @@
   "manage.KIND_CALLS.rebond[0]": "Staking",
   "manage.KIND_CALLS.rebond[1]": "rebond",
   "manage.MANAGE_ACTION": "validator.manage",
+  "manage.NOMINATIONS_TEXT.BN-01": "Stop new nominations",
+  "manage.NOMINATIONS_TEXT.BN-02": "Accept new nominations",
+  "manage.NOMINATIONS_TEXT.BN-07": ", not taking new nominators",
+  "manage.NOMINATIONS_TEXT.BN-08": "Not taking new nominators.",
+  "manage.NOMINATIONS_TEXT.BN-10": "From the block this is confirmed in, nobody new can nominate this validator.",
+  "manage.NOMINATIONS_TEXT.BN-11": "Nominators who already nominate you stay and keep earning. They can keep you when they change their validators.",
+  "manage.NOMINATIONS_TEXT.BN-12": "Commission stays {x}. This signs your current commission again; nothing else changes.",
+  "manage.NOMINATIONS_TEXT.BN-14": "A nominator who leaves cannot come back while this is on, so your backing can only fall. If it falls far enough, the validator can lose its place in the active set. You can accept new nominations again at any time.",
+  "manage.NOMINATIONS_TEXT.BN-20": "From the block this is confirmed in, anyone can nominate this validator again.",
+  "manage.NOMINATIONS_TEXT.BN-21": "Your current nominators are not affected.",
+  "manage.NOMINATIONS_TEXT.BN-30": "New nominations are stopped. Current nominators stay and keep earning. Commission is still {x}.",
+  "manage.NOMINATIONS_TEXT.BN-31": "This validator accepts new nominations again. Commission is still {x}.",
+  "manage.NOMINATIONS_TEXT.BN-32": "New nominations stopped.",
+  "manage.NOMINATIONS_TEXT.BN-33": "New nominations accepted again.",
+  "manage.NOMINATIONS_TEXT.BN-34": "Stop new nominations (commission stays {x})",
+  "manage.NOMINATIONS_TEXT.BN-35": "Accept new nominations (commission stays {x})",
+  "manage.NOMINATIONS_TEXT.BN-40": "New nominations are already stopped for this validator. Nothing to sign.",
+  "manage.NOMINATIONS_TEXT.BN-41": "This validator already accepts new nominations. Nothing to sign.",
+  "manage.NOMINATIONS_TEXT.BN-42": "The minimum commission on Polkadex is now {min} and yours is {x}. The chain refuses this until your commission is at least {min}. Change commission first.",
+  "manage.NOMINATIONS_TEXT.BN-43": "The chain now requires at least {min} PDEX bonded to change this setting, and this stash has {a} PDEX bonded. Use Bond more to add {d} PDEX first.",
+  "manage.NOMINATIONS_TEXT.BN-44": "Your commission or your nominations setting changed since you reviewed this: commission is now {x} and new nominations are {stopped or accepted}. Start again.",
+  "manage.NOMINATIONS_TEXT.BN-45": "The explorer could not read this validator's commission from the chain. Nothing was signed. Try again.",
+  "manage.NOMINATIONS_TEXT.BN-50": "Changing commission does not change who can nominate you.",
   "manage.PAYEE_TIMING": "Applies at once, to every payout made from now on, including eras not paid out yet.",
   "manage.PURGE_NOTE": "The explorer only registers new keys and never removes keys: removing them from an active validator drops it out of the validator set from the session after next.",
   "manage.ROTATE_RULE": "Keep the old node running with the old keys until the dashboard says the new keys are in use. Then stop the old node. Never run both with the same keys.",
@@ -672,10 +696,11 @@
    "actions": []
   },
   "man-idle": {
-   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
+   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -683,10 +708,11 @@
    ]
   },
   "man-offline": {
-   "text": "Manage this validator Check my node Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
+   "text": "Manage this validator Check my node Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -694,10 +720,11 @@
    ]
   },
   "man-unbonding": {
-   "text": "Manage this validator Bonded: 400 PDEX. Commission: 5%. Rewards: added to the bond. Unbonding: 100 PDEX. Change commission Rotate keys Bond more Change where rewards go Rebond Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
+   "text": "Manage this validator Bonded: 400 PDEX. Commission: 5%. Rewards: added to the bond. Unbonding: 100 PDEX. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Rebond Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -706,10 +733,11 @@
    ]
   },
   "man-legacy": {
-   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating This stash is controlled by espJjnZ6egpuVY3EHJtXurAJZVbKnADptCZ256V1PUhMHzbPa (an older setup). Connect that account to change commission or stop validating, or sign 'merge controller into stash' from the stash. Unbond or withdraw Identity and proxies Add a staking proxy",
+   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating This stash is controlled by espJjnZ6egpuVY3EHJtXurAJZVbKnADptCZ256V1PUhMHzbPa (an older setup). Connect that account to change commission or stop validating, or sign 'merge controller into stash' from the stash. Unbond or withdraw Identity and proxies Add a staking proxy",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -729,10 +757,9 @@
    "actions": []
   },
   "man-commission": {
-   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Block new nominations Cancel Review",
+   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Changing commission does not change who can nominate you. Cancel Review",
    "fields": [
-    "validate-manage-commission",
-    "validate-manage-blocked"
+    "validate-manage-commission"
    ],
    "actions": [
     "cancel",
@@ -740,10 +767,9 @@
    ]
   },
   "man-commission-error": {
-   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Block new nominations The minimum commission on Polkadex is 3%. The chain refuses a lower rate. Cancel Review",
+   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Changing commission does not change who can nominate you. The minimum commission on Polkadex is 3%. The chain refuses a lower rate. Cancel Review",
    "fields": [
-    "validate-manage-commission",
-    "validate-manage-blocked"
+    "validate-manage-commission"
    ],
    "actions": [
     "cancel",
@@ -751,10 +777,9 @@
    ]
   },
   "man-commission-100": {
-   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Block new nominations I want a 100% commission: my nominators earn nothing. At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Block new nominations. Cancel Review",
+   "text": "Manage this validator Change commission Current commission: 5%. New commission (%) Clear Minimum: 3%. Median of active validators: 5%. Changing commission does not change who can nominate you. I want a 100% commission: my nominators earn nothing. At 100% your nominators earn nothing and the explorer flags your validator to them. To stop new nominations instead, use Stop new nominations. Cancel Review",
    "fields": [
     "validate-manage-commission",
-    "validate-manage-blocked",
     "validate-manage-confirm100"
    ],
    "actions": [
@@ -896,10 +921,11 @@
    ]
   },
   "man-proxy": {
-   "text": "Manage this validator You are connected as a Staking proxy of this stash. Changes you sign here are sent as proxy.proxy for the stash. Your proxy account pays the network fee. The change is made for the stash. Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating Key rotation needs the stash on this runtime. A Staking proxy cannot register session keys. Connect the stash. Unbond or withdraw Identity and proxies",
+   "text": "Manage this validator You are connected as a Staking proxy of this stash. Changes you sign here are sent as proxy.proxy for the stash. Your proxy account pays the network fee. The change is made for the stash. Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating Key rotation needs the stash on this runtime. A Staking proxy cannot register session keys. Connect the stash. Unbond or withdraw Identity and proxies",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -915,10 +941,11 @@
    ]
   },
   "man-proxy-delay": {
-   "text": "Manage this validator You are connected as a Staking proxy of this stash. Changes you sign here are sent as proxy.proxy for the stash. Your proxy account pays the network fee. The change is made for the stash. Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating This proxy has an announcement delay of 10 blocks: each call must be announced first and made after the delay. The explorer does not make announced proxy calls. Connect the stash to make this change. Key rotation needs the stash on this runtime. A Staking proxy cannot register session keys. Connect the stash. Unbond or withdraw Identity and proxies",
+   "text": "Manage this validator You are connected as a Staking proxy of this stash. Changes you sign here are sent as proxy.proxy for the stash. Your proxy account pays the network fee. The change is made for the stash. Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating This proxy has an announcement delay of 10 blocks: each call must be announced first and made after the delay. The explorer does not make announced proxy calls. Connect the stash to make this change. Key rotation needs the stash on this runtime. A Staking proxy cannot register session keys. Connect the stash. Unbond or withdraw Identity and proxies",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
@@ -941,15 +968,46 @@
    ]
   },
   "man-ms-pending": {
-   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Pending validator changes Conditions can change between approvals: the minimum bond, the minimum commission or the keys registered to other accounts. The explorer checks the validator rules again when the last approval runs the call, and refuses it if they no longer hold. Stop validating 1 of 2 approvals. Approved by espSds11...6QoHaj. Waiting for espRKWvh...JZLBWh or espTxD5L...tGGf5k. Started at block #900. Review and approve",
+   "text": "Manage this validator Bonded: 500 PDEX. Commission: 5%. Rewards: added to the bond. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Stop validating Unbond or withdraw Identity and proxies Pending validator changes Conditions can change between approvals: the minimum bond, the minimum commission or the keys registered to other accounts. The explorer checks the validator rules again when the last approval runs the call, and refuses it if they no longer hold. Stop validating 1 of 2 approvals. Approved by espSds11...6QoHaj. Waiting for espRKWvh...JZLBWh or espTxD5L...tGGf5k. Started at block #900. Review and approve",
    "fields": [],
    "actions": [
     "commission",
+    "nominations",
     "keys",
     "bondExtra",
     "payee",
     "chill",
     "ms-approve"
+   ]
+  },
+  "man-nominations-stop": {
+   "text": "Manage this validator Stop new nominations Signed by the stash espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez . Stop new nominations staking.validate staking.validate Argument Value prefs ValidatorPrefs commission : 5% ; blocked : Yes From the block this is confirmed in, nobody new can nominate this validator. Nominators who already nominate you stay and keep earning. They can keep you when they change their validators. Commission stays 5%. This signs your current commission again; nothing else changes. A nominator who leaves cannot come back while this is on, so your backing can only fall. If it falls far enough, the validator can lose its place in the active set. You can accept new nominations again at any time. Estimated network fee: 0.02 PDEX. Cancel Sign and submit",
+   "fields": [],
+   "actions": [
+    "cancel",
+    "sign"
+   ]
+  },
+  "man-nominations-accept": {
+   "text": "Manage this validator Accept new nominations Signed by the stash espCA4BVv9gcaPuCgfU3cmBZ3SammppsaYosUpzwFB7Q2ewez . Accept new nominations staking.validate staking.validate Argument Value prefs ValidatorPrefs commission : 5% ; blocked : No From the block this is confirmed in, anyone can nominate this validator again. Your current nominators are not affected. Commission stays 5%. This signs your current commission again; nothing else changes. Estimated network fee: 0.02 PDEX. Cancel Sign and submit",
+   "fields": [],
+   "actions": [
+    "cancel",
+    "sign"
+   ]
+  },
+  "man-nominations-already": {
+   "text": "Manage this validator Stop new nominations New nominations are already stopped for this validator. Nothing to sign. Back to manage",
+   "fields": [],
+   "actions": [
+    "done"
+   ]
+  },
+  "man-nominations-done": {
+   "text": "Manage this validator Done Change confirmed Submitted and confirmed in block #8,124,001. New nominations are stopped. Current nominators stay and keep earning. Commission is still 5%. Back to manage",
+   "fields": [],
+   "actions": [
+    "done"
    ]
   }
  }

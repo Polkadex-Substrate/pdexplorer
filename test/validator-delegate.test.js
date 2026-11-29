@@ -425,10 +425,30 @@ describe('validatorCallGuard: the Sprint 3 and 4 refusals, re-checked when the f
 });
 
 // ── pending validator operations for a multisig stash ──
+// Block new nominations (CEO request 2026-11-28, spec 3.4): with the stash's current prefs, a staking.validate that keeps the
+// commission and flips the flag is labelled as the nominations change; anything else keeps its label (tail BN-07).
+describe('pending staking.validate with the current prefs: the nominations change is named as one', () => {
+    const c = (tx) => registry.createType('Call', tx.toHex());
+    const v = (commission, blocked) => c(ex.staking.validate({ commission, blocked }));
+    test('the same commission, the flag set on an open stash: BN-34; cleared on a stopped stash: BN-35', () => {
+        assert.equal(D.describeValidatorCall(v(50_000_000, true), { validating: true, prefs: { commission: 50_000_000, blocked: false } }), 'Stop new nominations (commission stays 5%)');
+        assert.equal(D.describeValidatorCall(v(50_000_000, false), { validating: true, prefs: { commission: 50_000_000, blocked: true } }), 'Accept new nominations (commission stays 5%)');
+    });
+    test('a different commission, the same flag, no prefs, or a stash not validating: the existing label', () => {
+        assert.equal(D.describeValidatorCall(v(70_000_000, true), { validating: true, prefs: { commission: 50_000_000, blocked: false } }), 'Change commission to 7%, not taking new nominators');
+        assert.equal(D.describeValidatorCall(v(50_000_000, false), { validating: true, prefs: { commission: 50_000_000, blocked: false } }), 'Change commission to 5%');
+        assert.equal(D.describeValidatorCall(v(50_000_000, true), { validating: true }), 'Change commission to 5%, not taking new nominators');
+        assert.equal(D.describeValidatorCall(v(50_000_000, true), { validating: false, prefs: { commission: 50_000_000, blocked: false } }), 'Start validating at 5% commission, not taking new nominators');
+    });
+    test('the final-approval guard still reads the call as a commission step (unchanged)', () => {
+        assert.deepEqual(D.stepsFromCall(v(50_000_000, true)), { manage: { kind: 'commission', commission: 50_000_000, blocked: true } });
+    });
+});
+
 describe('pending multisig operations: what each is, who approved, who has not', () => {
     test('describeValidatorCall names validator calls and returns null for anything else', () => {
         const c = (tx) => registry.createType('Call', tx.toHex());
-        assert.equal(D.describeValidatorCall(c(ex.staking.validate({ commission: 70_000_000, blocked: true }))), 'Change commission to 7%, new nominations blocked');
+        assert.equal(D.describeValidatorCall(c(ex.staking.validate({ commission: 70_000_000, blocked: true }))), 'Change commission to 7%, not taking new nominators');
         assert.equal(D.describeValidatorCall(c(ex.staking.chill())), 'Stop validating');
         assert.equal(D.describeValidatorCall(c(ex.staking.bondExtra(5n * PDEX))), 'Bond 5 PDEX more');
         assert.equal(D.describeValidatorCall(c(ex.session.setKeys(NEWBLOB, '0x'))), 'Register new session keys');
@@ -704,7 +724,7 @@ describe('final review: a lone staking.validate on a stash not validating yet', 
         assert.equal(D.describeValidatorCall(v, { validating: false }), 'Start validating at 5% commission');
         assert.equal(D.describeValidatorCall(v, { validating: true }), 'Change commission to 5%');
         assert.equal(D.describeValidatorCall(v), 'Change commission to 5%', 'unknown: as before');
-        assert.equal(D.describeValidatorCall(c(ex.staking.validate({ commission: 70_000_000, blocked: true })), { validating: false }), 'Start validating at 7% commission, new nominations blocked');
+        assert.equal(D.describeValidatorCall(c(ex.staking.validate({ commission: 70_000_000, blocked: true })), { validating: false }), 'Start validating at 7% commission, not taking new nominators');
         assert.equal(D.describeValidatorCall(c(ex.staking.chill()), { validating: false }), 'Stop validating');
     });
     test('readPendingValidatorOps reads Staking.Validators for the multisig stash', async () => {

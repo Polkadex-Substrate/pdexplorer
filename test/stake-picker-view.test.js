@@ -55,7 +55,7 @@ describe('row html', () => {
         const h = validatorRowHtml(row({ active: false, blocked: true, slashEras: [5], commissionHistory: { pendingRaise: true }, commission: 100, exposurePages: 3,
             perf: { '28': { status: 'ok', apr: 2, erasUsed: 28, electedEras: 28, reliability: 100, missedEras: 0 } } }),
             { esc, shortAddress, window: 28, sameIdentityAsPick: true, median: 10 });
-        for (const [k, w] of [['waiting', 'Waiting'], ['blocked', 'Blocked'], ['raising', 'Raising now'], ['slashed', 'Slashed'], ['commission100', '100% commission'],
+        for (const [k, w] of [['waiting', 'Waiting'], ['blocked', 'Not taking new nominators'], ['raising', 'Raising now'], ['slashed', 'Slashed'], ['commission100', '100% commission'],
             ['low', 'Low return'], ['pages', 'Many payout pages'], ['same', 'Same identity']]) {
             assert.match(h, new RegExp(`class="ui-chip [^"]*" data-chip="${k}"[^>]*><i class="bx [^"]*" aria-hidden="true"></i>${w}<`), k);
         }

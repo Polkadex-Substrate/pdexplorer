@@ -213,7 +213,8 @@ const never = new Promise(() => {});
 // The real help icon markup (script.js helpIcon) and a real manage panel on a fake chain (test/helpers/manage-fake-chain.js).
 const helpIcon = (slug, label) => `<a href="/help/${slug}" class="help-inline-icon" title="${escapeHtml(label || '')}" aria-label="${escapeHtml(label || '')}"><i class='bx bx-help-circle'></i></a>`;
 const shortAddr = (a) => a.slice(0, 8) + '\u2026' + a.slice(-6);
-// o: { account, url (the URL address), state (snapshot over), status (an answer or an Error or 'hang'), proxied, alerts, params, keysAnswer, manage }
+// o: { account, url (the URL address), state (snapshot over), status (an answer or an Error or 'hang'), proxied, alerts, params, keysAnswer, manage,
+//      manageApi (the manage panel's fake chain, default fakeManageApi) }
 function vworld(o = {}) {
     const window = new Window({ url: 'https://explorer.test/validate', width: o.width || 1280, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
     const doc = window.document;
@@ -238,7 +239,7 @@ function vworld(o = {}) {
         },
         helpIcon, esc: escapeHtml, shortAddr, navigate: () => {}
     };
-    if (o.manage) d.manage = { account, getApi: () => fakeManageApi(ME, VKEYS), isMultisig: () => false, revision: () => 'r1', submit: () => {}, fetchJson: d.fetchJson, esc: escapeHtml, helpIcon, shortAddr, isAddress: () => true, isSame: (a, b) => a === b, apiWaitMs: 50 };
+    if (o.manage) d.manage = { account, getApi: () => (o.manageApi ? o.manageApi() : fakeManageApi(ME, VKEYS)), isMultisig: () => false, revision: () => 'r1', submit: () => {}, fetchJson: d.fetchJson, esc: escapeHtml, helpIcon, shortAddr, isAddress: () => true, isSame: (a, b) => a === b, apiWaitMs: 50 };
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));
     const visible = (el) => !!el && !el.closest('[hidden]');
     return { window, doc, root, d, qa, visible, q: (sel) => doc.querySelector(sel) };
@@ -1184,7 +1185,7 @@ const S12_SCENES = [
     { id: 'nominate-validator-page-add', primary: 0, page: true, need: '[data-validator-add="add"]', build: () => validatorPageWorld(VFACTS()) },
     { id: 'nominate-validator-page-stake-with', primary: 0, page: true, need: '[data-validator-add="stake"]', build: () => validatorPageWorld(VFACTS({ bonded: false, nominating: [] })) },
     { id: 'nominate-validator-page-in-list', primary: 0, page: true, need: '[data-validator-add="edit"]', build: () => validatorPageWorld(VFACTS({ nominating: [vaddr(41), P1] })) },
-    { id: 'nominate-validator-page-blocked', primary: 0, page: true, need: '.validator-add .ui-chip.is-error', build: () => validatorPageWorld(VFACTS({ blocked: true })) },
+    { id: 'nominate-validator-page-blocked', primary: 0, page: true, need: '.validator-add .ui-chip.is-neutral', build: () => validatorPageWorld(VFACTS({ blocked: true })) },
     { id: 'nominate-validator-page-no-wallet', primary: 0, page: true, need: '[data-validator-add="connect"]', build: () => validatorPageWorld(VFACTS(), { status: 'none', address: '' }) },
     { id: 'nominate-editor-pending-add', primary: 1, need: '#stake-editor-status[data-sc="NM-43"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: { intent: 'validators', add: vaddr(50) } }) },
     { id: 'nominate-editor-pending-full', primary: 1, need: '#stake-editor-status[data-sc="NM-44"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: { intent: 'validators', add: vaddr(50) }, quota: 8 }) },
@@ -1203,6 +1204,37 @@ function checkS12Scene(w, s, err) {
     if (s.need && w.qa(s.need).filter(w.visible).length < 1) err.push(`no visible ${s.need}`);
 }
 
+// ── Block new nominations (CEO request 2026-11-28; cto-team/plans/2026-11-28-block-new-nominations.md, section 9) ──
+// The manage panel in its own card on the wp3 world's fake chain: the grid with the new button, both confirm steps, the
+// result, and the commission form without its checkbox. At 375 the grid stays two columns.
+const BN_SCENES = [
+    { id: 'manage-idle-nominations', primary: 0, need: '#validate-manage-slot [data-manage-action="nominations"]', build: wp3('man-idle', { slot: manageSlot }) },
+    { id: 'manage-nominations-stop', primary: 1, need: '.validate-manage-panel .ui-panel.is-warn', build: wp3('man-nominations-stop', { slot: manageSlot }) },
+    { id: 'manage-nominations-accept', primary: 1, need: '.validate-manage-panel [data-manage-action="sign"]', build: wp3('man-nominations-accept', { slot: manageSlot }) },
+    { id: 'manage-nominations-done', primary: 0, need: '.validate-manage-panel .ui-panel.is-ok', build: wp3('man-nominations-done', { slot: manageSlot }) },
+    { id: 'manage-commission-no-checkbox', primary: 1, need: '#validate-manage-commission', build: wp3('man-commission', { slot: manageSlot }) },
+    // Package B, status and words: the neutral chip beside the state chip on the dashboard, the My stashes row (with its menu
+    // open) and the validator page with the viewer's nomination; the existing blocked scenes (S12, nominate) now neutral.
+    { id: 'hub-active-not-taking', primary: 0, hub: true, need: '.validate-head-line .ui-chip.is-neutral', build: hub({ manage: true, manageApi: blockedManageApi, state: { prefs: { commission: 50_000_000, blocked: true } } }) },
+    { id: 'stashes-validator-not-taking', primary: 0, page: true, widths: [1280, 375, 320], need: '.stashes-menu:not([hidden]) [data-item="nominations"]',
+        build: () => stashesWorld({ rows: [srow(SA, 'validator', schain({ blocked: true })), srow(ME, 'validator', schain({ bonded: String(90n * PDEX), inSession: false }))], active: SA,
+            steps: (w) => w.press(`.stashes-card[data-stash="${SA}"] [data-stashes-menu]`) }) },
+    { id: 'nominate-validator-page-in-list-not-taking', primary: 0, page: true, widths: [1280, 375, 320], need: '[data-validator-add="edit"] ~ .ui-chip.is-neutral', build: () => validatorPageWorld(VFACTS({ blocked: true, nominating: [vaddr(41), P1] })) }
+];
+// The manage panel's fake chain with new nominations stopped (the dashboard scene's chain agrees with its status).
+function blockedManageApi() {
+    const api = fakeManageApi(ME, VKEYS);
+    const n = (v) => ({ toNumber: () => Number(v), toString: () => String(v), toBigInt: () => BigInt(v) });
+    const size = api.query.staking.validators.size;
+    api.query.staking.validators = Object.assign(async () => ({ commission: n(50_000_000), blocked: { isTrue: true } }), { size });
+    return api;
+}
+function checkBnScene(w, s, err) {
+    if (s.page) return checkS12Scene(w, s, err);
+    if (s.hub) return checkValidateScene(w, s, err);
+    return checkWp3Scene(w, s, err);
+}
+
 // ── work packages: later rounds add theirs here ──
 const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes: VALIDATE_SCENES, check: checkValidateScene }, 3: { scenes: WP3_SCENES, check: checkWp3Scene }, r1: { scenes: R1_SCENES, check: checkR1Scene, prefix: 'r1' }, locks: { scenes: LOCKS_SCENES, check: checkLocksScene, prefix: 'locks' },
     stake: { scenes: STAKE_SCENES.concat(STAKE_ADV_SCENES), check: checkStakeScene, prefix: '' },
@@ -1210,7 +1242,7 @@ const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes
     nowallet4: { scenes: NOWALLET4_SCENES, prefix: '' }, sections: { scenes: SECTIONS_SCENES, check: checkSectionsScene, prefix: 'sections' },
     advanced: { scenes: ADVANCED_SCENES, check: checkAdvancedScene, prefix: '' }, heads: { scenes: HEADS_SCENES, check: checkHeadsScene, prefix: 'heads' },
     site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' },
-    s12: { scenes: S12_SCENES, check: checkS12Scene, prefix: '' } };
+    s12: { scenes: S12_SCENES, check: checkS12Scene, prefix: '' }, bn: { scenes: BN_SCENES, check: checkBnScene, prefix: 'bn' } };
 
 // A scene is markup: a radio or checkbox changed after render keeps its old `checked` attribute, so the file would show
 // the first choice selected beside the second's field (fidelity review S12). The property becomes the attribute.
@@ -1348,9 +1380,9 @@ async function main() {
     if (args.includes('--selftest')) { await guardSelfTest(); return 0; }
     const out = arg('--out');
     if (!out) { console.error('usage: node --experimental-sqlite tools/preview-scenes.mjs --out <dir> [--wp 1] [--scene <id>] [--selftest]'); return 2; }
-    // s12 is written on request only (--wp s12): test/helpers/phone-width.js parses every scene of a full run in one process,
-    // and with these fourteen more it ran out of heap.
-    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12');
+    // s12 and bn are written on request only (--wp s12, --wp bn): test/helpers/phone-width.js parses every scene of a full run
+    // in one process, and with the s12 fourteen more it ran out of heap.
+    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12' && k !== 'bn');
     const only = arg('--scene');
     // Each file is checked, then written at once: holding every file (each inlines styles.css and the fonts) until the end ran
     // the whole set out of heap once sprint 11 added its scenes. A refused scene still writes nothing more after it.
