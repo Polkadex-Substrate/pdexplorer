@@ -472,7 +472,8 @@ describe('GET /api/telemetry/node', () => {
     let server, base, enabled = true, allow = true, snapshot = null, headCalls = 0, headValue = 1010, headFails = false, clock = 1_000_000;
     const SHORT = 'public, max-age=5, s-maxage=10, stale-while-revalidate=30';
     const n = (name, over = {}) => ({ name, version: '7.0.0-566b080ba1a', best: 1008, finalized: 1006, peers: 6, validator: false, networkId: '12D3KooWPeer' + name, updatedAt: clock - 4000, stale: false, ...over });
-    let release = undefined;
+    // An explicit pending fixture must not inherit the published client (#110).
+    let release = {};
     before(async () => {
         const app = express();
         registerTelemetryRoute(app, {
@@ -541,9 +542,18 @@ describe('GET /api/telemetry/node', () => {
             releaseNotesUrl: 'https://github.com/Polkadex-Substrate/polkadex-node/releases/tag/v7.0.1' };
         snapshot = { feed: 'ok', subscribed: true, at: clock, nodes: [n('oscar')] };
         const r = await get('?name=oscar');
-        release = undefined;
+        release = {};
         assert.deepEqual(r.body.release, { state: 'published', version: '7.0.1' });
         assert.equal(r.body.nodes[0].versionVsRelease, 'older');
+    });
+    test('#110: the default published binary release is used even without a Docker image', async () => {
+        release = undefined;
+        snapshot = { feed: 'ok', subscribed: true, at: clock, nodes: [n('official-release', { version: '7.1.0' })] };
+        try {
+            const r = await get('?name=official-release');
+            assert.deepEqual(r.body.release, { state: 'published', version: '7.1.0' });
+            assert.equal(r.body.nodes[0].versionVsRelease, 'same');
+        } finally { release = {}; }
     });
     test('several nodes with the name; at most 10 served, count says how many', async () => {
         snapshot = { feed: 'ok', subscribed: true, at: clock, nodes: Array.from({ length: 12 }, () => n('papa')) };
