@@ -156,6 +156,17 @@ describe('the manage panel: a CD-20 list on the coarse basis (days only)', () =>
         assert.deepEqual(Array.from(note.querySelectorAll('.cd-block')).map(text), [`50 PDEX: Ready within about a day (${day(NOW + DAY)})`, `100 PDEX: Ready in about 20 days (${day(NOW + 20 * DAY)})`, `All 150 PDEX: in about 20 days (${day(NOW + 20 * DAY)}).`]);
         assert.doesNotMatch(text(note), /hour|minute/);
     });
+    test('review fix: inside the polite #stashes-list every manage countdown sits under aria-live="off", nearer than any live region', async () => {
+        const x = await manageWorld({ ...ledger([{ value: 100n * PDEX, era: 520 }, { value: 50n * PDEX, era: 501 }]), now: () => NOW,
+            slot: (p) => { const list = p.el.ownerDocument.createElement('div'); list.id = 'stashes-list'; list.setAttribute('aria-live', 'polite'); p.el.appendChild(list); const m = p.el.ownerDocument.createElement('div'); m.setAttribute('data-stashes-manage', ''); list.appendChild(m); return m; } });
+        const etas = Array.from(x.el.querySelectorAll('[data-cd-eta]'));
+        assert.ok(etas.length >= 3, 'the panel drew its countdowns');
+        for (const e of etas) {
+            const near = e.closest('[aria-live]');
+            assert.ok(near && near.getAttribute('aria-live') === 'off', 'the nearest live setting above a countdown is off: ' + text(e));
+        }
+        assert.ok(x.el.closest('#stashes-list'), 'the panel really is inside the polite list');
+    });
     test('T6 and T9 manage: ticks past every eta change the words only: the same actions, no live region moved', async () => {
         let touched = 0;
         const x = await manageWorld({ ...ledger([{ value: 100n * PDEX, era: 501 }]), now: () => NOW, touch: () => { touched++; } });

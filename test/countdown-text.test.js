@@ -55,6 +55,8 @@ describe('T1 the formatter, fine basis (era start known)', () => {
         assert.equal(CD_COPY['CD-13'], 'You can withdraw it here any moment now: waiting for the next era. Use Reload this section to check.');
         assert.equal(CD_COPY['CD-14'], '{amount} PDEX any moment now');
         assert.equal(CD_COPY['CD-15'], '{amount} PDEX ready when the chain reaches era {era}');
+        // Review fix 2026-11-30: the total line read "any moment now: waiting" (two colons in one line); the second becomes a comma.
+        assert.equal(CD_COPY['CD-16'], 'All {amount} PDEX: any moment now, waiting for the next era.');
         assert.equal(CD_COPY['CD-20'], 'Unstaking: {amount} PDEX.');
         assert.equal(CD_COPY['CD-21'], '{x} PDEX unlocking, next {next}');
         assert.equal(CD_COPY['CD-30'], '{amount} PDEX finished unstaking and is ready to withdraw.');
@@ -108,7 +110,7 @@ describe('T4 the total line (section 2.6)', () => {
         const t = totalOf([c(5n, DAY), c(7n, 3 * DAY + 4 * H), c(1n, 2 * DAY)]);
         assert.deepEqual(t, { value: String(13n * P), eta: NOW + 3 * DAY + 4 * H, basis: 'start' });
         assert.equal(countdownText({ ...t, form: 'total', amount: '13' }, NOW), `All 13 PDEX: in about 3 days 4 hours (${day(NOW + 3 * DAY + 4 * H)}).`);
-        assert.equal(countdownText({ ...t, form: 'total', amount: '13' }, NOW + 4 * DAY), 'All 13 PDEX: any moment now: waiting for the next era.');
+        assert.equal(countdownText({ ...t, form: 'total', amount: '13' }, NOW + 4 * DAY), 'All 13 PDEX: any moment now, waiting for the next era.');
     });
 });
 
