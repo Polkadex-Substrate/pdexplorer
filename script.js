@@ -93,6 +93,8 @@ import { createWalletSections, actionBarHtml, bindWalletActions, WALLET_ACTIONS_
 import { advancedShellHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
+import { createCountdownTick } from './lib/countdown-tick.js';
+import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
 import { SPEND_RULE_TEXT } from './lib/treasury-spend.js';
@@ -6303,7 +6305,7 @@ async function fetchAccountDetails(address) {
             </div>
         `;
         accountDetailsContainer.innerHTML = html;
-        mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account' });
+        mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch() });
         mountNominationStatus(document.getElementById('account-nominations-slot'), data.account, { fetchJson: fetchApiJson, helpIcon });
 
         // Audit F-122: bind copy with addEventListener and read the address
@@ -7361,7 +7363,7 @@ function stashesDeps() {
     return { account: walletSession.getActiveAccount(), getActive: () => walletSession.getActiveAccount(), isSame: isSameAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, helpIcon,
         search: window.location.search, replaceShow, getAccounts: () => getInjectedAccounts(), refreshAccounts: () => getInjectedAccounts({ retries: 1 }), waitApi, fetchJson: fetchApiJson,
         isMultisig: (a) => !!multisigStore.find(a), select: (a, src) => walletSession.select(toPolkadexAddress(a), src), navigate: (r) => navigateTo(r),
-        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer,
+        copy: (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* no clipboard */ } }, setTimer: walletSections.timer, touch: () => countdownTick.touch(),
         openIntent: (i) => openWalletIntent(i), manageDeps: () => validateSetupDeps(false), onActiveChange: (cb) => { const un = walletSession.onActiveAccountChange(cb); pageScope.add(un); return un; } };
 }
 
@@ -7371,7 +7373,7 @@ function validateSetupDeps(watch) {
     return { account: walletSession.getActiveAccount(), getApi: () => globalApi, isMultisig: (a) => !!multisigStore.find(a), revision: () => walletSession.revision(),
         findMultisig: (a) => multisigStore.find(a), multisigReview: (o) => multisigUI.review(o),
         submit: (o) => submitSignedTx(o), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, isAddress: isSearchableAddress, post: postAction,
-        isSame: isSameAddress, renderCall: (c) => renderCallHtml(callToTree(c), {}, { raw: false }) };
+        isSame: isSameAddress, renderCall: (c) => renderCallHtml(callToTree(c), {}, { raw: false }), touch: () => countdownTick.touch() };
 }
 
 function submitStakingSearch() {
@@ -8910,7 +8912,7 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
     // ownership — proxies that delegate FROM this address are public chain
     // state, and the multisig calculator works without an active session.
     // Add/Remove proxy buttons are gated on isOwnWallet inside the renderer.
-    mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet',
+    mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', touch: () => countdownTick.touch(),
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
@@ -9129,6 +9131,9 @@ let currentWalletData = null;
 // Post-action refresh (lib/post-action.js): what a block proved, shown in place and kept across a reload and other tabs.
 const knownResults = createKnownResults({ key: 'pdex_known_results', storage: () => window.localStorage, same: isSameAddress, listen: (f) => window.addEventListener('storage', f), genesis: () => (globalApi && globalApi.genesisHash ? globalApi.genesisHash.toHex() : null) });
 const postAction = createPostAction({ effects: effectsFor, known: knownResults, same: isSameAddress, visible: () => document.visibilityState !== 'hidden', setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), log: (e) => console.warn('[post-action]', e), caughtUp, deadlineMs: pollDeadlineMs, session: () => (getDiscussSession() || {}).address || null });
+// The one shared minute tick for every countdown on the page (lib/countdown-tick.js, spec 2026-11-29 section 4): it
+// rewrites countdown words from etas already drawn, reads nothing, and stops while the tab is hidden. Views call touch.
+const countdownTick = createCountdownTick({ doc: document });
 // R6: labels, posts and the discussion sign-in follow the server's answer here and in the other open tabs.
 const serverRefresh = createServerRefresh({ doc: document, post: postAction, session: () => (getDiscussSession() || {}).address || null, same: isSameAddress, labels: { invalidate: invalidateAddressLabelCache, top: (a) => fetchAddressLabel(a, { withSource: true }), editor: renderAccountLabelEditor }, threads: { load: (id, root, o) => fetchDiscussionThread(id, false, root, o) } });
 const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true) });
@@ -9507,57 +9512,37 @@ async function refreshWithdrawableUnbonded(address) {
     const row = document.getElementById('unstake-withdrawable-row');
     const valEl = document.getElementById('unstake-withdrawable');
     const btn = document.getElementById('submit-withdraw-tx-btn');
+    const list = document.getElementById('unstake-chunks');
     // Hide FIRST, then bail. A review caught the guard preceding the hide:
     // reopening the modal for a different account while the RPC was
     // reconnecting left the previous account's withdrawable amount and an
     // enabled button on screen, labelled as this account's.
     if (row) row.style.display = 'none';
     if (btn) btn.style.display = 'none';
+    if (list) { list.hidden = true; list.innerHTML = ''; }
     if (!row || !valEl || !btn || !globalApi) return;
 
-    const bondedOpt = await globalApi.query.staking.bonded(address);
-    const controller = (bondedOpt && bondedOpt.isSome) ? bondedOpt.unwrap().toString() : address;
-    const ledgerOpt = await globalApi.query.staking.ledger(controller);
-    if (!ledgerOpt || !ledgerOpt.isSome) return;
-    const ledger = ledgerOpt.unwrap();
-    // Remember whose key the runtime will demand. staking.withdrawUnbonded is
-    // a CONTROLLER call; on modern unified stash/controller setups they are
-    // the same account, but on a split setup signing with the stash fails with
-    // NotController — after the row had already told the user funds were
-    // ready. A review caught this.
-    withdrawControllerAddress = controller;
-
+    // One read at open (lib/unstake-popup.js): Bonded, the ledger, CurrentEra
+    // and ActiveEra with its start. Remember whose key the runtime will demand:
+    // staking.withdrawUnbonded is a CONTROLLER call; on modern unified
+    // stash/controller setups they are the same account, but on a split setup
+    // signing with the stash fails with NotController, after the row had
+    // already told the user funds were ready. A review caught this.
     // A review caught this reading activeEra. pallet_staking's
     // withdraw_unbonded calls consolidate_unlocked(Self::current_era()), and
-    // current_era >= active_era (current is set at session planning), so a
-    // chunk maturing at current_era is withdrawable on chain while an
-    // active_era test still hides the button — for up to a whole era, which is
-    // exactly the "we'll prompt you" promise F-057 is about. Prefer
-    // currentEra; fall back to activeEra only if the query is unavailable.
-    let currentEra = null;
-    try {
-        const cur = await globalApi.query.staking.currentEra();
-        if (cur && cur.isSome) currentEra = cur.unwrap().toNumber();
-    } catch (e) { /* fall through */ }
-    if (currentEra === null) {
-        const eraOpt = await globalApi.query.staking.activeEra();
-        if (!eraOpt || !eraOpt.isSome) return;
-        currentEra = eraOpt.unwrap().index.toNumber();
-    }
-
-    let withdrawablePlanck = 0n;
-    for (const chunk of (ledger.unlocking || [])) {
-        if (chunk.era.toNumber() <= currentEra) {
-            withdrawablePlanck += BigInt(chunk.value.toString());
-        }
-    }
-    if (withdrawablePlanck <= 0n) return;
-
-    // BigInt split, not Number(planck)/1e12 — the very bug F-043/F-067 fixed
-    // elsewhere in this batch, which a review caught me reintroducing here.
-    const whole = withdrawablePlanck / 1000000000000n;
-    const frac = Number(withdrawablePlanck % 1000000000000n) / 1e12;
-    valEl.textContent = stakingFormatPDEX(Number(whole) + frac) + ' PDEX';
+    // current_era >= active_era, so CurrentEra decides what is withdrawable;
+    // ActiveEra only when CurrentEra cannot be read. ActiveEra's start dates
+    // the chunks still unbonding (the countdown, spec 2026-11-29 section 5).
+    const read = await readUnstakeChunks(globalApi, address);
+    if (!read) return;
+    withdrawControllerAddress = read.controller;
+    // BigInt split, not Number(planck)/1e12: the very bug F-043/F-067 fixed.
+    const fig = (planck) => { const v = BigInt(planck); return stakingFormatPDEX(Number(v / 1000000000000n) + Number(v % 1000000000000n) / 1e12); };
+    const view = unstakePopupView(read, { now: Date.now(), fig });
+    // The chunks still unbonding, as countdowns: display only, never the button.
+    if (list && view.listHtml) { list.innerHTML = view.listHtml; list.hidden = false; countdownTick.touch(); }
+    if (!view.showWithdraw) return;
+    valEl.textContent = fig(view.withdrawable) + ' PDEX';
     row.style.display = '';
     btn.style.display = '';
     btn.textContent = 'Withdraw unbonded funds';

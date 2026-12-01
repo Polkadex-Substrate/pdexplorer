@@ -6270,3 +6270,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 /* S12: the link under the NM-21 refusal, to Bond more on the validator page. */
 .stake-primary-fix { margin: 4px 0 0; font-size: 0.82rem; }
 .stake-primary-fix[hidden] { display: none; }
+
+/* Countdowns (spec 2026-11-29 section 5): body text in the line's own slot, no new colour. Tabular figures so a tick does
+   not shift the width; each chunk of a several-chunk line in its own block, at 375 and at 1280. */
+.cd-text { font-variant-numeric: tabular-nums; }
+.cd-block { display: block; }
+.unstake-chunks { margin: -8px 0 14px; }
