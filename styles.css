@@ -6285,12 +6285,12 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-num { display: inline-block; min-width: 2ch; text-align: right; color: var(--text-primary); }
 .cd-bar { display: block; height: 2px; border-radius: 2px; background: var(--border-color); overflow: hidden; }
 .cd-bar-fill { display: block; height: 100%; background: var(--text-secondary); transform-origin: left; }
-.cd-clock--compact .cd-bar { position: absolute; left: 0; right: 0; bottom: -4px; }
+.cd-clock--compact .cd-bar { position: absolute; left: 0; right: 0; bottom: 0; }
 .ui-chip.has-clock { position: relative; overflow: hidden; }
-.ui-chip.has-clock .cd-clock { position: static; }
-.ui-chip.has-clock .cd-clock--compact .cd-bar { bottom: 0; }
+.lock-line > .cd-clock, .stashes-bonded > .cd-clock, .stashes-unlock > .cd-clock { padding-bottom: 4px; }
 .lock-line > .cd-clock { margin-right: 6px; vertical-align: middle; }
-.stashes-bonded > .cd-clock { margin-left: 6px; font-size: 0.85rem; vertical-align: middle; }
+.stashes-unlock { display: inline; }
+.stashes-unlock > .cd-clock { margin-left: 6px; font-size: 0.85rem; vertical-align: middle; }
 .cd-clock--full { display: block; max-width: 320px; margin: 6px 0 8px; }
 .cd-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .cd-tile { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
@@ -6300,7 +6300,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-panel { display: block; margin: 0 0 10px; }
 .cd-panel-head, .cd-panel-cap { display: block; }
 @media (max-width: 375px) {
-    .lock-line > .cd-clock, .stashes-bonded > .cd-clock { display: flex; width: max-content; margin: 4px 0 6px; }
+    .lock-line > .cd-clock, .stashes-unlock > .cd-clock { display: flex; width: max-content; margin: 4px 0 6px; }
 }
 @media (forced-colors: active) {
     .cd-clock, .cd-num, .cd-lab, .cd-clock-about { color: CanvasText; }
