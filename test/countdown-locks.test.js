@@ -232,7 +232,7 @@ describe('T15 a running referendum (D8): its end, then its conviction', () => {
         assert.deepEqual(run('None'), { index: 9, end: 1_050_000, eta: etaAt(1_050_000), periods: 0, extraDays: 0 });
         assert.deepEqual([run('Locked1x').periods, run('Locked1x').extraDays], [1, 30]);
         assert.deepEqual([run('Locked6x').periods, run('Locked6x').extraDays], [32, 960]);
-        assert.deepEqual([run('Locked1x', undefined).periods, run('Locked1x', undefined).extraDays], [1, null]);
+        assert.deepEqual([run('Locked1x', null).periods, run('Locked1x', null).extraDays], [1, null]);
         const split = democracyActions({ delegating: false, lockingPeriod: PERIOD, prior: { until: 0, amount: '0' }, votes: [{ index: 9, aye: null, conviction: 'None', balance: s(15n * PDEX) }],
             referenda: { 9: { ongoing: true, end: 1_050_000 } } }, { ...at, lockAmount: s(15n * PDEX) }).cancel[0];
         assert.deepEqual([split.periods, split.extraDays], [0, 0]);
@@ -247,7 +247,7 @@ describe('T15 a running referendum (D8): its end, then its conviction', () => {
             const li = rowEl(doc, 'Democracy votes');
             return { row: text(li.querySelector('.lock-row-main > .lock-line .lock-cd')), d8: text(li.querySelector('.lock-child .lock-cd')), b5: !!li.querySelector('[data-lock-action="democracy-cancel"]') };
         };
-        const left = `${Math.ceil((end - NOW) / DAY)} days`;
+        const left = '6 days 23 hours';   // 50 000 blocks of 12 s: under a week, so days and hours
         const none = view('None');
         assert.equal(none.d8, `It ends in about ${left} (${day(end)}).`);
         assert.equal(none.row, `About ${left} left (${day(end)}).`);
@@ -256,7 +256,7 @@ describe('T15 a running referendum (D8): its end, then its conviction', () => {
         assert.equal(one.d8, `It ends in about ${left} (${day(end)}). If your side wins, your vote then stays locked about 30 days more.`);
         assert.equal(one.row, `About ${left} left at the earliest (${day(end)}): a winning vote with conviction stays locked longer.`);
         assert.equal(view('Locked6x').d8, `It ends in about ${left} (${day(end)}). If your side wins, your vote then stays locked about 960 days more.`);
-        assert.equal(view('Locked1x', undefined).d8, `It ends in about ${left} (${day(end)}). If your side wins, your vote then stays locked for its conviction period.`);
+        assert.equal(view('Locked1x', null).d8, `It ends in about ${left} (${day(end)}). If your side wins, your vote then stays locked for its conviction period.`);
     });
 });
 

@@ -7,6 +7,10 @@
 // FULL_COMMISSION_TEXT, BLOCKED_NOTE removed, the KIND_CALLS entry and the BN strings added, four new manage states.
 // test/s12-block-nominations-wordings.test.js proves the reversal gives the snapshot of f1f2231 byte for byte;
 // test/s10-approved-wordings.test.js runs its own proof on that rebuilt snapshot.
+//
+// countdown (CEO request 2026-11-29, "Can you add a countdown timer for it?"; cto-team/plans/2026-11-29-unstaking-countdown.md
+// section 9): man-unbonding gained its countdown paragraph. test/countdown-wordings.test.js proves nothing else moved.
+// The re-baselines are reversed newest first: beforeBlockNominations takes back the countdown entry before its own.
 
 const swap = (s, now, was) => {
     if (!s.text.includes(now)) throw new Error(`the entry does not hold "${now}"`);
@@ -43,7 +47,12 @@ const UNDO = {
 
 // snap: the snapshot as committed now. Returns the snapshot before the block-nominations re-baseline, keys in their
 // old order (the removed table entry back before the first manage entry).
-export function beforeBlockNominations(snap) {
+export const COUNTDOWN_PARAGRAPH = '100 PDEX: Ready in about 20 days (2026-12-19) ';
+export function beforeCountdown(snap) {
+    return { tables: snap.tables, states: { ...snap.states, 'man-unbonding': swap(snap.states['man-unbonding'], `Unbonding: 100 PDEX. ${COUNTDOWN_PARAGRAPH}`, 'Unbonding: 100 PDEX. ') } };
+}
+export function beforeBlockNominations(current) {
+    const snap = beforeCountdown(current);
     const B = BLOCK_NOMINATIONS;
     const tables = {};
     let removedBack = false;

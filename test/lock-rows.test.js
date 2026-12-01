@@ -200,7 +200,7 @@ describe('(2) the CEO\'s account', () => {
         const council = rowByName(d, 'Council vote');
         assert.equal(council.closest('[data-lock-group]').getAttribute('data-lock-group'), 'act');
         assert.equal(text(council.querySelector('.lock-amount')), '15,000 PDEX');
-        assert.equal(text(council.querySelector('.lock-line')), 'Backs 5 candidates. Removing the vote releases 15,000 PDEX and the 13.59 PDEX deposit together.');
+        assert.equal(text(council.querySelector('.lock-line')), 'Backs 5 candidates. Removing the vote releases 15,000 PDEX and the 13.59 PDEX deposit together. No end date: it stays for as long as your vote stands, also across elections.');   // + CL-50 (spec 2026-11-29 section 12.3)
         const child = council.querySelector('.lock-children .lock-child');
         assert.equal(text(child.querySelector('.lock-child-head')), '+ also 13.59 PDEX Voting deposit');
         assert.equal(text(child.querySelector('.ui-chip')), 'Returns with the vote');
@@ -234,7 +234,7 @@ describe('(2) the CEO\'s account', () => {
     });
     test('no row shows phrelect, Staking.Staking or a call name outside Details; Details still holds the id', () => {
         const d = render('wallet');
-        for (const li of qa(d, '.lock-row')) assert.doesNotMatch(visible(li), /phrelect|Staking\.Staking|removeVoter|elections\.|withdrawUnbonded|\(\)/, text(li.querySelector('.lock-name')));
+        for (const li of qa(d, '.lock-row')) assert.doesNotMatch(visible(li), /phrelect|Staking\.Staking|removeVoter|elections\.\w|withdrawUnbonded|\(\)/, text(li.querySelector('.lock-name')));
         const council = rowByName(d, 'Council vote');
         assert.equal(text(council.querySelector('details summary')), 'Details for Council vote');
         assert.match(text(council.querySelector('details')), /On chain: lock phrelect/);
