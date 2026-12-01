@@ -58,6 +58,7 @@ import { headerLook, PAGE_PRIMARY_SELECTOR } from '../lib/ui-parts.js';
 import { fakeManageApi } from '../test/helpers/manage-fake-chain.js';
 import { buildState, STASH as WP3_STASH } from '../test/helpers/wp3-world.js';
 import { unstakePopupView } from '../lib/unstake-popup.js';
+import { createCountdownTick } from '../lib/countdown-tick.js';
 import { createKnownResults } from '../lib/known-results.js';
 import { createPostAction } from '../lib/post-action.js';
 import { effectsFor } from '../lib/action-effects.js';
@@ -475,7 +476,7 @@ async function locksWorld(models, { connected = ME, page = 'wallet', steps = nul
     if (!pending) await mounting;
     await tick(5);
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));
-    const w = { window, doc, el, qa, remount: () => mountBalanceLocks(el, ME, opts), visible: (x) => !!x && !x.closest('[hidden]'), q: (sel) => doc.querySelector(sel), jobs, tickTo, d: { account: connected ? { status: 'connected', address: connected } : { status: 'none' } } };
+    const w = { window, doc, el, qa, remount: () => mountBalanceLocks(el, ME, opts), visible: (x) => !!x && !x.closest('[hidden]'), q: (sel) => doc.querySelector(sel), jobs, tickTo, now: clock.now, d: { account: connected ? { status: 'connected', address: connected } : { status: 'none' } } };
     if (steps) await steps(w);
     return w;
 }
@@ -1242,7 +1243,7 @@ function checkBnScene(w, s, err) {
 const CSTAKE = (chunks, o = {}) => lmodel({ holds: [{ id: 'Staking.Staking', amount: ls(1_000n * LPDEX) }], reserved: ls(1_000n * LPDEX), staking: lbond(1_000n * LPDEX, chunks, o) });
 const cchunk = (pdex, era) => ({ value: ls(BigInt(pdex) * LPDEX), era });
 const CH = 3600000;
-async function popupWorld(chunks, { current = 120 } = {}) {
+async function popupWorld(chunks, { current = 120, start = LNOW, clock = false } = {}) {
     const window = new Window({ url: 'https://explorer.test/wallet', width: 1280 });
     const doc = window.document;
     doc.body.innerHTML = shellHtml('wallet', '#nav-my-account');
@@ -1256,12 +1257,12 @@ async function popupWorld(chunks, { current = 120 } = {}) {
     doc.getElementById('unstake-unlocking').textContent = `${fig(total)} PDEX`;
     doc.getElementById('unstake-period').textContent = '28 days';
     doc.getElementById('unstake-min-bond').textContent = '10 PDEX';
-    const v = unstakePopupView({ controller: ME, chunks, currentEra: current, activeEra: current, activeEraStart: LNOW, eraMs: LDAY }, { now: LNOW, fig });
+    const v = unstakePopupView({ controller: ME, chunks, currentEra: current, activeEra: current, activeEraStart: start, eraMs: LDAY }, { now: LNOW, fig, bondingDuration: clock ? 28 : null });
     const list = doc.getElementById('unstake-chunks');
-    if (v.listHtml) { list.innerHTML = v.listHtml; list.hidden = false; }
+    if (v.listHtml) { list.innerHTML = (clock ? v.clockHtml : '') + v.listHtml; list.hidden = false; }
     if (v.showWithdraw) { doc.getElementById('unstake-withdrawable').textContent = `${fig(v.withdrawable)} PDEX`; doc.getElementById('unstake-withdrawable-row').style.display = ''; doc.getElementById('submit-withdraw-tx-btn').style.display = ''; }
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));
-    return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), d: { account: { status: 'connected', address: ME } } };
+    return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), now: () => LNOW, d: { account: { status: 'connected', address: ME } } };
 }
 const cstashRows = () => S12_MIXED().map((r, i) => (i === 0 ? { ...r, chain: { ...r.chain, unlocking: ls(8n * LPDEX), chunks: [cchunk(5, 1888), cchunk(3, 1886)] } }
     : i === 1 ? { ...r, chain: { ...r.chain, unlocking: ls(20n * LPDEX), chunks: [cchunk(20, 1885)] } } : r));
@@ -1282,6 +1283,49 @@ const COUNTDOWN_SCENES = [
     { id: 'council-bond', build: () => locksWorld([lmodel({ termDuration: 50400, locks: [llock('phrelect', 9n * LPDEX)], reserved: ls(2n * LPDEX), elections: { voter: { votes: 2, stake: ls(9n * LPDEX), deposit: ls(LPDEX) }, candidacy: { role: 'Candidate', deposit: ls(LPDEX) } } })]) },
     { id: 'far-lock', build: () => locksWorld([CDEM({ votes: [L_VOTE(7, true, 'Locked6x', 120n * LPDEX)], referenda: { 7: { finished: true, approved: true, end: 985_600 } } }, 120n * LPDEX)]) }   // 32 periods after block 985 600: 958 days from block 1 000 000
 ].map(s => ({ ...s, primary: 0, connected: ME, widths: [1280, 375] }));
+// clock: the live clock (spec section 13.10, package 3): static frames on the locks snapshots' day, 1280, 375 and 320.
+// The views draw the clock; the tick is touched once (its first paint: zero flags, reduced motion) and never runs.
+// Written on request only (--wp clock); files countdown-clock-<scene>-<width>.html.
+const clockTouch = (reduced = false) => async (w) => {
+    const t = createCountdownTick({ doc: w.doc, now: () => (w.now ? w.now() : LNOW), visible: () => true, watch: () => null, reduced: () => reduced, onReduced: () => {}, animate: () => {}, setEvery: () => 0, clearEvery: () => {} });
+    t.touch();
+    return w;
+};
+const withTouch = (build, reduced = false) => async () => clockTouch(reduced)(await build());
+const KDAYS = (3 * LDAY) + (4 * CH) + (12 * 60000) + 9000;
+const CL_DEM = () => L_DEM({ prior: { until: 1_000_000 + 7200 * 3, amount: ls(300n * LPDEX) }, votes: [L_VOTE(7, true, 'Locked1x', 120n * LPDEX), L_VOTE(9, true, 'Locked1x', 200n * LPDEX)],
+    referenda: { 7: { finished: true, approved: true, end: 1_000_000 + 7200 * 23 - 216_000 }, 9: { ongoing: true, end: 1_000_000 + 7200 * 5 } } }, 300n * LPDEX);
+const CL_FAR = () => L_DEM({ votes: [L_VOTE(7, true, 'Locked6x', 120n * LPDEX)], referenda: { 7: { finished: true, approved: true, end: 985_600 } } }, 120n * LPDEX,
+    { termDuration: 50400, locks: [llock('democrac', 120n * LPDEX), llock('phrelect', 9n * LPDEX)], reserved: ls(LPDEX), elections: { voter: { votes: 2, stake: ls(9n * LPDEX), deposit: '0' }, candidacy: { role: 'Candidate', deposit: ls(LPDEX) } } });
+const CL_THIRTY = () => L_DEM({ votes: Array.from({ length: 30 }, (_, i) => L_VOTE(100 + i, true, 'Locked1x', BigInt(10 + i) * LPDEX)),
+    referenda: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [100 + i, { finished: true, approved: true, end: 1_000_000 - 216_000 + 600 + i * 3517 }])) }, 400n * LPDEX);
+const CLOCK_SCENES = [
+    { id: 'locks-days', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW + KDAYS - 4 * LDAY })])) },
+    { id: 'locks-under-a-day', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121)], { activeEraStart: LNOW + 5 * CH + 20 * 60000 - LDAY })])) },
+    { id: 'locks-last-minute', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121)], { activeEraStart: LNOW + 7000 - LDAY })])) },
+    { id: 'locks-waiting', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW - 5 * LDAY })])) },
+    { id: 'locks-ready-and-pending', build: withTouch(() => locksWorld([L_READY()])) },
+    { id: 'locks-three-chunks', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121), cchunk(30, 123), cchunk(20, 128)])])) },
+    { id: 'locks-democracy', build: withTouch(() => locksWorld([CL_DEM()])) },
+    { id: 'locks-election-and-far', build: withTouch(() => locksWorld([CL_FAR()])) },
+    { id: 'popup-full', build: withTouch(() => popupWorld([cchunk(100, 123), cchunk(50, 121)], { start: LNOW - 6 * CH, clock: true })) },
+    { id: 'popup-full-ready-and-pending', build: withTouch(() => popupWorld([cchunk(150, 118), cchunk(100, 123)], { start: LNOW - 6 * CH, clock: true })) },
+    { id: 'popup-waiting', build: withTouch(() => popupWorld([cchunk(100, 121)], { start: LNOW - 2 * LDAY, clock: true })) },
+    { id: 'stashes-clock', build: withTouch(() => stashesWorld({ rows: cstashRows(), era: { active: 1884, current: 1884, start: LNOW - 6 * CH }, consts: { historyDepth: 84, sessionsPerEra: 6, eraMs: LDAY, bondingDuration: 28 }, now: () => LNOW })) },
+    { id: 'reduced-motion', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW + KDAYS - 4 * LDAY })]), true) },
+    { id: 'reduced-motion-popup', build: withTouch(() => popupWorld([cchunk(100, 123), cchunk(50, 121)], { start: LNOW - 6 * CH, clock: true }), true) },
+    { id: 'manage-unchanged', build: withTouch(wp3('man-unbonding', { slot: manageSlot, now: () => LNOW, api: { ledger: { controller: WP3_STASH, stash: WP3_STASH, active: 400n * LPDEX, total: 550n * LPDEX, unlocking: [{ value: 100n * LPDEX, era: 503 }, { value: 50n * LPDEX, era: 501 }] } } })) },
+    { id: 'thirty-clocks', build: withTouch(() => locksWorld([CL_THIRTY()])) }
+].map(s => ({ ...s, primary: 0, connected: ME, widths: [1280, 375, 320] }));
+// The clock guard: the countdown guard, and every clock aria-hidden, never a role, a label or a live region of its own.
+function checkClockScene(w, s, err) {
+    checkCountdownScene(w, s, err);
+    for (const c of w.qa('[data-cd-clock]')) {
+        if (c.getAttribute('aria-hidden') !== 'true') err.push('a clock that is not aria-hidden');
+        if (c.hasAttribute('role') || c.hasAttribute('aria-label')) err.push('a clock with a role or a label');
+        if (c.hasAttribute('aria-live') && c.getAttribute('aria-live') !== 'off') err.push('a clock with a live region');
+    }
+}
 // The countdown guard: a countdown is drawn, none inside a live region except under aria-live="off", no dash in it.
 function checkCountdownScene(w, s, err) {
     const cds = w.qa('[data-cd-eta], .lock-cd, .cd-block');
@@ -1299,7 +1343,8 @@ const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes
     advanced: { scenes: ADVANCED_SCENES, check: checkAdvancedScene, prefix: '' }, heads: { scenes: HEADS_SCENES, check: checkHeadsScene, prefix: 'heads' },
     site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' },
     s12: { scenes: S12_SCENES, check: checkS12Scene, prefix: '' }, bn: { scenes: BN_SCENES, check: checkBnScene, prefix: 'bn' },
-    countdown: { scenes: COUNTDOWN_SCENES, check: checkCountdownScene, prefix: 'countdown' } };
+    countdown: { scenes: COUNTDOWN_SCENES, check: checkCountdownScene, prefix: 'countdown' },
+    clock: { scenes: CLOCK_SCENES, check: checkClockScene, prefix: 'countdown-clock' } };
 
 // A scene is markup: a radio or checkbox changed after render keeps its old `checked` attribute, so the file would show
 // the first choice selected beside the second's field (fidelity review S12). The property becomes the attribute.
@@ -1439,7 +1484,7 @@ async function main() {
     if (!out) { console.error('usage: node --experimental-sqlite tools/preview-scenes.mjs --out <dir> [--wp 1] [--scene <id>] [--selftest]'); return 2; }
     // s12 and bn are written on request only (--wp s12, --wp bn): test/helpers/phone-width.js parses every scene of a full run
     // in one process, and with the s12 fourteen more it ran out of heap.
-    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12' && k !== 'bn' && k !== 'countdown');
+    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12' && k !== 'bn' && k !== 'countdown' && k !== 'clock');
     const only = arg('--scene');
     // Each file is checked, then written at once: holding every file (each inlines styles.css and the fonts) until the end ran
     // the whole set out of heap once sprint 11 added its scenes. A refused scene still writes nothing more after it.
