@@ -28,6 +28,8 @@ const BLOCK = 1_000_000, BMS = 12000, PERIOD = 216000, TERM = 50400;
 const ME = 'esm9mgCefMrQ2EbGGyMNXGAFA3vnRGDid7GheURpcFRTjyokX';
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+// What a screen reader reads (moved for the live clock, spec 13.8: a chip also holds the aria-hidden clock's characters).
+const spoken = (el) => { if (!el) return ''; const c = el.cloneNode(true); for (const h of c.querySelectorAll('[aria-hidden="true"]')) h.remove(); return text(c); };
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
 
 function snap(over = {}) {
@@ -110,7 +112,7 @@ describe('T6 the timer never shows the button; T7 the chain may release early', 
         const reads = x.calls.fetch;
         x.run(200);
         assert.equal(text(li().querySelector('.lock-line')), CD_COPY['CD-13']);
-        assert.equal(text(li().querySelector('.ui-chip')), 'Any moment now');
+        assert.equal(spoken(li().querySelector('.ui-chip')), 'Any moment now');
         assert.ok(li().querySelector('.ui-chip').classList.contains('is-wait'), 'the chip stays amber');
         assert.equal(x.doc.querySelectorAll('[data-lock-action="withdraw"]').length, 0, 'no withdraw button from the timer');
         assert.equal(rowEl(x.doc, 'Finished unstaking'), null, 'no K02 row from the timer');
@@ -326,7 +328,7 @@ describe('T17 zero never acts (democracy and council)', () => {
         assert.equal(text(li().querySelector('.lock-row-main > .lock-line .lock-cd')), CD_COPY['CL-04']);
         assert.equal(text(li().querySelector('.lock-child[data-lock-key="democrac:cancel:9"] .lock-cd')), 'It is due to end any moment now: waiting for the chain. If your side wins, your vote then stays locked about 30 days more.');
         assert.equal(text(rowEl(x.doc, 'Council candidacy bond').querySelector('.lock-cd')), CD_COPY['CL-31']);
-        for (const chip of li().querySelectorAll('.ui-chip')) { assert.equal(text(chip), 'Any moment now'); assert.ok(chip.classList.contains('is-wait')); }
+        for (const chip of li().querySelectorAll('.ui-chip')) { assert.equal(spoken(chip), 'Any moment now'); assert.ok(chip.classList.contains('is-wait')); }
         assert.deepEqual(actionsIn(x.doc), acts, 'no B2, B3 or B4 appears; B5 stays');
         assert.deepEqual([x.calls.fetch - reads, x.calls.api, x.calls.submit], [0, 0, 0], 'no read and no chain call across the ticks (R6)');
         await x.reread();

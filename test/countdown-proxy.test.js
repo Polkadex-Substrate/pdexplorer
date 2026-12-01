@@ -105,7 +105,8 @@ describe('the model and the K27 row', () => {
         const li = doc.querySelector(`li[data-lock-key="${r.key}"]`);
         const cds = Array.from(li.querySelectorAll('.lock-line > .lock-cd')).map(text);
         assert.deepEqual(cds, ['2 announced calls can be executed now from a wallet app.', `The next announced call can be executed in about 1 hour 40 minutes (${day(NOW + 100 * MIN)}).`]);
-        assert.equal(li.querySelectorAll('[data-cd-eta]').length, 1, 'CL-42 is static');
+        // Moved for the live clock (spec 13.8): the aria-hidden clock in front of CL-40 carries data-cd-eta too; one sentence ticks.
+        assert.equal(li.querySelectorAll('.cd-text[data-cd-eta]').length, 1, 'CL-42 is static');
         const one = k27(model(P([{ real: R1, height: BLOCK - 900, delay: 600 }])));
         assert.deepEqual([one.cd, one.note], [null, '1 announced call can be executed now from a wallet app.']);
         const unknown = k27(model(P([{ real: R1, height: BLOCK - 100, delay: null }])));

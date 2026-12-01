@@ -136,7 +136,8 @@ describe('T10 the R6 guards with the tick', () => {
     test('with the entry: zero offenders; a second copy of the line fails, with its message', () => {
         const entry = INTERVALS.filter(e => e.file === 'lib/countdown-tick.js');
         assert.equal(entry.length, 1);
-        assert.match(entry[0].why, /^clock: the one shared minute tick that rewrites countdown text/);
+        // Moved for the live clock (spec 13.8): the interval now has two paces, and its reason says so.
+        assert.match(entry[0].why, /^clock: the one shared countdown tick, every 1 s while a clock is on screen/);
         assert.deepEqual(intervalOffenders([FILE], entry), []);
         const twice = { file: FILE.file, text: FILE.text.replace(LINE, `${LINE}\n${LINE}`) };
         const err = intervalOffenders([twice], entry);
