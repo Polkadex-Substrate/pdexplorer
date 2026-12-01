@@ -373,7 +373,8 @@ describe('9: first-time hub', () => {
         let text = '';
         try { (function walk(n) { if (n === primary) throw 0; if (n.nodeType === 3) text += ' ' + n.textContent; if (n.nodeType === 1 && n.tagName === 'DETAILS' && !n.open) { const s = n.querySelector('summary'); if (s) walk(s); return; } for (const c of n.childNodes) walk(c); })(el); } catch (e) { if (e !== 0) throw e; }
         assert.ok(!text.includes('Never asks for a seed'), 'the trust line is not above the primary');
-        assert.ok(words(text) <= 67, `words before the primary: ${words(text)} (88 with the trust row in the header)`);
+        // #113 moves the five-word address-format hint out of the clipped placeholder.
+        assert.ok(words(text) <= 72, `words before the primary: ${words(text)} (88 with the trust row in the header)`);
     });
 });
 
