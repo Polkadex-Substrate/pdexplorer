@@ -116,7 +116,7 @@ describe('the model and the K27 row', () => {
         assert.equal(CD_COPY['CL-40'], 'The next announced call can be executed in about {left} ({date}).');
         assert.equal(CD_COPY['CL-41'], 'An announced call can be executed any moment now: waiting for the chain.');
         assert.equal(CD_COPY['CL-42'], '{n} announced {calls} can be executed now from a wallet app.');
-        for (const id of ['CL-40', 'CL-41', 'CL-42']) assert.doesNotMatch(CD_COPY[id], /[–—]/);
+        for (const id of ['CL-40', 'CL-41', 'CL-42']) assert.doesNotMatch(CD_COPY[id], /[\u2013\u2014]/);
         assert.equal(countdownText({ eta: NOW + 8 * 86400000, basis: 'blocks', form: 'announce' }, NOW), `The next announced call can be executed in about 8 days (${day(NOW + 8 * 86400000)}).`);
     });
 });

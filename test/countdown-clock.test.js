@@ -11,10 +11,11 @@ import { clockUnits, clockProgress, clockHtml, clockPanelHtml, clockPct, leftTex
 import { createCountdownTick } from '../lib/countdown-tick.js';
 import { intervalOffenders, INTERVALS } from './no-refresh-intervals.test.js';
 import { readRepo } from './helpers/source.js';
+import { parseRules } from './helpers/css-rules.js';
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
 const S = 1000, MIN = 60000, H = 60 * MIN, DAY = 24 * H;
-const DASH = /[–—]/;
+const DASH = /[\u2013\u2014]/;
 const four = (u) => (u ? [u.d, u.h, u.m, u.s] : u);
 const words = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 
@@ -420,5 +421,70 @@ describe('T33 the interval guard with the clock', () => {
         const err = intervalOffenders([twice], [entry]);
         assert.equal(err.length, 1, err.join('\n'));
         assert.match(err[0], /<- a setInterval that is not on the list/);
+    });
+});
+
+// Designer's live-clock review, fix 1: after a re-anchor the chip's sr-only word and its clock must agree, so the chip
+// shows a visible word or a running clock, never neither and never both (CD-05 once the clock is gone).
+describe('T30b the chip word and its clock agree after a re-anchor', () => {
+    const T0 = NOW + 30 * S, E = T0 + 40 * S;   // a minute pass falls between the shown eta and the sentence's earlier one
+    const chipPage = (x, eta, basis = 'blocks', key = 'chip:me') => {
+        const cd = { eta, basis, form: 'chip' };
+        x.doc.body.innerHTML = `<span class="ui-chip is-wait has-clock" id="chip">${cdHtml(cd, x.now(), { cls: 'sr-only', attrs: ' data-cd-sr' })}${clockHtml({ eta, basis }, x.now(), { key })}</span>`;
+        x.tick.touch();
+    };
+    // What the chip shows to the eye right now: a visible word, a running clock, or both or neither.
+    const shows = (x) => {
+        const chip = x.doc.getElementById('chip');
+        const t = chip.querySelector('.cd-text');
+        const word = !t.classList.contains('sr-only') && words(t) !== '';
+        const clk = !chip.querySelector('[data-cd-clock]').hasAttribute('hidden');
+        return { word, clk, text: words(t) };
+    };
+    const every = (x, seconds, label) => {
+        for (let i = 0; i < seconds; i++) {
+            x.step();
+            const s = shows(x);
+            assert.equal(s.word !== s.clk, true, `${label}: at +${i + 1} s the chip shows word=${s.word} clock=${s.clk} "${s.text}"`);
+        }
+    };
+    test('a later eta (20 s on blocks): no second without a word or a clock; the word is CD-05 once the clock is gone', () => {
+        const x = world('', { observer: false });
+        x.at(T0);
+        chipPage(x, E);
+        x.run(4);
+        chipPage(x, E + 20 * S);
+        assert.deepEqual([shows(x).word, shows(x).clk], [false, true]);
+        every(x, 60, 'later eta');
+        assert.equal(shows(x).text, 'Any moment now');
+    });
+    test('an earlier eta (20 s on blocks): never "Any moment now" beside a running clock', () => {
+        const x = world('', { observer: false });
+        x.at(T0);
+        chipPage(x, E);
+        x.run(4);
+        chipPage(x, E - 20 * S);
+        const s0 = shows(x);
+        assert.equal(s0.word, false, `no visible word while the clock runs ("${s0.text}")`);
+        every(x, 45, 'earlier eta');
+        assert.equal(shows(x).text, 'Any moment now');
+    });
+});
+
+// Fix 2: the progress bar on a compact clock sat at bottom: -4px and was clipped by contain: content on .cd-clock.
+describe('T31b the compact bar is inside its clock box', () => {
+    const rules = parseRules(readRepo('styles.css', import.meta.url));
+    const find = (sel) => rules.filter(r => r.selectors.includes(sel));
+    test('the compact bar is at bottom: 0 and the clock has room under its digits on the lock line and the stash row', () => {
+        const bar = find('.cd-clock--compact .cd-bar');
+        assert.equal(bar.length, 1);
+        assert.equal(bar[0].decls.bottom, '0');
+        const pad = rules.filter(r => !r.media && r.selectors.includes('.lock-line > .cd-clock') && r.selectors.includes('.stashes-bonded > .cd-clock'));
+        assert.equal(pad.length, 1, 'one shared rule for both');
+        assert.equal(pad[0].decls['padding-bottom'], '4px');
+    });
+    test('the two chip rules made dead by it are gone', () => {
+        assert.equal(find('.ui-chip.has-clock .cd-clock').length, 0);
+        assert.equal(find('.ui-chip.has-clock .cd-clock--compact .cd-bar').length, 0);
     });
 });

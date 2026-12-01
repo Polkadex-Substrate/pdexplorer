@@ -9,7 +9,7 @@ import { leftText, countdownText, totalOf, CD_COPY } from '../lib/countdown-text
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 const S = 1000, MIN = 60 * S, H = 60 * MIN, DAY = 24 * H;
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
-const DASH = /[–—]/;
+const DASH = /[\u2013\u2014]/;
 const abouts = (t) => (String(t).match(/\babout\b/gi) || []).length;
 const short = (left, basis = 'start', eraMs = DAY) => countdownText({ eta: NOW + left, basis, form: 'short', eraMs }, NOW);
 

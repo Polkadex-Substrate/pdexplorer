@@ -962,7 +962,7 @@ describe('help: the nominating and choosing-validators topics speak the card\'s 
         assert.ok(t.body.includes(SC['SC-25']), 'why the return is a range (SC-25)');
         assert.ok(t.body.includes(`<b>${SC['SC-150']}</b>`) && t.body.includes(`<b>${SC['SC-151']}</b>`), 'the button by its words (SC-150, SC-151)');
         assert.match(t.body, /Past return<\/b> is what the validators paid per PDEX over the last 28 eras, after commission\. Past rewards, not a guarantee\./);
-        assert.ok(!/[–—]/.test(t.body), 'no em or en dash');
+        assert.ok(!/[\u2013\u2014]/.test(t.body), 'no em or en dash');
     });
     test('nominating (WP4 review): the card is not "one field and one button", rewards stay where an existing stake sends them, and a change can count from N+2', () => {
         const b = topic('nominating').body.replace(/\s+/g, ' ');

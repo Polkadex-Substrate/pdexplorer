@@ -1132,7 +1132,7 @@ describe('wiring: server, docs, shell, script, brand', () => {
         for (const slug of ['validator-status', 'session-keys']) {
             const t = HELP_TOPICS.find(x => x.slug === slug);
             assert.ok(t, slug);
-            assert.ok(!/[–—]/.test(t.body + t.title), slug);
+            assert.ok(!/[\u2013\u2014]/.test(t.body + t.title), slug);
             assert.doesNotMatch(server, new RegExp(`path: '/help/${slug}'`));
         }
         const keys = HELP_TOPICS.find(x => x.slug === 'session-keys').body;

@@ -16,6 +16,8 @@ import { unstakePopupView } from '../lib/unstake-popup.js';
 import { mountStashesPage } from '../lib/stashes-view.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { manageWorld, frozenText, STASH } from './helpers/wp3-world.js';
+import { readFileSync } from 'node:fs';
+import { parseRules } from './helpers/css-rules.js';
 
 const PDEX = 10n ** 12n;
 const s = (v) => v.toString();
@@ -247,5 +249,27 @@ describe('T32 placement', () => {
         assert.deepEqual(Array.from(list.querySelectorAll('.cd-panel-cap')).map(text), [`Estimated for ${day(NOW + 2 * DAY)}, from era timing.`, 'About 92% of the 28-day unstaking period has passed.']);
         assert.ok(c.compareDocumentPosition(list.querySelector('.cd-block')) & 4, 'the list follows the clock');
         assert.deepEqual(Array.from(list.querySelectorAll('.cd-block')).map(text), [`50 PDEX: Ready in about 2 days (${day(NOW + 2 * DAY)})`, `100 PDEX: Ready in about 4 days (${day(NOW + 4 * DAY)})`, `All 150 PDEX: in about 4 days (${day(NOW + 4 * DAY)}).`]);
+    });
+});
+
+// Fix 4: the bonded fact and its clock in one inline span, so the clock follows CD-21 on its line at 1280 and wraps under it at 375.
+describe('T32 stash row: the clock sits with CD-21', () => {
+    test('the CD-21 sentence and its clock share one span, which is a single item of the bonded column', async () => {
+        const x = await stashes();
+        const clock = x.doc.querySelector('#stashes-list [data-cd-clock]');
+        const next = x.doc.querySelector('#stashes-list [data-cd-form="next"]');
+        assert.ok(clock && next);
+        const wrap = clock.parentElement;
+        assert.equal(next.parentElement, wrap, 'same parent');
+        assert.equal(wrap.tagName, 'SPAN');
+        assert.ok(wrap.classList.contains('stashes-unlock'));
+        assert.ok(wrap.parentElement.classList.contains('stashes-bonded'));
+    });
+    test('the stylesheet lets that span flow inline and the clock wrap below at 375', () => {
+        const rules = parseRules(readFileSync(new URL('../styles.css', import.meta.url), 'utf8'));
+        const span = rules.filter(r => r.selectors.includes('.stashes-unlock'));
+        assert.ok(span.every(r => !r.decls.display || r.decls.display === 'inline'));
+        assert.ok(rules.some(r => r.media.includes('375') && r.selectors.includes('.stashes-unlock > .cd-clock') && r.decls.display === 'flex'));
+        assert.ok(rules.some(r => !r.media && r.selectors.includes('.stashes-unlock > .cd-clock')));
     });
 });

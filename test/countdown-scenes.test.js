@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 const sceneWorld = async (id) => (await import('../tools/preview-scenes.mjs')).sceneWorld('countdown', id);
 const words = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
-const DASH = /[–—]/;
+const DASH = /[\u2013\u2014]/;
 
 const SCENES = {
     'locks-one-chunk-days': (w) => { assert.match(words(w.q('#wallet-locks-slot')), /You can withdraw it here in about 3 days 4 hours \(\d{4}-\d\d-\d\d\)\./); },
