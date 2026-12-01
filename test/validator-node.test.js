@@ -51,7 +51,8 @@ describe('the release constant (D1): one place, pending or fully valid', () => {
         assert.deepEqual(releaseState(RELEASE), { published: true, problems: [] });
     });
     test('half filled or malformed: still pending, the bad fields named (they end up inside shell commands)', () => {
-        assert.deepEqual(releaseState({ ...PENDING, version: '7.0.1' }).problems, ['binaryUrl', 'binarySha256', 'image', 'chainSpecUrl', 'chainSpecSha256', 'releaseNotesUrl']);
+        // #110: a binary release can be published without a Docker image.
+        assert.deepEqual(releaseState({ ...PENDING, version: '7.0.1' }).problems, ['binaryUrl', 'binarySha256', 'chainSpecUrl', 'chainSpecSha256', 'releaseNotesUrl']);
         const bad = {
             version: 'v7', binaryUrl: 'http://example.test/x', binarySha256: 'A'.repeat(64), image: 'docker.io/polkadex/polkadex-node:7.0.1',
             chainSpecUrl: "https://example.test/a';rm -rf ~;'", chainSpecSha256: 'c'.repeat(63), releaseNotesUrl: 'https://example.test/a b'
@@ -294,10 +295,10 @@ describe('the node guide: commands, flags, keys, checklist (design 3.2 to 3.4)',
     const compose = cmds.find(c => c.startsWith('services:'));
     test('the start command carries the validator flags, once each', () => {
         for (const f of ['--validator', '--name=YOUR-NODE-NAME', '--chain=/srv/polkadex/customSpecRaw.json', '--base-path=/srv/polkadex/data', "--telemetry-url='wss://telemetry.polkadot.io/submit/ 0'",
-            '--rpc-port=9944', '--rpc-methods=auto', '--listen-addr=/ip4/0.0.0.0/tcp/30333', '--public-addr=/ip4/YOUR.PUBLIC.IP/tcp/30333', '--prometheus-port=9615', '--sync=warp', '--database=rocksdb', '--bootnodes']) {
+            '--rpc-port=9944', '--rpc-methods=auto', '--listen-addr=/ip4/0.0.0.0/tcp/30333', '--public-addr=/ip4/YOUR.PUBLIC.IP/tcp/30333', '--prometheus-port=9615', '--sync=warp', '--database=rocksdb']) {
             assert.equal(run.split(f).length - 1, 1, f);
         }
-        assert.ok(run.includes('/dns/boot.polkadex.ee/tcp/30333/ws/p2p/'), 'the WebSocket bootnode in its /ws form');
+        assert.doesNotMatch(run + compose, /--bootnodes|faradaynodes/, '#111: use the chain spec bootnodes');
         for (const f of ['--validator', '--chain=/polkadex/customSpecRaw.json', '--base-path=/data', '"--telemetry-url=wss://telemetry.polkadot.io/submit/ 0"', '--rpc-methods=auto']) assert.ok(compose.includes(f), 'compose ' + f);
         assert.match(compose, /network_mode: host/);
         assert.match(compose, /stop_grace_period: 5m/);

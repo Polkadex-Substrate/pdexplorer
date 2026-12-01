@@ -345,7 +345,8 @@ export const MANAGE_STATES = [
 const RELEASE = { version: '7.0.1', releaseNotesUrl: 'https://example.invalid/release-notes', binaryUrl: 'https://example.invalid/polkadex-node', binarySha256: 'a'.repeat(64), chainSpecUrl: 'https://example.invalid/customSpecRaw.json', chainSpecSha256: 'b'.repeat(64), image: 'example.invalid/polkadex-node:7.0.1@sha256:' + 'c'.repeat(64) };
 export function guideWorld(o = {}) {
     const p = page(o.shell, 'http://localhost/validate/node', o.width);
-    const html = renderNodeGuide({ esc: escapeHtml, helpIcon, ...(o.published ? { release: RELEASE } : {}) });
+    // Keep the pending state explicit now that the real release is published (#110).
+    const html = renderNodeGuide({ esc: escapeHtml, helpIcon, release: o.published ? RELEASE : {} });
     p.el.innerHTML = html;
     return { ...p, view: 'guide' };
 }

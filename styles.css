@@ -5625,7 +5625,7 @@ a.validate-secondary { text-decoration: none; }
 .validate-hub .list-container > .list-header { padding: 0 0 16px; border-bottom: 0; }
 .validate-hub .list-container > .validate-body { padding: 0; }
 .validate-header { display: flex; flex-direction: column; }
-.validate-card-head { display: flex; align-items: center; gap: 12px; }
+.validate-card-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
 .validate-card-head h2, .validate-card-head h3 { margin: 0; font-size: 1.1rem; }
 .validate-header-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; }
 .validate-header-text { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 280px; min-width: 0; }
