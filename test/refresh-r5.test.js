@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // R5 of the post-action refresh (design cto-team/plans/2026-11-22-post-action-refresh-design.md, sections 2.1,
 // 3 rows 27 to 30, 4, 5 and 9 "R5"; UX cto-team/plans/2026-11-22-post-action-refresh-ux.md). The validator
 // status card, the multisig pending list and proxy-signed actions after an action, through the REAL views
@@ -744,7 +745,7 @@ describe('R5: the wiring in script.js (design 2.1 multisig branch and section 7)
         const store = createMultisigStore(profile.local); store.save(ms);
         const reviewed = [];
         Object.assign(tab.ctx, {
-            globalApi: {}, liveRuntimeError: () => null, multisigStore: store,
+            globalApi: {}, liveRuntimeError: () => null, ...capabilityTestContext, multisigStore: store,
             postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),
             multisigUI: { mountAccounts() {}, review: async (request) => reviewed.push(request) },
             showTxStatus: () => ({ stage: 'failed' }), trackSignedTx: () => ({ start() {}, buildFailed() {}, send: async () => {} })

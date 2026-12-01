@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // The script.js glue of the payout refresh, EXECUTED (review follow-up): until now openPayoutModal,
 // submitPayoutTx and the dashboard render were only text-matched. Here the real functions are lifted
 // from script.js (bodyOf, as test/wallet-session-revision.test.js lifts submitSignedTx), together with
@@ -57,7 +58,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } },
         // Timers the page arms itself (the core's hold bound, the 2.5 s dashboard reload): recorded, run by hand.
         setTimeout: (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; }, clearTimeout: (t) => { if (t) t.live = false; },
-        globalApi: api, liveRuntimeError: () => null, WALLET_CHANGED_STALE,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE,
         walletSession: { signingCheck: () => () => true }, getStoredWallet: () => ME, isSameAddress: (x, y) => x === y,
         multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),

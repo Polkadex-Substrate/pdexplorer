@@ -1,0 +1,189 @@
+{
+  "commit": "ce66b132b97054157d161bac63410ab74de5cd88",
+  "routes": [
+    {
+      "module": "accounts",
+      "name": "accounts"
+    },
+    {
+      "module": "addresses",
+      "name": "addresses"
+    },
+    {
+      "module": "alliance",
+      "name": "alliance"
+    },
+    {
+      "module": "ambassador",
+      "name": "ambassador"
+    },
+    {
+      "module": "assets",
+      "name": "assets"
+    },
+    {
+      "module": "bounties",
+      "name": "bounties"
+    },
+    {
+      "module": "broker",
+      "name": "broker"
+    },
+    {
+      "module": "calendar",
+      "name": "calendar"
+    },
+    {
+      "module": "claims",
+      "name": "claims"
+    },
+    {
+      "module": "collator",
+      "name": "collators"
+    },
+    {
+      "module": "contracts",
+      "name": "contracts"
+    },
+    {
+      "module": "coretime",
+      "name": "coretime"
+    },
+    {
+      "module": "council",
+      "name": "council"
+    },
+    {
+      "module": "democracy",
+      "name": "democracy"
+    },
+    {
+      "module": "explorer",
+      "name": "explorer"
+    },
+    {
+      "module": "extrinsics",
+      "name": "extrinsics"
+    },
+    {
+      "module": "fellowship",
+      "name": "fellowship"
+    },
+    {
+      "module": "files",
+      "name": "files"
+    },
+    {
+      "module": "gilt",
+      "name": "gilt"
+    },
+    {
+      "module": "js",
+      "name": "js"
+    },
+    {
+      "module": "membership",
+      "name": "membership"
+    },
+    {
+      "module": "nfts",
+      "name": "nfts"
+    },
+    {
+      "module": "nis",
+      "name": "nis"
+    },
+    {
+      "module": "parachains",
+      "name": "parachains"
+    },
+    {
+      "module": "poll",
+      "name": "poll"
+    },
+    {
+      "module": "preimages",
+      "name": "preimages"
+    },
+    {
+      "module": "ranked",
+      "name": "ranked"
+    },
+    {
+      "module": "referenda",
+      "name": "referenda"
+    },
+    {
+      "module": "rpc",
+      "name": "rpc"
+    },
+    {
+      "module": "runtime",
+      "name": "runtime"
+    },
+    {
+      "module": "scheduler",
+      "name": "scheduler"
+    },
+    {
+      "module": "settings",
+      "name": "settings"
+    },
+    {
+      "module": "signing",
+      "name": "signing"
+    },
+    {
+      "module": "society",
+      "name": "society"
+    },
+    {
+      "module": "staking",
+      "name": "staking"
+    },
+    {
+      "module": "staking-async",
+      "name": "staking-async"
+    },
+    {
+      "module": "staking2",
+      "name": "test-staking"
+    },
+    {
+      "module": "stakingLegacy",
+      "name": "legacy-staking"
+    },
+    {
+      "module": "storage",
+      "name": "chainstate"
+    },
+    {
+      "module": "sudo",
+      "name": "sudo"
+    },
+    {
+      "module": "techcomm",
+      "name": "techcomm"
+    },
+    {
+      "module": "teleport",
+      "name": "teleport"
+    },
+    {
+      "module": "transfer",
+      "name": "transfer"
+    },
+    {
+      "module": "treasury",
+      "name": "treasury"
+    },
+    {
+      "module": "utilities",
+      "name": "utilities"
+    },
+    {
+      "module": "whitelist",
+      "name": "whitelist"
+    }
+  ]
+}

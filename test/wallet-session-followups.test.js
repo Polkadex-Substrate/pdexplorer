@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Issue #70 follow-ups (review lows), on top of test/wallet-session-revision.test.js.
 //
 //   1. The discussion "Sign in with wallet" (signRaw) compared addresses only, so
@@ -88,7 +89,7 @@ function world({ wc = false, member = false } = {}) {
     const multisigFind = { value: () => null };
     const reviews = [];
     Object.assign(tab.ctx, {
-        globalApi: api, liveRuntimeError: () => null, isMobileDevice: () => false,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, isMobileDevice: () => false,
         multisigStore: { find: (a) => multisigFind.value(a) },
         multisigUI: { mountAccounts() {}, review: async (r) => { reviews.push(r); } },
         showTxStatus: (a, st, ev, err, ex) => buildTxModel(a, st, ev, err, ex),

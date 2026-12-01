@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Sprint R3 of "pages update themselves after an action" (design cto-team/plans/2026-11-22-post-action-refresh-design.md,
 // sections 3, 4, 6, 7 and 9 "R3"; UX spec 2026-11-22-post-action-refresh-ux.md, rules U1 to U6 and U13): every wallet
 // action repaints only what changed, in place, without losing scroll, focus or typed input.
@@ -118,7 +119,7 @@ function walletPage({ realBlock = false } = {}) {
         TextEncoder, TextDecoder, queueMicrotask,
         window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } }, confirm: () => true, fetch,
         setTimeout: (f, ms) => { const tm = { f, ms, live: true }; timers.push(tm); return tm; }, clearTimeout: (tm) => { if (tm) tm.live = false; },
-        globalApi: api, liveRuntimeError: () => null, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
         walletSession: { signingCheck: () => () => true, revision: () => 1 },
         getStoredWallet: () => srv.connected, isSameAddress: (x, y) => x === y, readRouteFromLocation: () => 'wallet',
         multisigStore: { find: () => null }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },

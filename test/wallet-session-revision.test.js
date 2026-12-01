@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Issue #70: a pending signature must not outlive the wallet session it was
 // started in. The broadcast guard used to compare only addresses, so three
 // transitions while the wallet was still signing let the old request go out:
@@ -65,7 +66,7 @@ function world() {
     };
     const button = fakeButton();
     Object.assign(tab.ctx, {
-        globalApi: api, liveRuntimeError: () => null, isMobileDevice: () => false,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, isMobileDevice: () => false,
         multisigStore: { find: () => null },
         showTxStatus: (a, st, ev, err, ex) => buildTxModel(a, st, ev, err, ex),
         postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),   // R1: submitSignedTx observes every submission (real core)

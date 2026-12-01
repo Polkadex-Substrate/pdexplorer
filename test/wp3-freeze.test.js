@@ -28,6 +28,9 @@
 // spec cto-team/plans/2026-11-29-unstaking-countdown.md section 9). Changed entry: states man-unbonding only (its text
 // gains the countdown paragraph after "Unbonding: 100 PDEX.", on the world's fixed clock). No table and no hash moved.
 // test/countdown-wordings.test.js proves nothing else in the snapshot moved.
+// PAR-01 / #116 is a functional change after the restyle: tx-submit accepts an optional
+// runtime-invalidated reason before signing/broadcast. Its three-line change is covered
+// by capability-signing.test.js; the reversal proof below preserves the old freeze.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,7 +79,7 @@ const HASHED = {
     'lib/validator-manage-chain.js': 'd3de9f260db4c62f9f9e2c270f21cec8bc12bb8f74e8639761cb6243b1963019',
     'lib/validator-delegate.js': 'abff32a976095470fd1eaf05fdcfd855232789fd0f6adfa73e94aa914aefd70a',   // re-baselined 2026-11-28 (block new nominations: the pending label)
     'lib/validator-delegate-chain.js': '8db6e24bdef45e7e3cf21268f3eea15f7d37e73b73f8eae26ad0eb198a37e701',
-    'lib/tx-submit.js': '11ed4abe0df4cb4f536cfdd61c54a44cf4910b87e86ee54b4e3d618e5a5d2567',
+    'lib/tx-submit.js': '0e0400dcb887cf192ee1981057868a5b1167b95d69fc66b4305d61a955b230bb', // PAR-01, optional invalidation reason
     'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27'
 };
 describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
@@ -86,4 +89,17 @@ describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
             assert.equal(got, want, `${file} changed (sha256 ${got}); the restyle may not touch it`);
         });
     }
+});
+
+test('PAR-01 signing change reverses to the original WP3 hash with no other edits', () => {
+    let source = readFileSync(new URL('../lib/tx-submit.js', import.meta.url), 'utf8');
+    for (const [now, before] of [
+        ['{ assetId, stillValid, invalidReason } = {}', '{ assetId, stillValid } = {}'],
+        ['invalidReason?.() || WALLET_CHANGED_UNSIGNED', 'WALLET_CHANGED_UNSIGNED'],
+        ['invalidReason?.() || WALLET_CHANGED_SIGNED', 'WALLET_CHANGED_SIGNED']
+    ]) {
+        assert.equal(source.split(now).length, 2, 'exactly one declared change: ' + now);
+        source = source.replace(now, before);
+    }
+    assert.equal(createHash('sha256').update(source).digest('hex'), '11ed4abe0df4cb4f536cfdd61c54a44cf4910b87e86ee54b4e3d618e5a5d2567');
 });

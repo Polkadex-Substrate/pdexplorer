@@ -305,12 +305,13 @@ describe('script.js wiring', () => {
 
     test('every direct routeTo caller is accounted for, and only navigateTo and popstate touch the scroll', () => {
         const callers = [...code.matchAll(/routeTo\(/g)].length;
-        // function routeTo( itself, navigateTo, popstate, init's first route, onWalletChanged's re-render
-        assert.equal(callers, 5, 'a new routeTo caller: decide whether it is a user navigation (go through navigateTo) or a re-render');
+        // Declaration, navigateTo, popstate, init, wallet re-render, and runtime capability re-render.
+        assert.equal(callers, 6, 'a new routeTo caller: decide whether it is a user navigation (go through navigateTo) or a re-render');
         assert.equal([...code.matchAll(/scrollMemory\.afterNavigate\(/g)].length, 1);
         assert.equal([...code.matchAll(/scrollMemory\.afterPopstate\(/g)].length, 1);
         assert.doesNotMatch(stripComments(bodyOf(SCRIPT, 'routeTo')), /scrollTo|scrollMemory/, 'routeTo itself never scrolls (boot, replace hops and re-renders call it)');
         assert.doesNotMatch(stripComments(bodyOf(SCRIPT, 'onWalletChanged')), /scrollTo|scrollMemory/);
+        assert.doesNotMatch(stripComments(bodyOf(SCRIPT, 'runLiveRuntimeCheck')), /scrollTo|scrollMemory/, 'a runtime refusal re-renders without changing scroll');
     });
 });
 

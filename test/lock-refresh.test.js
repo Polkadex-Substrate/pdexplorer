@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Locked balances redesign, work package 2: the self-updating panel on the R2 core
 // (designer spec cto-team/plans/2026-11-22-locked-balances-redesign.md, sections 4.5, 5 and 6, and section 7
 // tests 13 to 22; timings and strings lib/refresh-ui.js).
@@ -600,7 +601,7 @@ describe('(review 4) a wallet error before signing: M11 in the row, through the 
         const tab = openTab(profile, { path: '/wallet/' + ME });
         const sent = [];
         Object.assign(tab.ctx, {
-            globalApi: { registry: {} }, liveRuntimeError: () => null, isMobileDevice: () => false, multisigStore: { find: () => null },
+            globalApi: { registry: {} }, liveRuntimeError: () => null, ...capabilityTestContext, isMobileDevice: () => false, multisigStore: { find: () => null },
             showTxStatus: () => { throw new Error('the panel passes onError: no status card'); },
             postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),
             trackSignedTx: () => ({ start() {}, buildFailed() {}, send: async () => { sent.push('send'); } })

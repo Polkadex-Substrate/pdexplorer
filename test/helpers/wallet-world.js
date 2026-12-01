@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './capability-context.js';
 // A browser profile for the wallet tests: a localStorage that survives "reloads",
 // fake wallet extensions on window.injectedWeb3 (polkadot-js, talisman,
 // subwallet-js), and the REAL wallet functions from script.js running against
@@ -180,6 +181,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
     for (const id of ['connect-wallet-btn', 'connect-wallet-label', 'connect-wallet-sub', 'disconnect-wallet-btn', 'nav-my-account', 'wallet-menu-who']) header[id] = el(id);
 
     const ctx = {
+        ...capabilityTestContext,
         console, Promise, Object, JSON, URLSearchParams, Array, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, encodeURIComponent, String, Number,
         encodeAddress, decodeAddress, isValidPolkadexAddress, createWalletSession, pickSigningAccount, orderSources, WALLET_KEYS,
         createSourceRegistry, detectSources, signingKeys, findSigner, headerLook, PAGE_PRIMARY_SELECTOR,
