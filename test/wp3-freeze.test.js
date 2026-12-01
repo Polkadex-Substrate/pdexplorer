@@ -24,6 +24,10 @@
 //           BN-50; the last also FULL_COMMISSION_TEXT); added man-nominations-stop, -accept, -already, -done;
 //   hashes: lib/validator-manage.js and lib/validator-delegate.js (the pending label only).
 // test/s12-block-nominations-wordings.test.js proves nothing else in the snapshot moved.
+// Re-baselined a third time, 2026-11-29, CEO request "Can you add a countdown timer for it?" (unstaked PDEX; designer
+// spec cto-team/plans/2026-11-29-unstaking-countdown.md section 9). Changed entry: states man-unbonding only (its text
+// gains the countdown paragraph after "Unbonding: 100 PDEX.", on the world's fixed clock). No table and no hash moved.
+// test/countdown-wordings.test.js proves nothing else in the snapshot moved.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

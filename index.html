@@ -965,6 +965,8 @@
                              chain says something is actually withdrawable. -->
                         <div id="unstake-withdrawable-row" style="display:none;"><span>Withdrawable now</span><strong id="unstake-withdrawable">--</strong></div>
                     </div>
+                    <!-- The chunks still unbonding, as countdowns (lib/unstake-popup.js): display only, never the button. -->
+                    <p id="unstake-chunks" class="unstake-chunks ui-caption" hidden></p>
                     <button type="button" id="submit-withdraw-tx-btn" class="wallet-action-btn" style="display:none;margin-bottom:14px;">Withdraw unbonded funds</button>
 
                     <label class="stake-label" for="unstake-amount-input">Amount to unstake (PDEX)</label>

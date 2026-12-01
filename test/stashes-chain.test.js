@@ -95,8 +95,23 @@ describe('S12 D the batched chain read (4.2)', () => {
     });
     test('era and the constants come back with the rows: active and current era, HistoryDepth, sessions per era, bonding duration', async () => {
         const r = await readStashChain(world(), { accounts: [A] });
-        assert.deepEqual(r.era, { active: 500, current: 500 });
-        assert.deepEqual(r.consts, { historyDepth: 84, sessionsPerEra: 6, bondingDuration: 28 });
+        assert.deepEqual(r.era, { active: 500, current: 500, start: null });   // no era start in this fake: null (unstaking countdown T11)
+        assert.deepEqual(r.consts, { historyDepth: 84, sessionsPerEra: 6, bondingDuration: 28, eraMs: null });   // no babe constants here: null
+    });
+    // Unstaking countdown (cto-team/plans/2026-11-29-unstaking-countdown.md, T11): the chunks are kept, the era start comes
+    // from the ActiveEra value already read, and the era length from the constants (no extra chain read).
+    test('countdown T11: chunks per stash, the active era start and eraMs from api.consts, on the 394 codecs', async () => {
+        const api = world();
+        const START = Date.UTC(2026, 10, 29, 6, 0, 0);
+        api.query.staking.activeEra = async () => reg.createType('Option<PalletStakingActiveEraInfo>', { index: 500, start: START });
+        api.consts.babe = { epochDuration: reg.createType('u64', 1200), expectedBlockTime: reg.createType('u64', 12000) };
+        const before = api.calls.length;
+        const r = await readStashChain(api, { accounts: [A] });
+        assert.deepEqual(r.rows[0].chain.chunks, [{ value: String(2n * PDEX), era: 520 }, { value: String(1n * PDEX), era: 521 }]);
+        assert.equal(r.rows[0].chain.unlocking, String(3n * PDEX), 'the sum stays');
+        assert.deepEqual(r.era, { active: 500, current: 500, start: START });
+        assert.equal(r.consts.eraMs, 6 * 1200 * 12000);
+        assert.deepEqual([...new Set(api.calls.slice(before).map(c => c[0]))].sort(), ['bonded', 'ledger', 'nextKeys', 'nominators', 'payee', 'size', 'validators'], 'no new read');
     });
     test('a proxied stash is a row with its proxies (via proxy); an own stash is not turned into a proxy row; an unbonded proxied account is no row', async () => {
         const api = world();

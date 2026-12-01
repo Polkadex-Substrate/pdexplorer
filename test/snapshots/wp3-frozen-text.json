@@ -720,7 +720,7 @@
    ]
   },
   "man-unbonding": {
-   "text": "Manage this validator Bonded: 400 PDEX. Commission: 5%. Rewards: added to the bond. Unbonding: 100 PDEX. Change commission Stop new nominations Rotate keys Bond more Change where rewards go Rebond Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
+   "text": "Manage this validator Bonded: 400 PDEX. Commission: 5%. Rewards: added to the bond. Unbonding: 100 PDEX. 100 PDEX: Ready in about 20 days (2026-12-19) Change commission Stop new nominations Rotate keys Bond more Change where rewards go Rebond Stop validating Unbond or withdraw Identity and proxies Add a staking proxy",
    "fields": [],
    "actions": [
     "commission",

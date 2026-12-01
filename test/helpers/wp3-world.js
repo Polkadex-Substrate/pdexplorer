@@ -277,7 +277,8 @@ function msPending() {
     return { chill, pending: [[{ args: [{ toString: () => MS.address }, { toHex: () => hash }] }, opt({ when: { height: num(900), index: num(2) }, approvals: [SB], depositor: SB, deposit: num(1) })]] };
 }
 
-// o: { api (state over), account, model, noApi, ms, shell, width, slot }
+const MANAGE_NOW = Date.UTC(2026, 10, 29, 0, 0, 0);
+// o: { api (state over), account, model, noApi, ms, shell, width, slot, now, touch }
 export async function manageWorld(o = {}) {
     const p = page(o.shell, 'http://localhost/validate', o.width);
     let el = p.el;
@@ -292,7 +293,10 @@ export async function manageWorld(o = {}) {
         fetchJson: async (u) => { if (u === '/api/validator/params') return MANAGE_PARAMS; throw new Error('unexpected ' + u); },
         esc: escapeHtml, helpIcon, shortAddr, isAddress: (s) => /^e[1-9A-HJ-NP-Za-km-z]{46,}$/.test(String(s || '')), isSame: (a, b) => a === b,
         revision: () => 'r1', submit: (x) => { submits.push(x); },
-        renderCall: (call) => renderCallHtml(callToTree(call), {}, { raw: false }), apiWaitMs: 30
+        renderCall: (call) => renderCallHtml(callToTree(call), {}, { raw: false }), apiWaitMs: 30,
+        // A fixed clock, so man-unbonding's countdown (cto-team/plans/2026-11-29-unstaking-countdown.md section 9) reads the
+        // same words on every run: era 520 is 20 eras of one day after CurrentEra 500, so "20 days (2026-12-19)".
+        now: o.now || (() => MANAGE_NOW), touch: o.touch || (() => {})
     };
     await mountValidatorManage(el, d, { stash, model: o.model || MODEL('active') });
     await settle();

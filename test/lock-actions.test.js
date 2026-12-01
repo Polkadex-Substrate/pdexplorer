@@ -92,7 +92,7 @@ describe('unbondingSchedule: withdrawable now vs still unbonding, with a date', 
         const r = unbondingSchedule({ chunks, currentEra: 105, activeEra: 104, activeEraStart: start, eraMs: DAY, now: NOW });
         assert.equal(r.withdrawable, s(15n * PDEX));
         assert.equal(r.readyCount, 2);
-        assert.deepEqual(r.pending, [{ value: s(7n * PDEX), era: 110, erasLeft: 5, eta: start + 6 * DAY }]);
+        assert.deepEqual(r.pending, [{ value: s(7n * PDEX), era: 110, erasLeft: 5, eta: start + 6 * DAY, basis: 'start' }]);   // basis: unstaking countdown T11
     });
     test('CurrentEra decides, not ActiveEra: a chunk at CurrentEra is withdrawable while ActiveEra is one behind', () => {
         const r = unbondingSchedule({ chunks: [{ value: s(PDEX), era: 105 }], currentEra: 105, activeEra: 104, activeEraStart: start, eraMs: DAY, now: NOW });
@@ -105,10 +105,12 @@ describe('unbondingSchedule: withdrawable now vs still unbonding, with a date', 
     test('no era start: the date counts whole eras from now', () => {
         const r = unbondingSchedule({ chunks, currentEra: 105, activeEra: null, activeEraStart: null, eraMs: DAY, now: NOW });
         assert.equal(r.pending[0].eta, NOW + 5 * DAY);
+        assert.equal(r.pending[0].basis, 'eras', 'unstaking countdown T11: the coarse basis');
     });
     test('no era length: no date rather than a wrong one', () => {
         const r = unbondingSchedule({ chunks, currentEra: 105, activeEra: 104, activeEraStart: start, eraMs: 0, now: NOW });
         assert.equal(r.pending[0].eta, null);
+        assert.equal(r.pending[0].basis, null, 'unstaking countdown T11: no date, no basis');
     });
     test('nothing matured: withdrawable 0', () => {
         const r = unbondingSchedule({ chunks, currentEra: 99, activeEra: 99, activeEraStart: start, eraMs: DAY, now: NOW });
@@ -158,7 +160,7 @@ describe('democracyActions: what removeVote and unlock release now, and when the
         const a = democracyActions(dem([vote(4, false, 'None', 40n * PDEX), vote(9, true, 'Locked1x', 15n * PDEX)],
             { 4: { finished: true, approved: true, end: 900_000 }, 9: { ongoing: true, end: 1_050_000 } }), { ...at, lockAmount: s(40n * PDEX) });
         assert.deepEqual(a.remove.map(r => r.index), [4]);
-        assert.deepEqual(a.cancel, [{ index: 9, end: 1_050_000, eta: NOW + 50_000 * BLOCK_MS }]);
+        assert.deepEqual(a.cancel, [{ index: 9, end: 1_050_000, eta: NOW + 50_000 * BLOCK_MS, periods: 1, extraDays: 30 }]);   // periods and extraDays: countdown T15 (additive)
         assert.equal(a.unlock, true, 'removing #4 drops the lock from 40 to 15');
         assert.equal(a.lockAfter, s(15n * PDEX));
         assert.equal(a.freed, s(25n * PDEX));
