@@ -938,7 +938,7 @@ describe('pairing panel: QR drawn locally, copy, open in wallet on a phone', () 
 
     test('the copy has no em or en dashes', () => {
         for (const f of ['lib/walletconnect-view.js', 'lib/walletconnect-signer.js', 'lib/walletconnect-session.js', 'lib/walletconnect-source.js', 'lib/walletconnect-gate.js', 'lib/walletconnect-config.js']) {
-            assert.ok(!/[–—]|&mdash;|&ndash;/.test(read(f)), f);
+            assert.ok(!/[\u2013\u2014]|&mdash;|&ndash;/.test(read(f)), f);
         }
     });
 });

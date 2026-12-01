@@ -1032,7 +1032,7 @@ describe('cross-file promises', () => {
             const src = stripComments(readFileSync(new URL('../' + f, import.meta.url), 'utf8'));
             assert.ok(!/apy\.js|estimatedApy|realApy|currentApy/.test(src), f);
             for (const id of new Set(src.match(/SC-\d+[a-z]?\b/g) || [])) assert.ok(id in SC, `${f}: ${id} is not in STAKE_COPY`);
-            assert.ok(!/[–—]/.test(src), `${f} has a dash`);
+            assert.ok(!/[\u2013\u2014]/.test(src), `${f} has a dash`);
         }
     });
     test('submitStakeTx plans with the card\'s rewards choice; the card builds Call details with buildStakeTx on the live api', () => {

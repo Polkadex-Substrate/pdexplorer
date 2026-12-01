@@ -406,11 +406,11 @@ describe('wiring and brand', () => {
         const t = HELP_TOPICS.find(x => x.slug === 'validator-setup');
         assert.ok(t);
         assert.equal(t.flag, 'validate');
-        assert.ok(!/[–—]/.test(t.title + t.body));
+        assert.ok(!/[\u2013\u2014]/.test(t.title + t.body));
         for (const w of ['/validate/setup', 'batch', 'slashed', 'never asks for a seed']) assert.ok(t.body.includes(w), w);
     });
     test('no en or em dashes in the new modules', () => {
-        for (const f of ['lib/validator-setup.js', 'lib/validator-setup-chain.js', 'lib/validator-setup-view.js']) assert.ok(!/[–—]/.test(readRepo(f, import.meta.url)), f);
+        for (const f of ['lib/validator-setup.js', 'lib/validator-setup-chain.js', 'lib/validator-setup-view.js']) assert.ok(!/[\u2013\u2014]/.test(readRepo(f, import.meta.url)), f);
     });
     test('brand: the wizard styles add no colour of their own; no inline styles; green only on the done tick', () => {
         const css = readRepo('styles.css', import.meta.url).replace(/\/\*[\s\S]*?\*\//g, '');

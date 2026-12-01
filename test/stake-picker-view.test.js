@@ -321,7 +321,7 @@ describe('cross-file promises', () => {
     });
     test('no em or en dashes in the new modules', () => {
         for (const f of ['lib/stake-apr.js', 'lib/stake-filters.js', 'lib/stake-picker-view.js', 'lib/stake-choice-sync.js']) {
-            assert.ok(!/[–—]/.test(readRepo(f, import.meta.url)), f);
+            assert.ok(!/[\u2013\u2014]/.test(readRepo(f, import.meta.url)), f);
         }
     });
 });

@@ -9133,6 +9133,8 @@ const knownResults = createKnownResults({ key: 'pdex_known_results', storage: ()
 const postAction = createPostAction({ effects: effectsFor, known: knownResults, same: isSameAddress, visible: () => document.visibilityState !== 'hidden', setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), log: (e) => console.warn('[post-action]', e), caughtUp, deadlineMs: pollDeadlineMs, session: () => (getDiscussSession() || {}).address || null });
 // The one shared minute tick for every countdown on the page (lib/countdown-tick.js, spec 2026-11-29 section 4): it
 // rewrites countdown words from etas already drawn, reads nothing, and stops while the tab is hidden. Views call touch.
+// Spec 13.4: it also counts every live clock on screen each second (IntersectionObserver, prefers-reduced-motion and
+// el.animate are the module's browser defaults), and drops to the minute pace when no clock is on screen.
 const countdownTick = createCountdownTick({ doc: document });
 // R6: labels, posts and the discussion sign-in follow the server's answer here and in the other open tabs.
 const serverRefresh = createServerRefresh({ doc: document, post: postAction, session: () => (getDiscussSession() || {}).address || null, same: isSameAddress, labels: { invalidate: invalidateAddressLabelCache, top: (a) => fetchAddressLabel(a, { withSource: true }), editor: renderAccountLabelEditor }, threads: { load: (id, root, o) => fetchDiscussionThread(id, false, root, o) } });
@@ -9538,9 +9540,10 @@ async function refreshWithdrawableUnbonded(address) {
     withdrawControllerAddress = read.controller;
     // BigInt split, not Number(planck)/1e12: the very bug F-043/F-067 fixed.
     const fig = (planck) => { const v = BigInt(planck); return stakingFormatPDEX(Number(v / 1000000000000n) + Number(v % 1000000000000n) / 1e12); };
-    const view = unstakePopupView(read, { now: Date.now(), fig });
-    // The chunks still unbonding, as countdowns: display only, never the button.
-    if (list && view.listHtml) { list.innerHTML = view.listHtml; list.hidden = false; countdownTick.touch(); }
+    const bd = globalApi.consts && globalApi.consts.staking && globalApi.consts.staking.bondingDuration;
+    const view = unstakePopupView(read, { now: Date.now(), fig, bondingDuration: bd != null ? Number(bd.toString()) : null });
+    // The chunks still unbonding, as countdowns, the soonest with its live clock: display only, never the button.
+    if (list && view.listHtml) { list.innerHTML = view.clockHtml + view.listHtml; list.hidden = false; countdownTick.touch(); }
     if (!view.showWithdraw) return;
     valEl.textContent = fig(view.withdrawable) + ' PDEX';
     row.style.display = '';

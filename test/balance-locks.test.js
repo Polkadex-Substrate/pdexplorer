@@ -620,9 +620,9 @@ describe('renderBalanceLocks: the panel', () => {
                 elections: { voter: { stake: s(PDEX), deposit: s(PDEX), votes: 1 }, candidacy: { role: 'Member', deposit: s(PDEX) } } }))
         ];
         const html = all.map(m => renderBalanceLocks(m, { helpIcon: help })).join('');
-        assert.ok(!/[–—]/.test(html), 'em or en dash in the rendered panel');
-        assert.ok(!/[–—]/.test(readRepo('lib/balance-locks.js', import.meta.url)));
-        assert.ok(!/[–—]/.test(readRepo('lib/balance-locks-view.js', import.meta.url)));
+        assert.ok(!/[\u2013\u2014]/.test(html), 'em or en dash in the rendered panel');
+        assert.ok(!/[\u2013\u2014]/.test(readRepo('lib/balance-locks.js', import.meta.url)));
+        assert.ok(!/[\u2013\u2014]/.test(readRepo('lib/balance-locks-view.js', import.meta.url)));
     });
 });
 
@@ -837,7 +837,7 @@ describe('wiring: server, docs, help, both pages', () => {
         assert.ok(t, 'no help article');
         for (const word of ['Transferable', 'existential deposit', 'overlap', 'staking ', 'democracy.unlock', 'removeVoter', 'runtime upgrade']) assert.ok(t.body.includes(word), `article lacks "${word}"`);
         assert.doesNotMatch(t.body, /\b39\d\b/, 'version-neutral: no spec number in the article');
-        assert.ok(!/[–—]/.test(t.body + t.title), 'em or en dash in the article');
+        assert.ok(!/[\u2013\u2014]/.test(t.body + t.title), 'em or en dash in the article');
         assert.match(server, new RegExp(`path: '/help/${LOCK_HELP_SLUG}'`));
     });
     // Fable review, MEDIUM: the dashboard had two Transferable figures; the

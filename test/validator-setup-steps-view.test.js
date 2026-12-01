@@ -490,7 +490,7 @@ describe('focus, live region, mobile list, brand lint', () => {
     test('brand: no dashes, no exclamation marks, no inline style, no new colour in the new modules and rules', () => {
         for (const f of ['lib/validator-setup-steps.js', 'lib/validator-setup-steps-view.js']) {
             const src = readRepo(f, import.meta.url);
-            assert.ok(!/[–—]/.test(src), f);
+            assert.ok(!/[\u2013\u2014]/.test(src), f);
             assert.ok(!/style=/.test(stripComments(src)), f);
         }
         const css = readRepo('styles.css', import.meta.url);

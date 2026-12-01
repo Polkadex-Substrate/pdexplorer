@@ -22,7 +22,7 @@ const RULES = parseRules(CSS);
 const HTML = readRepo('index.html', import.meta.url);
 const SCRIPT = readRepo('script.js', import.meta.url);
 const sections = await import('../lib/wallet-sections.js');
-const DASH = /[–—]/;
+const DASH = /[\u2013\u2014]/;
 
 // The declarations a selector gets outside any @media, the later rule winning (as the cascade does for equal specificity).
 function decls(sel, media = null) {

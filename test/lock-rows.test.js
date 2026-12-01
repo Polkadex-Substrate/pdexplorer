@@ -64,6 +64,8 @@ const CEO = () => model({
 const dom = (html) => { const w = new Window(); w.document.body.innerHTML = html; return w.document; };
 const qa = (root, sel) => Array.from(root.querySelectorAll(sel));
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+// What a screen reader reads (moved for the live clock, spec 13.8: a chip also holds the aria-hidden clock's characters).
+const spoken = (el) => { if (!el) return ''; const c = el.cloneNode(true); for (const h of c.querySelectorAll('[aria-hidden="true"]')) h.remove(); return text(c); };
 const rowByName = (doc, name) => { const li = qa(doc, '.lock-row').find(x => text(x.querySelector('.lock-name')) === name); assert.ok(li, `a row named "${name}"`); return li; };
 // A row's own visible words, Details left out.
 const visible = (li) => { const c = li.cloneNode(true); for (const d of qa(c, 'details')) d.remove(); return text(c); };
@@ -227,7 +229,8 @@ describe('(2) the CEO\'s account', () => {
         const u = rowByName(d, 'Unstaking');
         assert.equal(u.closest('[data-lock-group]').getAttribute('data-lock-group'), 'rest');
         assert.equal(text(u.querySelector('.lock-amount')), '280.0586 PDEX');
-        assert.equal(text(u.querySelector('.ui-chip')), 'Until about 2026-12-16');
+        // Moved for the live clock (spec 13.8): the chip word stays for a screen reader; the chip also holds the aria-hidden clock.
+        assert.equal(spoken(u.querySelector('.ui-chip')), 'Until about 2026-12-16');
         assert.equal(text(u.querySelector('.lock-line')), 'You can withdraw it here in about 24 days (2026-12-16).');   // CD-10
         assert.equal(text(d.querySelector('[data-lock-group="rest"] h3')), 'Nothing to do right now');
         assert.equal(text(d.querySelector('.lock-summary')), 'Nothing to collect yet Next: 280.0586 PDEX, about 2026-12-16.', 'fidelity review L4');
