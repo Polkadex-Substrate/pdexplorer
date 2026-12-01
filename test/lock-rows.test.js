@@ -14,7 +14,7 @@ import { Window } from 'happy-dom';
 import { describeAccountLocks } from '../lib/balance-locks.js';
 import { lockActionSpec } from '../lib/lock-actions.js';
 import { renderBalanceLocks, mountBalanceLocks } from '../lib/balance-locks-view.js';
-import { lockDisplay, lockRowState, splitStaking, linkedRows, lockSummary, whenText, LOCK_COPY } from '../lib/lock-rows.js';
+import { lockDisplay, lockRowState, splitStaking, linkedRows, lockSummary, LOCK_COPY } from '../lib/lock-rows.js';
 import { trackSignedTx } from '../lib/tx-submit.js';
 import { buildTxModel, successCopy } from '../lib/tx-status.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
@@ -134,7 +134,7 @@ describe('(1) every row kind of section 4: chip role, icon, word, group and line
         assert.ok(k02 && k03, 'a Finished unstaking and an Unstaking row');
         assert.deepEqual([k02.group, k02.chip.role, k02.chip.icon, k02.chip.word, k02.line], ['act', 'positive', 'bx-check', 'Ready to withdraw', 'The unbonding period is over. Withdraw it to move it out of staking.']);
         assert.deepEqual([k03.group, k03.chip.role, k03.chip.icon, k03.chip.word], ['rest', 'wait', 'bx-time-five', 'Until about 2026-11-26']);
-        assert.equal(k03.line, 'You can withdraw it here from about 2026-11-26 (4 days).');
+        assert.equal(k03.line, 'You can withdraw it here in about 4 days (2026-11-26).');   // the countdown, CD-10 (spec 2026-11-29 section 2.7)
     });
     const dem = (votes, referenda, prior = { until: 0, amount: '0' }, extra = {}) => ({ locks: [lock('democrac', 40n * PDEX)], frozen: s(40n * PDEX),
         democracy: { delegating: false, lockingPeriod: PERIOD, votes, referenda, prior, ...extra } });
@@ -188,12 +188,6 @@ describe('(1) every row kind of section 4: chip role, icon, word, group and line
         assert.deepEqual([quiet.id, quiet.chip.icon, quiet.text], ['SUM4', 'bx-lock-alt', 'Nothing here needs you right now.']);
         assert.equal(lockSummary({ groups: [] }), null);
     });
-    test('whenText: about a UTC day, with the days left, or under a day', () => {
-        assert.equal(whenText(NOW + 24 * DAY, NOW), 'about 2026-12-16 (24 days)');
-        assert.equal(whenText(NOW + DAY, NOW), 'about 2026-11-23 (1 day)');
-        assert.equal(whenText(NOW + 3600000, NOW), 'about 2026-11-22 (under a day)');
-        assert.equal(whenText(null, NOW), null);
-    });
 });
 
 describe('(2) the CEO\'s account', () => {
@@ -234,7 +228,7 @@ describe('(2) the CEO\'s account', () => {
         assert.equal(u.closest('[data-lock-group]').getAttribute('data-lock-group'), 'rest');
         assert.equal(text(u.querySelector('.lock-amount')), '280.0586 PDEX');
         assert.equal(text(u.querySelector('.ui-chip')), 'Until about 2026-12-16');
-        assert.equal(text(u.querySelector('.lock-line')), 'You can withdraw it here from about 2026-12-16 (24 days).');
+        assert.equal(text(u.querySelector('.lock-line')), 'You can withdraw it here in about 24 days (2026-12-16).');   // CD-10
         assert.equal(text(d.querySelector('[data-lock-group="rest"] h3')), 'Nothing to do right now');
         assert.equal(text(d.querySelector('.lock-summary')), 'Nothing to collect yet Next: 280.0586 PDEX, about 2026-12-16.', 'fidelity review L4');
     });
