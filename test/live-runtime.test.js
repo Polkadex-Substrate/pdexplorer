@@ -275,11 +275,13 @@ describe('browser pill follows the node (script.js code, mock api)', () => {
         const dot = { classList: { add() {}, remove() {} }, style: {}, dataset: {} };
         const logs = [];
         const con = { log: (l) => logs.push(['log', l]), error: (l) => logs.push(['error', l]), warn: (l) => logs.push(['warn', l]) };
-        const win = { addEventListener() {} };
+        const win = { addEventListener() {}, location: { pathname: '/' } };
         const make = new Function('networkStatusText', 'statusIndicator', 'console', 'window',
             'liveRuntimeStatus', 'liveRuntimeStatusForVersion', 'describeLiveRuntime', 'followRuntimeVersion',
+            'capabilitySession', 'applyCapabilityNavigation', 'document',
             code + '\nreturn { runLiveRuntimeCheck, watchRuntimeVersion };');
-        const fns = make(pill, dot, con, win, liveRuntimeStatus, liveRuntimeStatusForVersion, describeLiveRuntime, followRuntimeVersion);
+        const fns = make(pill, dot, con, win, liveRuntimeStatus, liveRuntimeStatusForVersion, describeLiveRuntime, followRuntimeVersion,
+            { observeVersion() {}, routeError: () => null }, () => {}, {});
         return { pill, logs, ...fns };
     }
 

@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Exercise the actual SPA submission path with injected wallet extensions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +20,7 @@ function setup() {
     const store = createMultisigStore(profile.local); store.save(multisig);
     const reviewed = [], sent = [], errors = [];
     Object.assign(tab.ctx, {
-        globalApi: {}, liveRuntimeError: () => null, multisigStore: store,
+        globalApi: {}, liveRuntimeError: () => null, ...capabilityTestContext, multisigStore: store,
         postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),   // R1: submitSignedTx observes every submission (real core)
         multisigUI: { mountAccounts() {}, review: async request => reviewed.push(request) },
         showTxStatus: () => ({ stage: 'failed' }),

@@ -1,0 +1,961 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "ce66b132b97054157d161bac63410ab74de5cd88",
+  "sourceBaseline": "0ac707a0b8f87e1fb4a79bda9c7a9ab04cc6c617",
+  "baseline": {
+    "endpoint": "wss://rpc2.polkadex.ee",
+    "fetchedAt": "2026-11-20T02:57:07.762Z",
+    "genesisHash": "0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c",
+    "specName": "node",
+    "specVersion": 394,
+    "transactionVersion": 3,
+    "blockHash": "0x33c277d97e9478ec381c62f548c1381b683e7e0fbf37ce10f4b3fcc1eb8e8a93",
+    "blockNumber": 13494792,
+    "source": "recorded-fixture",
+    "fixture": "test/fixtures/metadata-mainnet-394.json"
+  },
+  "routes": [
+    {
+      "module": "accounts",
+      "status": "partial",
+      "runtime": "System, Balances; optional pallets per account action",
+      "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
+      "issues": [
+        123,
+        125,
+        126,
+        127,
+        129,
+        143,
+        130,
+        153,
+        158
+      ],
+      "code": [
+        "script.js",
+        "lib/wallet-session.js",
+        "lib/wallet-sources.js"
+      ],
+      "route": "accounts"
+    },
+    {
+      "module": "addresses",
+      "status": "missing",
+      "runtime": "Off-chain address book; validate network addresses",
+      "evidence": "Watchlist and community labels exist; private contacts with import/export do not.",
+      "issues": [
+        124
+      ],
+      "code": [
+        "script.js",
+        "lib/recipient-network.js"
+      ],
+      "route": "addresses"
+    },
+    {
+      "module": "alliance",
+      "status": "runtime-dependent",
+      "runtime": "Alliance absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "alliance"
+    },
+    {
+      "module": "ambassador",
+      "status": "runtime-dependent",
+      "runtime": "Ambassador absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "ambassador"
+    },
+    {
+      "module": "assets",
+      "status": "missing",
+      "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
+      "evidence": "Some asset information appears in account data; directory, portfolio, transfers and administration remain.",
+      "issues": [
+        130,
+        132,
+        144,
+        145
+      ],
+      "code": [
+        "server.js",
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "assets"
+    },
+    {
+      "module": "bounties",
+      "status": "missing",
+      "runtime": "Bounties and ChildBounties present; proposer/curator/governance roles",
+      "evidence": "No dedicated bounty list or lifecycle action UI.",
+      "issues": [
+        137,
+        147
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "bounties"
+    },
+    {
+      "module": "broker",
+      "status": "runtime-dependent",
+      "runtime": "Broker absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "broker"
+    },
+    {
+      "module": "calendar",
+      "status": "partial",
+      "runtime": "Scheduler, Democracy and governance-derived events",
+      "evidence": "Governance calendar exists; scheduler coverage and full upstream event sources remain.",
+      "issues": [
+        148
+      ],
+      "code": [
+        "server.js",
+        "script.js",
+        "lib/gov-chain-read.js"
+      ],
+      "route": "calendar"
+    },
+    {
+      "module": "claims",
+      "status": "runtime-dependent",
+      "runtime": "Claims / Vesting absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "claims"
+    },
+    {
+      "module": "collator",
+      "status": "runtime-dependent",
+      "runtime": "CollatorSelection / parachain staking absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "collators"
+    },
+    {
+      "module": "contracts",
+      "status": "runtime-dependent",
+      "runtime": "Contracts absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "contracts"
+    },
+    {
+      "module": "coretime",
+      "status": "runtime-dependent",
+      "runtime": "CoretimeAssignmentProvider absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "coretime"
+    },
+    {
+      "module": "council",
+      "status": "partial",
+      "runtime": "Council and Elections present; election actions signed, motions require membership",
+      "evidence": "Council reads, votes, closes, submit/withdraw candidacy exist; arbitrary motions and membership workflows remain.",
+      "issues": [
+        136
+      ],
+      "code": [
+        "lib/council-candidacy.js",
+        "lib/collective-motions.js",
+        "script.js"
+      ],
+      "route": "council"
+    },
+    {
+      "module": "democracy",
+      "status": "partial",
+      "runtime": "Democracy present; signed voter/proposer/delegator origins",
+      "evidence": "Referenda, voting and seconding exist; complete proposal/preimage, delegation and split-vote lifecycle remains.",
+      "issues": [
+        134,
+        135
+      ],
+      "code": [
+        "lib/democracy-view.js",
+        "lib/democracy-patch.js",
+        "lib/lock-actions.js"
+      ],
+      "route": "democracy"
+    },
+    {
+      "module": "explorer",
+      "status": "partial",
+      "runtime": "System, chain RPC and historical metadata",
+      "evidence": "Blocks, transactions and events exist; forks, finality, latency, node and API statistics remain.",
+      "issues": [
+        151
+      ],
+      "code": [
+        "script.js",
+        "server.js",
+        "lib/index-status.js"
+      ],
+      "route": "explorer"
+    },
+    {
+      "module": "extrinsics",
+      "status": "missing",
+      "runtime": "RuntimeCall metadata; origin differs for every method",
+      "evidence": "Only dedicated action forms and a multisig encoded-call input exist; generic composer, call import/export, review and batching remain.",
+      "issues": [
+        117,
+        118,
+        120,
+        121,
+        122,
+        131
+      ],
+      "code": [
+        "lib/call-tree.js",
+        "lib/multisig-view.js",
+        "lib/tx-submit.js"
+      ],
+      "route": "extrinsics"
+    },
+    {
+      "module": "fellowship",
+      "status": "runtime-dependent",
+      "runtime": "Fellowship / RankedCollective absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "fellowship"
+    },
+    {
+      "module": "files",
+      "status": "product-decision",
+      "runtime": "Upstream files workflow uses external IPFS/Crust services",
+      "evidence": "External service/product scope decision, not a missing Polkadex mainnet pallet.",
+      "issues": [
+        160
+      ],
+      "code": [
+        "index.html",
+        "README.md"
+      ],
+      "route": "files"
+    },
+    {
+      "module": "gilt",
+      "status": "runtime-dependent",
+      "runtime": "Gilt absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "gilt"
+    },
+    {
+      "module": "js",
+      "status": "missing",
+      "runtime": "Read API plus explicitly approved signing; sandbox/CSP required",
+      "evidence": "No browser JavaScript playground with examples and safe execution boundaries.",
+      "issues": [
+        152
+      ],
+      "code": [
+        "index.html",
+        "nginx.conf"
+      ],
+      "route": "js"
+    },
+    {
+      "module": "membership",
+      "status": "runtime-dependent",
+      "runtime": "Membership (query.membership.members; TechnicalMembership is a separate instance) absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "membership"
+    },
+    {
+      "module": "nfts",
+      "status": "runtime-dependent",
+      "runtime": "Nfts / Uniques absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "nfts"
+    },
+    {
+      "module": "nis",
+      "status": "runtime-dependent",
+      "runtime": "Nis absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "nis"
+    },
+    {
+      "module": "parachains",
+      "status": "runtime-dependent",
+      "runtime": "Paras / Auctions / Crowdloan absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "parachains"
+    },
+    {
+      "module": "poll",
+      "status": "runtime-dependent",
+      "runtime": "Poll absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "poll"
+    },
+    {
+      "module": "preimages",
+      "status": "missing",
+      "runtime": "Preimage present",
+      "evidence": "Preimages can be read by governance internals; standalone list, note/unnote and deposit lifecycle UI remain.",
+      "issues": [
+        133
+      ],
+      "code": [
+        "lib/gov-chain-read.js",
+        "lib/gov-detail-api.js"
+      ],
+      "route": "preimages"
+    },
+    {
+      "module": "ranked",
+      "status": "runtime-dependent",
+      "runtime": "RankedCollective absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "ranked"
+    },
+    {
+      "module": "referenda",
+      "status": "runtime-dependent",
+      "runtime": "Referenda / ConvictionVoting absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "referenda"
+    },
+    {
+      "module": "rpc",
+      "status": "partial",
+      "runtime": "RPC capability advertisement is endpoint-specific, not a runtime pallet",
+      "evidence": "Allowlisted read console exists; typed arguments, subscriptions and verified endpoint selection remain.",
+      "issues": [
+        150
+      ],
+      "code": [
+        "lib/rpc-methods.js",
+        "server.js",
+        "script.js"
+      ],
+      "route": "rpc"
+    },
+    {
+      "module": "runtime",
+      "status": "partial",
+      "runtime": "Runtime APIs and metadata version-specific codecs",
+      "evidence": "Runtime details and a bounded transaction-payment query exist; arbitrary typed runtime API calls remain.",
+      "issues": [
+        139
+      ],
+      "code": [
+        "lib/rpc-methods.js",
+        "server.js"
+      ],
+      "route": "runtime"
+    },
+    {
+      "module": "scheduler",
+      "status": "missing",
+      "runtime": "Scheduler present; scheduled calls require configured dispatch origin",
+      "evidence": "Governance schedules are displayed indirectly; scheduler agenda, inspection and origin-aware management remain.",
+      "issues": [
+        148
+      ],
+      "code": [
+        "server.js",
+        "lib/gov-chain-read.js"
+      ],
+      "route": "scheduler"
+    },
+    {
+      "module": "settings",
+      "status": "partial",
+      "runtime": "Wallet/network settings and verified runtime metadata",
+      "evidence": "Current wallet preferences exist; metadata management, type overrides, display/localization and local-key decisions remain.",
+      "issues": [
+        155,
+        156,
+        158
+      ],
+      "code": [
+        "lib/metadata-hash.js",
+        "lib/wallet-session.js",
+        "script.js"
+      ],
+      "route": "settings"
+    },
+    {
+      "module": "signing",
+      "status": "partial",
+      "runtime": "Wallet signRaw capability; independent of an on-chain dispatch origin",
+      "evidence": "Signature verification exists under Utilities; consent-based arbitrary message signing is missing.",
+      "issues": [
+        140
+      ],
+      "code": [
+        "script.js",
+        "lib/wallet-sources.js",
+        "lib/walletconnect-signer.js"
+      ],
+      "route": "signing"
+    },
+    {
+      "module": "society",
+      "status": "runtime-dependent",
+      "runtime": "Society absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "society"
+    },
+    {
+      "module": "staking",
+      "status": "partial",
+      "runtime": "Staking and Session present",
+      "evidence": "Nomination, bonding, payouts, validator setup/manage and proxy stashes exist; remaining staking/slashing views need coverage.",
+      "issues": [
+        149
+      ],
+      "code": [
+        "lib/stake-plan.js",
+        "lib/validator-manage.js",
+        "lib/stashes-chain.js"
+      ],
+      "route": "staking"
+    },
+    {
+      "module": "staking-async",
+      "status": "runtime-dependent",
+      "runtime": "StakingAhClient / StakingRcClient absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "staking-async"
+    },
+    {
+      "module": "staking2",
+      "status": "product-decision",
+      "runtime": "Upstream test-staking route is hidden by isHidden; not a separate mainnet capability",
+      "evidence": "Use the delivered staking surface; do not expose a second experimental staking UI merely to copy an upstream hidden route.",
+      "issues": [
+        149,
+        159
+      ],
+      "code": [
+        "lib/stake-plan.js",
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "test-staking"
+    },
+    {
+      "module": "stakingLegacy",
+      "status": "runtime-dependent",
+      "runtime": "Legacy staking API/type checks; mainnet baseline uses modern Staking",
+      "evidence": "A compatibility variant, not another independent mainnet page. Keep current staking behavior; revisit only if its API-shape checks apply.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "lib/stake-plan.js",
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "legacy-staking"
+    },
+    {
+      "module": "storage",
+      "status": "partial",
+      "runtime": "Metadata storage and constants, historical API",
+      "evidence": "Single queries and bounded first map page exist; persistent multi-query workspace, pagination and historical parity remain.",
+      "issues": [
+        138
+      ],
+      "code": [
+        "script.js",
+        "server.js"
+      ],
+      "route": "chainstate"
+    },
+    {
+      "module": "sudo",
+      "status": "runtime-dependent",
+      "runtime": "Sudo absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "sudo"
+    },
+    {
+      "module": "techcomm",
+      "status": "partial",
+      "runtime": "TechnicalCommittee and TechnicalMembership present; member/privileged origins",
+      "evidence": "Technical committee is displayed within Council with voting/closing; arbitrary motions and authority-aware membership management remain.",
+      "issues": [
+        136
+      ],
+      "code": [
+        "lib/collective-motions.js",
+        "lib/gov-actions.js",
+        "script.js"
+      ],
+      "route": "techcomm"
+    },
+    {
+      "module": "teleport",
+      "status": "runtime-dependent",
+      "runtime": "XCM transfer/teleport absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "teleport"
+    },
+    {
+      "module": "transfer",
+      "status": "partial",
+      "runtime": "Balances present; Assets and PoolAssets present",
+      "evidence": "PDEX transfer and keep-alive handling exist; fungible-asset transfer, approvals and advanced transaction options remain.",
+      "issues": [
+        131,
+        132
+      ],
+      "code": [
+        "lib/wallet-safety.js",
+        "script.js"
+      ],
+      "route": "transfer"
+    },
+    {
+      "module": "treasury",
+      "status": "partial",
+      "runtime": "Treasury present; spend approval requires governance origin",
+      "evidence": "Spends, payout/status and selected proposals exist; remaining maintenance and deposit lifecycle need parity.",
+      "issues": [
+        146
+      ],
+      "code": [
+        "lib/treasury-spend.js",
+        "lib/treasury-payout.js"
+      ],
+      "route": "treasury"
+    },
+    {
+      "module": "utilities",
+      "status": "partial",
+      "runtime": "Off-chain codecs; XCM tool does not imply mainnet XCM dispatch support",
+      "evidence": "Address conversion, hashes and signature verification exist; general SCALE and XCM encoding tools remain.",
+      "issues": [
+        154
+      ],
+      "code": [
+        "script.js"
+      ],
+      "route": "utilities"
+    },
+    {
+      "module": "whitelist",
+      "status": "runtime-dependent",
+      "runtime": "Whitelist absent from recorded mainnet 394",
+      "evidence": "No normal navigation entry. Re-evaluate metadata, callable methods and origin requirements if mainnet adds this capability.",
+      "issues": [
+        159
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json"
+      ],
+      "route": "whitelist"
+    }
+  ],
+  "accountFeatures": [
+    {
+      "id": "wallet-connection",
+      "name": "Connect and switch wallet accounts",
+      "status": "implemented",
+      "runtime": "Injected wallet or WalletConnect accounts; mainnet identity checked before signing",
+      "evidence": "External-wallet account selection, session changes and mobile in-app wallet sources are implemented.",
+      "issues": [],
+      "code": [
+        "lib/wallet-session.js",
+        "lib/wallet-sources.js",
+        "lib/walletconnect-view.js"
+      ]
+    },
+    {
+      "id": "native-transfer",
+      "name": "Send PDEX",
+      "status": "implemented",
+      "runtime": "Balances; signed account, fee and existential-deposit checks",
+      "evidence": "Native transfer and keep-alive controls are implemented.",
+      "issues": [],
+      "code": [
+        "lib/wallet-safety.js",
+        "lib/recipient-network.js"
+      ]
+    },
+    {
+      "id": "signing-options",
+      "name": "Nonce, era, tip and fee asset",
+      "status": "partial",
+      "runtime": "Transaction extensions depend on metadata and runtime version",
+      "evidence": "Automatic safe signing exists; explicit advanced signing options remain.",
+      "issues": [
+        131
+      ],
+      "code": [
+        "lib/tx-submit.js",
+        "lib/tx-extensions.js"
+      ]
+    },
+    {
+      "id": "transaction-history",
+      "name": "Transaction history and persistent queue",
+      "status": "partial",
+      "runtime": "Indexed history plus signed transaction lifecycle",
+      "evidence": "History and current status cards exist; durable queue/recovery across reloads remains.",
+      "issues": [
+        123
+      ],
+      "code": [
+        "lib/tx-submit.js",
+        "lib/known-results.js",
+        "lib/wallet-recent-tx.js"
+      ]
+    },
+    {
+      "id": "address-book",
+      "name": "Private address book",
+      "status": "missing",
+      "runtime": "Off-chain storage, SS58/genesis validation",
+      "evidence": "Watchlist is not a private contacts/import/export workspace.",
+      "issues": [
+        124
+      ],
+      "code": [
+        "lib/recipient-network.js",
+        "script.js"
+      ]
+    },
+    {
+      "id": "multisig-discovery",
+      "name": "Find or import multisig wallets",
+      "status": "partial",
+      "runtime": "Multisig present; bounded indexed signer participation",
+      "evidence": "Discovery, derivation and manual import exist. Older activity, unused multisigs and signers with no participation may need manual import; definition backups remain.",
+      "issues": [
+        125
+      ],
+      "code": [
+        "lib/multisig-discovery.js",
+        "docs/multisig-wallets.md"
+      ]
+    },
+    {
+      "id": "multisig-execution",
+      "name": "Initiate, approve, execute or cancel multisig calls",
+      "status": "implemented",
+      "runtime": "Multisig present; threshold, signer set, depositor and timepoint checks",
+      "evidence": "Encoded-call review and threshold lifecycle exist; this does not supply the generic argument editor tracked separately.",
+      "issues": [],
+      "code": [
+        "lib/multisig.js",
+        "lib/multisig-view.js"
+      ]
+    },
+    {
+      "id": "multisig-backup",
+      "name": "Back up multisig definitions and drafts",
+      "status": "missing",
+      "runtime": "Off-chain, scoped by mainnet genesis",
+      "evidence": "Browser definitions persist; portable validated backup/import/export remains.",
+      "issues": [
+        125
+      ],
+      "code": [
+        "lib/multisig.js"
+      ]
+    },
+    {
+      "id": "proxy",
+      "name": "Proxy relationships and delayed execution",
+      "status": "partial",
+      "runtime": "Proxy present; delegate/type/delay restrictions",
+      "evidence": "Add/remove and selected staking delegation exist; generic proxy execution and announcement lifecycle remain.",
+      "issues": [
+        126
+      ],
+      "code": [
+        "lib/validator-delegate.js",
+        "script.js"
+      ]
+    },
+    {
+      "id": "pure-proxy",
+      "name": "Pure proxy accounts",
+      "status": "missing",
+      "runtime": "Proxy createPure/killPure and derivation parameters",
+      "evidence": "No dedicated pure-proxy creation, import and removal lifecycle.",
+      "issues": [
+        141
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json",
+        "script.js"
+      ]
+    },
+    {
+      "id": "identity",
+      "name": "Identity fields and registrar judgements",
+      "status": "partial",
+      "runtime": "Identity present; account/registrar roles and deposits",
+      "evidence": "Basic set/clear and display exist; full fields and judgement lifecycle remain.",
+      "issues": [
+        129
+      ],
+      "code": [
+        "lib/identity.js",
+        "script.js"
+      ]
+    },
+    {
+      "id": "sub-identities",
+      "name": "Sub-identities and usernames",
+      "status": "partial",
+      "runtime": "Identity present; parent ownership and metadata-gated username methods",
+      "evidence": "Parent/sub display exists; management and username lifecycle remain.",
+      "issues": [
+        142
+      ],
+      "code": [
+        "lib/identity.js",
+        "script.js"
+      ]
+    },
+    {
+      "id": "recovery-setup",
+      "name": "Configure recoverable accounts",
+      "status": "missing",
+      "runtime": "Recovery present; owner/friends/threshold/delay/deposits",
+      "evidence": "No recovery configuration UI.",
+      "issues": [
+        127
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json",
+        "script.js"
+      ]
+    },
+    {
+      "id": "recovery-execution",
+      "name": "Initiate and complete account recovery",
+      "status": "missing",
+      "runtime": "Recovery present; recovery roles, delay and deposits",
+      "evidence": "No initiation, vouch, claim, recovered-call or closure workflow.",
+      "issues": [
+        128
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json",
+        "lib/tx-submit.js"
+      ]
+    },
+    {
+      "id": "indices",
+      "name": "Account indices",
+      "status": "missing",
+      "runtime": "Indices present; owner/reservation rules",
+      "evidence": "No claim, transfer, free or freeze index workflow.",
+      "issues": [
+        143
+      ],
+      "code": [
+        "test/fixtures/metadata-mainnet-394.json",
+        "script.js"
+      ]
+    },
+    {
+      "id": "local-keyring",
+      "name": "Create/derive/import/export local keys, change password, forget keys",
+      "status": "product-decision",
+      "runtime": "Browser key custody is independent of runtime support",
+      "evidence": "Current model delegates keys to external wallets. Decide local secret storage explicitly before implementing keyring parity.",
+      "issues": [
+        158
+      ],
+      "code": [
+        "README.md",
+        "lib/wallet-picker.js"
+      ]
+    },
+    {
+      "id": "offline-hardware",
+      "name": "Offline QR and hardware signing",
+      "status": "partial",
+      "runtime": "Wallet capabilities and metadata-hash support vary",
+      "evidence": "External wallets can provide supported signers; direct offline payload/QR and hardware flows remain.",
+      "issues": [
+        153
+      ],
+      "code": [
+        "lib/walletconnect-signer.js",
+        "lib/metadata-hash.js"
+      ]
+    },
+    {
+      "id": "message-signing",
+      "name": "Sign arbitrary messages",
+      "status": "missing",
+      "runtime": "Wallet signRaw permission, explicit bytes/account review",
+      "evidence": "Transaction signing and verification do not supply a standalone message-signing tool.",
+      "issues": [
+        140
+      ],
+      "code": [
+        "lib/wallet-sources.js",
+        "script.js"
+      ]
+    },
+    {
+      "id": "democracy-delegation",
+      "name": "Delegate/undelegate democracy votes",
+      "status": "partial",
+      "runtime": "Democracy; signed voter/delegator and lock rules",
+      "evidence": "Lock release helpers exist; full delegation and split-vote UX remains.",
+      "issues": [
+        135
+      ],
+      "code": [
+        "lib/lock-actions.js",
+        "lib/democracy-lock-projection.js"
+      ]
+    },
+    {
+      "id": "asset-balances",
+      "name": "Asset balances and management",
+      "status": "partial",
+      "runtime": "Assets/PoolAssets; holder and administrative roles",
+      "evidence": "Account data exposes selected assets; portfolio, transfer/approval and administration remain.",
+      "issues": [
+        130,
+        132,
+        144,
+        145
+      ],
+      "code": [
+        "server.js",
+        "test/fixtures/metadata-mainnet-394.json"
+      ]
+    }
+  ],
+  "crossCuttingIssues": [
+    116,
+    117,
+    118,
+    119,
+    156,
+    157
+  ]
+}

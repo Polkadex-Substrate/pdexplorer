@@ -1201,6 +1201,14 @@
                 <div id="validate-root"></div>
             </div>
 
+            <!-- Mainnet capability refusal; shared by direct links and runtime changes. -->
+            <div class="page-section" data-page="capability-unavailable" style="display: none;">
+                <div class="list-container glass">
+                    <h1>Feature unavailable</h1>
+                    <p id="capability-unavailable-message" role="status"></p>
+                    <p><a href="/" data-spa-link="true" class="item-link">Back to the explorer</a></p>
+                </div>
+            </div>
             <!-- 404 pane (audit F-124). An unknown path used to hide every
                  section — a silent blank page wearing the HOMEPAGE's title,
                  description and index,follow. routeTo() falls back to this

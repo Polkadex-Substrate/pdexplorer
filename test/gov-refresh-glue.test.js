@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // R4 end to end through the script.js glue (design sections 3, 4, 5, 9 "R4"; UX sections 2, 5, 9): the real
 // council, treasury and democracy page functions are lifted from script.js together with the lines that create
 // the known-results store, the post-action core and the governance refresh, and run in a vm context over a
@@ -99,7 +100,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         clearTimeout: (t) => { if (t) t.live = false; },
         queueMicrotask: (f) => queueMicrotask(f),
         fetch: fakeFetch, parseJsonResponse: async (r) => r.json(),
-        globalApi: api, liveRuntimeError: () => null, WALLET_CHANGED_STALE,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE,
         walletSession: { signingCheck: () => () => true }, getStoredWallet: () => world.wallet, isSameAddress: (x, y) => x === y,
         readRouteFromLocation: () => world.route,
         multisigStore: { find: () => null }, multisigUI: { review: async () => {} },

@@ -2,6 +2,7 @@ import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { decodeAddress, encodeAddress, createKeyMulti, sortAddresses,
          blake2AsHex, xxhashAsHex, keccakAsHex, signatureVerify } from '@polkadot/util-crypto';
@@ -118,6 +119,7 @@ import { mountManageLink } from './lib/validator-manage-link.js';
 import { walletValidatorCard, proxyPrefill, proxyTypesOf } from './lib/validator-delegate.js';
 // The Validate area: on for everyone (FEATURE_FLAGS.validate). Its help topics follow the flag; an old per-browser key is removed.
 const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage });
+const capabilitySession = createCapabilitySession();
 const SHOWN_HELP_TOPICS = visibleHelpTopics(HELP_TOPICS, { validate: VALIDATE_ON });
 if (VALIDATE_ON) document.querySelectorAll('#nav-validate, .validate-flag-link').forEach(n => { n.hidden = false; });
 // The release buttons in the balance breakdown sign through submitSignedTx (fee preflight, watchdog).
@@ -848,6 +850,10 @@ function runAssetFeeSelfCheck(api) {
 // the old value across a reconnect.
 function runLiveRuntimeCheck(api, version) {
     try {
+        if (version !== undefined) capabilitySession.observeVersion(version);
+        applyCapabilityNavigation(document, capabilitySession);
+        const activeRoute = window.location.pathname.replace(/^\//, '');
+        if (capabilitySession.routeError(activeRoute)) routeTo(activeRoute);
         const status = version === undefined ? liveRuntimeStatus(api) : liveRuntimeStatusForVersion(version);
         const { level, line } = describeLiveRuntime(status, 'browser');
         if (level === 'log') {
@@ -889,6 +895,7 @@ function adoptChainApi(api) {
     if (chainApiAdopted || !api) return;
     chainApiAdopted = true;
     globalApi = api;
+    capabilitySession.adopt(api);
 
     setNodeConnectedStatus();
     runLiveRuntimeCheck(api);
@@ -3558,6 +3565,9 @@ const ROUTE_SEO = {
     'not-found':          { title: 'Page not found — Polkadex Mainnet Explorer',
                             description: 'There is no page at this address.',
                             noindex: true },
+    'capability-unavailable': { title: 'Feature unavailable — Polkadex Mainnet Explorer',
+                            description: 'This feature is unavailable with the connected mainnet runtime.',
+                            noindex: true },
     'donate':             { title: 'Support the Explorer — Polkadex Mainnet Explorer',
                             description: 'Help fund infrastructure for the Polkadex Mainnet Explorer. Donate with PDEX, BTC, ETH, USDT, USDC, or any major crypto asset. Every contribution keeps the explorer ad-free and tracker-free.' },
     'search':             { title: 'Search Results — Polkadex Mainnet Explorer',
@@ -4704,6 +4714,11 @@ function routeTo(target) {
     {
         const known = Array.from(pageSections).some(pg => pg.getAttribute('data-page') === mainTarget);
         if (!known) mainTarget = 'not-found';
+    }
+    const capabilityProblem = capabilitySession.routeError(target);
+    if (capabilityProblem) {
+        mainTarget = 'capability-unavailable';
+        document.getElementById('capability-unavailable-message').textContent = capabilityProblem;
     }
     updateSeoMeta(mainTarget, { canonicalPath: canonicalOverride || ('/' + (target === 'home' ? '' : target)) });
 
@@ -12235,6 +12250,8 @@ async function resolveWalletSigner(fail, signingAccount = null) {
     // refusal instead of a payload built for a runtime it does not run.
     const staleRuntime = liveRuntimeError(globalApi);
     if (staleRuntime) return fail(staleRuntime);
+    const capabilityProblem = capabilitySession.error();
+    if (capabilityProblem) return fail(capabilityProblem);
 
     const injected = allInjected();
     if (!injected) {
@@ -12272,14 +12289,21 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
     };
     // Taken now, before any wait: false once the wallet session changes at all,
     // even back to the same address (issue #70, lib/wallet-session.js signingCheck).
-    const stillValid = walletSession.signingCheck(expectedWallet, expectedRevision);
+    const walletStillValid = walletSession.signingCheck(expectedWallet, expectedRevision);
+    const runtimeStillValid = capabilitySession.signingCheck();
+    const stillValid = () => walletStillValid() && runtimeStillValid();
+    const invalidReason = () => runtimeStillValid() ? null : (capabilitySession.error()
+        || 'The node connection changed. Please review the transaction again. Nothing was sent.');
     const multisig = multisigStore.find(expectedWallet);
     if (multisig && !multisigHandled) {
         try {
             if (!globalApi) throw new Error('The blockchain connection is not ready yet.');
             const staleRuntime = liveRuntimeError(globalApi);
             if (staleRuntime) throw new Error(staleRuntime);
+            const capabilityProblem = capabilitySession.error();
+            if (capabilityProblem) throw new Error(capabilityProblem);
             const tx = await buildTx(globalApi);
+            await assertCallableTransaction(globalApi, tx, expectedWallet);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
         } catch (e) { return fail(e.message); }
@@ -12297,9 +12321,10 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
         // builder to read chain state (elections.candidates) at signing time,
         // and an un-awaited async builder would hand signAndSend a Promise.
         const tx = await buildTx(globalApi);
+        await assertCallableTransaction(globalApi, tx, w.account.address);
         if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
         // stillValid: asked again after the fee check and after the wallet signs, so every caller gets it.
-        await run.send(tx, w.account.address, w.signer, { stillValid });   // never throws
+        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason });   // never throws
     } catch (e) {
         // Only buildTx gets here: the explorer's own guard (the keep-alive
         // refusal, "treasury pallet not available"), shown as written.

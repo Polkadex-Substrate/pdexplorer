@@ -1,3 +1,4 @@
+import { capabilityTestContext } from './helpers/capability-context.js';
 // Second review of the wallet-aware branch: the gaps between "the wallet was
 // checked" and "something was signed, sent, stored or painted".
 //
@@ -159,7 +160,7 @@ function signingTab({ path = '/wallet/' + W1 } = {}) {
     const sends = [];
     const errors = [];
     Object.assign(tab.ctx, {
-        globalApi: { registry: {}, tx: { identity: { clearIdentity: () => ({ id: 'clearIdentity' }) } } }, liveRuntimeError: () => null, isMobileDevice: () => false,
+        globalApi: { registry: {}, tx: { identity: { clearIdentity: () => ({ id: 'clearIdentity' }) } } }, liveRuntimeError: () => null, ...capabilityTestContext, isMobileDevice: () => false,
         multisigStore: { find: () => null },
         showTxStatus: (a, stage, ev, err) => { const m = { stage, text: typeof err === 'string' ? err : '' }; errors.push(m.text); return m; },
         postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),   // R1: submitSignedTx observes every submission (real core)
