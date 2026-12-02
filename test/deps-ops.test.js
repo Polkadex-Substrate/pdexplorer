@@ -31,7 +31,7 @@ function lockedVersions(name) {
     return out;
 }
 
-// Compare dotted versions numerically. "8.9.0" must not sort above "8.21.3".
+// Compare dotted versions numerically. "8.9.0" must not sort above "8.23.0".
 function gte(a, b) {
     const pa = String(a).split('.').map(Number);
     const pb = String(b).split('.').map(Number);
@@ -43,12 +43,12 @@ function gte(a, b) {
 }
 
 describe('F-103 — the production tree has no known-vulnerable ws', () => {
-    test('every resolved ws is >= 8.21.3', () => {
+    test('every resolved ws is >= 8.23.0', () => {
         const versions = lockedVersions('ws');
         assert.ok(versions.length > 0, 'ws vanished from the lockfile — did the tree change?');
         for (const v of versions) {
-            assert.ok(gte(v, '8.21.3'),
-                `ws ${v} is in the lockfile; GHSA-58qx-3vcg-4xpx (uninitialized memory disclosure) needs >= 8.21.3`);
+            assert.ok(gte(v, '8.23.0'),
+                `ws ${v} is in the lockfile; GHSA-37g9-w4hg-h9qr (unbounded automatic Pong buffering) needs >= 8.23.0`);
         }
     });
 
@@ -62,7 +62,7 @@ describe('F-103 — the production tree has no known-vulnerable ws', () => {
         // Node) predates require(esm) being on by default, so the FRONTEND
         // DOCKER BUILD died. It passed locally only because this machine runs
         // Node 22.23. Caret-bound every override.
-        assert.equal(pkg.overrides.ws, '^8.21.3');
+        assert.equal(pkg.overrides.ws, '^8.23.0');
         for (const [name, range] of Object.entries(pkg.overrides)) {
             assert.match(range, /^\^/,
                 `override "${name}": "${range}" is unbounded — npm can cross a major version and break the build`);
