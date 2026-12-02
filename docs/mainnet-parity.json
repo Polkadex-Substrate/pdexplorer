@@ -239,7 +239,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC now offers typed call argument editing and read-only encoding. Generic review/signing, call import/export and the transaction workspace remain.",
+      "evidence": "Runtime & RPC provides typed call arguments and read-only encoding. Shared exact-payload review/signing services are available; public submission UI, import/export and transaction queue remain.",
       "issues": [
         117,
         118,
@@ -252,7 +252,10 @@
         "lib/scale-params.js",
         "lib/scale-params-view.js",
         "lib/scale-call-view.js",
-        "lib/tx-submit.js"
+        "lib/tx-submit.js",
+        "lib/call-review.js",
+        "lib/call-review-view.js",
+        "lib/reviewed-call-submit.js"
       ],
       "route": "extrinsics"
     },
