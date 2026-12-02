@@ -1,0 +1,61 @@
+# Generic transaction review and signing (PAR-03)
+
+Issue [#118](https://github.com/Polkadex-Substrate/pdexplorer/issues/118) supplies reusable review and submission components for the [PAR-05 workspace (#120)](https://github.com/Polkadex-Substrate/pdexplorer/issues/120). Runtime & RPC's existing encoding preview remains read-only. This change does not add a public arbitrary-transaction submission route.
+
+## Integration contract
+
+`prepareCallReview({ api, signer, callHex, origin })` decodes canonical call bytes with the selected registry, checks the reviewed signed-origin policy, obtains live authority and fee information, and returns `{ tx, model, revalidate }`. `model` is immutable and includes the full reviewed call, submitted wrapper bytes, signer, execution account, fee, multisig approval deposit and explicit limits on other deposit estimates.
+
+Supported origin descriptors:
+
+| Kind | Descriptor | Live checks |
+| --- | --- | --- |
+| Direct | `{ kind: 'direct' }` | Mainnet identity, metadata/callable API and reviewed signed-origin policy; utility children checked recursively |
+| Proxy | `{ kind: 'proxy', real, type }` | Matching delegate, forced proxy type, zero delay and the existing runtime proxy filters, including nested utility children |
+| Multisig | `{ kind: 'multisig', multisig, mode: 'initiate' \| 'approve' }` | Existing `prepareMultisig`: derived account/signers, threshold, live pending state, timepoint, approvals, deposit and weight |
+
+Raw proxy/multisig wrappers, hash-only proposals, delayed proxies, privileged/unverified calls and collective proposal/close execution require their dedicated workflows. Encoding remains available for those calls. Generic review does not infer authorization from metadata. It refuses calls whose argument display would be truncated.
+
+`submitReviewedCall({ getContext, callHex, origin, signer, confirm, show, onOutcome, button?, signal?, timeoutMs? })` reuses `trackSignedTx`. Provide the existing resolved injected/WalletConnect signer; do not open another wallet session. `getContext()` must return:
+
+```js
+{
+  api, address, revision, source,
+  callHex, origin,
+  assetId: null,
+  metadataHash: verifiedMetadataHashOrNull,
+  error: capabilitySession.error()
+}
+```
+
+`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. This service supports native PDEX fees and zero tip; alternative fee assets are refused, and a change of fee asset invalidates the approval.
+
+Approval occurs inside the real `signPayload` boundary, after the API chooses nonce and mortality and before the wallet is asked. `confirm(review, { signal })` must return exactly `true` for approval. The ready-made inline panel is:
+
+```js
+confirm: (review, { signal }) => confirmCallReview(reviewRoot, review, { signal })
+```
+
+The panel shows the nested call, full inner/outer bytes, both accounts, fee, approval deposit, other deposit uncertainty and payload identity. It requires acknowledgement, supports keyboard submit/Escape/cancel, cancels an older review when replaced, and restores focus. A production workspace must supply a status renderer through `show(model)` and handle preparation failures from the returned `error`.
+
+After confirmation, after the wallet returns, and immediately before broadcast, the service revalidates the request. Returned signed transactions must exactly match all approved fields and pass cryptographic signature verification; signature-only and raw-only replies are verified against the same payload. The existing wallet `update` relay and call-alteration protections remain in place. A changed fee estimate requires another review.
+
+## Outcome contract and limits
+
+The submission promise's return value is **not execution evidence**. Consume `onOutcome(model)` as tracking continues. `model.stage` describes signing/inclusion/finality; `model.execution`, when present, separately records outer dispatch and `executed`, `approved`, `failed` or `unverified` inner execution. A finalized multisig approval is still an approval. A missing proxy/multisig/batch result remains unverified. Failures never assert that all earlier batch effects were rolled back. Unknown timeout and nonce-only outcomes retain the existing neutral tracker states. A request deadline after broadcast starts reports waiting/unknown; it cannot prove that nothing was sent. A late wallet reply after an earlier signing deadline is discarded.
+
+The fee is an estimate. The multisig deposit is checked live; arbitrary inner-call deposits, holds and locks are explicitly not estimated. Runtime dispatch conditions still apply. Public queue, origin-selection UI, route integration and post-action refresh belong to #120/#123 and the respective action workflows.
+
+## Validation and provenance
+
+Tests use real spec 394 registries/Submittable codecs, an in-memory author RPC and local development signing keys. They do not broadcast to a real chain. Injected signature-only/full-transaction/raw paths, WalletConnect metadata-hash mode, direct/proxy/multisig origins, stale approvals, scoped events, finality and DOM/keyboard/error states are covered.
+
+The [read-only capture](runtime/mainnet-par03-2026-12-02.json) at finalized block **13,586,025**, captured **2026-12-02T21:28:22.376Z**, reconfirms mainnet spec **394**, transaction version **3**, with metadata byte-identical to the committed fixture. Runtime upgrades require another capture.
+
+```sh
+node --test test/call-review*.test.js test/reviewed-call*.test.js
+npm test
+npm run build
+```
+
+Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166. The public transaction workspace is not enabled by this foundation change.

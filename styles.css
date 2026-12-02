@@ -194,6 +194,15 @@ h1, h2, h3 { font-weight: 600; }
 
 .nav-item[hidden] { display: none; }
 
+.call-review, .call-review dd { min-width: 0; overflow-wrap: anywhere; }
+.call-review dd { margin: 0 0 12px; }
+.call-review dt { color: var(--text-secondary); font-size: .85rem; }
+.call-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-review textarea { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; }
+.call-review-ack { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
+.call-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.call-review-actions button { min-height: 44px; white-space: normal; }
+
 /* Metadata argument editors use native controls at every viewport width. */
 #rt-call-editor { margin-top: 18px; }
 .scale-workspace, .scale-fields, .scale-field, .scale-group { min-width: 0; max-width: 100%; box-sizing: border-box; }

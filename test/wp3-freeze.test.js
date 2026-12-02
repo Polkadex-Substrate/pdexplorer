@@ -79,7 +79,7 @@ const HASHED = {
     'lib/validator-manage-chain.js': 'd3de9f260db4c62f9f9e2c270f21cec8bc12bb8f74e8639761cb6243b1963019',
     'lib/validator-delegate.js': 'abff32a976095470fd1eaf05fdcfd855232789fd0f6adfa73e94aa914aefd70a',   // re-baselined 2026-11-28 (block new nominations: the pending label)
     'lib/validator-delegate-chain.js': '8db6e24bdef45e7e3cf21268f3eea15f7d37e73b73f8eae26ad0eb198a37e701',
-    'lib/tx-submit.js': '0e0400dcb887cf192ee1981057868a5b1167b95d69fc66b4305d61a955b230bb', // PAR-01, optional invalidation reason
+    'lib/tx-submit.js': '793796faebdc1cac3db14e2c1c28d602bd58c33ad46f2d1f46be610095cb62b7', // PAR-03, reviewed signing options and pre-broadcast validation
     'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27'
 };
 describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
@@ -91,8 +91,48 @@ describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
     }
 });
 
+// PAR-03 / #118 is a functional change after the restyle. Only these exact
+// submission hooks are allowed; reversal must recover the PAR-01 bytes, then
+// the existing PAR-01 proof still recovers the original WP3 bytes.
+function beforePar03(source) {
+    for (const [now, before] of [
+    [
+        "        // A request deadline cannot prove that an author RPC did not submit.\n        stopWaiting() { onTimer('preCap')(); },\n",
+        ""
+    ],
+    [
+        "        async send(tx, signingAddress, signer, { assetId, stillValid, invalidReason, signingOptions = {}, beforeBroadcast } = {}) {\n",
+        "        async send(tx, signingAddress, signer, { assetId, stillValid, invalidReason } = {}) {\n"
+    ],
+    [
+        "                if (stillValid || beforeBroadcast) {\n",
+        "                if (stillValid) {\n"
+    ],
+    [
+        "                    const signed = await tx.signAsync(signingAddress, { ...signingOptions, ...signAndSendOptions(tracking.signer, assetId) });\n",
+        "                    const signed = await tx.signAsync(signingAddress, signAndSendOptions(tracking.signer, assetId));\n"
+    ],
+    [
+        "                    if (stillValid && !stillValid()) return refuse(invalidReason?.() || WALLET_CHANGED_SIGNED);\n                    // Generic review rechecks nonce, mortality, authority and\n                    // the returned signed bytes after every signing await.\n                    if (beforeBroadcast) await beforeBroadcast(signed);\n                    if (track.done) return;\n                    if (stillValid && !stillValid()) return refuse(invalidReason?.() || WALLET_CHANGED_SIGNED);\n",
+        "                    if (!stillValid()) return refuse(invalidReason?.() || WALLET_CHANGED_SIGNED);\n"
+    ],
+    [
+        "                } else unsub = await tx.signAndSend(signingAddress, { ...signingOptions, ...signAndSendOptions(signer, assetId) }, onStatus);\n",
+        "                } else unsub = await tx.signAndSend(signingAddress, signAndSendOptions(signer, assetId), onStatus);\n"
+    ]
+]) {
+        assert.equal(source.split(now).length, 2, 'exactly one declared PAR-03 change');
+        source = source.replace(now, before);
+    }
+    return source;
+}
+test('PAR-03 hooks reverse to the PAR-01 hash with no unrelated changes', () => {
+    const source = beforePar03(readFileSync(new URL('../lib/tx-submit.js', import.meta.url), 'utf8'));
+    assert.equal(createHash('sha256').update(source).digest('hex'), "0e0400dcb887cf192ee1981057868a5b1167b95d69fc66b4305d61a955b230bb");
+});
+
 test('PAR-01 signing change reverses to the original WP3 hash with no other edits', () => {
-    let source = readFileSync(new URL('../lib/tx-submit.js', import.meta.url), 'utf8');
+    let source = beforePar03(readFileSync(new URL('../lib/tx-submit.js', import.meta.url), 'utf8'));
     for (const [now, before] of [
         ['{ assetId, stillValid, invalidReason } = {}', '{ assetId, stillValid } = {}'],
         ['invalidReason?.() || WALLET_CHANGED_UNSIGNED', 'WALLET_CHANGED_UNSIGNED'],
