@@ -38,3 +38,7 @@ pdexscan/
 .DS_Store
 CLAUDE.md
 polkadex-explorer-user-guide.pdf
+
+# Browser acceptance reports
+playwright-report/
+test-results/

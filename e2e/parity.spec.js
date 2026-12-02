@@ -1,0 +1,92 @@
+import { test, expect } from '@playwright/test';
+import axe from 'axe-core';
+import { parityReviewModels } from '../test/helpers/parity-review-models.js';
+
+let reviews;
+test.beforeAll(async () => { reviews = await parityReviewModels(); });
+test.beforeEach(async ({ page, context }) => {
+    // No external HTTP, WebSocket or service-worker traffic is permitted.
+    await context.route('**/*', route => new URL(route.request().url()).origin === 'http://127.0.0.1:4179' ? route.continue() : route.abort('blockedbyclient'));
+    await context.routeWebSocket(/.*/, socket => socket.close());
+    await page.goto('/e2e/fixture.html');
+    await page.waitForFunction(() => !!window.parity);
+});
+async function review(page, kind) {
+    await page.evaluate(model => window.parity.setReview(model), reviews[kind]);
+    await page.getByRole('button', { name: 'Review fixture transaction' }).click();
+    await expect(page.getByRole('heading', { name: 'Review transaction', exact: true })).toBeFocused();
+}
+async function fits(page) {
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea')]
+        .filter(el => el.getClientRects().length)
+        .filter(el => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > window.innerWidth + 1; })
+        .map(el => el.getAttribute('aria-label') || el.textContent || el.tagName));
+    expect(clipped).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+for (const kind of ['direct', 'proxy', 'multisig']) {
+    test(`${kind}: exact bytes, approval meaning, narrow layout and keyboard review`, async ({ page }) => {
+        await review(page, kind);
+        const form = page.getByRole('form', { name: 'Review transaction' });
+        await expect(form).toContainText(reviews[kind].signer);
+        await expect(form).toContainText(reviews[kind].executionAccount);
+        await expect(page.getByLabel('Reviewed call bytes')).toHaveValue(reviews[kind].callHex);
+        await expect(page.getByLabel('Submitted wrapper bytes')).toHaveValue(reviews[kind].outerHex);
+        if (kind === 'multisig') await expect(form).toContainText('underlying multisig call will not execute');
+        await fits(page);
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await fits(page);
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await expect(page.getByRole('button', { name: 'Approve and open wallet' })).toBeDisabled();
+        await page.keyboard.press('Tab'); await expect(page.getByLabel('Reviewed call bytes')).toBeFocused();
+        await page.keyboard.press('Tab'); await expect(page.getByLabel('Submitted wrapper bytes')).toBeFocused();
+        await page.keyboard.press('Tab'); await expect(page.getByRole('checkbox')).toBeFocused();
+        await page.keyboard.press('Space'); await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: 'Approve and open wallet' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#decision')).toHaveText('approved');
+        await expect(page.getByRole('button', { name: 'Review fixture transaction' })).toBeFocused();
+        await expect(form).toHaveCount(0);
+    });
+}
+test('Escape, cancellation and invalidation remove actionable review controls', async ({ page }) => {
+    for (const action of ['escape', 'cancel', 'invalidate']) {
+        await review(page, 'multisig');
+        if (action === 'escape') await page.keyboard.press('Escape');
+        if (action === 'cancel') await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        if (action === 'invalidate') await page.evaluate(() => window.parity.invalidateReview());
+        await expect(page.locator('#decision')).toHaveText('declined');
+        await expect(page.getByRole('button', { name: 'Approve and open wallet' })).toHaveCount(0);
+    }
+});
+test('metadata editor validates input, encodes exact bytes and discards stale drafts', async ({ page }) => {
+    await page.getByLabel('Pallet', { exact: true }).selectOption('Balances');
+    await page.getByLabel('Call', { exact: true }).selectOption('transfer_keep_alive');
+    await page.getByRole('button', { name: 'Encode call', exact: true }).click();
+    await expect(page.locator('[aria-invalid="true"]').first()).toBeVisible();
+    await expect(page.getByLabel('Encoded call (hex)', { exact: true })).toHaveValue('');
+    await page.getByLabel('Pallet', { exact: true }).selectOption('System');
+    await page.getByLabel('Call', { exact: true }).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x1234');
+    await page.getByRole('button', { name: 'Encode call', exact: true }).click();
+    const hex = await page.getByLabel('Encoded call (hex)', { exact: true }).inputValue();
+    expect(await page.evaluate(value => window.parity.decode(value), hex)).toEqual({ section: 'system', method: 'remark', argument: '0x1234' });
+    await page.getByRole('button', { name: 'Copy call data' }).click();
+    expect(await page.evaluate(() => window.parity.copied)).toEqual([hex]);
+    await fits(page);
+    await page.evaluate(() => window.parity.changeRuntime());
+    await expect(page.getByLabel('Encoded call (hex)', { exact: true })).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Copy call data' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Encode call', exact: true })).toBeDisabled();
+    await expect(page.locator('[data-scale-status]')).toContainText('changed');
+});
+test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
+    await review(page, 'multisig');
+    await page.getByLabel('Pallet', { exact: true }).selectOption('System');
+    await page.getByLabel('Call', { exact: true }).selectOption('remark');
+    await page.addScriptTag({ content: axe.source });
+    const result = await page.evaluate(() => window.axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] }
+    }));
+    expect(result.violations).toEqual([]);
+});
