@@ -237,9 +237,9 @@
     },
     {
       "module": "extrinsics",
-      "status": "missing",
+      "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Only dedicated action forms and a multisig encoded-call input exist; generic composer, call import/export, review and batching remain.",
+      "evidence": "Runtime & RPC now offers typed call argument editing and read-only encoding. Generic review/signing, call import/export and the transaction workspace remain.",
       "issues": [
         117,
         118,
@@ -249,8 +249,9 @@
         131
       ],
       "code": [
-        "lib/call-tree.js",
-        "lib/multisig-view.js",
+        "lib/scale-params.js",
+        "lib/scale-params-view.js",
+        "lib/scale-call-view.js",
         "lib/tx-submit.js"
       ],
       "route": "extrinsics"
@@ -957,5 +958,12 @@
     119,
     156,
     157
-  ]
+  ],
+  "liveVerification": {
+    "evidence": "docs/runtime/mainnet-2026-12-02.json",
+    "fetchedAt": "2026-12-02T20:13:24.458Z",
+    "blockHash": "0xafb41f3651cefe14fd5441435aacbb5809f78f1d77a0cb0bedef1e4b9dca8a93",
+    "blockNumber": 13585652,
+    "metadataSha256": "5b8017cde655c4fcc64cd63f76ff4e3915e0ae1491327ed34deed467f32b860a"
+  }
 }

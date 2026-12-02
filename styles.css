@@ -193,6 +193,31 @@ h1, h2, h3 { font-weight: 600; }
 }
 
 .nav-item[hidden] { display: none; }
+
+/* Metadata argument editors use native controls at every viewport width. */
+#rt-call-editor { margin-top: 18px; }
+.scale-workspace, .scale-fields, .scale-field, .scale-group { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.scale-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.scale-field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; overflow-wrap: anywhere; }
+.scale-field label, .scale-field > span { color: var(--text-secondary); font-size: .85rem; }
+.scale-field input, .scale-field select, .scale-field textarea {
+    box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px;
+    border: 1px solid var(--border-color); border-radius: 8px;
+    background: var(--bg-surface); color: var(--text-primary); font: inherit;
+}
+.scale-field textarea { resize: vertical; min-height: 78px; overflow-wrap: anywhere; }
+.scale-field [aria-invalid="true"] { border-color: var(--accent-red); }
+.scale-group { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; }
+.scale-group legend { max-width: 100%; padding: 0 6px; overflow-wrap: anywhere; font-size: .85rem; }
+.scale-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.scale-actions button, .scale-group button { min-height: 44px; white-space: normal; }
+.scale-hint { color: var(--text-secondary); font-size: .85rem; overflow-wrap: anywhere; }
+.scale-error { margin: 0; color: var(--accent-red); font-size: .85rem; overflow-wrap: anywhere; }
+.scale-error[hidden] { display: none; }
+@media (max-width: 480px) {
+    .scale-group { padding: 8px; }
+    .scale-field input, .scale-field select, .scale-field textarea { font-size: 16px; }
+}
 .nav-item {
     display: flex;
     align-items: center;

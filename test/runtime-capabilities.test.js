@@ -117,3 +117,20 @@ test('unsupported navigation is hidden without exposing a flag-disabled link; wo
     assert.equal(doc.querySelector('[data-target=blocks]').hidden, false);
     await window.happyDOM.close();
 });
+
+test('capability observers follow readiness, disconnects and versions, and unsubscribe on route leave', () => {
+    const listeners = {};
+    const a = api({ on: (name, fn) => { listeners[name] = fn; } });
+    const gate = createCapabilitySession(), seen = [];
+    const stop = gate.subscribe(() => seen.push(gate.error()));
+    gate.adopt(a);
+    assert.deepEqual(seen, [null], 'readiness is notified without polling');
+    a.isConnected = false; listeners.disconnected();
+    assert.match(seen.at(-1), /offline/i);
+    a.isConnected = true; gate.observeVersion(a.runtimeVersion);
+    assert.equal(seen.at(-1), null);
+    gate.observeVersion({ specName: 'node', specVersion: 395, transactionVersion: 3 });
+    assert.match(seen.at(-1), /reload/i);
+    stop(); const count = seen.length;
+    gate.observeVersion(a.runtimeVersion); assert.equal(seen.length, count);
+});

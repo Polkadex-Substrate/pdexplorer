@@ -3,6 +3,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { decodeAddress, encodeAddress, createKeyMulti, sortAddresses,
          blake2AsHex, xxhashAsHex, keccakAsHex, signatureVerify } from '@polkadot/util-crypto';
@@ -5890,7 +5891,18 @@ async function renderRuntimePage() {
             </div>
             <div id="rpc-result" class="cs-result"></div>
         </div>
+        <div id="rt-call-editor" class="cs-panel glass"></div>
     `;
+
+    const callWorkspace = mountScaleCallWorkspace(root.querySelector('#rt-call-editor'), {
+        watch: refresh => capabilitySession.subscribe(refresh),
+        getContext: () => globalApi ? {
+            registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
+            genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
+            transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
+        } : null
+    });
+    pageScope.add(() => callWorkspace.destroy());
 
     const $ = id => document.getElementById(id);
     const show = (el, obj) => { el.innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(obj, null, 2))}</pre>`; };

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "network": "mainnet",
+  "finalized": true,
+  "endpoint": "wss://rpc2.polkadex.ee",
+  "fetchedAt": "2026-12-02T20:13:24.458Z",
+  "genesisHash": "0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c",
+  "blockHash": "0xafb41f3651cefe14fd5441435aacbb5809f78f1d77a0cb0bedef1e4b9dca8a93",
+  "blockNumber": 13585652,
+  "specName": "node",
+  "specVersion": 394,
+  "transactionVersion": 3,
+  "metadataVersion": 14,
+  "metadataSha256": "5b8017cde655c4fcc64cd63f76ff4e3915e0ae1491327ed34deed467f32b860a",
+  "metadataFile": "../../test/fixtures/metadata-mainnet-394.json",
+  "comparison": "Captured metadata is byte-identical to the linked committed fixture.",
+  "palletCount": 48
+}
