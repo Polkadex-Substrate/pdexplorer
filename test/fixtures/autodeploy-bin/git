@@ -1,0 +1,38 @@
+#!/bin/bash
+# Stub git for test/autodeploy*.test.js. State and logs live in $AD_WORLD.
+W="$AD_WORLD"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in -C|-c) shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+set -- "${args[@]}"
+echo "$*" >> "$W/git.log"
+case "$1" in
+  ls-remote)
+    [ -f "$W/lsremote_fail" ] && { echo "fatal: unable to access" >&2; exit 128; }
+    printf '%s\trefs/heads/main\n' "$(cat "$W/tip")" ;;
+  fetch)
+    [ -f "$W/fetch_fail" ] && exit 1
+    if [ -f "$W/tip_after_fetch" ]; then cp "$W/tip_after_fetch" "$W/fetch_head"; else cp "$W/tip" "$W/fetch_head"; fi ;;
+  rev-parse)
+    shift
+    while [ "${1#-}" != "$1" ]; do shift; done
+    ref="${1%^\{commit\}}"
+    case "$ref" in
+      FETCH_HEAD) cat "$W/fetch_head" ;;
+      HEAD) cat "$W/head" ;;
+      *) m=$(grep -h "^$ref" "$W/known" 2>/dev/null | head -1); [ -n "$m" ] || exit 1; echo "$m" ;;
+    esac ;;
+  merge-base)
+    [ "$2" = "--is-ancestor" ] || exit 2
+    a="$3"; cur="$4"
+    while [ -n "$cur" ]; do
+      [ "$cur" = "$a" ] && exit 0
+      cur=$(awk -v c="$cur" '$1==c{print $2}' "$W/parents")
+    done
+    exit 1 ;;
+  checkout)
+    shift
+    for x in "$@"; do case "$x" in -*) ;; *) echo "$x" > "$W/head" ;; esac; done ;;
+  *) exit 0 ;;
+esac

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Stub docker for test/autodeploy*.test.js. The schema fingerprint query
+# (node + sqlite) prints $AD_WORLD/schema; the alert email (email.js) is logged.
+W="$AD_WORLD"
+echo "$*" >> "$W/docker.log"
+case "$*" in
+  *email.js*) echo "to=$AD_TO subject=$AD_SUBJECT" >> "$W/email.log"; exit 0 ;;
+  *sqlite*) [ -f "$W/schema_unavailable" ] && exit 1; cat "$W/schema"; exit 0 ;;
+esac
+exit 0

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Stub curl for test/autodeploy*.test.js. Answers the GitHub API and the
+# backend's /api/health, /api/version, /api/blocks from files in $AD_WORLD.
+W="$AD_WORLD"
+out=""; hdr=""; fmt=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -D) hdr="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    -H|--max-time|-m|--connect-timeout|-A|--user-agent) shift 2 ;;
+    http://*|https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+echo "$url" >> "$W/curl.log"
+code=200; body=""
+case "$url" in
+  *api.github.test*)
+    [ -f "$W/api_fail" ] && { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+    sha=$(printf '%s' "$url" | sed -n 's/.*head_sha=\([0-9a-f]*\).*/\1/p')
+    if [ -f "$W/api_ratelimit" ]; then
+      code=403; body='{"message":"API rate limit exceeded"}'
+      [ -n "$hdr" ] && printf 'HTTP/2 403\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: %s\r\n\r\n' "$(( $(date +%s) + 3600 ))" > "$hdr"
+    else
+      [ -n "$hdr" ] && printf 'HTTP/2 200\r\nx-ratelimit-remaining: 55\r\n\r\n' > "$hdr"
+      if [ -f "$W/runs_$sha.json" ]; then body=$(cat "$W/runs_$sha.json"); else body='{"total_count":0,"workflow_runs":[]}'; fi
+    fi ;;
+  */api/health)
+    [ -f "$W/running" ] || exit 7
+    r=$(cat "$W/running")
+    [ -f "$W/health_$r" ] && code=$(cat "$W/health_$r")
+    body='{"healthy":true}' ;;
+  */api/version)
+    [ -f "$W/running" ] || exit 7
+    body="{\"component\":\"backend\",\"gitSha\":\"$(cut -c1-12 "$W/running")\"}" ;;
+  */api/blocks)
+    [ -f "$W/running" ] || exit 7
+    r=$(cat "$W/running")
+    h=$(cat "$W/height" 2>/dev/null || echo 100)
+    if [ ! -f "$W/stuck_$r" ]; then h=$((h + 1)); echo "$h" > "$W/height"; fi
+    body="{\"blocks\":[{\"number\":$h,\"hash\":\"0x1\"},{\"number\":$((h - 1)),\"hash\":\"0x2\"}],\"lastSync\":1,\"status\":\"Synced\"}" ;;
+  *) exit 7 ;;
+esac
+if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+[ -n "$fmt" ] && printf '%s' "$code"
+exit 0

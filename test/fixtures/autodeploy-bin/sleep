@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "$*" >> "$AD_WORLD/sleep.log"

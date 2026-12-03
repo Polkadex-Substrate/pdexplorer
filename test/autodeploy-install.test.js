@@ -1,0 +1,103 @@
+// tools/install-autodeploy.sh: one idempotent command on the server that writes
+// the systemd service and timer, the state directory and the config template,
+// then enables the timer. Plus the operator doc and the CI shell-syntax gate.
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const INSTALL = path.join(ROOT, 'tools/install-autodeploy.sh');
+const BIN = path.join(ROOT, 'test/fixtures/autodeploy-bin');
+
+let tmp;
+before(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'autodeploy-install-')); });
+after(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
+let n = 0;
+function sandbox() {
+    const d = path.join(tmp, `case${++n}`);
+    const W = path.join(d, 'world');
+    fs.mkdirSync(W, { recursive: true });
+    fs.writeFileSync(path.join(W, 'head'), 'a'.repeat(40) + '\n');
+    return { d, W, units: path.join(d, 'systemd'), state: path.join(d, 'state'), conf: path.join(d, 'conf') };
+}
+function install(s, extra = {}) {
+    const r = spawnSync('/bin/bash', [INSTALL], {
+        encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+            PATH: `${BIN}:/usr/bin:/bin`, AD_WORLD: s.W, INSTALL_EUID: '0',
+            DEPLOY_DIR: ROOT, AUTODEPLOY_SYSTEMD_DIR: s.units, AUTODEPLOY_STATE_DIR: s.state, AUTODEPLOY_CONF_DIR: s.conf,
+            ...extra,
+        },
+    });
+    return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+}
+
+describe('install-autodeploy.sh', () => {
+    test('writes the service and a 2-minute timer, the state dir and a root-only config; enables the timer', () => {
+        const s = sandbox();
+        const r = install(s);
+        assert.equal(r.code, 0, r.out);
+        const svc = read(path.join(s.units, 'pdexplorer-autodeploy.service'));
+        const tmr = read(path.join(s.units, 'pdexplorer-autodeploy.timer'));
+        assert.match(svc, /^Type=oneshot$/m);
+        assert.match(svc, new RegExp(`^ExecStart=/bin/bash ${ROOT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/tools/autodeploy\\.sh$`, 'm'));
+        assert.match(svc, /^User=root$/m);
+        assert.match(tmr, /^OnUnitActiveSec=2min$/m);
+        assert.match(tmr, /^Unit=pdexplorer-autodeploy\.service$/m);
+        assert.match(tmr, /WantedBy=timers\.target/);
+        assert.equal(fs.statSync(s.state).mode & 0o777, 0o700);
+        const env = path.join(s.conf, 'autodeploy.env');
+        assert.ok(fs.existsSync(env));
+        assert.equal(fs.statSync(env).mode & 0o777, 0o600);
+        assert.ok(!/^[A-Z_]+=\S/m.test(read(env)), 'the template sets nothing; every line is a comment');
+        const sc = read(path.join(s.W, 'systemctl.log'));
+        assert.match(sc, /daemon-reload/);
+        assert.match(sc, /enable --now pdexplorer-autodeploy\.timer/);
+    });
+
+    test('idempotent: a second run changes nothing and keeps an edited config', () => {
+        const s = sandbox();
+        assert.equal(install(s).code, 0);
+        const env = path.join(s.conf, 'autodeploy.env');
+        fs.writeFileSync(env, 'ALERT_EMAIL=ops@example.test\n', { mode: 0o600 });
+        const svc1 = read(path.join(s.units, 'pdexplorer-autodeploy.service'));
+        const r = install(s);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(read(path.join(s.units, 'pdexplorer-autodeploy.service')), svc1);
+        assert.equal(read(env), 'ALERT_EMAIL=ops@example.test\n');
+    });
+
+    test('refuses to run without root, before writing anything', () => {
+        const s = sandbox();
+        const r = install(s, { INSTALL_EUID: '1000' });
+        assert.notEqual(r.code, 0);
+        assert.match(r.out, /root|sudo/i);
+        assert.ok(!fs.existsSync(s.units));
+    });
+});
+
+describe('autodeploy: docs and CI', () => {
+    test('docs/autodeploy.md covers pause, resume, manual deploy, rollback, logs and branch protection', () => {
+        const doc = read(path.join(ROOT, 'docs/autodeploy.md'));
+        assert.match(doc, /autodeploy\.paused/);
+        assert.match(doc, /journalctl -u pdexplorer-autodeploy/);
+        assert.match(doc, /--deploy/);
+        assert.match(doc, /roll(ing)? ?back/i);
+        assert.match(doc, /branch protection/i);
+        assert.match(doc, /install-autodeploy\.sh/);
+        assert.ok(!/[\u2013\u2014]/.test(doc), 'no en or em dashes');
+    });
+
+    test('the CI shell-syntax step covers tools/*.sh (both new scripts)', () => {
+        const ci = read(path.join(ROOT, '.github/workflows/ci.yml'));
+        assert.match(ci, /for f in [^\n]*tools\/\*\.sh/);
+        assert.ok(fs.existsSync(path.join(ROOT, 'tools/autodeploy.sh')));
+        assert.ok(fs.existsSync(INSTALL));
+    });
+});
