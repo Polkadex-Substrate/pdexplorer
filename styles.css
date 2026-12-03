@@ -6035,6 +6035,9 @@ a.validate-secondary { text-decoration: none; }
 @media (max-width: 899px) {
     .stake-modal-body.is-advanced { display: flex; flex-direction: column; }
     .stake-modal-body.is-advanced .stake-advanced, .stake-modal-body.is-advanced .stake-pickers { display: contents; }
+    /* The card scrolls inside its 96vh cap. Every item keeps its own height: shrunk to fit, the pickers (min-height 0 up to 720px)
+       fall to a few pixels and their rows spill over the search, the filters and What you will sign. */
+    .stake-modal-body.is-advanced > *, .stake-modal-body.is-advanced .stake-advanced > *, .stake-modal-body.is-advanced .stake-pickers > * { flex-shrink: 0; }
     .stake-modal-body.is-advanced .stake-title-row { order: 1; }
     .stake-modal-body.is-advanced .stake-intro { order: 2; }
     .stake-modal-body.is-advanced .stake-adv-notes, .stake-modal-body.is-advanced .stake-tracked { order: 3; }
