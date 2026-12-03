@@ -29,6 +29,40 @@ fi
 export GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true GIT_MERGE_AUTOEDIT=no
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
 
+# ---- DEPLOY_SHA: deploy one exact commit (tools/autodeploy.sh) ---------------
+# Unset (every manual run): `git pull origin main`, exactly as before.
+# Set: check out that commit, detached, and never pull. The autodeploy timer
+# decides WHICH commit (CI green on main) and must not have deploy.sh pull a
+# newer, unchecked main behind its back. A full 40-hex SHA only: anything else
+# (a branch name, a short SHA, shell text) stops here, before any work.
+if [ -n "${DEPLOY_SHA:-}" ] && ! printf '%s' "$DEPLOY_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo "ERROR: DEPLOY_SHA must be a full 40-character lowercase hex commit SHA, got '$DEPLOY_SHA'." >&2
+    exit 2
+fi
+
+# ---- One deploy at a time ----------------------------------------------------
+# The same lock file as tools/autodeploy.sh, so a manual run and the timer never
+# overlap: the timer skips its tick while this is held, and this waits (up to
+# DEPLOY_LOCK_WAIT seconds, default 30 minutes) while the timer deploys. The
+# timer sets PDX_DEPLOY_LOCK_HELD=1 when it calls this script: it already holds
+# the lock, and taking it again on a new descriptor would wait for itself.
+DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/run/lock/pdexplorer-deploy.lock}"
+if [ "${PDX_DEPLOY_LOCK_HELD:-0}" = "1" ]; then
+    :
+elif ! command -v flock >/dev/null 2>&1; then
+    echo "--> WARNING: flock not found; deploying without the deploy lock."
+elif { exec 9>>"$DEPLOY_LOCK_FILE"; } 2>/dev/null || { exec 9<"$DEPLOY_LOCK_FILE"; } 2>/dev/null; then
+    if ! flock -n 9; then
+        echo "--> Another deploy holds $DEPLOY_LOCK_FILE (the autodeploy timer or a second deploy.sh). Waiting up to ${DEPLOY_LOCK_WAIT:-1800}s..."
+        if ! flock -w "${DEPLOY_LOCK_WAIT:-1800}" 9; then
+            echo "ERROR: $DEPLOY_LOCK_FILE is still locked; nothing was changed. Check: sudo journalctl -u pdexplorer-autodeploy -n 50" >&2
+            exit 1
+        fi
+    fi
+else
+    echo "--> WARNING: cannot open $DEPLOY_LOCK_FILE; deploying without the deploy lock."
+fi
+
 # apt, through sudo (which drops the environment, hence `env`):
 #   DEBIAN_FRONTEND=noninteractive  no debconf dialogs
 #   NEEDRESTART_MODE=l, NEEDRESTART_SUSPEND=1  Ubuntu 22.04/24.04 needrestart
@@ -171,10 +205,23 @@ fi
 # whatever that repo contains, a supply-chain hijack waiting to happen.
 # REPO_URL and DEPLOY_DIR are set in the preflight at the top of this script.
 
-if [ -d "$DEPLOY_DIR/.git" ]; then
+if [ -d "$DEPLOY_DIR/.git" ] && [ -n "${DEPLOY_SHA:-}" ]; then
+    echo "--> Repository exists at $DEPLOY_DIR. Deploying exactly $DEPLOY_SHA (DEPLOY_SHA: no pull)..."
+    cd "$DEPLOY_DIR"
+    git cat-file -e "$DEPLOY_SHA^{commit}" 2>/dev/null || git fetch --quiet origin main
+    # No -f: a modified tracked file stops the checkout, as it stops `git pull`.
+    git checkout --detach --quiet "$DEPLOY_SHA"
+    if [ "$(git rev-parse HEAD)" != "$DEPLOY_SHA" ]; then
+        echo "ERROR: HEAD is $(git rev-parse HEAD) after checking out $DEPLOY_SHA; not building." >&2
+        exit 1
+    fi
+elif [ -d "$DEPLOY_DIR/.git" ]; then
     echo "--> Repository exists at $DEPLOY_DIR. Pulling latest changes..."
     cd "$DEPLOY_DIR"
     git pull --no-edit origin main
+elif [ -n "${DEPLOY_SHA:-}" ]; then
+    echo "ERROR: DEPLOY_SHA needs an existing checkout at $DEPLOY_DIR; run deploy.sh once without it first." >&2
+    exit 1
 elif [ -e "$DEPLOY_DIR" ] && [ -n "$(ls -A "$DEPLOY_DIR" 2>/dev/null)" ]; then
     # Non-empty but not a git checkout — refuse rather than clone into it or
     # clone a nested copy beside it. Both are how the duplicate arose.
