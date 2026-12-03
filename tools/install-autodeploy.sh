@@ -3,7 +3,13 @@
 # Idempotent: run it again any time; it rewrites the units only if they changed
 # and never overwrites an edited /etc/pdexplorer/autodeploy.env.
 #
+#   sudo git -C /opt/pdexplorer pull --ff-only origin main
+#   sudo bash /opt/pdexplorer/deploy.sh
 #   sudo bash /opt/pdexplorer/tools/install-autodeploy.sh
+#
+# The build the backend RUNS (/api/version) must already carry autodeploy
+# (tools/autodeploy.sh, and a deploy.sh that knows DEPLOY_SHA): the first tick
+# takes that build as its baseline and may roll back to it. Hence deploy.sh first.
 #
 # Writes:
 #   /etc/systemd/system/pdexplorer-autodeploy.service   one tick, as root
@@ -26,7 +32,29 @@ if [ "${INSTALL_EUID:-$EUID}" != "0" ]; then
 fi
 if [ ! -f "$DEPLOY_DIR/tools/autodeploy.sh" ] || ! grep -q 'DEPLOY_SHA' "$DEPLOY_DIR/deploy.sh" 2>/dev/null; then
     echo "ERROR: $DEPLOY_DIR has no tools/autodeploy.sh, or its deploy.sh predates DEPLOY_SHA." >&2
-    echo "       Update the checkout first: sudo git -C $DEPLOY_DIR pull --ff-only origin main" >&2
+    echo "       Update the checkout and deploy it first: sudo git -C $DEPLOY_DIR pull --ff-only origin main && sudo bash $DEPLOY_DIR/deploy.sh" >&2
+    exit 1
+fi
+# The same test autodeploy.sh applies before a checkout, on the RUNNING build.
+BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:3001}"
+gi() { git -c safe.directory="$DEPLOY_DIR" -c core.hooksPath=/dev/null -C "$DEPLOY_DIR" "$@"; }
+running="$(curl -s --max-time 5 "$BACKEND_URL/api/version" 2>/dev/null | sed -n 's/.*"gitSha":"\([^"]*\)".*/\1/p' || true)"
+running="${running%-dirty}"
+full=""
+if printf '%s' "$running" | grep -Eq '^[0-9a-f]{7,40}$'; then
+    full="$(gi rev-parse --verify --quiet "$running^{commit}" 2>/dev/null || true)"
+fi
+ok=0
+if printf '%s' "$full" | grep -Eq '^[0-9a-f]{40}$' && gi cat-file -e "$full:tools/autodeploy.sh" 2>/dev/null; then
+    ds="$(gi show "$full:deploy.sh" 2>/dev/null || true)"
+    grep -q DEPLOY_SHA <<<"$ds" && ok=1
+fi
+if [ "$ok" != 1 ]; then
+    echo "ERROR: the running build (${running:-none}, from $BACKEND_URL/api/version) is not a commit in $DEPLOY_DIR" >&2
+    echo "       that carries tools/autodeploy.sh and a deploy.sh with DEPLOY_SHA (or the backend is down)." >&2
+    echo "       Autodeploy takes the running build as its baseline and rollback target. Deploy main by hand first:" >&2
+    echo "         sudo bash $DEPLOY_DIR/deploy.sh" >&2
+    echo "       then run this installer again. Nothing was installed." >&2
     exit 1
 fi
 missing=""
@@ -86,8 +114,9 @@ Type=oneshot
 User=root
 Environment=DEPLOY_DIR=$DEPLOY_DIR
 ExecStart=/bin/bash $DEPLOY_DIR/tools/autodeploy.sh
-# A deploy builds images and then waits up to 20 minutes for health.
-TimeoutStartSec=60min
+# A deploy builds images, waits up to 20 minutes for health, and may roll back
+# (another build and health wait). If it is killed anyway, the next tick notices.
+TimeoutStartSec=120min
 Nice=10
 PrivateTmp=true"
 TIMER="[Unit]

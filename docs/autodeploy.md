@@ -9,15 +9,24 @@ CI run for that exact commit succeeded.
 ## Install (on the server, once)
 
 ```sh
-sudo git -C /opt/pdexplorer pull --ff-only origin main && sudo bash /opt/pdexplorer/tools/install-autodeploy.sh
+sudo git -C /opt/pdexplorer pull --ff-only origin main
+sudo bash /opt/pdexplorer/deploy.sh
+sudo bash /opt/pdexplorer/tools/install-autodeploy.sh
 ```
+
+In that order: the installer refuses unless the build the backend runs (as
+`/api/version` reports it) already carries `tools/autodeploy.sh` and a
+`deploy.sh` that knows `DEPLOY_SHA`, because the first tick takes that build as
+its baseline and rollback target.
 
 `tools/install-autodeploy.sh` is idempotent. It writes
 `/etc/systemd/system/pdexplorer-autodeploy.service` and `.timer` (every 2
 minutes), creates `/var/lib/pdexplorer-autodeploy/` (state, 0700) and
 `/etc/pdexplorer/autodeploy.env` (optional settings, 0600, all commented out),
 enables the timer and prints its status. The first tick takes the build the
-backend is running as "deployed" and deploys `main` from there.
+backend is running as "deployed" and deploys `main` from there. If the backend is
+down, reports `unknown`, or reports a commit the checkout does not have, the
+first tick writes no baseline and exits with an error.
 
 ## What one tick does
 
@@ -43,7 +52,17 @@ backend is running as "deployed" and deploys `main` from there.
    call per tick, at most 30 an hour. An optional read-only `GITHUB_TOKEN` in
    `/etc/pdexplorer/autodeploy.env` raises the limit; it is passed to curl from
    a file, never on a command line.
-6. Deploy exactly that commit: `git checkout --detach <sha>`, then
+6. Before anything is checked out: the build running now must be healthy
+   (`/api/health` 200 and the indexed head advancing within about 60 s);
+   otherwise wait and ask again next tick (the commit is not rejected). The
+   checkout must have no modified tracked files, and the commit must carry
+   `tools/autodeploy.sh` and a `deploy.sh` that knows `DEPLOY_SHA` (read with
+   `git cat-file` / `git show`, not from the working tree). Either failing, or
+   the checkout failing: alert and pause; the commit is not rejected and nothing
+   is rolled back. Git runs with `core.hooksPath=/dev/null`, so no repository
+   hook runs as root. (`--deploy` by hand skips the current-build check: it is
+   how you roll back a broken site.)
+   Deploy exactly that commit: `git checkout --detach <sha>`, then
    `DEPLOY_SHA=<sha> deploy.sh` with no arguments. With `DEPLOY_SHA` set,
    `deploy.sh` checks out that commit instead of running `git pull` (which would
    race the timer). It never gets `--force-replace-cert`, so it never replaces a
@@ -57,6 +76,11 @@ backend is running as "deployed" and deploys `main` from there.
    previous commit is deployed again by the same path and health checked, and an
    alert is raised. If that rollback fails too, autodeploy alerts and pauses
    itself (it writes the pause file); it never loops.
+9. While deploy.sh and the health check run, `/var/lib/pdexplorer-autodeploy/inflight`
+   names the target and previous commit. The unit may run 120 minutes; if it is
+   killed anyway, the next tick finds the marker, alerts, and checks the build
+   the backend runs: healthy, it becomes the deployed commit; not healthy, the
+   target is rejected and autodeploy alerts and pauses.
 
 ## Database migrations and rollback
 
@@ -69,7 +93,7 @@ harmless to older code, but data migrations cannot be undone by deploying the
 old code, so rolling back across one is not known to be safe.
 
 So autodeploy takes a fingerprint of the schema (`sqlite_master` plus the
-`migration:*` keys, read-only, through the backend container) before and after
+`migration:*` keys and their values, read-only, through the backend container) before and after
 a deploy. If a failed deploy changed it, or it cannot be read, autodeploy does
 NOT roll back: it alerts and pauses, and a human decides.
 
