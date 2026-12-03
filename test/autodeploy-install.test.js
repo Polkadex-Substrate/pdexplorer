@@ -24,6 +24,9 @@ function sandbox() {
     const W = path.join(d, 'world');
     fs.mkdirSync(W, { recursive: true });
     fs.writeFileSync(path.join(W, 'head'), 'a'.repeat(40) + '\n');
+    // the backend runs commit A (as /api/version reports it), which the checkout knows
+    fs.writeFileSync(path.join(W, 'running'), 'a'.repeat(40) + '\n');
+    fs.writeFileSync(path.join(W, 'known'), 'a'.repeat(40) + '\n');
     return { d, W, units: path.join(d, 'systemd'), state: path.join(d, 'state'), conf: path.join(d, 'conf') };
 }
 function install(s, extra = {}) {
@@ -48,6 +51,7 @@ describe('install-autodeploy.sh', () => {
         assert.match(svc, /^Type=oneshot$/m);
         assert.match(svc, new RegExp(`^ExecStart=/bin/bash ${ROOT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/tools/autodeploy\\.sh$`, 'm'));
         assert.match(svc, /^User=root$/m);
+        assert.match(svc, /^TimeoutStartSec=120min$/m, 'room for a build plus both health waits and a rollback');
         assert.match(tmr, /^OnUnitActiveSec=2min$/m);
         assert.match(tmr, /^Unit=pdexplorer-autodeploy\.service$/m);
         assert.match(tmr, /WantedBy=timers\.target/);
@@ -82,7 +86,46 @@ describe('install-autodeploy.sh', () => {
     });
 });
 
+describe('install-autodeploy.sh: the RUNNING build must already carry autodeploy', () => {
+    const A = 'a'.repeat(40);
+    for (const [label, setup] of [
+        ['the backend is down', (s) => fs.rmSync(path.join(s.W, 'running'))],
+        ['the backend reports "unknown"', (s) => fs.writeFileSync(path.join(s.W, 'running'), 'unknown\n')],
+        ['the running commit has no tools/autodeploy.sh', (s) => fs.writeFileSync(path.join(s.W, `no_autodeploy_${A}`), '')],
+        ['the running commit\'s deploy.sh predates DEPLOY_SHA', (s) => fs.writeFileSync(path.join(s.W, `old_deploysh_${A}`), '')],
+    ]) {
+        test(`refuses when ${label}, before writing anything, and says to run deploy.sh first`, () => {
+            const s = sandbox();
+            setup(s);
+            const r = install(s);
+            assert.notEqual(r.code, 0, r.out);
+            assert.match(r.out, /ERROR/);
+            assert.match(r.out, /deploy\.sh/);
+            assert.ok(!fs.existsSync(path.join(s.units, 'pdexplorer-autodeploy.timer')), 'no timer installed');
+            assert.ok(!read(path.join(s.W, 'systemctl.log')).includes('enable'), 'nothing enabled');
+        });
+    }
+
+    test('the check reads the commit /api/version reports, through git (not the working tree)', () => {
+        const s = sandbox();
+        assert.equal(install(s).code, 0);
+        const g = read(path.join(s.W, 'git.log'));
+        assert.match(g, new RegExp(`cat-file -e ${A}:tools/autodeploy\\.sh`));
+        assert.match(g, new RegExp(`show ${A}:deploy\\.sh`));
+        assert.ok(read(path.join(s.W, 'curl.log')).includes('/api/version'));
+    });
+});
+
 describe('autodeploy: docs and CI', () => {
+    test('install order: pull, then deploy.sh by hand, then install-autodeploy.sh', () => {
+        const doc = read(path.join(ROOT, 'docs/autodeploy.md'));
+        const block = (doc.split(/^## Install.*$/m)[1] || '').split(/^## /m)[0];
+        const pull = block.indexOf('pull --ff-only origin main');
+        const dep = block.indexOf('sudo bash /opt/pdexplorer/deploy.sh');
+        const ins = block.indexOf('sudo bash /opt/pdexplorer/tools/install-autodeploy.sh');
+        assert.ok(pull >= 0 && dep > pull && ins > dep, `order in the Install section: ${block}`);
+    });
+
     test('docs/autodeploy.md covers pause, resume, manual deploy, rollback, logs and branch protection', () => {
         const doc = read(path.join(ROOT, 'docs/autodeploy.md'));
         assert.match(doc, /autodeploy\.paused/);

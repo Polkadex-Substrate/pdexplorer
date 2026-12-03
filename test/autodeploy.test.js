@@ -48,14 +48,17 @@ function sandbox({ deployed = A, tip = B, head, running, parents, known } = {}) 
     fs.mkdirSync(W, { recursive: true });
     const bin = BIN;
     const dir = path.join(d, 'checkout');
+    const state = path.join(d, 'state');
     write(path.join(dir, '.git/HEAD'), 'ref: refs/heads/main\n');
     write(path.join(dir, 'deploy.sh'), `#!/bin/bash
 # fake deploy.sh: honours DEPLOY_SHA
 W="${W}"
 echo "\${DEPLOY_SHA:-none}|$#|$*|\${RUN_LETSENCRYPT:-}|\${INTERACTIVE:-}|\${PDX_DEPLOY_LOCK_HELD:-}" >> "$W/deploy.log"
+echo "\${DEPLOY_SHA}|$(cat "${state}/inflight" 2>/dev/null)" >> "$W/inflight.log"
 [ -f "$W/deploy_fail_\${DEPLOY_SHA}" ] && { echo "build failed"; exit 1; }
 echo "\${DEPLOY_SHA}" > "$W/running"
 [ -f "$W/migrate_\${DEPLOY_SHA}" ] && echo "kv|migration:new-\${DEPLOY_SHA}" >> "$W/schema"
+[ -f "$W/post_\${DEPLOY_SHA}" ] && . "$W/post_\${DEPLOY_SHA}"
 exit 0
 `);
     write(path.join(W, 'tip'), tip + '\n');
@@ -64,7 +67,6 @@ exit 0
     write(path.join(W, 'parents'), (parents || [`${C} ${B}`, `${B} ${A}`, `${A} ${'0'.repeat(40)}`, `${X} ${'f'.repeat(40)}`]).join('\n') + '\n');
     write(path.join(W, 'known'), (known || [A, B, C, X]).join('\n') + '\n');
     write(path.join(W, 'schema'), 'table|kv|CREATE TABLE kv\ntable|blocks|CREATE TABLE blocks\nkv|migration:hash-keyed-ids\n');
-    const state = path.join(d, 'state');
     const conf = path.join(d, 'conf');
     fs.mkdirSync(conf, { recursive: true });
     if (deployed) write(path.join(state, 'deployed'), deployed + '\n');
@@ -83,6 +85,7 @@ function envFor(s, extra = {}) {
         REPO_SLUG: 'Polkadex-Substrate/pdexplorer',
         GITHUB_API: 'https://api.github.test',
         BACKEND_URL: 'http://127.0.0.1:3001',
+        AD_NODE: process.execPath,
         HEALTH_TIMEOUT: '30', ADVANCE_TIMEOUT: '30', POLL_INTERVAL: '10',
         ...extra,
     };
@@ -95,9 +98,14 @@ function tick(s, args = [], extra = {}) {
 }
 
 // A workflow run object, as GET /repos/{o}/{r}/actions/workflows/ci.yml/runs returns it.
-function ciRun(sha, { status = 'completed', conclusion = 'success', event = 'push', branch = 'main', name = 'CI', id = 1 } = {}) {
-    return { id, name, path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, event, status,
-        conclusion: status === 'completed' ? conclusion : null, created_at: `2026-12-03T10:0${id % 10}:00Z` };
+const SLUG = 'Polkadex-Substrate/pdexplorer';
+function ciRun(sha, { status = 'completed', conclusion = 'success', event = 'push', branch = 'main', name = 'CI', id = 1,
+    wfPath = '.github/workflows/ci.yml', repo = SLUG, headRepo = SLUG } = {}) {
+    const r = { id, name, path: wfPath, head_sha: sha, head_branch: branch, event, status,
+        conclusion: status === 'completed' ? conclusion : null, created_at: `2026-12-03T10:0${id % 10}:00Z`,
+        repository: repo === null ? null : { full_name: repo }, head_repository: headRepo === null ? null : { full_name: headRepo } };
+    if (wfPath === null) delete r.path;
+    return r;
 }
 function setRuns(s, sha, runs) {
     write(path.join(s.W, `runs_${sha}.json`), JSON.stringify({ total_count: runs.length, workflow_runs: runs }));
@@ -108,6 +116,8 @@ const deployedNow = (s) => read(path.join(s.state, 'deployed')).trim();
 const rejected = (s) => read(path.join(s.state, 'rejected'));
 const paused = (s) => fs.existsSync(path.join(s.conf, 'autodeploy.paused'));
 const alerted = (s) => fs.existsSync(path.join(s.state, 'ALERT'));
+const inflightFile = (s) => path.join(s.state, 'inflight');
+const checkedOut = (s, sha) => lines(path.join(s.W, 'git.log')).some(l => l.startsWith('checkout') && l.includes(sha));
 
 describe('autodeploy: deciding whether there is anything to do', () => {
     test('main unchanged since the last deploy: no API call, no deploy', () => {
@@ -347,11 +357,19 @@ describe('autodeploy: deploying', () => {
     });
 
     test('--deploy by hand still refuses a SHA whose CI did not succeed', () => {
+        // Not vacuous: the script must exist, take --deploy, reach the CI question for B,
+        // and refuse BECAUSE of the verdict. With the verdict check removed, B deploys.
+        assert.ok(fs.existsSync(SCRIPT), 'tools/autodeploy.sh exists');
         const s = sandbox({ deployed: A, tip: B });
         setRuns(s, B, [ciRun(B, { conclusion: 'failure' })]);
         const r = tick(s, ['--deploy', B]);
-        assert.notEqual(r.code, 0);
-        assert.equal(deploys(s).length, 0);
+        assert.equal(apiCalls(s).length, 1, `the CI verdict for B was asked for: ${r.out}`);
+        assert.ok(apiCalls(s)[0].includes(`head_sha=${B}`));
+        assert.equal(deploys(s).length, 0, `deploy.sh must not run for a failed-CI SHA: ${r.out}`);
+        assert.ok(!checkedOut(s, B), 'B is never checked out');
+        assert.equal(deployedNow(s), A);
+        assert.notEqual(r.code, 0, r.out);
+        assert.match(r.out, new RegExp(`CI for ${B} is 'failure'`), 'refused because of the CI verdict, not for another reason');
     });
 
     test('a manual deploy.sh that already put main\'s tip in place is adopted, not redeployed', () => {
@@ -418,7 +436,8 @@ describe('autodeploy: failure, rollback and alerts', () => {
         const s = sandbox({ deployed: A, tip: B });
         setRuns(s, B, [ciRun(B)]);
         write(path.join(s.W, `health_${B}`), '503');
-        write(path.join(s.W, `health_${A}`), '503');
+        // A is healthy before (the pre-deploy check passes) and broken after B's deploy.
+        write(path.join(s.W, `post_${B}`), `echo 503 > "$W/health_${A}"\n`);
         const r = tick(s);
         assert.notEqual(r.code, 0);
         assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B, A], 'exactly one rollback attempt');
@@ -463,5 +482,286 @@ describe('autodeploy: failure, rollback and alerts', () => {
         assert.equal(r.code, 0, r.out);
         assert.match(r.out, new RegExp(A));
         assert.match(r.out, /paused:\s*no/i);
+    });
+});
+
+// ---- review fixes ------------------------------------------------------------
+
+describe('review 1: the target must carry autodeploy before anything is checked out', () => {
+    test('target without tools/autodeploy.sh: no checkout, no deploy.sh, not rejected; alert and pause', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `no_autodeploy_${B}`), '');
+        const r = tick(s);
+        assert.ok(!checkedOut(s, B), `the tree is not touched: ${r.out}`);
+        assert.equal(deploys(s).length, 0);
+        assert.equal(read(path.join(s.W, 'head')).trim(), A, 'HEAD stays on the deployed commit');
+        assert.equal(rejected(s), '', 'a guard failure does not reject the commit');
+        assert.ok(paused(s), 'pauses');
+        assert.ok(alerted(s), 'alerts');
+        assert.ok(lines(path.join(s.W, 'git.log')).some(l => l === `cat-file -e ${B}:tools/autodeploy.sh`), 'asks git about the commit, not the working tree');
+    });
+
+    test('target whose deploy.sh predates DEPLOY_SHA (read from the commit, not the tree): no checkout', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `old_deploysh_${B}`), '');
+        const r = tick(s);
+        assert.ok(!checkedOut(s, B), r.out);
+        assert.equal(deploys(s).length, 0);
+        assert.equal(rejected(s), '');
+        assert.ok(paused(s));
+        assert.ok(alerted(s));
+        assert.ok(lines(path.join(s.W, 'git.log')).some(l => l === `show ${B}:deploy.sh`));
+    });
+
+    test('rollback target without DEPLOY_SHA: no checkout of it; alert and pause', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${B}`), '503');
+        write(path.join(s.W, `old_deploysh_${A}`), '');
+        const r = tick(s);
+        assert.notEqual(r.code, 0);
+        assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B], r.out);
+        assert.ok(!checkedOut(s, A), 'the rollback target is never checked out');
+        assert.ok(paused(s));
+        assert.ok(alerted(s));
+    });
+});
+
+describe('review 2: the lock opens like deploy.sh opens it', () => {
+    test('a lock file this user cannot write (created by another user) is opened read-only and still locks', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(s.lock, '');
+        fs.chmodSync(s.lock, 0o444);
+        const r = tick(s);
+        assert.equal(r.code, 0, r.out);
+        assert.doesNotMatch(r.out, /cannot open the lock/);
+        assert.equal(deploys(s).length, 1, r.out);
+    });
+
+    test('...and a holder of that read-only lock still blocks the tick', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(s.lock, '');
+        fs.chmodSync(s.lock, 0o444);
+        const r = spawnSync('flock', ['-s', s.lock, '/bin/bash', SCRIPT], {
+            encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'], env: envFor(s),
+        });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.match(r.stdout + r.stderr, /another deploy holds the lock/);
+        assert.equal(deploys(s).length, 0);
+    });
+});
+
+describe('review 3: a killed deploy is noticed on the next tick', () => {
+    test('the inflight marker names target and previous while deploy.sh runs, and is gone afterwards', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        const r = tick(s);
+        assert.equal(r.code, 0, r.out);
+        assert.deepEqual(lines(path.join(s.W, 'inflight.log')), [`${B}|${B} ${A}`]);
+        assert.ok(!fs.existsSync(inflightFile(s)), 'removed after a successful deploy');
+    });
+
+    test('the marker is removed after a failed deploy with rollback, and after a migration pause', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${B}`), '503');
+        tick(s);
+        assert.equal(deploys(s).length, 2);
+        assert.ok(!fs.existsSync(inflightFile(s)), 'removed after rollback');
+        const m = sandbox({ deployed: A, tip: B });
+        setRuns(m, B, [ciRun(B)]);
+        write(path.join(m.W, `health_${B}`), '503');
+        write(path.join(m.W, `migrate_${B}`), '');
+        tick(m);
+        assert.ok(paused(m));
+        assert.ok(!fs.existsSync(inflightFile(m)), 'removed after a migration pause');
+    });
+
+    test('killed mid-deploy, the new build is healthy: alert, adopt it as deployed, clear the marker', () => {
+        const s = sandbox({ deployed: A, tip: B, head: B, running: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(inflightFile(s), `${B} ${A}\n`);
+        const r = tick(s);
+        assert.ok(alerted(s), `an interrupted deploy is alerted: ${r.out}`);
+        assert.match(read(path.join(s.state, 'ALERT')), /interrupted/i);
+        assert.equal(deployedNow(s), B);
+        assert.ok(!fs.existsSync(inflightFile(s)));
+        assert.equal(deploys(s).length, 0, 'no new deploy');
+        assert.equal(rejected(s), '');
+        assert.ok(!paused(s));
+        assert.ok(lines(path.join(s.W, 'curl.log')).includes('http://127.0.0.1:3001/api/health'), 'health is checked');
+    });
+
+    test('killed mid-deploy, the build is unhealthy: reject the target, pause, alert', () => {
+        const s = sandbox({ deployed: A, tip: B, head: B, running: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${B}`), '503');
+        write(inflightFile(s), `${B} ${A}\n`);
+        const r = tick(s);
+        assert.notEqual(r.code, 0, r.out);
+        assert.match(rejected(s), new RegExp(B));
+        assert.ok(paused(s));
+        assert.ok(alerted(s));
+        assert.equal(deploys(s).length, 0);
+        assert.equal(deployedNow(s), A, 'an unhealthy build is not taken as deployed');
+    });
+});
+
+describe('review 4: the current build must be healthy before a deploy; a guard failure pauses', () => {
+    test('current build answers 503: waits; no checkout, no deploy, nothing rejected, not paused', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${A}`), '503');
+        const r = tick(s);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(deploys(s).length, 0, r.out);
+        assert.ok(!checkedOut(s, B));
+        assert.equal(rejected(s), '');
+        assert.ok(!paused(s));
+        // it recovers: the next tick deploys B
+        fs.rmSync(path.join(s.W, `health_${A}`));
+        const again = tick(s);
+        assert.equal(again.code, 0, again.out);
+        assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B]);
+    });
+
+    test('current build\'s indexer is stuck: waits (bounded, about 60 s), nothing rejected', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `stuck_${A}`), '');
+        const r = tick(s, [], { HEALTH_TIMEOUT: '600', ADVANCE_TIMEOUT: '600', POLL_INTERVAL: '10' });
+        assert.equal(r.code, 0, r.out);
+        assert.equal(deploys(s).length, 0, r.out);
+        assert.equal(rejected(s), '');
+        const slept = lines(path.join(s.W, 'sleep.log')).reduce((a, x) => a + Number(x), 0);
+        assert.ok(slept >= 50 && slept <= 70, `waited about 60 s, not ADVANCE_TIMEOUT: ${slept}`);
+    });
+
+    test('checkout fails: deploy.sh never runs, nothing rejected, no rollback; alert and pause', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `checkout_fail_${B}`), '');
+        const r = tick(s);
+        assert.notEqual(r.code, 0, r.out);
+        assert.equal(deploys(s).length, 0);
+        assert.equal(rejected(s), '', 'not the commit\'s fault');
+        assert.ok(!checkedOut(s, A), 'no rollback');
+        assert.ok(paused(s));
+        assert.ok(alerted(s));
+    });
+
+    test('by hand (--deploy) is an operator decision: not held back by an unhealthy current build', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${A}`), '503');
+        const r = tick(s, ['--deploy', B]);
+        assert.equal(r.code, 0, r.out);
+        assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B]);
+    });
+});
+
+describe('review 5: first run needs a real baseline; a dirty checkout pauses', () => {
+    for (const [label, opts] of [
+        ['the backend is down', { running: null }],
+        ['the backend reports "unknown"', { running: 'unknown' }],
+        ['the backend\'s SHA does not resolve in the checkout', { running: 'd'.repeat(40) }],
+    ]) {
+        test(`first run and ${label}: error, exit 1, no baseline written, no deploy`, () => {
+            const s = sandbox({ deployed: null, tip: B, head: B, ...opts });
+            setRuns(s, B, [ciRun(B)]);
+            const r = tick(s);
+            assert.equal(r.code, 1, r.out);
+            assert.match(r.out, /ERROR/);
+            assert.ok(!fs.existsSync(path.join(s.state, 'deployed')), 'no baseline (HEAD is not a fallback)');
+            assert.equal(deploys(s).length, 0);
+        });
+    }
+
+    test('a modified tracked file in the checkout: no checkout, no deploy, not rejected; alert and pause', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, 'dirty'), ' M backend/server.js\n');
+        const r = tick(s);
+        assert.ok(!checkedOut(s, B), r.out);
+        assert.equal(deploys(s).length, 0);
+        assert.equal(rejected(s), '');
+        assert.ok(paused(s));
+        assert.ok(alerted(s));
+        assert.ok(lines(path.join(s.W, 'git.log')).some(l => l === 'status --porcelain --untracked-files=no'));
+    });
+});
+
+describe('review 6: the schema fingerprint sees migration VALUES, not only keys', () => {
+    test('a failed deploy that changed a migration:* value (same key) is not rolled back', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        const dbDir = path.join(s.W, 'realdb', 'data');
+        fs.mkdirSync(dbDir, { recursive: true });
+        const db = path.join(dbDir, 'explorer.db');
+        const mk = spawnSync(process.execPath, ['--experimental-sqlite', '-e', `
+const { DatabaseSync } = require('node:sqlite');
+const d = new DatabaseSync(${JSON.stringify(db)});
+d.exec("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT); INSERT INTO kv VALUES ('migration:x', 'step1');");
+d.close();`], { encoding: 'utf8' });
+        assert.equal(mk.status, 0, mk.stderr);
+        write(path.join(s.W, `post_${B}`), `"$AD_NODE" --experimental-sqlite -e "const { DatabaseSync } = require('node:sqlite'); const d = new DatabaseSync('${db}'); d.exec(\\"UPDATE kv SET value = 'step2' WHERE key = 'migration:x'\\"); d.close();" 2>/dev/null\n`);
+        write(path.join(s.W, `health_${B}`), '503');
+        const r = tick(s);
+        assert.notEqual(r.code, 0);
+        assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B], `no rollback over a changed migration value: ${r.out}`);
+        assert.ok(paused(s));
+        assert.match(read(path.join(s.state, 'ALERT')), /migration|schema/i);
+    });
+
+    test('control: an unchanged real database still rolls back', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        const dbDir = path.join(s.W, 'realdb', 'data');
+        fs.mkdirSync(dbDir, { recursive: true });
+        const mk = spawnSync(process.execPath, ['--experimental-sqlite', '-e', `
+const { DatabaseSync } = require('node:sqlite');
+const d = new DatabaseSync(${JSON.stringify(path.join(dbDir, 'explorer.db'))});
+d.exec("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT); INSERT INTO kv VALUES ('migration:x', 'step1');");
+d.close();`], { encoding: 'utf8' });
+        assert.equal(mk.status, 0, mk.stderr);
+        write(path.join(s.W, `health_${B}`), '503');
+        tick(s);
+        assert.deepEqual(deploys(s).map(l => l.split('|')[0]), [B, A]);
+        assert.ok(!paused(s));
+    });
+});
+
+describe('review 7: only this repository\'s own CI run counts', () => {
+    for (const [label, opts] of [
+        ['head_repository is a fork', { headRepo: 'someone/pdexplorer' }],
+        ['repository is another repo', { repo: 'someone/pdexplorer' }],
+        ['repository is missing', { repo: null }],
+        ['head_repository is missing', { headRepo: null }],
+        ['the workflow path is missing', { wfPath: null }],
+    ]) {
+        test(`a green run where ${label} does not count: waits, deploys nothing`, () => {
+            const s = sandbox({ deployed: A, tip: B });
+            setRuns(s, B, [ciRun(B, opts)]);
+            const r = tick(s);
+            assert.equal(r.code, 0, r.out);
+            assert.equal(deploys(s).length, 0, r.out);
+            assert.equal(rejected(s), '');
+        });
+    }
+});
+
+describe('review: no repository hooks run as root', () => {
+    test('every git call in the checkout sets core.hooksPath=/dev/null', () => {
+        const s = sandbox({ deployed: A, tip: B });
+        setRuns(s, B, [ciRun(B)]);
+        write(path.join(s.W, `health_${B}`), '503');   // deploy, then roll back: every path
+        tick(s);
+        const raw = lines(path.join(s.W, 'git-raw.log')).filter(l => / -C /.test(' ' + l));
+        assert.ok(raw.length >= 6, raw.join('\n'));
+        for (const l of raw) assert.ok(l.includes('core.hooksPath=/dev/null'), l);
     });
 });

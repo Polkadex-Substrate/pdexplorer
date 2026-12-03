@@ -5,6 +5,12 @@ W="$AD_WORLD"
 echo "$*" >> "$W/docker.log"
 case "$*" in
   *email.js*) echo "to=$AD_TO subject=$AD_SUBJECT" >> "$W/email.log"; exit 0 ;;
-  *sqlite*) [ -f "$W/schema_unavailable" ] && exit 1; cat "$W/schema"; exit 0 ;;
+  *sqlite*)
+    if [ -d "$W/realdb" ]; then
+      # run the real schema query against a real SQLite file ($W/realdb/data/explorer.db)
+      while [ $# -gt 0 ] && [ "$1" != node ]; do shift; done; shift
+      cd "$W/realdb" && exec "$AD_NODE" "$@"
+    fi
+    [ -f "$W/schema_unavailable" ] && exit 1; cat "$W/schema"; exit 0 ;;
 esac
 exit 0

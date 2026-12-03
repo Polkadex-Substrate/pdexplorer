@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stub git for test/autodeploy*.test.js. State and logs live in $AD_WORLD.
 W="$AD_WORLD"
+echo "$*" >> "$W/git-raw.log"
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in -C|-c) shift 2 ;; *) args+=("$1"); shift ;; esac
@@ -33,6 +34,19 @@ case "$1" in
     exit 1 ;;
   checkout)
     shift
+    for x in "$@"; do case "$x" in -*) ;; *) [ -f "$W/checkout_fail_$x" ] && { echo "error: Your local changes would be overwritten" >&2; exit 1; } ;; esac; done
     for x in "$@"; do case "$x" in -*) ;; *) echo "$x" > "$W/head" ;; esac; done ;;
+  cat-file)
+    # cat-file -e <sha>:<path>: no_autodeploy_<sha> means that commit predates tools/autodeploy.sh
+    ref="${!#}"; sha="${ref%%:*}"; p="${ref#*:}"
+    [ "$p" = "tools/autodeploy.sh" ] && [ -f "$W/no_autodeploy_$sha" ] && exit 128
+    exit 0 ;;
+  show)
+    # show <sha>:deploy.sh: old_deploysh_<sha> means a deploy.sh that predates DEPLOY_SHA
+    ref="$2"; sha="${ref%%:*}"
+    if [ -f "$W/old_deploysh_$sha" ]; then printf '#!/bin/bash\ngit pull origin main\n'; else printf '#!/bin/bash\n# DEPLOY_SHA: deploy one exact commit\n'; fi ;;
+  status)
+    [ -f "$W/dirty" ] && cat "$W/dirty"
+    exit 0 ;;
   *) exit 0 ;;
 esac
