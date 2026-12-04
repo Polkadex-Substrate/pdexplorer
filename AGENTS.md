@@ -51,3 +51,11 @@ If a required test cannot run, resolve the setup problem before implementing the
 behavior it must prove. Report any broader checks blocked by the environment as
 blocked. A passing subset or JavaScript bundle check does not establish that the
 full suite or production build passes.
+
+## CTO coordination (read first each working day)
+
+Priorities, standing instructions, decisions and status for this repository live in `docs/cto/`. Read `docs/cto/README.md` once, then each day read `docs/cto/FROM-CTO.md`, `docs/cto/DECISIONS.md`, and new comments on issue #171 ("CTO notes").
+The backlog is the GitHub Project https://github.com/orgs/Polkadex-Substrate/projects/49: file every item there with a priority.
+At the end of each working block update `docs/cto/STATUS.md` in the same pull request as the work.
+This repository is public: write only what is safe to publish (no credentials, server details, people's names or money figures).
+Nothing is merged, deployed or posted without the CEO.
