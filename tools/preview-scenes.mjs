@@ -1260,6 +1260,8 @@ async function popupWorld(chunks, { current = 120, start = LNOW, clock = false }
     const v = unstakePopupView({ controller: ME, chunks, currentEra: current, activeEra: current, activeEraStart: start, eraMs: LDAY }, { now: LNOW, fig, bondingDuration: clock ? 28 : null });
     const list = doc.getElementById('unstake-chunks');
     if (v.listHtml) { list.innerHTML = (clock ? v.clockHtml : '') + v.listHtml; list.hidden = false; }
+    // The section 8 scenes draw the list without the clock (as before section 13): no line keyed to a clock not drawn.
+    if (!clock) for (const e of Array.from(list.querySelectorAll('[data-cd-key]'))) { e.classList.remove('sr-only'); e.removeAttribute('data-cd-sr'); e.removeAttribute('data-cd-key'); }
     if (v.showWithdraw) { doc.getElementById('unstake-withdrawable').textContent = `${fig(v.withdrawable)} PDEX`; doc.getElementById('unstake-withdrawable-row').style.display = ''; doc.getElementById('submit-withdraw-tx-btn').style.display = ''; }
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));
     return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), now: () => LNOW, d: { account: { status: 'connected', address: ME } } };
@@ -1292,7 +1294,8 @@ const clockTouch = (reduced = false) => async (w) => {
     return w;
 };
 const withTouch = (build, reduced = false) => async () => clockTouch(reduced)(await build());
-const KDAYS = (3 * LDAY) + (4 * CH) + (12 * 60000) + 9000;
+// The CEO's case (spec 14.3): 11 d 15 h 27 m 36 s left, the clock 11 : 15 : 27 : 36 over "11 days 15 hours".
+const KDAYS = (11 * LDAY) + (15 * CH) + (27 * 60000) + 36000;
 const CL_DEM = () => L_DEM({ prior: { until: 1_000_000 + 7200 * 3, amount: ls(300n * LPDEX) }, votes: [L_VOTE(7, true, 'Locked1x', 120n * LPDEX), L_VOTE(9, true, 'Locked1x', 200n * LPDEX)],
     referenda: { 7: { finished: true, approved: true, end: 1_000_000 + 7200 * 23 - 216_000 }, 9: { ongoing: true, end: 1_000_000 + 7200 * 5 } } }, 300n * LPDEX);
 const CL_FAR = () => L_DEM({ votes: [L_VOTE(7, true, 'Locked6x', 120n * LPDEX)], referenda: { 7: { finished: true, approved: true, end: 985_600 } } }, 120n * LPDEX,
@@ -1300,8 +1303,9 @@ const CL_FAR = () => L_DEM({ votes: [L_VOTE(7, true, 'Locked6x', 120n * LPDEX)],
 const CL_THIRTY = () => L_DEM({ votes: Array.from({ length: 30 }, (_, i) => L_VOTE(100 + i, true, 'Locked1x', BigInt(10 + i) * LPDEX)),
     referenda: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [100 + i, { finished: true, approved: true, end: 1_000_000 - 216_000 + 600 + i * 3517 }])) }, 400n * LPDEX);
 const CLOCK_SCENES = [
-    { id: 'locks-days', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW + KDAYS - 4 * LDAY })])) },
+    { id: 'locks-days', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 132)], { activeEraStart: LNOW + KDAYS - 12 * LDAY })])) },
     { id: 'locks-under-a-day', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121)], { activeEraStart: LNOW + 5 * CH + 20 * 60000 - LDAY })])) },
+    { id: 'locks-last-hour', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121)], { activeEraStart: LNOW + CH - 1000 - LDAY })])) },
     { id: 'locks-last-minute', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 121)], { activeEraStart: LNOW + 7000 - LDAY })])) },
     { id: 'locks-waiting', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW - 5 * LDAY })])) },
     { id: 'locks-ready-and-pending', build: withTouch(() => locksWorld([L_READY()])) },
@@ -1312,18 +1316,30 @@ const CLOCK_SCENES = [
     { id: 'popup-full-ready-and-pending', build: withTouch(() => popupWorld([cchunk(150, 118), cchunk(100, 123)], { start: LNOW - 6 * CH, clock: true })) },
     { id: 'popup-waiting', build: withTouch(() => popupWorld([cchunk(100, 121)], { start: LNOW - 2 * LDAY, clock: true })) },
     { id: 'stashes-clock', build: withTouch(() => stashesWorld({ rows: cstashRows(), era: { active: 1884, current: 1884, start: LNOW - 6 * CH }, consts: { historyDepth: 84, sessionsPerEra: 6, eraMs: LDAY, bondingDuration: 28 }, now: () => LNOW })) },
-    { id: 'reduced-motion', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 124)], { activeEraStart: LNOW + KDAYS - 4 * LDAY })]), true) },
+    { id: 'reduced-motion', build: withTouch(() => locksWorld([CSTAKE([cchunk(150, 132)], { activeEraStart: LNOW + KDAYS - 12 * LDAY })]), true) },
     { id: 'reduced-motion-popup', build: withTouch(() => popupWorld([cchunk(100, 123), cchunk(50, 121)], { start: LNOW - 6 * CH, clock: true }), true) },
     { id: 'manage-unchanged', build: withTouch(wp3('man-unbonding', { slot: manageSlot, now: () => LNOW, api: { ledger: { controller: WP3_STASH, stash: WP3_STASH, active: 400n * LPDEX, total: 550n * LPDEX, unlocking: [{ value: 100n * LPDEX, era: 503 }, { value: 50n * LPDEX, era: 501 }] } } })) },
     { id: 'thirty-clocks', build: withTouch(() => locksWorld([CL_THIRTY()])) }
 ].map(s => ({ ...s, primary: 0, connected: ME, widths: [1280, 375, 320] }));
 // The clock guard: the countdown guard, and every clock aria-hidden, never a role, a label or a live region of its own.
+// The digital clock (spec 14): one .cd-display per clock; the compact clock in its figure with one when-line, never in
+// a chip, with no bar; the full clock's bar after the display.
 function checkClockScene(w, s, err) {
     checkCountdownScene(w, s, err);
     for (const c of w.qa('[data-cd-clock]')) {
         if (c.getAttribute('aria-hidden') !== 'true') err.push('a clock that is not aria-hidden');
         if (c.hasAttribute('role') || c.hasAttribute('aria-label')) err.push('a clock with a role or a label');
         if (c.hasAttribute('aria-live') && c.getAttribute('aria-live') !== 'off') err.push('a clock with a live region');
+        if (c.querySelectorAll(':scope > .cd-display').length !== 1) err.push('a clock without its one display');
+        if (c.closest('.ui-chip, a, abbr, .lock-row-top')) err.push('a clock inside a chip, a link or the row head');
+        if (c.getAttribute('data-cd-clock') === 'compact') {
+            if (c.querySelector('.cd-bar')) err.push('a bar on a compact clock');
+            const f = c.closest('.cd-figure');
+            if (!f || f.querySelectorAll('.cd-when').length !== 1) err.push('a compact clock without its one when-line');
+        } else {
+            const bar = c.querySelector('.cd-bar');
+            if (bar && (bar.parentElement !== c || !bar.previousElementSibling || !bar.previousElementSibling.classList.contains('cd-display'))) err.push('a full clock bar not right after its display');
+        }
     }
 }
 // The countdown guard: a countdown is drawn, none inside a live region except under aria-live="off", no dash in it.
