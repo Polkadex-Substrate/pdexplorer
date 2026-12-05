@@ -4712,7 +4712,12 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         // in `claimed` (the indexer is seconds behind the chain) and still in
         // the cache — and the old code added both into totalAmount.
         const reconciled = summarizeRewards(claimed, unclaimedRaw);
-        const unclaimed = reconciled.unclaimed;
+        // Validator names come from the validators table the list page already serves: one read, no chain call per row.
+        let validatorNames = new Map();
+        try { validatorNames = new Map(db.getValidators().validators.filter(v => v.name && v.name !== 'Unknown').map(v => [v.address, v.name])); } catch (e) { /* names are decoration */ }
+        const named = (r) => ({ ...r, validatorName: (r.validator && validatorNames.get(r.validator)) || null });
+        claimed.forEach((r, i) => { claimed[i] = named(r); });
+        const unclaimed = reconciled.unclaimed.map(named);
 
         // Unpaid rewards are computed on demand; refresh in the background when stale.
         const unclaimedAt = db.getUnclaimedComputedAt(address);

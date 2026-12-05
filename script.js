@@ -5578,7 +5578,9 @@ function chainStateFilename(d, ext) {
 // spreadsheet is exactly the kind of quiet corruption this page exists to avoid.
 function csvCell(v) {
     if (v === null || v === undefined) return '""';
-    const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    // Only string-typed cells are text; real numbers (typeof number) stay numeric.
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -7261,8 +7263,12 @@ function formatDuration(ms) {
     if (hours < 48) return (Math.round(hours * 10) / 10) + ' hours';
     return (Math.round(hours / 24 * 10) / 10) + ' days';
 }
-function stakingCsvCell(value) {
-    const s = String(value == null ? '' : value);
+// OWASP CSV injection: a TEXT cell that starts with = + - @ TAB or CR is run as a formula by Excel and Sheets, and
+// on-chain identity names are user-controlled. Text cells (isText) get a leading single quote. Callers flag text
+// columns only, never amounts, eras or blocks, which must stay numeric and may legitimately start with '-'.
+function stakingCsvCell(value, isText) {
+    let s = String(value == null ? '' : value);
+    if (isText === true && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function downloadStakingBlob(filename, content, type) {
@@ -7783,7 +7789,9 @@ function renderStakingRewards(data) {
                 sort: (a, b) => String(a.validator || '').localeCompare(String(b.validator || '')),
                 filter: { type: 'text', placeholder: 'Validator address…' },
                 format: row => row.validator
-                    ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`
+                    ? (row.validatorName
+                        ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link" title="${stakingEscapeHtml(row.validator)}">${stakingEscapeHtml(row.validatorName)}</a><div class="ui-caption mono">${stakingShortAddress(row.validator)}</div>`
+                        : `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`)
                     : '<span class="ui-quiet">—</span>'
             },
             {
@@ -7845,7 +7853,7 @@ function renderStakingRewardsChart(data) {
 function downloadStakingRewardsCSV() {
     if (!stakingRewardsData) return;
     const rows = getFilteredRewards(stakingRewardsData, stakingRewardFilter);
-    const lines = [['Era', 'Date (UTC)', 'Amount (PDEX)', 'Status', 'Validator', 'Block', 'Block Hash'].join(',')];
+    const lines = [['Era', 'Date (UTC)', 'Amount (PDEX)', 'Status', 'Validator', 'Block', 'Block Hash', 'Validator Name'].join(',')];
     rows.forEach(r => {
         const date = r.timestamp ? new Date(r.timestamp).toISOString().replace('T', ' ').substring(0, 19) : '';
         lines.push([
@@ -7855,8 +7863,9 @@ function downloadStakingRewardsCSV() {
             r.status || '',
             r.validator || '',
             r.block != null ? r.block : '',
-            r.blockHash || ''
-        ].map(stakingCsvCell).join(','));
+            r.blockHash || '',
+            r.validatorName || ''
+        ].map((v, i) => stakingCsvCell(v, i === 3 || i === 4 || i === 6 || i === 7)).join(','));
     });
     downloadStakingBlob(`staking-rewards-${stakingRewardFilter}-${stakingRewardsData.address || 'address'}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
@@ -7974,7 +7983,7 @@ async function downloadStakingRewardsTaxCSV() {
             r.validator || '',
             r.block != null ? r.block : '',
             r.blockHash || ''
-        ].map(stakingCsvCell).join(','));
+        ].map((v, i) => stakingCsvCell(v, i === 5 || i === 7)).join(','));
     });
 
     // Year-end totals row + provenance footer so the file is self-describing
