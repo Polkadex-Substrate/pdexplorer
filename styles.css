@@ -6314,34 +6314,34 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-text { font-variant-numeric: tabular-nums; }
 .cd-block { display: block; }
 .unstake-chunks { margin: -8px 0 14px; }
-/* The live clock (spec 2026-11-29 section 13): a visual reading of an eta already on the page, aria-hidden as a whole.
-   Neutral digits, tokens only, no new hue; only transform and opacity ever animate (lib/countdown-tick.js). */
-.cd-clock { display: inline-flex; align-items: center; gap: 0.3em; position: relative; white-space: nowrap; contain: content; color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; user-select: none; }
-.cd-clock[hidden], .cd-unit[hidden] { display: none; }
-.cd-clock-about, .cd-lab { color: var(--text-secondary); font-size: 0.85em; font-weight: 500; }
-.cd-unit { display: inline-flex; align-items: baseline; overflow: hidden; }
-.cd-num { display: inline-block; min-width: 2ch; text-align: right; color: var(--text-primary); }
-.cd-bar { display: block; height: 2px; border-radius: 2px; background: var(--border-color); overflow: hidden; }
+/* The live clock as a digital display (spec 2026-11-29 section 14): one recessed panel, two tabular Inter digits per
+   group, colons between, a caption under each group; then one when-line. aria-hidden as a whole. Tokens only, no new
+   hue, no text decoration. The bar exists in the full form only, as a block under the panel. Only opacity animates. */
+.cd-figure { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.cd-figure[hidden], .cd-clock[hidden], .cd-unit[hidden], .cd-sep[hidden] { display: none; }
+.cd-clock { display: flex; flex-direction: column; width: max-content; max-width: 100%; margin: 6px 0; white-space: nowrap; contain: content; text-decoration: none; pointer-events: none; user-select: none; }
+.cd-display { display: flex; align-items: flex-start; padding: 4px 8px; box-sizing: border-box; background: var(--bg-dark); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius-sm); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6); color: var(--text-primary); font-family: inherit; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cd-unit { display: flex; flex-direction: column; align-items: center; min-width: 2em; }
+.cd-num { display: block; line-height: 18px; text-align: center; }
+.cd-lab { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 0.625rem; font-weight: 600; line-height: 10px; letter-spacing: 0.06em; }
+.cd-sep { display: block; width: 0.6em; line-height: 18px; text-align: center; transform: translateY(-0.06em); }
+.cd-when { display: flex; align-items: flex-start; gap: 6px; max-width: 72ch; margin: 0 0 4px; color: var(--text-primary); font-size: 0.9rem; font-weight: 400; line-height: 1.5; white-space: normal; }
+.cd-when .bx { flex-shrink: 0; margin-top: 3px; font-size: 16px; color: var(--accent-amber); }
+.lock-child > .cd-figure { flex: 1 1 100%; }
+.lock-child .cd-when, .stashes-unlock .cd-when { font-size: 0.82rem; }
+.cd-clock--full { margin: 8px 0; }
+.cd-clock--full .cd-display { justify-content: center; padding: 12px 12px 10px; font-size: clamp(24px, 7.5vw, 36px); }
+.cd-clock--full .cd-unit { min-width: 1.75em; }
+.cd-clock--full .cd-num, .cd-clock--full .cd-sep { line-height: 1; }
+.cd-clock--full .cd-lab { margin-top: 6px; font-size: 0.6875rem; line-height: 1; }
+.cd-bar { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .cd-bar-fill { display: block; height: 100%; background: var(--text-secondary); transform-origin: left; }
-.cd-clock--compact .cd-bar { position: absolute; left: 0; right: 0; bottom: 0; }
-.ui-chip.has-clock { position: relative; overflow: hidden; }
-.lock-line > .cd-clock, .stashes-bonded > .cd-clock, .stashes-unlock > .cd-clock { padding-bottom: 4px; }
-.lock-line > .cd-clock { margin-right: 6px; vertical-align: middle; }
 .stashes-unlock { display: inline; }
-.stashes-unlock > .cd-clock { margin-left: 6px; font-size: 0.85rem; vertical-align: middle; }
-.cd-clock--full { display: block; max-width: 320px; margin: 6px 0 8px; }
-.cd-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.cd-tile { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
-.cd-clock--full .cd-num { font-size: clamp(18px, 5.5vw, 24px); font-weight: 700; text-align: center; }
-.cd-clock--full .cd-lab { font-size: 0.75rem; }
-.cd-clock--full .cd-bar { height: 4px; margin-top: 8px; }
 .cd-panel { display: block; margin: 0 0 10px; }
 .cd-panel-head, .cd-panel-cap { display: block; }
-@media (max-width: 375px) {
-    .lock-line > .cd-clock, .stashes-unlock > .cd-clock { display: flex; width: max-content; margin: 4px 0 6px; }
-}
 @media (forced-colors: active) {
-    .cd-clock, .cd-num, .cd-lab, .cd-clock-about { color: CanvasText; }
+    .cd-display { background: Canvas; border-color: CanvasText; box-shadow: none; color: CanvasText; }
+    .cd-lab, .cd-when, .cd-when .bx { color: CanvasText; }
     .cd-bar { background: GrayText; }
     .cd-bar-fill { background: CanvasText; }
 }

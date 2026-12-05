@@ -1,6 +1,7 @@
 // Unstaking countdown (CEO request 2026-11-29, cto-team/plans/2026-11-29-unstaking-countdown.md): the one formatter,
 // lib/countdown-text.js. Import-free, no DOM, no clock of its own: every call is handed `now`. Spec section 7 T1 to T4
-// and section 12.7 T13.
+// and section 12.7 T13. Package 4 (spec 14.3): on the start and blocks bases the words are the clock cut short (S =
+// ceil(left / 1000), each unit floored), "a minute" (CD-08) under 60 s; the eras basis is unchanged.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,11 +15,12 @@ const abouts = (t) => (String(t).match(/\babout\b/gi) || []).length;
 const short = (left, basis = 'start', eraMs = DAY) => countdownText({ eta: NOW + left, basis, form: 'short', eraMs }, NOW);
 
 describe('T1 the formatter, fine basis (era start known)', () => {
+    // Package 4 (spec 14.3): the clock's d, h and m, floored from S = ceil(left / 1000); "a minute" under 60 s.
     const TABLE = [
-        [1, '1 minute'], [59 * S, '1 minute'], [60 * S, '1 minute'], [60 * S + 1, '2 minutes'],
-        [59 * MIN, '59 minutes'], [59 * MIN + 1, '1 hour'], [H, '1 hour'], [H + MIN, '1 hour 1 minute'], [2 * H + 2 * MIN, '2 hours 2 minutes'],
-        [23 * H + 59 * MIN, '23 hours 59 minutes'], [23 * H + 59 * MIN + 30 * S, '1 day'], [DAY, '1 day'], [DAY + 1, '1 day 1 hour'],
-        [2 * DAY, '2 days'], [2 * DAY + 2 * H, '2 days 2 hours'], [3 * DAY + 4 * H, '3 days 4 hours'], [27 * DAY + 23 * H + 1 * S, '28 days']
+        [1, 'a minute'], [59 * S, 'a minute'], [60 * S, '1 minute'], [60 * S + 1, '1 minute'],
+        [59 * MIN, '59 minutes'], [59 * MIN + 1, '59 minutes'], [H, '1 hour'], [H + MIN, '1 hour 1 minute'], [2 * H + 2 * MIN, '2 hours 2 minutes'],
+        [23 * H + 59 * MIN, '23 hours 59 minutes'], [23 * H + 59 * MIN + 30 * S, '23 hours 59 minutes'], [DAY, '1 day'], [DAY + 1, '1 day'],
+        [2 * DAY, '2 days'], [2 * DAY + 2 * H, '2 days 2 hours'], [3 * DAY + 4 * H, '3 days 4 hours'], [27 * DAY + 23 * H + 1 * S, '27 days 23 hours']
     ];
     for (const [left, want] of TABLE) {
         test(`${left} ms left reads "${want}"`, () => {
@@ -49,6 +51,7 @@ describe('T1 the formatter, fine basis (era start known)', () => {
         assert.equal(CD_COPY['CD-04'], 'Any moment now: waiting for the next era');
         assert.equal(CD_COPY['CD-05'], 'Any moment now');
         assert.equal(CD_COPY['CD-06'], 'Ready when the chain reaches era {era}');
+        assert.equal(CD_COPY['CD-08'], 'a minute');
         assert.equal(CD_COPY['CD-10'], 'You can withdraw it here in about {left} ({date}).');
         assert.equal(CD_COPY['CD-11'], '{amount} PDEX in about {left} ({date})');
         assert.equal(CD_COPY['CD-12'], 'All {amount} PDEX: in about {left} ({date}).');
@@ -116,13 +119,13 @@ describe('T4 the total line (section 2.6)', () => {
 
 describe('T13 the formatter, basis blocks (section 12.1)', () => {
     const left = (ms, form = 'left') => countdownText({ eta: NOW + ms, basis: 'blocks', form }, NOW);
-    test('under a day and 1 to 7 days as the fine basis; 7 days and more: days only, rounded up', () => {
+    test('under a day and 1 to 7 days as the fine basis; 7 days and more: the clock\'s days only (spec 14.3)', () => {
         assert.equal(leftText(5 * H + 20 * MIN, 'blocks'), '5 hours 20 minutes');
         assert.equal(leftText(3 * DAY + 4 * H, 'blocks'), '3 days 4 hours');
         assert.equal(leftText(7 * DAY - H, 'blocks'), '6 days 23 hours');
         assert.equal(leftText(7 * DAY, 'blocks'), '7 days');
-        assert.equal(leftText(7 * DAY + 1, 'blocks'), '8 days');
-        assert.equal(leftText(7 * DAY + 5 * H, 'blocks'), '8 days');
+        assert.equal(leftText(7 * DAY + 1, 'blocks'), '7 days');
+        assert.equal(leftText(7 * DAY + 5 * H, 'blocks'), '7 days');
         assert.equal(leftText(960 * DAY, 'blocks'), '960 days');
         assert.equal(left(30 * DAY), `About 30 days left (${day(NOW + 30 * DAY)}).`);
     });

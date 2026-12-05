@@ -222,7 +222,8 @@ describe('T14 democracy D5, D3, D6, D7: one extra sentence, the rest as before',
         assert.ok(cds.length >= 3, 'the row and its D6 and D7 children');
         assert.equal(cds[0].getAttribute('data-cd-basis'), 'blocks');
         const d7 = etaAt(950_000 + PERIOD);
-        assert.ok(cds.some(e => text(e) === `About ${Math.ceil((d7 - NOW) / DAY)} days left (${day(d7)}).`), 'D7: days only beyond a week');
+        // Package 4 (spec 14.3): beyond a week the clock's days, floored from S = ceil(left / 1000).
+        assert.ok(cds.some(e => text(e) === `About ${Math.floor(Math.ceil((d7 - NOW) / 1000) / 86400)} days left (${day(d7)}).`), 'D7: days only beyond a week');
     });
 });
 
@@ -249,7 +250,7 @@ describe('T15 a running referendum (D8): its end, then its conviction', () => {
             const li = rowEl(doc, 'Democracy votes');
             return { row: text(li.querySelector('.lock-row-main > .lock-line .lock-cd')), d8: text(li.querySelector('.lock-child .lock-cd')), b5: !!li.querySelector('[data-lock-action="democracy-cancel"]') };
         };
-        const left = '6 days 23 hours';   // 50 000 blocks of 12 s: under a week, so days and hours
+        const left = '6 days 22 hours';   // 50 000 blocks of 12 s (6 d 22 h 40 m): under a week, so days and hours, floored (spec 14.3)
         const none = view('None');
         assert.equal(none.d8, `It ends in about ${left} (${day(end)}).`);
         assert.equal(none.row, `About ${left} left (${day(end)}).`);
