@@ -24,6 +24,8 @@ import path from 'path';
 import { APY_FIELD, APY_DEPRECATED_ALIASES } from './lib/apy.js';
 import { queueOneIfAbsent, queueOrRearm } from './lib/scan-queue.js';
 import { attributeMotionEvents, EVENT_KINDS } from './lib/collective-motions.js';
+import { UNCLAIMED_JOB_POLICY, normalizePolicy, jobView, claimJob, settleJob } from './lib/unclaimed-jobs.js';
+import { storedRewardStash } from './lib/reward-events.js';
 
 let db = null;
 
@@ -2077,6 +2079,70 @@ export function noteRewardedPairs({ pairs = [], stale = [], reorged = [] } = {})
 export const FORK_REWARD_EVENTS_SQL = "SELECT data FROM events WHERE block = ? AND (block_hash IS NULL OR block_hash = '' OR block_hash != ?) AND section = 'staking' AND method IN ('Rewarded', 'Reward')";
 export function getForkRewardEventData(block, canonicalHash) {
     return db.prepare(FORK_REWARD_EVENTS_SQL).all(Number(block), String(canonicalHash || '')).map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } });
+}
+
+// The unpaid-list recompute's lease per stash (lib/unclaimed-jobs.js; live bug 5 Dec 2026). One kv row per stash
+// a page has asked about (`unclaimed_job:<stash>`), claimed and settled inside one transaction so every web worker
+// sees the same lease; read with a primary-key lookup. The deadline and backoff are read against the clock, so no
+// timer, no restart and no crashed worker can leave a stash "computing".
+let unclaimedJobPolicy = normalizePolicy(UNCLAIMED_JOB_POLICY);
+export function setUnclaimedJobPolicy(p) { unclaimedJobPolicy = normalizePolicy(p || {}); return { ...unclaimedJobPolicy }; }
+const jobKey = (stash) => 'unclaimed_job:' + String(stash);
+function readJob(stash) {
+    const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(jobKey(stash));
+    if (!row) return null;
+    try { const v = JSON.parse(row.value); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+}
+function writeJob(stash, value, now) {
+    db.prepare('INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,?)').run(jobKey(stash), JSON.stringify(value), now);
+}
+export function unclaimedJobView(stash) {
+    return jobView(readJob(stash), Date.now(), unclaimedJobPolicy);
+}
+// { token, expired, view } for the caller's run, or null while another run holds the lease or the stash waits out its backoff.
+export function claimUnclaimedJob(stash) {
+    return runTx(() => {
+        const now = Date.now();
+        const token = `${process.pid}:${now}:${Math.random().toString(36).slice(2, 10)}`;
+        const c = claimJob(readJob(stash), now, token, unclaimedJobPolicy);
+        if (!c) return null;
+        writeJob(stash, c.row, now);
+        return { token, expired: c.view.expired, view: c.view };
+    });
+}
+// The run's end. false when its lease was abandoned and claimed again since (nothing written).
+export function settleUnclaimedJob(stash, token, outcome) {
+    return runTx(() => {
+        const now = Date.now();
+        const next = settleJob(readJob(stash), token, outcome, now, unclaimedJobPolicy);
+        if (!next) return false;
+        writeJob(stash, next, now);
+        return true;
+    });
+}
+
+// The rewards indexer's permanent failures (scan_failures rows past the retry budget), highest attempts first: with
+// `count` the indexer's own permanent count, these are exactly its permanent rows (a retrying row has fewer
+// attempts), so no caller needs SCAN_MAX_ATTEMPTS.
+export function listTopScanFailures(indexer, count) {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (!n) return [];
+    return db.prepare('SELECT block, attempts, last_error AS lastError, first_at AS firstAt, last_at AS lastAt FROM scan_failures WHERE indexer = ? ORDER BY attempts DESC, block ASC LIMIT ?')
+        .all(String(indexer), n);
+}
+// What the chain index holds for one height: indexed only when it has the block row, every one of its events
+// (events_count), and no failure of its own there. `stashes`: whom its staking Rewarded events paid.
+export function rewardStashesAtBlock(block) {
+    const n = Number(block);
+    const b = db.prepare('SELECT hash, events_count AS eventsCount FROM blocks WHERE number = ?').get(n);
+    if (!b || !b.hash) return { indexed: false, stashes: [] };
+    const failed = db.prepare("SELECT 1 FROM scan_failures WHERE indexer = 'chain_index' AND block = ?").get(n);
+    const have = db.prepare('SELECT COUNT(*) AS c FROM events WHERE block = ? AND block_hash = ?').get(n, b.hash);
+    const indexed = !failed && Number.isFinite(Number(b.eventsCount)) && Number(have && have.c) === Number(b.eventsCount);
+    const stashes = db.prepare("SELECT data FROM events WHERE block = ? AND block_hash = ? AND section = 'staking' AND method IN ('Rewarded', 'Reward')").all(n, b.hash)
+        .map(r => { try { return storedRewardStash(JSON.parse(r.data)); } catch (e) { return null; } });
+    // A Rewarded event whose stash cannot be read could be anyone's.
+    return { indexed: indexed && stashes.every(s => s != null), stashes: stashes.filter(s => s != null) };
 }
 // The lowest outstanding failure of an indexer at or above a height (the freshness window, lib/freshness.js).
 export const LOWEST_SCAN_FAILURE_FROM_SQL = 'SELECT MIN(block) AS lo FROM scan_failures WHERE indexer = ? AND block >= ?';
