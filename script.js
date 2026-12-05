@@ -7783,7 +7783,9 @@ function renderStakingRewards(data) {
                 sort: (a, b) => String(a.validator || '').localeCompare(String(b.validator || '')),
                 filter: { type: 'text', placeholder: 'Validator address…' },
                 format: row => row.validator
-                    ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`
+                    ? (row.validatorName
+                        ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link" title="${stakingEscapeHtml(row.validator)}">${stakingEscapeHtml(row.validatorName)}</a><div class="ui-caption mono">${stakingShortAddress(row.validator)}</div>`
+                        : `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`)
                     : '<span class="ui-quiet">—</span>'
             },
             {
@@ -7845,7 +7847,7 @@ function renderStakingRewardsChart(data) {
 function downloadStakingRewardsCSV() {
     if (!stakingRewardsData) return;
     const rows = getFilteredRewards(stakingRewardsData, stakingRewardFilter);
-    const lines = [['Era', 'Date (UTC)', 'Amount (PDEX)', 'Status', 'Validator', 'Block', 'Block Hash'].join(',')];
+    const lines = [['Era', 'Date (UTC)', 'Amount (PDEX)', 'Status', 'Validator', 'Block', 'Block Hash', 'Validator Name'].join(',')];
     rows.forEach(r => {
         const date = r.timestamp ? new Date(r.timestamp).toISOString().replace('T', ' ').substring(0, 19) : '';
         lines.push([
@@ -7855,7 +7857,8 @@ function downloadStakingRewardsCSV() {
             r.status || '',
             r.validator || '',
             r.block != null ? r.block : '',
-            r.blockHash || ''
+            r.blockHash || '',
+            r.validatorName || ''
         ].map(stakingCsvCell).join(','));
     });
     downloadStakingBlob(`staking-rewards-${stakingRewardFilter}-${stakingRewardsData.address || 'address'}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
