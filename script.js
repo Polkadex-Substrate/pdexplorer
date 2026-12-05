@@ -81,6 +81,7 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
+import { payoutLimits, planPayoutPart, unpaidNow, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
@@ -9395,23 +9396,29 @@ async function submitStakeTx() {
 
 // --- Pay out rewards modal ---
 //
-// Audit F-055 (round 2). One transaction claims at most PAYOUT_BATCH_MAX
-// (validator, era) pairs, to stay well under the per-block weight limit. Two
-// separate things follow from that cap and both were wrong:
+// Audit F-055 (round 2): the batch is NON-ATOMIC (batchTx prefers forceBatch: one
+// AlreadyClaimed must not revert the other payouts), and what is signed is
+// DISCLOSED ON THE MODAL BEFORE SIGNING, next to the count the user is reading.
 //
-//   * the batch must be NON-ATOMIC. Each payoutStakers(validator, era) pair is
-//     independent, and one that has already been claimed returns AlreadyClaimed
-//     — under utility.batchAll that single inner failure reverts every other
-//     payout in the same transaction, so the user pays a fee and claims
-//     nothing. batchTx prefers forceBatch (continues past inner failures), then
-//     batch (stops at the failure but keeps what already succeeded), and only
-//     falls back to batchAll when a runtime has neither. Polkadex has
-//     forceBatch.
-//   * the cap must be DISCLOSED BEFORE SIGNING. Round 1 added the "first N of
-//     M" line inside submitPayoutTx, which fires when the user clicks Sign —
-//     after they have decided. It belongs on the modal, next to the count they
-//     are reading.
-const PAYOUT_BATCH_MAX = 30;
+// Live bug, 5 Dec 2026: "1010: Transaction would exhaust the block limits". Runtime
+// 394 weighs every payoutStakers call at the page maximum, so one batch of up to 30
+// was over the chain's max extrinsic weight and the pool refused it. The modal now
+// pays out in PARTS (lib/payout-split.js): before each part the claimed pages are
+// read fresh from the chain; the part is the largest oldest-first prefix whose batch
+// the chain itself weighs under 75% of its limits; the review says "Pay out part i
+// of N" and exactly which eras this signature pays; once the part is in a block (the
+// existing tracker's success point) the next part is checked and OFFERED, never
+// signed; a failed part stops the sequence with the planner's words.
+const PAYOUT_BATCH_MAX = 30;   // a ceiling only: the part is the planner's, sized by the chain
+let payoutRun = null;          // the open modal's parts: { address, seq, ready, note, signPart, sent }
+
+// The chain's own weight for a payout batch built exactly as it will be signed (TransactionPaymentApi, via paymentInfo).
+function payoutWeigher(api, address) {
+    return {
+        build: (list) => batchTx(api, list.map(e => buildPayoutCall(api, e.validator, e.era))),
+        weigh: async (tx) => (await tx.paymentInfo(address)).weight
+    };
+}
 
 function openPayoutModal() {
     const data = currentWalletData;
@@ -9426,20 +9433,47 @@ function openPayoutModal() {
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const listEl = document.getElementById('payout-entries');
     const submitBtn = document.getElementById('submit-payout-tx-btn');
+    payoutRun = null;
     if (!entries.length) {
         listEl.innerHTML = '<div class="ui-state is-empty">No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.</div>';
         if (submitBtn) submitBtn.disabled = true;
     } else {
         listEl.innerHTML = payoutRefresh.rowsHtml(entries);
         if (submitBtn) submitBtn.disabled = submitBtn.getAttribute('aria-busy') === 'true';   // not while a signature is pending
-        // F-055 close test: "the claim UI shows 'first 30 of N'". Shown here,
-        // on open, so the user sees it while reading the count — not after
-        // they have clicked Sign.
-        if (entries.length > PAYOUT_BATCH_MAX && errEl) {
-            errEl.style.display = 'block';
-            errEl.setAttribute('data-state', 'note');   // the colour is the stylesheet's (row I31)
-            errEl.textContent = `This claims the first ${PAYOUT_BATCH_MAX} of ${entries.length} entries — one transaction cannot safely carry more. Run Pay Out again afterwards for the rest.`;
-        }
+        // One part per signature (lib/payout-split.js). The review is drawn here, on open, before Sign: a note
+        // (data-state="note"), or why nothing can be signed (data-state="error" with its icon); colours are the stylesheet's (row I31).
+        const run = { address: data.address, signPart: null, sent: null };
+        run.note = (text, state) => {
+            if (payoutRun !== run || !errEl) return;
+            errEl.setAttribute('data-state', state);
+            if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
+            errEl.style.display = text ? 'block' : 'none';
+        };
+        const render = (v) => {
+            if (payoutRun !== run) return;
+            const busy = !!submitBtn && submitBtn.getAttribute('aria-busy') === 'true';
+            if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
+            else if (v.phase === 'review') { run.note((v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(v.part), 'note'); if (submitBtn) submitBtn.disabled = busy; }
+            else if (v.phase === 'stopped' || v.phase === 'refused') run.note(v.message, 'error');
+            else if (v.phase === 'finished' && v.paid) document.getElementById('payout-modal').style.display = 'none';   // every listed reward paid, as before parts
+            else if (v.phase === 'finished') { run.note(PAYOUT_SPLIT_TEXT.finished, 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
+        };
+        run.seq = createPayoutSequence({
+            // Fresh before every part: the rows the modal lists (F2), less what the chain says is claimed now.
+            recompute: async () => {
+                const d = currentWalletData;
+                if (!globalApi || !d || d.address !== run.address) throw new Error('The blockchain connection is not ready yet.');
+                return unpaidNow(globalApi, payoutSignSet(payoutRefresh.signable(d), Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key'))));
+            },
+            plan: (left) => {
+                const w = payoutWeigher(globalApi, run.address);
+                return planPayoutPart({ entries: left, limits: payoutLimits(globalApi.consts), build: w.build, weigh: w.weigh, max: PAYOUT_BATCH_MAX });
+            },
+            sign: (part, v) => run.signPart(part, v),
+            render
+        });
+        payoutRun = run;
+        run.ready = run.seq.start();
     }
     payoutRefresh.modalLine(m);
     document.getElementById('payout-modal').style.display = 'flex';
@@ -9449,36 +9483,49 @@ async function submitPayoutTx() {
     const errEl = document.getElementById('payout-modal-error');
     // A failure is data-state="error" with its icon (row I31); the stylesheet colours it, nothing is set from script.
     const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(m)); errEl.style.display = 'block'; } };
-    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const data = currentWalletData;
     if (!data) return fail('Wallet data is not loaded.');
     // F2: never more than the modal lists (lib/payout-refresh.js payoutSignSet).
     const entries = payoutSignSet(payoutRefresh.signable(data), Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key')));
     if (!entries.length) return fail('Nothing to claim right now.');
-    const batch = entries.slice(0, PAYOUT_BATCH_MAX);
-    const truncated = entries.length > batch.length;
-    // F-055: say so BEFORE signing, where the decision is made — the tx label
-    // alone only tells the user after the fact.
-    // NOTE the fail() below resets colour — a review caught this grey staying
-    // on a subsequent real error.
-    if (truncated && errEl) {
-        errEl.style.display = 'block';
-        errEl.setAttribute('data-state', 'note');
-        errEl.textContent = `Claiming the first ${batch.length} of ${entries.length} entries — run Pay Out again afterwards for the rest.`;
-    }
-    await submitSignedTx({
-        buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
-        label: 'Payout rewards' + (truncated ? ` (${batch.length} of ${entries.length})` : ''),
-        action: { key: 'staking.payout', params: { k: batch.length, remaining: entries.length - batch.length, account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
-        button: document.getElementById('submit-payout-tx-btn'),
-        busyText: 'Signing…',
-        idleText: 'Sign and pay out',
-        onError: fail,
-        onSuccess: () => {
-            const modal = document.getElementById('payout-modal');
-            if (modal) modal.style.display = 'none';
-        }
+    // The part the modal reviews, once it is ready. A click with no part under review (the sequence stopped or
+    // ended, or another account) checks the chain again and offers a part: it signs nothing.
+    const run = payoutRun;
+    if (!run || run.address !== data.address) return openPayoutModal();
+    if (run.seq.view().phase === 'signing') return;   // one signature at a time: the next part waits for this block
+    const v = await run.ready;
+    if (payoutRun !== run || v.phase === 'signing') return;
+    if (v.phase !== 'review') return openPayoutModal();
+    const listed = new Set(entries.map(e => `${e.era}:${e.validator}`));
+    const batch = v.part.filter(e => listed.has(`${e.era}:${e.validator}`));   // a row the modal stopped listing is not signed (F2)
+    if (!batch.length) return openPayoutModal();
+    if (batch.length < v.part.length) run.note((v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(batch), 'note');
+    const truncated = v.total > 1;   // more parts follow this one
+    run.signPart = (part, view) => new Promise((resolve, reject) => {
+        let settled = false;
+        // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
+        const stop = (m, unconfirmed) => {
+            if (settled) return; settled = true;
+            run.note(unconfirmed ? payoutUnconfirmedText(view) : payoutStoppedText(view, payoutErrorText(m)), 'error');
+            reject(Object.assign(new Error(m), { unconfirmed: !!unconfirmed }));
+        };
+        run.sent = submitSignedTx({
+            buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
+            label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
+            action: { key: 'staking.payout', params: { k: batch.length, remaining: entries.length - batch.length, account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
+            button: document.getElementById('submit-payout-tx-btn'),
+            busyText: 'Signing…',
+            idleText: 'Sign and pay out',
+            onError: (m) => stop(m),
+            // In a block: the next part is checked against the chain and offered, never signed.
+            onSuccess: () => { if (!settled) { settled = true; resolve(); } },
+            // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
+            // opening Pay out again reads the chain, so a part that did land is not signed twice.
+            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); }
+        });
     });
+    run.ready = run.seq.confirm();
+    await run.sent;
 }
 
 // --- Unstake modal ---

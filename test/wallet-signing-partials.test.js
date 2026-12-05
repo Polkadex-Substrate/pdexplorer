@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readRepo, stripComments } from './helpers/source.js';
+import { readRepo, stripComments, bodyOf } from './helpers/source.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 
 const src = stripComments(readRepo('script.js', import.meta.url));
@@ -46,20 +46,24 @@ describe('F-055 — the batch must not be atomic', () => {
 });
 
 describe('F-055 — the cap is disclosed before signing', () => {
-    test('the cap is a named constant, used everywhere', () => {
-        assert.match(src, /const PAYOUT_BATCH_MAX = 30;/);
-        assert.ok(!/entries\.slice\(0, 30\)/.test(src), 'the magic 30 is back alongside the constant');
-        assert.match(src, /entries\.slice\(0, PAYOUT_BATCH_MAX\)/);
+    test('the part is the planner\'s, never a fixed slice of the list', () => {
+        // Live bug 5 Dec 2026 (1010, "would exhaust the block limits"): a fixed slice of 30 was over the
+        // block. The modal takes each part from lib/payout-split.js, sized by the chain (CTO ruling 5 Dec 2026).
+        assert.ok(!/entries\.slice\(0, 30\)/.test(src), 'the magic 30 is back');
+        assert.ok(!/entries\.slice\(0, PAYOUT_BATCH_MAX\)/.test(src), 'one batch of the first PAYOUT_BATCH_MAX is back');
+        const open = bodyOf(src, 'openPayoutModal');
+        assert.match(open, /createPayoutSequence\(/, 'the modal does not sign in parts');
+        assert.match(open, /planPayoutPart\(/, 'the modal does not take its part from the planner');
+        assert.match(open, /unpaidNow\(globalApi, /, 'the claimed pages are not read from the chain before a part');
     });
 
-    test('the modal says "first N of M" when it OPENS', () => {
+    test('the modal says which part, and which eras, when it OPENS', () => {
         // The audit's close test. Round 1 put this inside submitPayoutTx, which
         // runs when the user clicks Sign — after the decision, not before it.
-        const open = src.slice(src.indexOf('function openPayoutModal('),
-                               src.indexOf('function openPayoutModal(') + 2600);
-        assert.match(open, /entries\.length > PAYOUT_BATCH_MAX/,
-            'openPayoutModal does not disclose the cap — the user only learns of it after signing');
-        assert.match(open, /This claims the first \$\{PAYOUT_BATCH_MAX\} of \$\{entries\.length\}/);
+        const open = bodyOf(src, 'openPayoutModal');
+        assert.match(open, /payoutPartTitle\(/, 'openPayoutModal does not say "Pay out part i of N" before signing');
+        assert.match(open, /payoutPartLine\(/, 'openPayoutModal does not say which eras this signature pays before signing');
+        assert.ok(!/This claims the first/.test(open), 'the old "first N of M" note is back');
     });
 
     test('the submit path still restates it', () => {
@@ -94,8 +98,11 @@ describe('F-055 — the help article matches the code', () => {
         assert.match(claim.body, /Sign &amp; Pay Out/);
     });
 
-    test('it explains the 30 cap the user will hit', () => {
-        assert.match(claim.body, /first 30/);
+    test('it explains the parts the user will see', () => {
+        assert.ok(!/first 30/.test(claim.body), 'the help still describes the 30 cap');
+        assert.ok(!/sign once for all of them/.test(claim.body), 'the help still promises one signature for everything');
+        assert.match(claim.body, /in parts/);
+        assert.match(claim.body, /Pay out part 1 of/);
     });
 });
 
