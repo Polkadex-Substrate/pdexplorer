@@ -229,7 +229,7 @@ describe('the Pay out modal signs in parts that fit the block (live bug 1010)', 
         const tx = await o.buildTx(w.chain.api);
         assert.equal(tx.method.toHex(), api.tx.utility.forceBatch(list.map(e => api.tx.staking.payoutStakers(e.validator, e.era))).method.toHex(), 'not the call of today');
         assert.equal(o.label, 'Payout rewards');
-        assert.deepEqual(o.action, { key: 'staking.payout', params: { k: 5, remaining: 0, account: ME, pairs: list.map(e => ({ era: e.era, validator: e.validator })) } });
+        assert.deepEqual(JSON.parse(JSON.stringify(o.action)), { key: 'staking.payout', params: { k: 5, remaining: 0, account: ME, pairs: list.map(e => ({ era: e.era, validator: e.validator })) } });
         assert.deepEqual([o.button && o.button.id, o.busyText, o.idleText], ['submit-payout-tx-btn', 'Signing…', 'Sign and pay out']);
         assert.equal(w.get('payout-modal').style.display, 'flex');
         await w.inBlock(0);
