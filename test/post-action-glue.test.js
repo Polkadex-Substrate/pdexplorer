@@ -10,7 +10,7 @@ import { capabilityTestContext } from './helpers/capability-context.js';
 // (the reload after an action keeps the page: no saved-snapshot paint, no banner flash) on the real
 // fetchWalletDashboard. Addresses are the public substrate dev accounts (test/helpers/payout-events.js).
 
-import { test, describe, mock, beforeEach, afterEach } from 'node:test';
+import { test, describe, mock, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { Window } from 'happy-dom';
@@ -24,6 +24,10 @@ import { caughtUp, pollDeadlineMs, samePayload } from '../lib/freshness.js';
 import * as payoutRefreshModule from '../lib/payout-refresh.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { ME, V1, V2, V3, REGISTRY, paidItem, forceBatch, walletWith, keyOf } from './helpers/payout-events.js';
+import { ApiPromise } from '@polkadot/api';
+import { loadFixture } from './helpers/extrinsic-builders.js';
+import { mockProvider } from './helpers/mock-provider.js';
+import * as payoutSplit from '../lib/payout-split.js';
 // WP4: the dashboard's stake parts and the in-place stake refresh (absent before WP4: the dashboard then draws them inline).
 const stakeRefreshModule = await import('../lib/stake-refresh.js').then((m) => m, () => ({}));
 // R3: the dashboard's frame and sections (absent before R3: the dashboard then draws them inline).
@@ -34,6 +38,16 @@ const SCRIPT = readRepo('script.js', import.meta.url);
 const HTML = readRepo('index.html', import.meta.url);
 const GENESIS = '0x' + '11'.repeat(32);
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
+// The pay out modal signs in parts (live bug 5 Dec 2026, lib/payout-split.js). The fake chain gains what the planner
+// reads: the mainnet 394 constants (a real ApiPromise from test/fixtures), an empty claimed-rewards read, and a weigher
+// that reports a 256-nominator payoutStakers page per call (test/payout-split.test.js) without building through batchTx.
+const FX = loadFixture('metadata-mainnet-394.json');
+let API394 = null;
+before(async () => { API394 = await ApiPromise.create({ provider: mockProvider({ metadataHex: FX.metadata, specVersion: FX.specVersion, specName: FX.specName, transactionVersion: FX.transactionVersion }).provider, noInitWarn: true }); });
+after(async () => { await API394?.disconnect(); });
+const PER_CALL = { refTime: 132_386_000_000n, proofSize: 997_088n };
+const payoutWeigher = () => ({ build: (list) => ({ n: list.length, encodedLength: 64 * list.length }),
+    weigh: async (t) => ({ refTime: PER_CALL.refTime * BigInt(t.n) + 5_000_000n * BigInt(t.n + 1), proofSize: PER_CALL.proofSize * BigInt(t.n) }) });
 const line = (start) => { const i = SCRIPT.indexOf(start); assert.ok(i >= 0, 'not in script.js: ' + start); return SCRIPT.slice(i, SCRIPT.indexOf('\n', i)); };
 
 // The page the functions run on: the wallet root and the payout modal exactly as index.html has it.
@@ -48,7 +62,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
     let onStatus = null;
     const api = {
         registry: REGISTRY, genesisHash: { toHex: () => GENESIS },
-        on() {}, off() {},
+        on() {}, off() {}, consts: API394.consts, query: { staking: { claimedRewards: async () => [] } },
         rpc: { chain: { getHeader: async (h) => ({ number: { toNumber: () => (h === '0xb1' ? 42 : 99) } }) } }
     };
     const tx = { signAsync: async () => ({ send: async (cb) => { onStatus = cb; return () => {}; } }) };
@@ -64,6 +78,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev, err, ex) => buildTxModel(act, st, ev, err, ex),
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule,
+        ...payoutSplit, payoutWeigher,
         batchTx: (_api, list) => { calls.built.push(list); return tx; },
         buildPayoutCall: (_api, validator, era) => ({ era, validator }),
         refreshWalletDashboardFor: (address) => { calls.refresh.push(address); },
@@ -86,7 +101,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         SCRIPT.includes('const stakeRefresh = createStakeRefresh(') ? line('const stakeRefresh = createStakeRefresh(') : '',   // WP4: the page's stake refresh
         SCRIPT.includes('const walletSections = createWalletSections(') ? line('const walletSections = createWalletSections(') : '',   // R3: the page's sections
         liftIf('mountWalletRewardsTable'), liftIf('mountWalletTxTable'), liftIf('walletRefreshFailed'), liftIf('buildWalletActionBarMarkup'),
-        line('const PAYOUT_BATCH_MAX = '),
+        line('const PAYOUT_BATCH_MAX = '), SCRIPT.includes('let payoutRun = ') ? line('let payoutRun = ') : '',
         bodyOf(SCRIPT, 'renderWalletDashboard'), bodyOf(SCRIPT, 'bindWalletActionHandlers'), bodyOf(SCRIPT, 'openPayoutModal'),
         'async ' + bodyOf(SCRIPT, 'submitPayoutTx'), 'async ' + bodyOf(SCRIPT, 'submitSignedTx'),
         ...extraSrc,
@@ -104,40 +119,52 @@ describe('the payout glue in script.js, executed', () => {
     beforeEach(() => { mock.timers.enable({ apis: ['setTimeout'] }); });   // the tracker's caps (90 s, 120 s)
     afterEach(() => mock.timers.reset());
 
-    test('render, open, sign, In block with Rewarded for the account: the modal closes, the tile and button update, re-open lists only what is left', async () => {
+    test('render, open, sign part 1, In block with Rewarded for the account: the modal stays open and offers part 2, the tile and button update, re-open lists the rest', async () => {
         const p = payoutPage();
         const vs = [V1, V2, V3];
         const entries = Array.from({ length: 31 }, (_, i) => ({ era: 400 + i, validator: vs[i % 3], amount: 1 + i / 100 }));
         const wallet = dashboard(walletWith(entries));
         p.ctx.renderWalletDashboard(wallet, { history: [], configured: false }, null);
         const btn = () => p.q('#wallet-act-payout');
+        const note = () => p.q('#payout-modal-error').textContent.replace(/\s+/g, ' ').trim();
         assert.equal(btn().querySelector('span').textContent, '31 unclaimed entries');
         btn().click();
         assert.equal(p.q('#payout-modal').style.display, 'flex', 'the button did not open the modal');
         assert.equal(p.rows().length, 31);
         assert.equal(p.q('#payout-count').textContent, '31');
+        await flush();
+        assert.equal(note(), 'Pay out part 1 of 3. This signature pays out 14 entries: eras 400 to 413.', 'the modal does not review part 1 before signing');
 
         await p.ctx.submitPayoutTx();
         await flush();
         assert.ok(p.sent(), 'nothing was sent');
         assert.equal(p.calls.built.length, 1);
-        assert.deepEqual(p.calls.built[0].map(c => keyOf(c)), entries.slice(0, 30).map(keyOf), 'the batch is not the first 30 rows the modal lists');
+        assert.deepEqual(p.calls.built[0].map(c => keyOf(c)), entries.slice(0, 14).map(keyOf), 'part 1 is not the planner\'s 14 oldest rows');
 
         await p.emit({ type: 'Ready' });
-        await p.emit({ type: 'InBlock', asInBlock: '0xb1' }, forceBatch(...entries.slice(0, 30).map(e => paidItem(e))));
+        await p.emit({ type: 'InBlock', asInBlock: '0xb1' }, forceBatch(...entries.slice(0, 14).map(e => paidItem(e))));
         await flush();
-        assert.equal(p.q('#payout-modal').style.display, 'none', 'the modal stayed open after the payout was in a block');
-        assert.equal(btn().querySelector('span').textContent, '1 unclaimed entry', 'the button still offers the paid entries');
-        assert.equal(p.q('#wallet-unpaid-value').textContent.trim(), (1.30).toFixed(4) + ' PDEX', 'the tile still counts the paid entries');
+        assert.equal(p.q('#payout-modal').style.display, 'flex', 'the modal closed after part 1: part 2 is not offered');
+        assert.equal(btn().querySelector('span').textContent, '17 unclaimed entries', 'the button still offers the paid entries');
+        const left = entries.slice(14).reduce((t, e) => t + e.amount, 0);
+        assert.equal(p.q('#wallet-unpaid-value').textContent.trim(), left.toFixed(4) + ' PDEX', 'the tile still counts the paid entries');
         // R2: the fixed 2.5 s dashboard reload is gone; the core re-reads at inclusion and polls on evidence.
         assert.ok(!p.timers.some(t => t.ms === 2500), 'the 2.5 s dashboard reload after the payout is still armed');
         assert.deepEqual(p.calls.refresh, [ME], 'the inclusion did not re-read the dashboard at once');
-        assert.equal(p.glue.knownResults.list('rewards.unpaid', ME).filter(e => e.op === 'remove').length, 30);
+        assert.deepEqual(p.glue.knownResults.list('rewards.unpaid', ME).filter(e => e.op === 'remove').map(e => e.key).sort(), entries.slice(0, 14).map(keyOf).sort(),
+            'the entries removed are not the part\'s entries');
+        assert.deepEqual(p.rows(), entries.slice(14).map(keyOf), 'the open modal does not list the rest');
+        assert.equal(note(), 'Pay out part 2 of 3. This signature pays out 14 entries: eras 414 to 427.', 'part 2 is not offered');
+        assert.equal(p.q('#submit-payout-tx-btn').disabled, false, 'part 2 cannot be signed');
+        assert.equal(p.calls.built.length, 1, 'part 2 was signed without a click');
 
+        p.q('#payout-modal').style.display = 'none';
         btn().click();
         assert.equal(p.q('#payout-modal').style.display, 'flex');
-        assert.deepEqual(p.rows(), [keyOf(entries[30])], 're-open lists paid entries again');
-        assert.equal(p.q('#payout-count').textContent, '1');
+        assert.deepEqual(p.rows(), entries.slice(14).map(keyOf), 're-open lists paid entries again');
+        assert.equal(p.q('#payout-count').textContent, '17');
+        await flush();
+        assert.equal(note(), 'Pay out part 1 of 2. This signature pays out 14 entries: eras 414 to 427.');
     });
 
     test('F2: a hold ends while the modal is open (no repaint): the batch carries only the rows the modal lists', async () => {

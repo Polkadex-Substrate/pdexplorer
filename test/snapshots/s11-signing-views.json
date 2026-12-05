@@ -446,14 +446,14 @@
         false
       ]
     ],
-    "text": "Pay Out Rewards Triggers staking.payoutStakers for every unclaimed (era, validator) pair in one batch. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs. Unclaimed entries-- Total to claim-- Sign and pay out"
+    "text": "Pay Out Rewards Triggers staking.payoutStakers for the unclaimed (era, validator) pairs listed here, oldest eras first; many entries are paid in parts, one signature each. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs. Unclaimed entries-- Total to claim-- Sign and pay out"
   },
   "payout.empty": {
     "text": "No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.",
     "disabled": true
   },
   "payout.note": {
-    "text": "This claims the first 30 of 33 entries — one transaction cannot safely carry more. Run Pay Out again afterwards for the rest.",
+    "text": "Pay out part 1 of 3. This signature pays out 14 entries: eras 500 to 513.",
     "shown": "block"
   },
   "payout.call": {
@@ -558,128 +558,16 @@
             "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
             "era": 513
           }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 514
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 515
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 516
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 517
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 518
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 519
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 520
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 521
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 522
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 523
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 524
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 525
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 526
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 527
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
-            "era": 528
-          }
-        },
-        {
-          "callIndex": "0x0912",
-          "args": {
-            "validator_stash": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
-            "era": 529
-          }
         }
       ]
     ],
-    "hex": "0x01047809122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af401000009122929292929292929292929292929292929292929292929292929292929292929f501000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af601000009122929292929292929292929292929292929292929292929292929292929292929f701000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af801000009122929292929292929292929292929292929292929292929292929292929292929f901000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afa01000009122929292929292929292929292929292929292929292929292929292929292929fb01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afc01000009122929292929292929292929292929292929292929292929292929292929292929fd01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afe01000009122929292929292929292929292929292929292929292929292929292929292929ff01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a00020000091229292929292929292929292929292929292929292929292929292929292929290102000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a02020000091229292929292929292929292929292929292929292929292929292929292929290302000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a04020000091229292929292929292929292929292929292929292929292929292929292929290502000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a06020000091229292929292929292929292929292929292929292929292929292929292929290702000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a08020000091229292929292929292929292929292929292929292929292929292929292929290902000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a0a020000091229292929292929292929292929292929292929292929292929292929292929290b02000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a0c020000091229292929292929292929292929292929292929292929292929292929292929290d02000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a0e020000091229292929292929292929292929292929292929292929292929292929292929290f02000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a100200000912292929292929292929292929292929292929292929292929292929292929292911020000",
-    "label": "Payout rewards (30 of 33)",
+    "hex": "0x01043809122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af401000009122929292929292929292929292929292929292929292929292929292929292929f501000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af601000009122929292929292929292929292929292929292929292929292929292929292929f701000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2af801000009122929292929292929292929292929292929292929292929292929292929292929f901000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afa01000009122929292929292929292929292929292929292929292929292929292929292929fb01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afc01000009122929292929292929292929292929292929292929292929292929292929292929fd01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2afe01000009122929292929292929292929292929292929292929292929292929292929292929ff01000009122a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a000200000912292929292929292929292929292929292929292929292929292929292929292901020000",
+    "label": "Payout rewards (part 1 of 3)",
     "action": {
       "key": "staking.payout",
       "params": {
-        "k": 30,
-        "remaining": 3,
+        "k": 14,
+        "remaining": 19,
         "account": "esmUCXF8KGFcb2aYMBLLYhhYcCMXdoKzGvxKJRPDou4XgXPvV",
         "pairs": [
           {
@@ -737,70 +625,6 @@
           {
             "era": 513,
             "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 514,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 515,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 516,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 517,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 518,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 519,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 520,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 521,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 522,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 523,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 524,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 525,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 526,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 527,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
-          },
-          {
-            "era": 528,
-            "validator": "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
-          },
-          {
-            "era": 529,
-            "validator": "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
           }
         ]
       }
@@ -810,9 +634,9 @@
     "idleText": "Sign and pay out",
     "signingAccount": null,
     "expectedWallet": null,
-    "note": "Claiming the first 30 of 33 entries — run Pay Out again afterwards for the rest."
+    "note": "Pay out part 1 of 3. This signature pays out 14 entries: eras 500 to 513."
   },
-  "payout.error": "Rejected in wallet",
+  "payout.error": "Part 1 of 3 did not go through: Rejected in wallet. Parts already paid stay paid. Open Pay out again to continue with what is still unpaid.",
   "withdraw.call": {
     "section": "staking",
     "method": "withdrawUnbonded",
