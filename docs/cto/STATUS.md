@@ -1,0 +1,21 @@
+# Explorer status (for the Group CTO)
+
+Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
+
+## 2026-12-04 (Explorer) status moved into the repository
+Shipped: main c966b2e is live (PRs 161, 163, 169). Est. APY now accounts for validator stake (2efb079), the identity cache expires, and the Sprint 10 to 12 branches are merged.
+In progress: feat/autodeploy (automatic deploy of CI-green main commits); nominate result text; follow-ups #164 (testnet Stop and Accept test), #165 (device checks at 320 and 375 px, and Safari), #166 (Nova in-app browser check).
+Blocked on the CEO: merge and install of autodeploy; a yes to edit two frozen files (validator-delegate-chain.js for a multisig recheck, tx-status.js for the nominate result text); a testnet stash and Staking proxy for #164.
+Decisions needed from the CEO: node guide wording until packages exist (UX-01); one review pattern for all signed actions; My Account rebuild or reorder; stake and unstake or bond and unbond wording; steppers.
+Deadlines in the next 14 days: none known.
+
+## 2026-12-04 (Explorer) c966b2e deployed
+A phone layout fix for the stake editor (PR 169) is live. Checked at 390 px in Chromium; not yet checked in Safari (#165).
+
+## Earlier, one line each
+- 2026-11-28 Sprint 12: Validate area on for everyone; stake editor, My stashes, Stop and Accept new nominations. Merged.
+- 2026-11-26 Sprint 11: site-wide button and colour sweep onto the kit classes. Merged. Left: "you are here" markers still pink; 1280 px scenes not reviewed.
+- 2026-11-25 Sprint 10 follow-ups: signing guards, phone widths, approved validator wordings, multisig and advanced cards. Merged.
+
+## For other workstreams
+- Colour roles are product-wide: reuse the --accent-* tokens and ui-* parts, do not add hues.
