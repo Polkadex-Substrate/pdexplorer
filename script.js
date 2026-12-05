@@ -7672,19 +7672,21 @@ function renderStakingRewards(data) {
     const claimedCount = (data.claimed || []).length;
     const unclaimedCount = (data.unclaimed || []).length;
 
+    // The unpaid list is not known yet while it is not fresh (never computed, or its run failed): not a zero.
+    const unpaidPending = !!data.unclaimedComputing || data.unclaimedFresh === false;
     if (claimedCount === 0 && unclaimedCount === 0) {
         if (stakingRewardsChart) { stakingRewardsChart.destroy(); stakingRewardsChart = null; }   // its canvas is about to go
-        const note = data.unclaimedComputing
+        const note = unpaidPending
             ? 'Unpaid rewards are still being computed — this can take a moment.'
             : (index.backfillComplete
                 ? `No staking rewards were found for <span class="mono">${stakingEscapeHtml(stakingShortAddress(data.address))}</span>.`
                 : 'The indexer is still backfilling older history — check back shortly.');
                 
-        const title = data.unclaimedComputing 
+        const title = unpaidPending
             ? 'Computing Rewards' 
             : (index.backfillComplete ? 'No Staking Rewards' : 'Coming Soon');
 
-        const iconHtml = (data.unclaimedComputing || !index.backfillComplete) 
+        const iconHtml = (unpaidPending || !index.backfillComplete) 
             ? `<i class='bx bx-time-five' style="font-size: 48px; margin-bottom: 16px; opacity: 0.5;"></i>` 
             : '';
 
@@ -7702,7 +7704,7 @@ function renderStakingRewards(data) {
     if (keptWrap && keptWrap.renderKey === key) return;   // the same page again (a poll with nothing new): paint nothing
     const rewards = getFilteredRewards(data, stakingRewardFilter);
     const fbtn = (key, label) => `<button class="reward-filter-btn${stakingRewardFilter === key ? ' active' : ''}" data-filter="${key}">${label}</button>`;
-    const computingNote = data.unclaimedComputing
+    const computingNote = unpaidPending
         ? '<div class="ui-caption" style="padding: 0 24px 14px;">Unpaid rewards are being computed in the background and will appear shortly.</div>'
         : '';
 
@@ -9174,7 +9176,7 @@ const postAction = createPostAction({ effects: effectsFor, known: knownResults, 
 const countdownTick = createCountdownTick({ doc: document });
 // R6: labels, posts and the discussion sign-in follow the server's answer here and in the other open tabs.
 const serverRefresh = createServerRefresh({ doc: document, post: postAction, session: () => (getDiscussSession() || {}).address || null, same: isSameAddress, labels: { invalidate: invalidateAddressLabelCache, top: (a) => fetchAddressLabel(a, { withSource: true }), editor: renderAccountLabelEditor }, threads: { load: (id, root, o) => fetchDiscussionThread(id, false, root, o) } });
-const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true) });
+const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true), setTimer: (f, ms) => walletSections.timer(f, ms) });
 // After a stake (lib/stake-refresh.js): the figures, the Stake button and the card follow a chain read at inclusion, in place.
 const stakeRefresh = createStakeRefresh({ doc: document, post: postAction, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, read: (a) => readStakeFigures(globalApi, a), same: isSameAddress, fmt: { pdex: stakingFormatPDEX, esc: stakingEscapeHtml, short: stakingShortAddress, usd: (n) => renderUsdSubscript(n) }, onData: (d, tracked) => { if (stakeCard) stakeCard.refreshed(d, tracked); }, nominations: (a) => mountWalletNominations(a, true) });   // Send and Unstake: the bar's delegated listener
 // R3: My Account in sections (lib/wallet-sections.js): after an action each section follows the server's copy in place, the name follows the block.

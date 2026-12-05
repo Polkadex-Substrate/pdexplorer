@@ -573,6 +573,10 @@ function priceProviderLabel(name) {
     return PRICE_PROVIDER_LABELS[name] || name;
 }
 const UNCLAIMED_TTL = readPositiveInteger(process.env.UNCLAIMED_TTL_MS, 20 * 60 * 1000);
+// The hard bound on one unpaid-list recompute (lib/unclaimed-jobs.js): past it the run is abandoned, reported as
+// not computing, and retried after a backoff. Keep it under the page's 180 s wait for rewards.unpaid.
+const UNCLAIMED_COMPUTE_TIMEOUT_MS = readPositiveInteger(process.env.UNCLAIMED_COMPUTE_TIMEOUT_MS, 90 * 1000);
+db.setUnclaimedJobPolicy({ timeoutMs: UNCLAIMED_COMPUTE_TIMEOUT_MS });
 const DISPLAY_NAME_OVERRIDES = new Map([
     ['esoEt6uZ9vs23yW8aqTACLf1tViGpSLZKnhPXt5Nq7vQwHGew', 'Polkadex Treasury'],
     ['esm4teFDTrvy4VJ8msKTQmAywumeinGjzsrFzmTEB5FBiiekE', 'Gate.IO']
@@ -685,12 +689,12 @@ let isSyncingTx = false;
 // second writer, declare its own flag next to its own function so the two
 // cannot drift apart.
 let isSyncingStakingRewards = false;
+let lastLoggedRewardAbandoned = null;   // the permanent-failure heights last logged by the rewards tick
 let isSyncingPrice = false;
 let isSyncingCouncil = false;
 let isSyncingDemocracy = false;
 let isSyncingTreasury = false;
 let isSyncingGovernance = false;
-const computingUnclaimed = new Set();
 let isCrawlingAccount = {};
 let globalApi = null;
 
@@ -4679,6 +4683,9 @@ app.get('/api/staking-rewards-status', (req, res) => {
             backfillComplete: !!s.backfillComplete,
             retryableFailures: Number(s.retryableFailures) || 0,
             permanentFailures: Number(s.permanentFailures) || 0,
+            // Which heights were abandoned (scan_failures, indexer staking_rewards, past the retry budget): the hole
+            // that holds latestScannedBlock back. The recorded error is in the indexer log and in that table.
+            permanentFailureBlocks: db.listTopScanFailures('staking_rewards', Math.min(Number(s.permanentFailures) || 0, 50)).map(f => Number(f.block)).sort((a, b) => a - b),
             addressesIndexed: db.countStakingRewardStashes(),
             totalRewardsIndexed: db.countStakingRewards(),
             lastSync: s.lastSync || 0,
@@ -4719,10 +4726,16 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         claimed.forEach((r, i) => { claimed[i] = named(r); });
         const unclaimed = reconciled.unclaimed.map(named);
 
-        // Unpaid rewards are computed on demand; refresh in the background when stale.
+        // Unpaid rewards are computed on demand; refresh in the background when stale. One run per stash across the
+        // workers, with a hard deadline and a backoff after a failure (db.js claimUnclaimedJob, lib/unclaimed-jobs.js).
+        // computing is true only while a run holds its lease; a stale list is served with the reason it is stale
+        // (computing, stale, failed, timeout, unavailable, incomplete, superseded), never as an endless "computing".
         const unclaimedAt = db.getUnclaimedComputedAt(address);
         const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
-        if (!unclaimedFresh && !computingUnclaimed.has(address)) recomputeUnclaimed(address);
+        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
+        const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
+        const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
+        const unclaimedStaleReason = unclaimedFresh ? null : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale'));
 
         let identity = 'Unknown';
         try { identity = await getIdentity(globalApi, address); } catch (e) { }
@@ -4761,6 +4774,22 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         const newest = claimed.length ? claimed[0] : null;
         const oldest = claimed.length ? claimed[claimed.length - 1] : null;
         const syncState = db.getSyncState('staking_rewards');
+        // Permanent rewards-scan failures pin the INDEXER to Degraded (index.status keeps saying so), but a failed
+        // height can only hide a payout made in it: when the chain index holds every such height in full and none
+        // of their Rewarded events paid this stash, this address's history is complete and it is not Degraded.
+        const permanentFailures = Number(syncState.permanentFailures) || 0;
+        let permanentFailuresAffectAddress = permanentFailures > 0;
+        let addressStatus = syncState.status || 'Initializing';
+        if (addressStatus === 'Degraded' && permanentFailures > 0 && permanentFailures <= 50) {
+            try {
+                const failed = db.listTopScanFailures('staking_rewards', permanentFailures);
+                permanentFailuresAffectAddress = failed.length < permanentFailures || failed.some(f => {
+                    const at = db.rewardStashesAtBlock(f.block);
+                    return !at.indexed || at.stashes.some(st => { try { return normalizeAddress(st) === address; } catch (e) { return true; } });
+                });
+            } catch (e) { permanentFailuresAffectAddress = true; }
+            if (!permanentFailuresAffectAddress) addressStatus = (Number(syncState.retryableFailures) || 0) > 0 ? 'Repairing' : (syncState.backfillComplete ? 'Synced' : 'Backfilling');
+        }
 
         // Realized APR — three sliding windows. Uses CLAIMED rewards only
         // (unclaimed entitlements aren't realised income yet) and the
@@ -4796,15 +4825,19 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
                 lastTimestamp: newest ? newest.timestamp : null
             },
             unclaimedFresh,
-            unclaimedComputing: !unclaimedFresh,
+            unclaimedComputing,
+            unclaimedStaleReason,
+            unclaimedRetryAt: unclaimedJob && !unclaimedComputing && unclaimedJob.retryAt ? unclaimedJob.retryAt : null,
             index: {
                 latestScannedBlock: syncState.latestScannedBlock || 0,
                 oldestScannedBlock: syncState.oldestScannedBlock || 0,
                 backfillComplete: !!syncState.backfillComplete,
                 lastSync: syncState.lastSync || 0,
-                status: syncState.status || 'Initializing'
+                status: syncState.status || 'Initializing',
+                permanentFailures,
+                permanentFailuresAffectAddress
             },
-            status: syncState.status || 'Initializing',
+            status: addressStatus,
             freshness: freshnessNow({ chainHead: freshHead, pending: unclaimedFresh ? [] : ['rewards.unpaid'] })
         });
     } catch (err) {
@@ -6968,7 +7001,10 @@ app.get('/api/wallet/:address', async (req, res) => {
         const unpaidTotal = reconciled.summary.unclaimedTotal;
         const unclaimedAt = db.getUnclaimedComputedAt(address);
         const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
-        if (!unclaimedFresh && !computingUnclaimed.has(address)) recomputeUnclaimed(address);
+        // As /api/staking-rewards: one bounded run per stash, retried with backoff; computing only while it runs.
+        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
+        const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
+        const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
 
         // Network staking parameters.
         const networkData = await getNetworkInfo().catch(() => null);
@@ -7032,6 +7068,9 @@ app.get('/api/wallet/:address', async (req, res) => {
                 unpaidTotal,
                 unpaidCount: unclaimed.length,
                 unclaimedFresh,
+                // The tile shows Updating only while this is true, and "May be behind" for a stale list nothing is computing.
+                unclaimedComputing,
+                unclaimedStaleReason: unclaimedFresh ? null : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale')),
                 recentClaimed: claimed.slice(0, 10),
                 // Per-validator/era unpaid entries — the frontend needs these to
                 // build the staking.payoutStakers(validator, era) calls for the
@@ -10588,22 +10627,44 @@ function toRewardRow(reward) {
 const unclaimedEraIndexCache = new Map();
 
 // Compute a stash's unpaid (unclaimed) rewards on demand from chain state and
-// cache them in SQLite. Runs in the background, guarded per stash.
+// cache them in SQLite. Runs in the background, one run per stash at a time
+// across every worker (db.js claimUnclaimedJob, lib/unclaimed-jobs.js).
 //
 // Not api.derive.staking.stakerRewards: in @polkadot/api-derive 17.0.2 its
 // exposure source reads only erasStakersPaged, so on 392 every unpaid reward
 // from an era elected before the upgrade vanished from this list. See
 // lib/unclaimed-rewards.js.
+//
+// Live bug 5 Dec 2026: every exit that did not stamp the cache (a throw, no node,
+// no active era, every exposure read empty, the forward pass moving meanwhile) left
+// the route saying "computing" for ever, and a run that hung never left the old
+// per-process Set, so that stash was never retried in that worker. Now the run
+// holds a lease with a hard deadline (UNCLAIMED_COMPUTE_TIMEOUT_MS): every end
+// settles it with its outcome ('written', 'superseded', 'incomplete',
+// 'unavailable', 'failed'), a failure is retried after a growing backoff, and a
+// run that never ends is abandoned at the deadline ('timeout') and retried the
+// same way. The route reports computing only while a lease is held and in date.
+// Returns the outcome, or null when another run holds the lease or the stash is
+// waiting out its backoff.
+// A recompute that could not even start (claimUnclaimedJob threw before the run's own try, e.g. the database
+// busy): one short line with the error code. No rate-limit helper exists in this logger.
+function unclaimedStartFailed(stash, err) {
+    const code = err && err.errcode === 5 ? 'SQLITE_BUSY' : err && err.errcode === 6 ? 'SQLITE_LOCKED' : (err && (err.code || err.name)) || 'error';
+    console.warn(`Unclaimed rewards for ${stash}: the computation could not start (${code}).`);
+}
 async function recomputeUnclaimed(stash) {
-    if (computingUnclaimed.has(stash) || !globalApi) return;
-    computingUnclaimed.add(stash);
+    const job = db.claimUnclaimedJob(stash);
+    if (!job) return null;
+    if (job.expired) console.warn(`Unclaimed rewards for ${stash}: the previous computation did not finish inside its bound (timeout); retrying.`);
+    let outcome = 'failed';
     try {
+        if (!globalApi) { outcome = 'unavailable'; return outcome; }
         // Read the stash's forward-pass counter BEFORE any chain state (db.js beginUnclaimedRecompute).
         const gen = db.beginUnclaimedRecompute(stash);
         const staking = globalApi.query && globalApi.query.staking;
-        if (!staking || !staking.activeEra || !staking.erasValidatorReward) return;
+        if (!staking || !staking.activeEra || !staking.erasValidatorReward) { outcome = 'unavailable'; return outcome; }
         const activeOpt = await staking.activeEra();
-        if (!activeOpt || !activeOpt.isSome) return;
+        if (!activeOpt || !activeOpt.isSome) { outcome = 'unavailable'; return outcome; }
         const activeEra = activeOpt.unwrap().index.toNumber();
         const hd = Number(globalApi.consts?.staking?.historyDepth ?? 84) || 84;
         const eras = [];
@@ -10631,17 +10692,26 @@ async function recomputeUnclaimed(stash) {
         const rows = mergeUnclaimed(db.getUnclaimed(stash), computed, emptyEras, eras.length);
         if (rows === null) {
             console.error(`Unclaimed rewards for ${stash}: every era's exposure read came back empty; not overwriting the stored list.`);
-            return;
+            outcome = 'incomplete';
+            return outcome;
         }
         // Written, and stamped fresh, only if the forward pass did not touch this stash meanwhile; otherwise the
-        // cache is left stale (rewards.unpaid pending) and the next read recomputes.
-        const out = db.replaceUnclaimedIfUnchanged(stash, rows, gen);
+        // cache is left stale (rewards.unpaid pending) and a later read recomputes (after the first backoff step).
+        const out = db.replaceUnclaimedIfUnchanged(stash, rows, gen, job.startedAt);
+        outcome = out.written ? 'written' : 'superseded';
         if (out.written) console.log(`Unclaimed rewards computed for ${stash}: ${rows.length} pending entries.`);
+        else if (out.newer) console.log(`Unclaimed rewards for ${stash}: a newer computation wrote the list first; this older one is discarded.`);
         else console.log(`Unclaimed rewards for ${stash}: a reward was indexed during the recompute; left stale for the next read.`);
+        return outcome;
     } catch (err) {
-        console.warn(`Unclaimed rewards computation failed for ${stash}:`, err.message);
+        outcome = 'failed';
+        console.warn(`Unclaimed rewards computation failed for ${stash}:`, err && err.message ? err.message : err);
+        return outcome;
     } finally {
-        computingUnclaimed.delete(stash);
+        // Release on every end, so a failure is retried after its backoff and never reported as running.
+        try { db.settleUnclaimedJob(stash, job.token, outcome); }
+        catch (e) { console.warn(`Unclaimed rewards for ${stash}: could not record the outcome (${outcome}); the lease expires at its deadline:`, e && e.message ? e.message : e); }
+        if (outcome !== 'written') console.warn(`Unclaimed rewards for ${stash}: outcome=${outcome}; the stored list is served as may-be-behind and retried after a backoff.`);
     }
 }
 
@@ -10895,6 +10965,16 @@ async function syncStakingRewards() {
             headSeen, lowestOutstandingFailure: rewardLowestFailure, floor: oldestScannedBlock
         });
         const rewardFailCounts = db.countScanFailures('staking_rewards', SCAN_MAX_ATTEMPTS);
+        // The abandoned heights by number and recorded error, once each time the set changes (operators: this is
+        // the hole that holds latestScannedBlock back; also /api/staking-rewards-status permanentFailureBlocks).
+        if (rewardFailCounts.permanent > 0) {
+            const abandoned = db.listTopScanFailures('staking_rewards', Math.min(rewardFailCounts.permanent, 50));
+            const sig = abandoned.map(f => f.block).join(',');
+            if (sig !== lastLoggedRewardAbandoned) {
+                lastLoggedRewardAbandoned = sig;
+                console.warn(`[staking_rewards] ${rewardFailCounts.permanent} permanent scan failure(s): ${abandoned.map(f => `#${f.block} (attempts ${f.attempts}: ${String(f.lastError || '').slice(0, 160)})`).join('; ')}`);
+            }
+        }
         const rewardStatus = deriveIndexStatus({
             initialized,
             backfillComplete,
