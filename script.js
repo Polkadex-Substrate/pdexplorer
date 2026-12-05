@@ -81,7 +81,7 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
-import { payoutLimits, planPayoutPart, unpaidNow, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutErrorText, payoutStoppedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
+import { payoutLimits, planPayoutPart, unpaidNow, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
@@ -9504,7 +9504,11 @@ async function submitPayoutTx() {
     run.signPart = (part, view) => new Promise((resolve, reject) => {
         let settled = false;
         // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
-        const stop = (m) => { if (settled) return; settled = true; run.note(payoutStoppedText(view, payoutErrorText(m)), 'error'); reject(new Error(m)); };
+        const stop = (m, unconfirmed) => {
+            if (settled) return; settled = true;
+            run.note(unconfirmed ? payoutUnconfirmedText(view) : payoutStoppedText(view, payoutErrorText(m)), 'error');
+            reject(Object.assign(new Error(m), { unconfirmed: !!unconfirmed }));
+        };
         run.sent = submitSignedTx({
             buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
             label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
@@ -9512,12 +9516,12 @@ async function submitPayoutTx() {
             button: document.getElementById('submit-payout-tx-btn'),
             busyText: 'Signing…',
             idleText: 'Sign and pay out',
-            onError: stop,
+            onError: (m) => stop(m),
             // In a block: the next part is checked against the chain and offered, never signed.
             onSuccess: () => { if (!settled) { settled = true; resolve(); } },
             // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
             // opening Pay out again reads the chain, so a part that did land is not signed twice.
-            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block')); }
+            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); }
         });
     });
     run.ready = run.seq.confirm();

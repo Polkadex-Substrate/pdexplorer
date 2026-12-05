@@ -886,7 +886,7 @@
                 <div class="glass ui-modal-card">
                     <button type="button" id="close-payout-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
                     <h3>Pay Out Rewards <a href="/help/claiming-rewards" class="help-inline-icon" title="Learn about claiming rewards" aria-label="Help: claiming rewards"><i class='bx bx-help-circle'></i></a></h3>
-                    <p class="ui-section-caption">Triggers <code>staking.payoutStakers</code> for every unclaimed (era, validator) pair in one batch. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs.</p>
+                    <p class="ui-section-caption">Triggers <code>staking.payoutStakers</code> for the unclaimed (era, validator) pairs listed here, oldest eras first; many entries are paid in parts, one signature each. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs.</p>
 
                     <div class="payout-summary">
                         <div><span>Unclaimed entries</span><strong id="payout-count">--</strong></div>
