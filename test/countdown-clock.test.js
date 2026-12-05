@@ -3,16 +3,19 @@
 // (lib/countdown-text.js clockUnits, clockProgress, clockHtml, CK strings) and the two-pace tick
 // (lib/countdown-tick.js) on a fake document, a fake clock, a fake observer and a spy animate: T20 to T25 and T28 to T31,
 // T33 and T34. CTO ruling 2026-11-30: block-based locks of 7 days or more tick with d h m s like the others.
+// Package 4 (section 14, the digital clock) moved T20, T21, T28, T30, T31, T30b and T34 to the new markup and the one
+// rounding rule (14.3), removed T29 (test/countdown-digital-clock.test.js T40 replaces it) and T31b (T35 and T36).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { clockUnits, clockProgress, clockHtml, clockPanelHtml, clockPct, leftText, cdHtml, CK_COPY } from '../lib/countdown-text.js';
+import * as formatter from '../lib/countdown-text.js';
 import { createCountdownTick } from '../lib/countdown-tick.js';
 import { intervalOffenders, INTERVALS } from './no-refresh-intervals.test.js';
 import { readRepo } from './helpers/source.js';
-import { parseRules } from './helpers/css-rules.js';
 
+// Read from the module object, so a missing export fails the tests that use it, not the whole file.
+const { clockUnits, clockProgress, clockHtml, clockPanelHtml, clockPct, leftText, cdHtml, figureHtml, CK_COPY } = formatter;
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
 const S = 1000, MIN = 60000, H = 60 * MIN, DAY = 24 * H;
 const DASH = /[\u2013\u2014]/;
@@ -36,16 +39,20 @@ describe('T20 clockUnits on the fine basis', () => {
             assert.deepEqual(u.show, ['d', 'h', 'm', 's']);
         }
     });
-    test('clockHtml: h, m and s two digits, days not padded; compact leaves out a 0 day, full shows it', () => {
+    // Moved for package 4 (14.1, 14.7): every group two digits, days included; a 0 day group left out in both sizes;
+    // the display reads digits, captions and colons, no "about" (was "3", a full "0" day, and "about 3d 04h 12m 09s").
+    test('clockHtml: every group two digits, days too; both sizes leave out a 0 day; one display with captions and colons', () => {
         const doc = new Window().document;
         const nums = (html) => { doc.body.innerHTML = html; return Array.from(doc.querySelectorAll('.cd-unit')).filter(u => !u.hasAttribute('hidden')).map(u => words(u.querySelector('.cd-num'))); };
-        assert.deepEqual(nums(clockHtml({ eta: NOW + 3 * DAY + 4 * H + 12 * MIN + 9 * S, basis: 'start' }, NOW)), ['3', '04', '12', '09']);
+        assert.deepEqual(nums(clockHtml({ eta: NOW + 3 * DAY + 4 * H + 12 * MIN + 9 * S, basis: 'start' }, NOW)), ['03', '04', '12', '09']);
         assert.deepEqual(nums(clockHtml({ eta: NOW + 5 * H + 20 * MIN, basis: 'start' }, NOW)), ['05', '20', '00']);
-        assert.deepEqual(nums(clockHtml({ eta: NOW + 7 * S, basis: 'start' }, NOW, { form: 'full' })), ['0', '00', '00', '07']);
+        assert.deepEqual(nums(clockHtml({ eta: NOW + 7 * S, basis: 'start' }, NOW, { form: 'full' })), ['00', '00', '07']);
         assert.deepEqual(nums(clockHtml({ eta: NOW + 12 * DAY, basis: 'start' }, NOW)), ['12', '00', '00', '00']);
         doc.body.innerHTML = clockHtml({ eta: NOW + 3 * DAY + 4 * H + 12 * MIN + 9 * S, basis: 'start' }, NOW);
-        const shown = Array.from(doc.querySelector('.cd-clock').childNodes).filter(n => !(n.hasAttribute && n.hasAttribute('hidden'))).map(words).join(' ');
-        assert.equal(shown, 'about 3d 04h 12m 09s');
+        const display = doc.querySelector('.cd-clock > .cd-display');
+        assert.ok(display, 'one display');
+        const shown = Array.from(display.childNodes).filter(n => !(n.hasAttribute && n.hasAttribute('hidden'))).map(n => words(n)).join('');
+        assert.equal(shown, '03DAYS:04HRS:12MIN:09SEC');
     });
 });
 
@@ -58,7 +65,8 @@ describe('T21 clockUnits on the other bases', () => {
         assert.deepEqual(four(clockUnits(7 * DAY + 1, 'blocks')), [7, 0, 0, 1]);
         const far = clockUnits(958 * DAY - 30 * MIN, 'blocks');
         assert.deepEqual([...four(far), far.show.join('')], [957, 23, 30, 0, 'dhms']);
-        assert.equal(leftText(958 * DAY - 30 * MIN, 'blocks'), '958 days', 'the sentence beside it keeps "about 958 days"');
+        // Moved for package 4 (14.3): the sentence is the clock cut short, the clock's floored days (was "958 days").
+        assert.equal(leftText(958 * DAY - 30 * MIN, 'blocks'), '957 days', 'the sentence says the clock\'s days');
     });
     test('eras and a missing basis: no clock, and clockHtml gives the empty string', () => {
         for (const b of ['eras', null, undefined, 'other']) {
@@ -68,8 +76,10 @@ describe('T21 clockUnits on the other bases', () => {
         assert.equal(clockHtml({ eta: null, basis: 'start' }, NOW), '');
         assert.equal(clockHtml({ eta: NOW - 1, basis: 'start' }, NOW), '', 'no clock at or past zero');
     });
-    test('reduced: d, h, m with minutes rounded up, the same numbers as the sentence', () => {
-        const cases = [[59 * S, [0, 0, 1], '1 minute'], [60 * S, [0, 0, 1], '1 minute'], [60 * S + 1, [0, 0, 2], '2 minutes'], [23 * H + 59 * MIN + 30 * S, [1, 0, 0], '1 day']];
+    // Moved for package 4 (14.3 rule 4): d, h, m floored from S = ceil(left / 1000), the last minute reads 1; was minutes
+    // rounded up (60 001 ms [0, 0, 2] "2 minutes"; 23 h 59 m 30 s [1, 0, 0] "1 day"; 59 s "1 minute").
+    test('reduced: d, h, m floored from S, the last minute 1, the same numbers as the sentence', () => {
+        const cases = [[59 * S, [0, 0, 1], 'a minute'], [60 * S, [0, 0, 1], '1 minute'], [60 * S + 1, [0, 0, 1], '1 minute'], [23 * H + 59 * MIN + 30 * S, [0, 23, 59], '23 hours 59 minutes']];
         for (const [l, want, sentence] of cases) {
             const u = clockUnits(l, 'start', { reduced: true });
             assert.deepEqual([u.d, u.h, u.m], want, `${l} ms`);
@@ -97,10 +107,12 @@ describe('T22 clockProgress', () => {
 });
 
 describe('T34 the CK strings', () => {
+    // Moved for package 4 (14.9): CK-01, CK-02 and CK-03 removed with the old look (no caller left); CK-04 (the
+    // separator) and CK-06 (the captions, in capitals) new.
     test('verbatim and with no em or en dash', () => {
-        assert.deepEqual(CK_COPY['CK-01'], { d: 'd', h: 'h', m: 'm', s: 's' });
-        assert.deepEqual(CK_COPY['CK-02'], { d: ['day', 'days'], h: ['hour', 'hours'], m: ['min', 'min'], s: ['sec', 'sec'] });
-        assert.equal(CK_COPY['CK-03'], 'about');
+        assert.deepEqual(Object.keys(CK_COPY).sort(), ['CK-04', 'CK-06', 'CK-10', 'CK-11', 'CK-12']);
+        assert.equal(CK_COPY['CK-04'], ':');
+        assert.deepEqual(CK_COPY['CK-06'], { d: 'DAYS', h: 'HRS', m: 'MIN', s: 'SEC' });
         assert.equal(CK_COPY['CK-10'], '{amount} PDEX ready in about');
         assert.equal(CK_COPY['CK-11'], 'Estimated for {date}, from era timing.');
         assert.equal(CK_COPY['CK-12'], 'About {pct}% of the {days}-day unstaking period has passed.');
@@ -276,14 +288,15 @@ describe('T25 stepping', () => {
 });
 
 describe('T28 reduced motion: minute steps', () => {
+    // Moved for package 4 (14.3 rule 4): 60 001 ms reads minutes 01 and "1 minute", floored from S (was 02, "2 minutes").
     test('the interval is 60 000 ms, no seconds unit shown, no animation, the units equal the sentence; switching it off goes to 1 000 ms with seconds', () => {
         const x = world(`<p>${clock(60 * S + 1)} <span id="s">${sentence(60 * S + 1)}</span></p>`, { reduced: true });
         x.tick.touch();
         const el = x.clocks()[0];
         assert.deepEqual(x.pace(), [60000]);
         assert.ok(el.querySelector('[data-cd-unit="s"]').hasAttribute('hidden'), 'no seconds unit shown');
-        assert.equal(words(el.querySelector('[data-cd-u="m"]')), '02', 'minutes rounded up');
-        assert.match(words(x.doc.getElementById('s')), /in about 2 minutes/);
+        assert.equal(words(el.querySelector('[data-cd-u="m"]')), '01', 'minutes floored from S');
+        assert.match(words(x.doc.getElementById('s')), /in about 1 minute\b/);
         const y = world(`<p>${clock(3 * H)}</p>`, { reduced: true });
         y.tick.touch();
         y.run(5, MIN);
@@ -294,38 +307,8 @@ describe('T28 reduced motion: minute steps', () => {
     });
 });
 
-describe('T29 animation', () => {
-    test('only changed units, opacity and transform only, 200 ms; not on first paint; compact seconds fade only', () => {
-        const x = world(`<p>${clock(2 * H + 30 * S)}</p><p>${clock(2 * H + 30 * S, { form: 'full' })}</p>`, { observer: false });
-        x.tick.touch();
-        assert.equal(x.anims.length, 0, 'nothing on first paint');
-        x.step();
-        const [compact, full] = x.clocks();
-        assert.equal(x.anims.length, 2, 'one changed unit per clock');
-        for (const a of x.anims) {
-            assert.equal(a.el.getAttribute('data-cd-u'), 's');
-            assert.equal(a.opts.duration, 200);
-            for (const f of a.frames) assert.deepEqual(Object.keys(f).filter(k => k !== 'opacity' && k !== 'transform'), []);
-        }
-        const c = x.anims.find(a => compact.contains(a.el)), f = x.anims.find(a => full.contains(a.el));
-        assert.deepEqual(c.frames.flatMap(Object.keys), ['opacity', 'opacity'], 'compact seconds: fade only');
-        assert.ok(f.frames.some(k => 'transform' in k), 'full form slides');
-        x.anims.length = 0;
-        x.run(30);
-        assert.ok(x.anims.some(a => a.el.getAttribute('data-cd-u') === 'm'), 'the minute unit plays when it changes');
-    });
-    test('a missing el.animate writes the text and throws nothing (the browser default)', () => {
-        const w = new Window();
-        w.document.body.innerHTML = `<p>${clock(2 * H)}</p>`;
-        for (const n of w.document.querySelectorAll('.cd-num')) n.animate = undefined;
-        let f = null, t = NOW;
-        const tick = createCountdownTick({ doc: w.document, now: () => t, visible: () => true, watch: () => null, reduced: () => false, onReduced: () => {}, setEvery: (g) => { f = g; return 1; }, clearEvery: () => {} });
-        tick.touch();
-        t += S;
-        assert.doesNotThrow(() => f());
-        assert.equal(words(w.document.querySelector('[data-cd-u="s"]')), '59');
-    });
-});
+// T29 (digit slide and fade) removed for package 4: the digits switch with no animation; test/countdown-digital-clock.test.js
+// T40 (the colon pulse) replaces it, the missing el.animate case included.
 
 describe('T30 re-anchoring when the page re-reads the chain', () => {
     const E = NOW + 3 * H;
@@ -341,7 +324,8 @@ describe('T30 re-anchoring when the page re-reads the chain', () => {
         let el = page(x, E + 20 * S);
         assert.equal(shownSeconds(el), Math.ceil((E - x.now()) / 1000), 'the digits keep counting to the shown eta');
         assert.equal(x.doc.querySelector('#s .cd-text').getAttribute('data-cd-eta'), String(E + 20 * S), 'the sentence takes the new eta');
-        assert.match(words(x.doc.getElementById('s')), /^About 3 hours 1 minute left \(/);
+        // Moved for package 4 (14.3): 3 h 10 s left reads "3 hours", the clock cut short (was "3 hours 1 minute").
+        assert.match(words(x.doc.getElementById('s')), /^About 3 hours left \(/);
         x.anims.length = 0;
         el = page(x, E + 40 * S);
         assert.equal(shownSeconds(el), Math.ceil((E + 40 * S - x.now()) / 1000), 'snapped');
@@ -371,19 +355,20 @@ describe('T30 re-anchoring when the page re-reads the chain', () => {
     });
 });
 
+// Moved for package 4 (14.4): the bar is drawn by the full form only (the Unstake popup); the compact form has none.
 describe('T31 the bar', () => {
     test('present only with a start before the eta; scaleX equals clockProgress to three places', () => {
         const doc = new Window().document;
-        doc.body.innerHTML = clock(3 * DAY);
+        doc.body.innerHTML = clock(3 * DAY, { form: 'full' });
         assert.equal(doc.querySelector('.cd-bar'), null, 'no start: no bar and no empty track');
-        doc.body.innerHTML = clockHtml({ eta: NOW + DAY, basis: 'start' }, NOW, { start: NOW + DAY });
+        doc.body.innerHTML = clockHtml({ eta: NOW + DAY, basis: 'start' }, NOW, { start: NOW + DAY, form: 'full' });
         assert.equal(doc.querySelector('.cd-bar'), null, 'start at the eta: no bar');
         const start = NOW - 25 * DAY, eta = NOW + 3 * DAY;
-        doc.body.innerHTML = clockHtml({ eta, basis: 'start' }, NOW, { start });
+        doc.body.innerHTML = clockHtml({ eta, basis: 'start' }, NOW, { start, form: 'full' });
         assert.equal(doc.querySelector('.cd-bar-fill').getAttribute('style'), `transform:scaleX(${clockProgress(start, eta, NOW).toFixed(3)})`);
     });
     test('changed on the minute pass only, and every style write names transform, never width', () => {
-        const x = world(`<p>${clock(10 * MIN, { start: NOW - 10 * MIN })}</p>`, { observer: false });
+        const x = world(`<p>${clock(10 * MIN, { start: NOW - 10 * MIN, form: 'full' })}</p>`, { observer: false });
         x.tick.touch();
         const fill = x.doc.querySelector('.cd-bar-fill');
         const real = fill.style, writes = [];
@@ -424,21 +409,23 @@ describe('T33 the interval guard with the clock', () => {
     });
 });
 
-// Designer's live-clock review, fix 1: after a re-anchor the chip's sr-only word and its clock must agree, so the chip
-// shows a visible word or a running clock, never neither and never both (CD-05 once the clock is gone).
+// Designer's live-clock review, fix 1, moved for package 4 (14.2, 14.10): while its clock runs the chip is sr-only and
+// its word is paired with the clock by data-cd-key (it used to sit in the chip beside the clock). To the eye: the
+// running figure or the chip with its word, never neither and never both; the word is CD-05 once the clock is gone.
 describe('T30b the chip word and its clock agree after a re-anchor', () => {
     const T0 = NOW + 30 * S, E = T0 + 40 * S;   // a minute pass falls between the shown eta and the sentence's earlier one
     const chipPage = (x, eta, basis = 'blocks', key = 'chip:me') => {
         const cd = { eta, basis, form: 'chip' };
-        x.doc.body.innerHTML = `<span class="ui-chip is-wait has-clock" id="chip">${cdHtml(cd, x.now(), { cls: 'sr-only', attrs: ' data-cd-sr' })}${clockHtml({ eta, basis }, x.now(), { key })}</span>`;
+        x.doc.body.innerHTML = `<div><span class="ui-chip is-wait sr-only" data-cd-host id="chip">${cdHtml(cd, x.now(), { key, sr: 'host' })}</span></div>${figureHtml(cd, x.now(), { key })}`;
         x.tick.touch();
     };
-    // What the chip shows to the eye right now: a visible word, a running clock, or both or neither.
+    // What the eye sees right now: the chip with a word, the running figure, or both or neither.
     const shows = (x) => {
         const chip = x.doc.getElementById('chip');
         const t = chip.querySelector('.cd-text');
-        const word = !t.classList.contains('sr-only') && words(t) !== '';
-        const clk = !chip.querySelector('[data-cd-clock]').hasAttribute('hidden');
+        const word = !chip.classList.contains('sr-only') && words(t) !== '';
+        const fig = x.doc.querySelector('[data-cd-figure]');
+        const clk = !!fig && !fig.hasAttribute('hidden');
         return { word, clk, text: words(t) };
     };
     const every = (x, seconds, label) => {
@@ -471,20 +458,5 @@ describe('T30b the chip word and its clock agree after a re-anchor', () => {
     });
 });
 
-// Fix 2: the progress bar on a compact clock sat at bottom: -4px and was clipped by contain: content on .cd-clock.
-describe('T31b the compact bar is inside its clock box', () => {
-    const rules = parseRules(readRepo('styles.css', import.meta.url));
-    const find = (sel) => rules.filter(r => r.selectors.includes(sel));
-    test('the compact bar is at bottom: 0 and the clock has room under its digits on the lock line and the stash row', () => {
-        const bar = find('.cd-clock--compact .cd-bar');
-        assert.equal(bar.length, 1);
-        assert.equal(bar[0].decls.bottom, '0');
-        const pad = rules.filter(r => !r.media && r.selectors.includes('.lock-line > .cd-clock') && r.selectors.includes('.stashes-bonded > .cd-clock'));
-        assert.equal(pad.length, 1, 'one shared rule for both');
-        assert.equal(pad[0].decls['padding-bottom'], '4px');
-    });
-    test('the two chip rules made dead by it are gone', () => {
-        assert.equal(find('.ui-chip.has-clock .cd-clock').length, 0);
-        assert.equal(find('.ui-chip.has-clock .cd-clock--compact .cd-bar').length, 0);
-    });
-});
+// T31b (the compact bar inside its clock box) removed for package 4: there is no compact bar (14.4);
+// test/countdown-digital-clock.test.js T35 and T36 take its place.
