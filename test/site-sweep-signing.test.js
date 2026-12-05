@@ -31,6 +31,7 @@ import { createCouncilCandidacyUI } from '../lib/council-candidacy-view.js';
 import { createSpendMotionUI } from '../lib/treasury-spend-view.js';
 import { buildSpendMotion, decodeSpendMotion } from '../lib/treasury-spend.js';
 import * as uiParts from '../lib/ui-parts.js';
+import * as payoutSplit from '../lib/payout-split.js';
 
 const SNAP_FILE = new URL('./snapshots/s11-signing-views.json', import.meta.url);
 const WRITE = !!process.env.S11_SIGNING_SNAPSHOT_WRITE;
@@ -226,10 +227,20 @@ describe('Submit candidacy (SIGNING VIEW): I5, I6, P5, P8, I45', () => {
     });
 });
 
+// The pay out modal signs in parts (live bug 5 Dec 2026, lib/payout-split.js): the fake chain gains what the planner
+// reads, the mainnet 394 constants, an empty claimed-rewards read and a weigher (a 256-nominator payoutStakers page per
+// call, as in test/payout-split.test.js), and the page gains the planner. What the views show and build is unchanged.
+const PAYOUT_PER_CALL = { refTime: 132_386_000_000n, proofSize: 997_088n };
+const payoutChain = () => ({ globalApi: { registry: api.registry, consts: api.consts, query: { staking: { claimedRewards: async () => [] } } },
+    payoutWeigher: () => ({ build: (list) => ({ n: list.length, encodedLength: 64 * list.length }),
+        weigh: async (t) => ({ refTime: PAYOUT_PER_CALL.refTime * BigInt(t.n) + 5_000_000n * BigInt(t.n + 1), proofSize: PAYOUT_PER_CALL.proofSize * BigInt(t.n) }) }),
+    ...payoutSplit });
+const PAYOUT_PRELUDE = 'const PAYOUT_BATCH_MAX = 30;\nlet payoutRun = null;\n';
+
 describe('Pay out (SIGNING VIEW): P1, I31', () => {
     const FNS = ['openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall'];
     const entries = (n) => Array.from({ length: n }, (_, i) => ({ era: 500 + i, validator: i % 2 ? V1 : V2, amount: 1.5, key: `${500 + i}:${i % 2 ? V1 : V2}` }));
-    const world = (list) => page({ path: '/wallet', fns: FNS, prelude: 'const PAYOUT_BATCH_MAX = 30;\n', ctx: {
+    const world = (list) => page({ path: '/wallet', fns: FNS, prelude: PAYOUT_PRELUDE, ctx: { ...payoutChain(),
         currentWalletData: { address: ME },
         payoutRefresh: { model: () => ({ button: 'enabled', payable: list, payableTotal: list.length * 1.5 }), signable: () => list, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.key}">${e.era}</div>`).join('') } } });
@@ -394,7 +405,7 @@ describe('WP1 review fixes: Withdraw unbonded and Unstake share #unstake-modal-e
     });
     test('Pay out: reopening after an error clears data-state', async () => {
         const list = Array.from({ length: 2 }, (_, i) => ({ era: 500 + i, validator: V1, amount: 1.5, key: `${500 + i}:${V1}` }));
-        const w = page({ path: '/wallet', fns: ['openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall'], prelude: 'const PAYOUT_BATCH_MAX = 30;\n', ctx: {
+        const w = page({ path: '/wallet', fns: ['openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall'], prelude: PAYOUT_PRELUDE, ctx: { ...payoutChain(),
             currentWalletData: { address: ME },
             payoutRefresh: { model: () => ({ button: 'enabled', payable: list, payableTotal: list.length * 1.5 }), signable: () => list, modalLine: () => {}, paint: () => {},
                 rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.key}">${e.era}</div>`).join('') } } });
