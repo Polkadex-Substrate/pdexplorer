@@ -253,9 +253,10 @@ describe('Pay out (SIGNING VIEW): P1, I31', () => {
         assert.ok(box.querySelector('.ui-state.is-empty'), 'P1: not a .ui-state');
         assert.equal(box.querySelector('[style]') === null, true);
     });
-    test('more than 30: the note says so before signing, as data-state="note" and no colour set from script (I31)', () => {
+    test('more than 30: the review names part 1 of 3 and its eras before signing, as data-state="note" and no colour set from script (I31)', async () => {
         const w = world(entries(33));
         w.fn('openPayoutModal')();
+        await vm.runInContext('payoutRun.ready', w.context);   // the chain read and the plan, then the review is drawn
         const err = w.get('payout-modal-error');
         same('payout.note', { text: norm(err.textContent), shown: err.style.display });
         assert.equal(err.getAttribute('data-state'), 'note');

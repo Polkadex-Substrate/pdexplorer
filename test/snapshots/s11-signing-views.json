@@ -446,14 +446,14 @@
         false
       ]
     ],
-    "text": "Pay Out Rewards Triggers staking.payoutStakers for every unclaimed (era, validator) pair in one batch. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs. Unclaimed entries-- Total to claim-- Sign and pay out"
+    "text": "Pay Out Rewards Triggers staking.payoutStakers for the unclaimed (era, validator) pairs listed here, oldest eras first; many entries are paid in parts, one signature each. Anyone can trigger a payout; the rewards always go to the nominator's stash regardless of who signs. Unclaimed entries-- Total to claim-- Sign and pay out"
   },
   "payout.empty": {
     "text": "No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.",
     "disabled": true
   },
   "payout.note": {
-    "text": "Checking which of these rewards are still unpaid…",
+    "text": "Pay out part 1 of 3. This signature pays out 14 entries: eras 500 to 513.",
     "shown": "block"
   },
   "payout.call": {

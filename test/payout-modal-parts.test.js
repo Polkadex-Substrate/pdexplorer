@@ -68,7 +68,8 @@ function fakeChain() {
         tx: { utility: { forceBatch: (calls) => weighable(api.tx.utility.forceBatch(calls)) }, staking: { payoutStakers: (v, era) => weighable(api.tx.staking.payoutStakers(v, era)) } },
         query: { staking: {
             claimedRewards: async (era, v) => { st.reads++; if (st.failReads) throw new Error('rpc down'); return claimed.has(`${era}:${v}`) ? [0] : []; },
-            erasStakersOverview: async () => ({ isSome: true, unwrap: () => ({ pageCount: 1 }) })
+            erasStakersOverview: async () => ({ isSome: true, unwrap: () => ({ pageCount: 1 }) }),
+            currentEra: async () => (st.currentEra == null ? { isSome: false } : { isSome: true, unwrap: () => ({ toString: () => String(st.currentEra) }) })
         } }
     };
     return st;
@@ -196,6 +197,25 @@ describe('the Pay out modal signs in parts that fit the block (live bug 1010)', 
         await w.submit();   // a click after the stop checks the chain again and offers a part; it signs nothing
         assert.equal(w.calls.length, 2, 'a stopped sequence signed again');
         assert.equal(w.text(), part(1, 4, 414, 14));
+    });
+
+    test('a part the explorer could not confirm in a block stops the sequence: not "did not go through"', async () => {
+        const w = world(sixty());
+        await w.open();
+        await w.submit();
+        w.calls[0].onStage('unconfirmed');
+        await flush();
+        assert.equal(w.state(), 'error');
+        assert.equal(w.text(), 'Part 1 of 5 was not confirmed in a block. Check your recent transactions, then open Pay out again.');
+        await w.submit();
+        assert.equal(w.calls.length, 1, 'a stopped sequence signed again');
+    });
+
+    test('eras past the history depth leave the parts: 60 listed, 6 expired, 54 left in four parts from era 406', async () => {
+        const w = world(sixty());
+        w.chain.currentEra = 490;   // mainnet historyDepth 84: era 406 is the oldest that can still be paid
+        await w.open();
+        assert.equal(w.text(), part(1, 4, 406, 14));
     });
 
     test('the pool\'s 1010 "exhaust the block limits" stops the part in plain words', async () => {

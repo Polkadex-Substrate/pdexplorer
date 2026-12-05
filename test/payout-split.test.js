@@ -189,6 +189,38 @@ describe('payouts split to fit the block: claimed pages are read fresh and skipp
     });
 });
 
+describe('payouts split to fit the block: the chain reads run together and eras past history depth leave the list', () => {
+    const mk = (eras, validator = V1) => eras.map(era => ({ era, validator, key: `${era}:${validator}` }));
+    const slow = (extra = {}) => {
+        const st = { inFlight: 0, maxInFlight: 0, reads: [] };
+        const staking = {
+            // Later calls answer sooner, so a reader that appends as answers arrive would reverse the order.
+            claimedRewards: async (era) => { st.reads.push(era); st.inFlight++; st.maxInFlight = Math.max(st.maxInFlight, st.inFlight); await new Promise(r => setTimeout(r, 40 - (era % 40))); st.inFlight--; return []; },
+            erasStakersOverview: async () => ({ isSome: true, unwrap: () => ({ pageCount: 1 }) }),
+            ...extra
+        };
+        return { st, api: { consts: { staking: { historyDepth: { toString: () => '84' } } }, query: { staking } } };
+    };
+    test('claims are read together (fewer round trips in sequence), bounded to 8, and the order is kept', async () => {
+        const { st, api: a } = slow();
+        const list = mk(Array.from({ length: 20 }, (_, i) => 400 + i)).reverse();
+        const out = await L.unpaidNow(a, list);
+        assert.deepEqual(out.map(e => e.era), Array.from({ length: 20 }, (_, i) => 400 + i), 'not oldest first');
+        assert.ok(st.maxInFlight > 1, 'the reads ran one after another');
+        assert.ok(st.maxInFlight <= 8, `${st.maxInFlight} reads at once`);
+    });
+    test('a failing read still rejects the whole check', async () => {
+        const { api: a } = slow({ claimedRewards: async (era) => { if (era === 405) throw new Error('rpc'); return []; } });
+        await assert.rejects(L.unpaidNow(a, mk([403, 404, 405, 406])));
+    });
+    test('eras older than currentEra - historyDepth can no longer be paid: dropped, and not even read', async () => {
+        const { st, api: a } = slow({ currentEra: async () => ({ isSome: true, unwrap: () => ({ toString: () => '500' }) }) });
+        const out = await L.unpaidNow(a, mk([414, 415, 416, 417, 500]));
+        assert.deepEqual(out.map(e => e.era), [416, 417, 500]);
+        assert.ok(!st.reads.includes(414) && !st.reads.includes(415), 'an expired era was read from the chain');
+    });
+});
+
 describe('payouts split to fit the block: one part per signature, in order', () => {
     // The modal's side: recompute reads the chain fresh, plan sizes the part, sign hands it to the wallet and
     // settles when the part is in a block (the existing tracker's onSuccess) or fails (its onError).
