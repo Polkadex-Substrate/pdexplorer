@@ -62,7 +62,7 @@ after(async () => { await api?.disconnect(); });
 function fakeChain() {
     const claimed = new Set();
     const st = { claimed, reads: 0, failReads: false, weighed: 0 };
-    const weighable = (tx) => { tx.paymentInfo = async () => { st.weighed++; return { weight: weightOf(tx) }; }; return tx; };
+    const weighable = (tx) => { tx.paymentInfo = async () => { st.weighed++; return { weight: (st.weigh || weightOf)(tx) }; }; return tx; };
     st.api = {
         registry: api.registry, consts: api.consts,
         tx: { utility: { forceBatch: (calls) => weighable(api.tx.utility.forceBatch(calls)) }, staking: { payoutStakers: (v, era) => weighable(api.tx.staking.payoutStakers(v, era)) } },
@@ -255,5 +255,18 @@ describe('the Pay out modal signs in parts that fit the block (live bug 1010)', 
         await w.inBlock(0);
         assert.equal(w.get('payout-modal').style.display, 'none', 'the modal stayed open with nothing left to pay');
         assert.equal(w.calls.length, 1);
+    });
+    // F-055's ceiling stays a ceiling: on a chain that weighs payouts lightly the planner alone would put all 40 in one
+    // signature, and PAYOUT_BATCH_MAX (30) is what stops it. The literal 30 is pinned here, not read from script.js,
+    // so raising the cap (tools/mutation-wallet.mjs) turns this red inside the harness's subset run instead of
+    // falling through to a full-suite run.
+    test('a chain that weighs payouts lightly: part 1 still stops at 30 of 40 (the PAYOUT_BATCH_MAX ceiling)', async () => {
+        const w = world(range(400, 40).map((era, i) => ({ era, validator: [V1, V2, V3][i % 3], amount: 1.5 })));
+        w.chain.weigh = () => ({ refTime: 1_000_000n, proofSize: 1_000n });
+        await w.open();
+        assert.equal(w.text(), part(1, 2, 400, 30), 'the review does not offer the first 30 of 40');
+        await w.submit();
+        assert.equal(w.calls.length, 1);
+        assert.deepEqual((await w.paid(0)).map(p => p.era), range(400, 30), 'one signature carries more than the 30 ceiling');
     });
 });
