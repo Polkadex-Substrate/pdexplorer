@@ -6320,7 +6320,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-figure { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .cd-figure[hidden], .cd-clock[hidden], .cd-unit[hidden], .cd-sep[hidden] { display: none; }
 .cd-clock { display: flex; flex-direction: column; width: max-content; max-width: 100%; margin: 6px 0; white-space: nowrap; contain: content; text-decoration: none; pointer-events: none; user-select: none; }
-.cd-display { display: flex; align-items: flex-start; padding: 4px 8px; box-sizing: border-box; background: var(--bg-dark); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius-sm); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6); color: var(--text-primary); font-family: inherit; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cd-display { display: flex; align-items: flex-start; padding: 4px 8px; box-sizing: border-box; background: var(--bg-dark); border: 1px solid var(--accent-violet-line); border-radius: var(--radius-sm); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6); color: var(--accent-violet-text); font-family: inherit; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cd-unit { display: flex; flex-direction: column; align-items: center; min-width: 2em; }
 .cd-num { display: block; line-height: 18px; text-align: center; }
 .cd-lab { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 0.625rem; font-weight: 600; line-height: 10px; letter-spacing: 0.06em; }
@@ -6335,7 +6335,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-clock--full .cd-num, .cd-clock--full .cd-sep { line-height: 1; }
 .cd-clock--full .cd-lab { margin-top: 6px; font-size: 0.6875rem; line-height: 1; }
 .cd-bar { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
-.cd-bar-fill { display: block; height: 100%; background: var(--text-secondary); transform-origin: left; }
+.cd-bar-fill { display: block; height: 100%; background: var(--accent-violet-text); transform-origin: left; }
 .stashes-unlock { display: inline; }
 .cd-panel { display: block; margin: 0 0 10px; }
 .cd-panel-head, .cd-panel-cap { display: block; }
