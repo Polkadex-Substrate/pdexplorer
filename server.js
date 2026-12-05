@@ -4732,7 +4732,7 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         // (computing, stale, failed, timeout, unavailable, incomplete, superseded), never as an endless "computing".
         const unclaimedAt = db.getUnclaimedComputedAt(address);
         const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
-        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch(() => {});
+        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
         const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
         const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
         const unclaimedStaleReason = unclaimedFresh ? null : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale'));
@@ -7002,7 +7002,7 @@ app.get('/api/wallet/:address', async (req, res) => {
         const unclaimedAt = db.getUnclaimedComputedAt(address);
         const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
         // As /api/staking-rewards: one bounded run per stash, retried with backoff; computing only while it runs.
-        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch(() => {});
+        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
         const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
         const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
 
@@ -10646,6 +10646,12 @@ const unclaimedEraIndexCache = new Map();
 // same way. The route reports computing only while a lease is held and in date.
 // Returns the outcome, or null when another run holds the lease or the stash is
 // waiting out its backoff.
+// A recompute that could not even start (claimUnclaimedJob threw before the run's own try, e.g. the database
+// busy): one short line with the error code. No rate-limit helper exists in this logger.
+function unclaimedStartFailed(stash, err) {
+    const code = err && err.errcode === 5 ? 'SQLITE_BUSY' : err && err.errcode === 6 ? 'SQLITE_LOCKED' : (err && (err.code || err.name)) || 'error';
+    console.warn(`Unclaimed rewards for ${stash}: the computation could not start (${code}).`);
+}
 async function recomputeUnclaimed(stash) {
     const job = db.claimUnclaimedJob(stash);
     if (!job) return null;
@@ -10691,9 +10697,10 @@ async function recomputeUnclaimed(stash) {
         }
         // Written, and stamped fresh, only if the forward pass did not touch this stash meanwhile; otherwise the
         // cache is left stale (rewards.unpaid pending) and a later read recomputes (after the first backoff step).
-        const out = db.replaceUnclaimedIfUnchanged(stash, rows, gen);
+        const out = db.replaceUnclaimedIfUnchanged(stash, rows, gen, job.startedAt);
         outcome = out.written ? 'written' : 'superseded';
         if (out.written) console.log(`Unclaimed rewards computed for ${stash}: ${rows.length} pending entries.`);
+        else if (out.newer) console.log(`Unclaimed rewards for ${stash}: a newer computation wrote the list first; this older one is discarded.`);
         else console.log(`Unclaimed rewards for ${stash}: a reward was indexed during the recompute; left stale for the next read.`);
         return outcome;
     } catch (err) {

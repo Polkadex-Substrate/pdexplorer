@@ -2019,8 +2019,15 @@ export function beginUnclaimedRecompute(stash) {
 }
 // The recompute's write: rows and the fresh stamp in one transaction, only when the counter has not moved
 // since beginUnclaimedRecompute. Otherwise nothing is written back and the cache is marked stale.
-export function replaceUnclaimedIfUnchanged(stash, rows, gen) {
+// `startedAt`: when this run claimed its lease. A list stamped after that was written by a newer run (this one
+// was abandoned and finished late): nothing is written and that stamp is left as it is.
+export function replaceUnclaimedIfUnchanged(stash, rows, gen, startedAt) {
     return runTx(() => {
+        const started = Number(startedAt);
+        if (startedAt != null && Number.isFinite(started)) {
+            const stamp = getUnclaimedComputedAt(stash);
+            if (stamp > started) return { written: false, newer: true };
+        }
         const now = readGen(stash);
         if (gen === null || gen === undefined || now !== gen) {
             db.prepare('INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,?)').run('unclaimed_at:' + stash, '0', Date.now());
@@ -2099,7 +2106,7 @@ function writeJob(stash, value, now) {
 export function unclaimedJobView(stash) {
     return jobView(readJob(stash), Date.now(), unclaimedJobPolicy);
 }
-// { token, expired, view } for the caller's run, or null while another run holds the lease or the stash waits out its backoff.
+// { token, startedAt, expired, view } for the caller's run, or null while another run holds the lease or the stash waits out its backoff.
 export function claimUnclaimedJob(stash) {
     return runTx(() => {
         const now = Date.now();
@@ -2107,7 +2114,7 @@ export function claimUnclaimedJob(stash) {
         const c = claimJob(readJob(stash), now, token, unclaimedJobPolicy);
         if (!c) return null;
         writeJob(stash, c.row, now);
-        return { token, expired: c.view.expired, view: c.view };
+        return { token, startedAt: now, expired: c.view.expired, view: c.view };
     });
 }
 // The run's end. false when its lease was abandoned and claimed again since (nothing written).
@@ -2138,7 +2145,9 @@ export function rewardStashesAtBlock(block) {
     if (!b || !b.hash) return { indexed: false, stashes: [] };
     const failed = db.prepare("SELECT 1 FROM scan_failures WHERE indexer = 'chain_index' AND block = ?").get(n);
     const have = db.prepare('SELECT COUNT(*) AS c FROM events WHERE block = ? AND block_hash = ?').get(n, b.hash);
-    const indexed = !failed && Number.isFinite(Number(b.eventsCount)) && Number(have && have.c) === Number(b.eventsCount);
+    // A block stored with no events (events_count 0) is one whose events were never stored, not one that paid nobody.
+    const n0 = Number(b.eventsCount);
+    const indexed = !failed && b.eventsCount != null && n0 > 0 && Number(have && have.c) === n0;
     const stashes = db.prepare("SELECT data FROM events WHERE block = ? AND block_hash = ? AND section = 'staking' AND method IN ('Rewarded', 'Reward')").all(n, b.hash)
         .map(r => { try { return storedRewardStash(JSON.parse(r.data)); } catch (e) { return null; } });
     // A Rewarded event whose stash cannot be read could be anyone's.
