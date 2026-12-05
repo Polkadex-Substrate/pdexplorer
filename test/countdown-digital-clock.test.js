@@ -1,7 +1,7 @@
 // The digital clock (CEO: "The countdown timer UX is not looking that great. How about a 'digital clock' design?";
 // cto-team/plans/2026-11-29-unstaking-countdown.md section 14, package 4): T35 to T44. One recessed display with four
 // two-digit groups, captions and colons, on a line of its own with one when-line under it; no bar on rows, the popup's
-// bar a 6 px block; the colons pulse once a second (never under reduced motion); one rounding rule (the sentence is the
+// bar a 6 px block; the colons stay steady (CEO 2026-12-05); one rounding rule (the sentence is the
 // clock cut short), written in the same paint as the digits; at zero the figure hides and the hidden words come back.
 
 import { test, describe } from 'node:test';
@@ -271,27 +271,38 @@ describe('T39 a paired sentence follows its digits in the same paint', () => {
     });
 });
 
-// ── T40 the colon pulse ──
-describe('T40 the colons pulse once a second; digits never animate', () => {
-    test('the visible .cd-sep of a clock whose seconds changed, opacity only, 500 ms; never a .cd-num; not on first paint', () => {
+// ── T40 the colons stay steady (CEO 2026-12-05: "the separator ':' needn't blink") ──
+describe('T40 the colons never blink; digits never animate', () => {
+    const snap = (el) => Array.from(el.querySelectorAll('.cd-sep')).map(n => [n.getAttribute('class'), n.getAttribute('style'), n.hasAttribute('hidden'), n.textContent].join('|'));
+    const secs = (el) => words(el.querySelector('[data-cd-unit="s"] .cd-num'));
+    test('several seconds of the real tick: no separator changes opacity, class, style or animation; the seconds still count', () => {
         const x = world(`<p>${clock(2 * H + 30 * S)}</p><p>${clock(2 * DAY + 30 * S, { form: 'full' })}</p>`, { observer: false });
+        const own = [];
+        for (const n of x.doc.querySelectorAll('.cd-sep')) n.animate = (frames, o) => { own.push([n, frames, o]); return null; };
         x.tick.touch();
-        assert.equal(x.anims.length, 0, 'nothing on first paint');
-        x.step();
-        const seps = x.clocks().flatMap(visibleSeps);
-        assert.equal(seps.length, 5, 'two under a day, three with days');
-        assert.equal(x.anims.length, 5);
-        assert.deepEqual(new Set(x.anims.map(a => a.el)), new Set(seps));
-        for (const a of x.anims) {
-            assert.deepEqual(a.frames, [{ opacity: 0.35 }, { opacity: 1 }]);
-            assert.equal(a.opts.duration, 500);
+        const before = x.clocks().map(snap), shown = x.clocks().map(secs);
+        const seen = new Set();
+        for (let i = 0; i < 8; i++) {
+            x.step();
+            x.clocks().forEach((c, j) => { assert.deepEqual(snap(c), before[j], `second ${i + 1}: separators unchanged`); seen.add(secs(c)); });
         }
-        x.anims.length = 0;
+        assert.equal(x.anims.filter(a => a.el.classList.contains('cd-sep')).length, 0, 'no animate call for a separator');
+        assert.equal(x.anims.filter(a => a.el.classList.contains('cd-num')).length, 0, 'no digit animation either');
+        assert.equal(own.length, 0, 'no el.animate on a separator');
+        assert.ok(seen.size >= 8 && secs(x.clocks()[0]) !== shown[0], 'the digits still tick each second');
         x.run(70);
-        assert.equal(x.anims.filter(a => a.el.classList.contains('cd-num')).length, 0, 'no digit animation, also on a minute rollover');
-        assert.ok(x.anims.every(a => a.el.classList.contains('cd-sep')));
+        assert.equal(x.anims.filter(a => a.el.classList.contains('cd-sep')).length, 0, 'also across a minute rollover');
     });
-    test('not on a re-anchor snap, not off screen, not under reduced motion', () => {
+    test('the browser default (el.animate) is never called on a separator either', () => {
+        const x = world(`<p>${clock(2 * H)}</p><p>${clock(3 * DAY, { form: 'full' })}</p>`, { observer: false, animate: false });
+        const calls = [];
+        for (const n of x.doc.querySelectorAll('.cd-sep')) n.animate = (frames, o) => { calls.push([frames, o]); return null; };
+        x.tick.touch();
+        assert.doesNotThrow(() => x.run(5));
+        assert.equal(calls.length, 0);
+        assert.equal(secs(x.clocks()[0]), '55');
+    });
+    test('the only animation left is the one snap fade of a whole clock; off screen and reduced motion play none', () => {
         const x = world('', { observer: false });
         x.doc.body.innerHTML = `<p>${clock(3 * H, { key: 'k' })}</p>`;
         x.tick.touch();
@@ -303,32 +314,14 @@ describe('T40 the colons pulse once a second; digits never animate', () => {
         assert.ok(x.anims[0].el.hasAttribute('data-cd-clock'));
         const y = world(`<p>${clock(3 * H)}</p><p>${clock(4 * H)}</p>`);
         y.tick.touch();
-        const [a, b] = y.clocks();
+        const [, b] = y.clocks();
         y.see(b, false);
-        y.step();
-        assert.ok(y.anims.length === 2 && y.anims.every(z => a.contains(z.el)), 'only the clock on screen');
+        y.run(3);
+        assert.equal(y.anims.length, 0, 'no animation while ticking, on or off screen');
         const z = world(`<p>${clock(3 * H)}</p>`, { reduced: true, observer: false });
         z.tick.touch();
         z.run(3, MIN);
         assert.equal(z.anims.length, 0);
-    });
-    test('el.animate missing: nothing thrown, the digits written; present: called with the pulse (the browser default)', () => {
-        const x = world(`<p>${clock(2 * H)}</p><p>${clock(3 * H)}</p>`, { observer: false, animate: false });
-        const [a, b] = x.clocks();
-        for (const n of a.querySelectorAll('.cd-sep')) n.animate = undefined;
-        const calls = [];
-        for (const n of b.querySelectorAll('.cd-sep')) n.animate = (frames, o) => { calls.push([frames, o]); return null; };
-        x.tick.touch();
-        assert.doesNotThrow(() => x.step());
-        assert.equal(words(a.querySelector('[data-cd-u="s"]')), '59');
-        assert.equal(calls.length, 2);
-        assert.deepEqual(calls[0][0], [{ opacity: 0.35 }, { opacity: 1 }]);
-        assert.equal(calls[0][1].duration, 500);
-    });
-    test('thirty clocks: at most 90 calls a paint', () => {
-        const x = world(Array.from({ length: 30 }, (_, i) => `<p>${clock(3 * DAY + i * MIN + 30 * S, { key: `k${i}` })}</p>`).join(''), { observer: false });
-        x.tick.touch();
-        for (let i = 0; i < 90; i++) { x.anims.length = 0; x.step(); assert.ok(x.anims.length <= 90, `${x.anims.length} calls`); }
     });
 });
 

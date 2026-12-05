@@ -308,7 +308,7 @@ describe('T28 reduced motion: minute steps', () => {
 });
 
 // T29 (digit slide and fade) removed for package 4: the digits switch with no animation; test/countdown-digital-clock.test.js
-// T40 (the colon pulse) replaces it, the missing el.animate case included.
+// T40 (the colons stay steady, digits never animate) replaces it, the missing el.animate case included.
 
 describe('T30 re-anchoring when the page re-reads the chain', () => {
     const E = NOW + 3 * H;
