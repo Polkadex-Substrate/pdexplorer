@@ -1,0 +1,52 @@
+#!/bin/bash
+# Stub git for test/autodeploy*.test.js. State and logs live in $AD_WORLD.
+W="$AD_WORLD"
+echo "$*" >> "$W/git-raw.log"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in -C|-c) shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+set -- "${args[@]}"
+echo "$*" >> "$W/git.log"
+case "$1" in
+  ls-remote)
+    [ -f "$W/lsremote_fail" ] && { echo "fatal: unable to access" >&2; exit 128; }
+    printf '%s\trefs/heads/main\n' "$(cat "$W/tip")" ;;
+  fetch)
+    [ -f "$W/fetch_fail" ] && exit 1
+    if [ -f "$W/tip_after_fetch" ]; then cp "$W/tip_after_fetch" "$W/fetch_head"; else cp "$W/tip" "$W/fetch_head"; fi ;;
+  rev-parse)
+    shift
+    while [ "${1#-}" != "$1" ]; do shift; done
+    ref="${1%^\{commit\}}"
+    case "$ref" in
+      FETCH_HEAD) cat "$W/fetch_head" ;;
+      HEAD) cat "$W/head" ;;
+      *) m=$(grep -h "^$ref" "$W/known" 2>/dev/null | head -1); [ -n "$m" ] || exit 1; echo "$m" ;;
+    esac ;;
+  merge-base)
+    [ "$2" = "--is-ancestor" ] || exit 2
+    a="$3"; cur="$4"
+    while [ -n "$cur" ]; do
+      [ "$cur" = "$a" ] && exit 0
+      cur=$(awk -v c="$cur" '$1==c{print $2}' "$W/parents")
+    done
+    exit 1 ;;
+  checkout)
+    shift
+    for x in "$@"; do case "$x" in -*) ;; *) [ -f "$W/checkout_fail_$x" ] && { echo "error: Your local changes would be overwritten" >&2; exit 1; } ;; esac; done
+    for x in "$@"; do case "$x" in -*) ;; *) echo "$x" > "$W/head" ;; esac; done ;;
+  cat-file)
+    # cat-file -e <sha>:<path>: no_autodeploy_<sha> means that commit predates tools/autodeploy.sh
+    ref="${!#}"; sha="${ref%%:*}"; p="${ref#*:}"
+    [ "$p" = "tools/autodeploy.sh" ] && [ -f "$W/no_autodeploy_$sha" ] && exit 128
+    exit 0 ;;
+  show)
+    # show <sha>:deploy.sh: old_deploysh_<sha> means a deploy.sh that predates DEPLOY_SHA
+    ref="$2"; sha="${ref%%:*}"
+    if [ -f "$W/old_deploysh_$sha" ]; then printf '#!/bin/bash\ngit pull origin main\n'; else printf '#!/bin/bash\n# DEPLOY_SHA: deploy one exact commit\n'; fi ;;
+  status)
+    [ -f "$W/dirty" ] && cat "$W/dirty"
+    exit 0 ;;
+  *) exit 0 ;;
+esac
