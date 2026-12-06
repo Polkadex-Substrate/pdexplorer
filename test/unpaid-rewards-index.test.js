@@ -305,7 +305,7 @@ describe('backfill, then live cycles read only what is new', () => {
         assert.equal(get(1197, V1, 0, N2).a, String(X.pagedN2));
         assert.equal(get(1197, V1, 1, N3).a, String(X.pagedN3));
         assert.equal(get(1199, V2, 0, V2).a, String(X.V2));
-        assert.equal(rows.length, 3 + 4 * 6, 'legacy era: V1, N1, V2; each paged era: V1 p0, V1 p1, N1, N2, N3, V2');
+        assert.equal(rows.length, 3 + 3 * 6, 'legacy era 1196: V1, N1, V2; each paged era 1197..1199: V1 p0, V1 p1, N1, N2, N3, V2');
     });
 
     test('a live cycle with no ended era reads two values from the chain and no era storage', async () => {
@@ -405,7 +405,7 @@ describe('restart and idempotence', () => {
         const rows = rowKeys();
         assert.equal(rows.length, new Set(rows).size);
         for (const x of firstRows) assert.ok(rows.includes(x));
-        assert.equal(rows.length, 3 + 4 * 6);
+        assert.equal(rows.length, 3 + 3 * 6);
         assert.equal(wm().indexedEra, 1199);
         // replaying an already applied payout deletes nothing more
         payoutStartedRow(210, 1197, V1, 0);
@@ -461,11 +461,12 @@ describe('the index and the on-demand computation agree', () => {
         assert.equal(BigInt(v1.amountPlanck), X.pagedV1p1, 'the validator is owed only its page 1 commission');
     });
 
-    test('a legacy era paid in full before the upgrade (ledger) is owed by nobody, in both', async () => {
+    test('a legacy era V1 paid in full before the upgrade (its ledger) owes nothing on V1, in both; V2 is still owed', async () => {
         clearIndex();
         const w = world({ legacyClaimed: [1196] });
         await w.cycle({ bound: 10 });
-        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0);
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196 AND validator = ?', V1).c, 0);
+        assert.equal(one('SELECT amount_planck AS a FROM unpaid_rewards WHERE era = 1196 AND validator = ? AND address = ?', V2, V2).a, String(X.V2));
         assert.deepEqual((await computeStashUnclaimed(w.api, N1, [1196], { normalize: toHex })).rows, []);
     });
 });
