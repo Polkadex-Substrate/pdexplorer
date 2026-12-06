@@ -2117,6 +2117,17 @@ export function claimUnclaimedJob(stash) {
         return { token, startedAt: now, expired: c.view.expired, view: c.view };
     });
 }
+// The unpaid rewards index (story #179, docs/unpaid-rewards-index.md). Declarations only; not implemented yet.
+export function getUnpaidWatermark() { return null; }
+export function setUnpaidWatermark() { return null; }
+export function getUnpaidIndexedEras() { return []; }
+export function replaceUnpaidEra() { return { rows: 0 }; }
+export function dropUnpaidErasBefore() { return { eras: [], rows: 0 }; }
+export function applyUnpaidEvidence() { return { pages: 0, removed: 0 }; }
+export function noteUnpaidReorg() { return { eras: [], rewound: false }; }
+export function getUnpaidRows() { return []; }
+export function unpaidRewardsView() { return null; }
+
 // The run's end. false when its lease was abandoned and claimed again since (nothing written).
 export function settleUnclaimedJob(stash, token, outcome) {
     return runTx(() => {
