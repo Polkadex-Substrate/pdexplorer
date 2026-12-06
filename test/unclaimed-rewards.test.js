@@ -179,7 +179,8 @@ describe('unclaimed rewards on real testnet spec 393 codecs', () => {
         let { api } = mockApi(registry, merge(base, { ClaimedRewards: { [`${ERA_NEW}:${V1}`]: [0] } }));
         let { rows } = await computeStashUnclaimed(api, N3, [ERA_NEW], opts);
         assert.equal(rows.length, 1);
-        assert.equal(pdex(rows[0].amount), 75);   // 450 * 50 / 300
+        // #179: the pallet's Perbill math. perbill(50, 300) rounds down to 166666666, times 450 PDEX.
+        assert.equal(BigInt(rows[0].amount.toString()), 74_999_999_700_000n);
         ({ api } = mockApi(registry, merge(base, { ClaimedRewards: { [`${ERA_NEW}:${V1}`]: [0, 1] } })));
         ({ rows } = await computeStashUnclaimed(api, N3, [ERA_NEW], opts));
         assert.deepEqual(rows, []);
@@ -197,10 +198,15 @@ describe('unclaimed rewards on real testnet spec 393 codecs', () => {
         let { api } = mockApi(registry, base);
         let { rows } = await computeStashUnclaimed(api, V1, [ERA_NEW], opts);
         assert.equal(rows.length, 1);
-        assert.equal(pdex(rows[0].amount), 200);   // 50 + 450 * 100 / 300
+        // #179, the pallet's per-page payout: page 0 pays the own share perbill(100, 300) * 450 PDEX plus the
+        // commission times perbill(150 + 100, 300); page 1 pays the commission times perbill(50, 300) only.
+        // 149999999850000 + 41666666650000 + 8333333300000 (was 200 PDEX by plain division).
+        assert.equal(BigInt(rows[0].amount.toString()), 199_999_999_800_000n);
         ({ api } = mockApi(registry, merge(base, { ClaimedRewards: { [`${ERA_NEW}:${V1}`]: [0] } })));
         ({ rows } = await computeStashUnclaimed(api, V1, [ERA_NEW], opts));
-        assert.equal(pdex(rows[0].amount), 50);    // page 1 is 50 of 200 paged stake
+        // Page 1 owes only its share of the commission: the own stake is paid on page 0 (was 50 PDEX, a share of
+        // the own stake spread over the pages, which the chain never pays).
+        assert.equal(BigInt(rows[0].amount.toString()), 8_333_333_300_000n);
     });
 
     test('a window spanning the boundary reports both eras', async () => {
@@ -208,7 +214,8 @@ describe('unclaimed rewards on real testnet spec 393 codecs', () => {
             pagedEra(ERA_NEW), eraRewardData(ERA_NEW), ledger392()));
         const { rows, emptyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD, ERA_NEW], opts);
         assert.deepEqual(emptyEras, []);
-        assert.deepEqual(rows.map(r => [r.era, pdex(r.amount)]), [[ERA_OLD, 252], [ERA_NEW, 150]]);
+        // #179: perbill(100, 300) rounds down to 333333333, so the paged era owes 149.999 PDEX, not 150.
+        assert.deepEqual(rows.map(r => [r.era, BigInt(r.amount.toString())]), [[ERA_OLD, 252n * PDEX], [ERA_NEW, 149_999_999_850_000n]]);
     });
 
     test('an era with no exposure anywhere is reported empty, not "nothing owed"', async () => {
