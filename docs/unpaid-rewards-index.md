@@ -1,0 +1,111 @@
+# Unpaid rewards index (story #179)
+
+Goal: My Account and Staking Rewards show a staker's unpaid rewards as soon as they open, read from a table the
+indexer keeps current, instead of a per-address chain recalculation on request.
+
+## 1. The reward math on mainnet runtime 394
+
+Source: the 394 metadata fixture (`test/fixtures/metadata-mainnet-394.json`) and pallet-staking's
+`do_payout_stakers_by_page`, which the explorer already mirrors in `lib/unclaimed-rewards.js`.
+
+Storage read per completed era `e` (all present in the 394 fixture):
+
+| Item | Use |
+|---|---|
+| `ErasValidatorReward(e)` | the era's validator payout pool; `None` means the era has not ended yet |
+| `ErasRewardPoints(e)` | `total` and `individual[v]` |
+| `ErasValidatorPrefs(e, v)` | `commission` (Perbill) |
+| `ErasStakersOverview(e, v)` + `ErasStakersPaged(e, v, p)` | paged exposure: `total`, `own`, `pageCount`; per page `pageTotal`, `others` |
+| `ErasStakersClipped(e, v)` | legacy exposure for an era elected before the paged upgrade (one page, page 0) |
+| `ClaimedRewards(e, v)` | pages already paid |
+| `Ledger(controller).legacyClaimedRewards` | eras paid in full before the upgrade (frozen, no longer written) |
+
+Constants (394): `HistoryDepth` 84, `MaxExposurePageSize` 256. A payout is allowed for
+`currentEra - HistoryDepth <= e <= activeEra - 1`. Pages are `0 .. pageCount - 1`; an overview with
+`pageCount` 0 and own stake has one page (page 0). The exposure rule is `lib/era-exposure.js`: overview first,
+legacy clipped only for a validator with no overview entry.
+
+Per (era, validator, page), in planck, with Perbill arithmetic exactly as the pallet does it:
+
+    perbill(a, b)   = round(a * 10^9 / b), ties down; 10^9 when a > b or b = 0   (Perbill::from_rational)
+    p * x           = round(x * p / 10^9), ties down                              (Perbill * Balance)
+
+    validatorTotal  = perbill(points[v], totalPoints) * eraReward
+    commissionTotal = commission[v] * validatorTotal
+    leftover        = validatorTotal - commissionTotal
+    own(page)       = paged: own on page 0, 0 on other pages; legacy: own
+    pageStake(page) = paged: pageTotal + own(page); legacy: total + own (saturates to the whole commission)
+
+    validator share = perbill(own(page), total) * leftover + perbill(pageStake(page), total) * commissionTotal
+    nominator share = perbill(value, total) * leftover            for each nominator listed on that page
+
+A validator with zero points is owed nothing (the pallet marks the page claimed and pays nothing). A page is
+unpaid when `ClaimedRewards(e, v)` does not list it and the validator's ledger does not list `e` in
+`legacyClaimedRewards`. A share of 0 planck is not a row (the pallet pays nothing for it).
+
+Today's on-demand code (`computeStashUnclaimed` / `stashEraPayouts`) uses the same storage and the same claimed
+rule but plain floor division and a page-proportional split of the validator's own share. Both paths now call one
+per-page function (`pagePayouts` in `lib/unpaid-index.js`), so the index and the on-demand fallback give the same
+numbers, and those numbers are the pallet's. Two old expectations change accordingly (Perbill rounding, and a
+validator's own stake paid on page 0 only); the test commit says so.
+
+## 2. Schema (additive, created at boot by `initDb` like every other table)
+
+    unpaid_rewards(address, era, validator, page, amount_planck TEXT, role, PRIMARY KEY (address, era, validator, page))
+    index idx_unpaid_rewards_evp (era, validator, page)      payout evidence and era drop
+    unpaid_rewards_eras(era PRIMARY KEY, indexed_at, row_count, validators, at_block)   one row per indexed era
+    kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete, everComplete, updatedAt }
+
+`indexedEra` is the last era such that every era from the window start up to it is indexed. `appliedBlock` is
+the last block whose payout events were applied. `amount_planck` is a decimal string (u128).
+
+## 3. Indexer (the existing single writer, under the indexer lease)
+
+One cycle (`runUnpaidIndexCycle`), on its own interval:
+
+1. Read `activeEra`, `currentEra`, `HistoryDepth`. Window = `currentEra - HistoryDepth .. activeEra - 1`.
+2. Drop rows and era markers below the window start (eras that left the history depth).
+3. Apply payout evidence from the chain index's stored events: every `staking.PayoutStarted { eraIndex,
+   validatorStash, page }` in `(appliedBlock, bound]` deletes exactly the rows of that (era, validator, page).
+   `bound` is the chain index's hole-free mark (the same one the freshness field reports), capped per cycle.
+   No chain read. On the first cycle the watermark starts at `bound` (the eras are then read from state that
+   already includes those payouts).
+4. Index eras of the window that have no marker, oldest first, a few per cycle: read the exposure (three
+   `entries` scans), reward, points, prefs and `ClaimedRewards` (`entries` scans), the ledger only for a legacy
+   validator (cached), compute rows, then delete and insert the era's rows and write its marker in one
+   transaction. An era whose reward is not set yet, or whose exposure read is empty, is retried next cycle.
+5. Write the watermark.
+
+So a live cycle reads two values from the chain when nothing ended, and one era's storage when an era ended.
+Restart-safe: every era write and every evidence step is one transaction keyed by the primary key, so a
+restart resumes from the markers and `appliedBlock` without double rows; replaying evidence only deletes.
+A chain reorganisation repaired at a height at or below `appliedBlock` rewinds `appliedBlock` below it (so
+the canonical events are applied) and clears the markers of the eras the discarded block paid (re-read next
+cycle, so a row a fork removed comes back).
+
+## 4. API
+
+`/api/staking-rewards/:address` and `/api/wallet/:address` read the address's rows from `unpaid_rewards`
+(primary-key range), summed per (era, validator) in planck and converted once, so `unclaimed` /
+`unpaidEntries` keep their shape. New fields: `unclaimedIndexedEra` and `unclaimedIndex` (watermark). The list
+is fresh when every era of the window is indexed and the last cycle is recent; otherwise
+`unclaimedFresh: false` with reason `indexing` (first backfill, reported as computing) or `behind`, and
+`rewards.unpaid` is pending. The responses' chain mark is lowered to `appliedBlock`, so a page waiting for its
+payout block waits for the index, not only for the chain index.
+
+Fallback decision: the on-demand recompute stays, only until the index has completed its first backfill, and
+only for the window's eras the index has not reached (eras it has indexed are served from the table). It keeps
+#177's bounds: one run per address across workers, 90 s deadline, backoff. After the first complete backfill
+it is never started; a lagging index is reported as "May be behind" instead of recalculated on request.
+Removing it outright would show nothing for the first minutes after deploy.
+
+## 5. UI
+
+The Unpaid Rewards tile, the Pay Out count and the Staking Rewards summary read these figures with the existing
+freshness marks (Updating, May be behind). A list that is not known yet (not fresh and empty) shows the mark's
+word in the figure, never 0.0000 PDEX.
+
+## 6. Pay out
+
+The payout modal still reads `ClaimedRewards` fresh before signing; what it signs is unchanged. After the
+payout's block, its `PayoutStarted` events remove the paid pages in the next cycle that passes that block.
