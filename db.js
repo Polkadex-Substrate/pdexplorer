@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS staking_rewards_unclaimed (
   PRIMARY KEY (stash, era, validator)
 );
 CREATE INDEX IF NOT EXISTS idx_sru_stash ON staking_rewards_unclaimed(stash);
--- The unpaid rewards index (story #179, docs/unpaid-rewards-index.md): one row per (address, era, validator,
+-- The unpaid rewards index (story 179, docs/unpaid-rewards-index.md): one row per (address, era, validator,
 -- page) the chain still owes, written only by the indexer. amount_planck is the u128 as a decimal string. The
 -- primary key serves the per-address read; idx_unpaid_rewards_evp serves a payout (one era, validator and page)
 -- and the drop of an era. unpaid_rewards_eras marks each era indexed in full. New tables only: nothing existing
