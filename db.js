@@ -26,6 +26,7 @@ import { queueOneIfAbsent, queueOrRearm } from './lib/scan-queue.js';
 import { attributeMotionEvents, EVENT_KINDS } from './lib/collective-motions.js';
 import { UNCLAIMED_JOB_POLICY, normalizePolicy, jobView, claimJob, settleJob } from './lib/unclaimed-jobs.js';
 import { storedRewardStash } from './lib/reward-events.js';
+import { parsePayoutStarted, aggregateUnpaid } from './lib/unpaid-index.js';
 
 let db = null;
 
@@ -188,6 +189,28 @@ CREATE TABLE IF NOT EXISTS staking_rewards_unclaimed (
   PRIMARY KEY (stash, era, validator)
 );
 CREATE INDEX IF NOT EXISTS idx_sru_stash ON staking_rewards_unclaimed(stash);
+-- The unpaid rewards index (story #179, docs/unpaid-rewards-index.md): one row per (address, era, validator,
+-- page) the chain still owes, written only by the indexer. amount_planck is the u128 as a decimal string. The
+-- primary key serves the per-address read; idx_unpaid_rewards_evp serves a payout (one era, validator and page)
+-- and the drop of an era. unpaid_rewards_eras marks each era indexed in full. New tables only: nothing existing
+-- is altered, and both start empty, so creating them and their index at boot is instant.
+CREATE TABLE IF NOT EXISTS unpaid_rewards (
+  address TEXT NOT NULL,
+  era INTEGER NOT NULL,
+  validator TEXT NOT NULL,
+  page INTEGER NOT NULL,
+  amount_planck TEXT NOT NULL,
+  role TEXT NOT NULL,
+  PRIMARY KEY (address, era, validator, page)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_unpaid_rewards_evp ON unpaid_rewards(era, validator, page);
+CREATE TABLE IF NOT EXISTS unpaid_rewards_eras (
+  era INTEGER PRIMARY KEY,
+  indexed_at INTEGER NOT NULL,
+  row_count INTEGER NOT NULL,
+  validators INTEGER,
+  at_block INTEGER
+);
 CREATE TABLE IF NOT EXISTS price_history (
   timestamp INTEGER PRIMARY KEY,
   price REAL,
@@ -2117,16 +2140,136 @@ export function claimUnclaimedJob(stash) {
         return { token, startedAt: now, expired: c.view.expired, view: c.view };
     });
 }
-// The unpaid rewards index (story #179, docs/unpaid-rewards-index.md). Declarations only; not implemented yet.
-export function getUnpaidWatermark() { return null; }
-export function setUnpaidWatermark() { return null; }
-export function getUnpaidIndexedEras() { return []; }
-export function replaceUnpaidEra() { return { rows: 0 }; }
-export function dropUnpaidErasBefore() { return { eras: [], rows: 0 }; }
-export function applyUnpaidEvidence() { return { pages: 0, removed: 0 }; }
-export function noteUnpaidReorg() { return { eras: [], rewound: false }; }
-export function getUnpaidRows() { return []; }
-export function unpaidRewardsView() { return null; }
+// --- the unpaid rewards index (story #179, docs/unpaid-rewards-index.md) ---
+// Written by the indexer only (lib/unpaid-index.js runUnpaidIndexCycle); read by every worker. Every write is one
+// transaction keyed by the primary key, so a restart resumes from the era markers and the watermark without double
+// rows, and replaying payout evidence only deletes.
+//   kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete,
+//                                  everComplete, updatedAt }
+export const UNPAID_WATERMARK_KEY = 'unpaid_index:watermark';
+// How old the last cycle may be before the served list is "may be behind".
+export const UNPAID_INDEX_POLICY = Object.freeze({ staleMs: 10 * 60 * 1000 });
+let unpaidIndexPolicy = { ...UNPAID_INDEX_POLICY };
+export function setUnpaidIndexPolicy(p = {}) {
+    const ms = Number(p && p.staleMs);
+    unpaidIndexPolicy = { staleMs: Number.isFinite(ms) && ms > 0 ? ms : UNPAID_INDEX_POLICY.staleMs };
+    return { ...unpaidIndexPolicy };
+}
+export function getUnpaidWatermark() { return getKv(UNPAID_WATERMARK_KEY); }
+// Merges `fields` into the stored watermark (one transaction).
+export function setUnpaidWatermark(fields) {
+    return runTx(() => {
+        const next = { ...(getKv(UNPAID_WATERMARK_KEY) || {}), ...(fields || {}) };
+        setKv(UNPAID_WATERMARK_KEY, next);
+        return next;
+    });
+}
+export function getUnpaidIndexedEras() {
+    return db.prepare('SELECT era FROM unpaid_rewards_eras ORDER BY era').all().map(r => Number(r.era));
+}
+// One era's rows replace whatever the era held, and its marker is written, in one transaction. Rows with the same
+// key are summed (planck), never doubled.
+export function replaceUnpaidEra(era, rows, meta = {}) {
+    const e = Number(era);
+    const merged = new Map();
+    for (const r of rows || []) {
+        if (!r || r.address == null || r.validator == null) continue;
+        const page = Number(r.page) || 0;
+        const k = `${r.address}|${r.validator}|${page}`;
+        const cur = merged.get(k) || { address: String(r.address), validator: String(r.validator), page, role: r.role || 'nominator', amount: 0n };
+        cur.amount += BigInt(String(r.amount != null ? r.amount : 0));
+        merged.set(k, cur);
+    }
+    return runTx(() => {
+        db.prepare('DELETE FROM unpaid_rewards WHERE era = ?').run(e);
+        const ins = db.prepare('INSERT INTO unpaid_rewards(address, era, validator, page, amount_planck, role) VALUES(?,?,?,?,?,?)');
+        let n = 0;
+        for (const r of merged.values()) { if (r.amount <= 0n) continue; ins.run(r.address, e, r.validator, r.page, r.amount.toString(), r.role); n++; }
+        db.prepare('INSERT OR REPLACE INTO unpaid_rewards_eras(era, indexed_at, row_count, validators, at_block) VALUES(?,?,?,?,?)')
+            .run(e, Date.now(), n, meta.validators == null ? null : Number(meta.validators), meta.atBlock == null ? null : Number(meta.atBlock));
+        return { rows: n };
+    });
+}
+// Eras below `era` (out of the history depth): rows and markers.
+export function dropUnpaidErasBefore(era) {
+    const e = Number(era);
+    if (!Number.isFinite(e)) return { eras: [], rows: 0 };
+    return runTx(() => {
+        const eras = db.prepare('SELECT era FROM unpaid_rewards_eras WHERE era < ? ORDER BY era').all(e).map(r => Number(r.era));
+        const rows = db.prepare('DELETE FROM unpaid_rewards WHERE era < ?').run(e).changes;
+        db.prepare('DELETE FROM unpaid_rewards_eras WHERE era < ?').run(e);
+        return { eras, rows };
+    });
+}
+// Payout evidence: every staking.PayoutStarted the chain index stored in (fromExclusive, toInclusive] removes the
+// rows of exactly its (era, validator, page); the watermark's appliedBlock moves to toInclusive in the same
+// transaction. By the events block index.
+export const UNPAID_EVIDENCE_SQL = "SELECT block, data FROM events WHERE block > ? AND block <= ? AND section = 'staking' AND method = 'PayoutStarted'";
+export const UNPAID_PAGE_DELETE_SQL = 'DELETE FROM unpaid_rewards WHERE era = ? AND validator = ? AND page = ?';
+export function applyUnpaidEvidence(fromExclusive, toInclusive, { normalize = null } = {}) {
+    const from = Number(fromExclusive), to = Number(toInclusive);
+    return runTx(() => {
+        const out = { pages: 0, removed: 0, unreadable: 0 };
+        const del = db.prepare(UNPAID_PAGE_DELETE_SQL);
+        for (const ev of db.prepare(UNPAID_EVIDENCE_SQL).all(from, to)) {
+            let data = null;
+            try { data = JSON.parse(ev.data); } catch (e) { data = null; }
+            const p = parsePayoutStarted(data, normalize);
+            if (!p) { out.unreadable++; continue; }
+            out.pages++;
+            out.removed += del.run(p.era, p.validator, p.page).changes;
+        }
+        setKv(UNPAID_WATERMARK_KEY, { ...(getKv(UNPAID_WATERMARK_KEY) || {}), appliedBlock: to });
+        return out;
+    });
+}
+// The reorg repair, before it deletes a discarded block's rows at `height`. When the index has applied payouts at or
+// past that height, appliedBlock is rewound below it (the canonical block's payouts are applied when it is
+// rescanned) and the eras whose PayoutStarted the discarded block held lose their marker, so the next cycle reads
+// them again (a row the fork removed comes back). forkOnly: do nothing unless the height holds rows of another
+// hash (the consistency check of a height whose block row is canonical).
+export const UNPAID_FORK_EVENTS_SQL = "SELECT section, method, data FROM events WHERE block = ? AND (block_hash IS NULL OR block_hash = '' OR block_hash != ?)";
+export function noteUnpaidReorg(height, canonicalHash, { normalize = null, forkOnly = false } = {}) {
+    const h = Number(height);
+    return runTx(() => {
+        const out = { eras: [], rewound: false };
+        const wm = getKv(UNPAID_WATERMARK_KEY);
+        if (!wm || wm.appliedBlock == null || !Number.isFinite(h) || h > Number(wm.appliedBlock)) return out;
+        const fork = db.prepare(UNPAID_FORK_EVENTS_SQL).all(h, String(canonicalHash || ''));
+        if (forkOnly && !fork.length) return out;
+        const eras = new Set();
+        for (const ev of fork) {
+            if (ev.section !== 'staking' || ev.method !== 'PayoutStarted') continue;
+            let data = null;
+            try { data = JSON.parse(ev.data); } catch (e) { data = null; }
+            const p = parsePayoutStarted(data, normalize);
+            if (p) eras.add(p.era);
+        }
+        const unmark = db.prepare('DELETE FROM unpaid_rewards_eras WHERE era = ?');
+        for (const e of eras) unmark.run(e);
+        setKv(UNPAID_WATERMARK_KEY, { ...wm, appliedBlock: h - 1 });
+        out.eras = [...eras].sort((a, b) => a - b);
+        out.rewound = true;
+        return out;
+    });
+}
+export function getUnpaidRows(address) {
+    return db.prepare('SELECT era, validator, page, amount_planck AS amountPlanck, role FROM unpaid_rewards WHERE address = ? ORDER BY era DESC, validator, page').all(String(address));
+}
+// What the routes serve for one address (no chain read). mode 'index': the index has completed a backfill once,
+// so the list is the table's; 'fallback': it has not yet, so eras it holds come from the table and the others
+// from the on-demand path. behind: an era of the window is not indexed, or the last cycle is older than the bound.
+export function unpaidRewardsView(address, { now = Date.now() } = {}) {
+    const wm = getKv(UNPAID_WATERMARK_KEY);
+    const indexedEras = getUnpaidIndexedEras();
+    const rows = aggregateUnpaid(getUnpaidRows(address));
+    if (!wm) return { mode: 'fallback', rows, indexedEras, watermark: null, complete: false, stale: true, behind: true, reason: 'indexing' };
+    const complete = !!wm.backfillComplete;
+    const stale = !(Number(wm.updatedAt) > now - unpaidIndexPolicy.staleMs);
+    const mode = wm.everComplete ? 'index' : 'fallback';
+    const behind = !complete || stale;
+    return { mode, rows, indexedEras, watermark: wm, complete, stale, behind, reason: behind ? (mode === 'index' ? 'behind' : 'indexing') : null };
+}
 
 // The run's end. false when its lease was abandoned and claimed again since (nothing written).
 export function settleUnclaimedJob(stash, token, outcome) {
