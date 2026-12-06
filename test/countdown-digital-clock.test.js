@@ -79,6 +79,16 @@ describe('T35 the parsed stylesheet: a display, no decoration, no compact bar, n
     test('the display is the recessed readout fill', () => {
         assert.equal(base('.cd-display').background, 'var(--bg-dark)');
     });
+    test('violet clock (14.12): violet digits and line on the dark panel, violet bar fill, no other accent hue', () => {
+        assert.equal(base('.cd-display').color, 'var(--accent-violet-text)');
+        assert.match(base('.cd-display').border, /^1px solid var\(--accent-violet-line\)$/);
+        assert.equal(base('.cd-bar-fill').background, 'var(--accent-violet-text)');
+        assert.equal(base('.cd-lab').color, 'var(--text-secondary)');
+        assert.equal(base('.cd-display').background, 'var(--bg-dark)');
+        const BANNED = /--accent-violet(?![\w-])|--accent-green|--accent-blue|--accent-red|--brand-primary|--brand-gradient/;
+        for (const r of block) for (const [k, v] of Object.entries(r.decls)) assert.doesNotMatch(v, BANNED, `${where(r)} { ${k}: ${v} }`);
+        for (const r of block) if (r.selectors.some(x => /\.cd-sep\b/.test(x))) assert.equal(r.decls.color, undefined, 'separators inherit the digit colour');
+    });
     test('every colour in the block is a token, white or black with alpha, or a system colour; amber only on the when-line icon', () => {
         const NAMED = /\b(white|black|red|orange|yellow|green|blue|gray|grey|silver|amber|pink|purple|violet)\b/i;
         for (const r of block) {
@@ -369,11 +379,11 @@ describe('T42 contrast from the :root tokens (WCAG 2.1)', () => {
     test('the 14.6 table, from the stylesheet', () => {
         const panel = base('.cd-display').background;
         const rows = [
-            ['digits and colons on the panel', base('.cd-display').color, panel, 19.99, 4.5],
+            ['digits and colons on the panel (14.12: violet, was white 19.99 under 14.6)', base('.cd-display').color, panel, 7.26, 7.0],
             ['captions on the panel', base('.cd-lab').color, panel, 7.87, 4.5],
             ['when-line icon on the surface', base('.cd-when .bx').color, 'var(--bg-surface)', 9.43, 3],
             ['when-line text on the surface', base('.cd-when').color, 'var(--bg-surface)', 18.4, 4.5],
-            ['bar fill on its track', base('.cd-bar-fill').background, over(base('.cd-bar').background, 'var(--bg-surface)'), 5.31, 3]
+            ['bar fill on its track', base('.cd-bar-fill').background, over(base('.cd-bar').background, 'var(--bg-surface)'), 4.86, 3]
         ];
         for (const [what, fg, bg, table, need] of rows) {
             const r = ratio(fg, bg);
