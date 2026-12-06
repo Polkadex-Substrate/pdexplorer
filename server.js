@@ -1296,7 +1296,7 @@ function noteReorgedRewards(n, canonicalHash) {
     // and the eras the discarded block paid are read again. Its own try: it must never cost the stale marks below.
     try {
         const u = db.noteUnpaidReorg(n, canonicalHash, { normalize: normalizeAddress });
-        if (u && u.rewound) console.warn(`[unpaid-index] reorg at block ${n}: payouts are applied again from block ${n}${u.eras.length ? `; era ${u.eras.join(', ')} read again next cycle` : ''}`);
+        if (u && (u.rewound || u.eras.length)) console.warn(`[unpaid-index] reorg at block ${n}: payouts are applied again from block ${n}${u.eras.length ? `; era ${u.eras.join(', ')} read again next cycle` : ''}`);
     } catch (err) {
         console.warn(`[reorg] block ${n}: unpaid rewards index not rewound:`, err && err.message ? err.message : err);
     }
@@ -4760,7 +4760,8 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         if (appliedBlock !== null && freshness && freshness.indexed && freshness.indexed.chain != null && freshness.indexed.chain > appliedBlock) freshness.indexed.chain = appliedBlock;
         const wm = unpaid.watermark;
         const unclaimedIndex = wm ? { indexedEra: wm.indexedEra ?? null, targetEra: wm.targetEra ?? null, windowStart: wm.windowStart ?? null,
-            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode } : null;
+            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode,
+            legacyEras: Array.isArray(wm.legacyEras) ? wm.legacyEras.length : 0 } : null;
 
         let identity = 'Unknown';
         try { identity = await getIdentity(globalApi, address); } catch (e) { }
@@ -7045,7 +7046,8 @@ app.get('/api/wallet/:address', async (req, res) => {
         const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
         const wm = unpaid.watermark;
         const unclaimedIndex = wm ? { indexedEra: wm.indexedEra ?? null, targetEra: wm.targetEra ?? null, windowStart: wm.windowStart ?? null,
-            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode } : null;
+            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode,
+            legacyEras: Array.isArray(wm.legacyEras) ? wm.legacyEras.length : 0 } : null;
 
         // Network staking parameters.
         const networkData = await getNetworkInfo().catch(() => null);
@@ -9593,6 +9595,16 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
         // transfers we just deleted would be gone permanently.
         db.recordScanFailure('transactions', n, 'reorg repair: events pending — transfers must be re-derived');
     }
+    // The unpaid rewards index (#179): an index cycle that ran while the rescan was awaited may have applied
+    // payouts up to its bound while this height held no events, passing over the canonical block's payouts.
+    // Rewind again now that the canonical events are stored, so the next cycle applies them.
+    try {
+        const uw = db.getUnpaidWatermark();
+        const current = uw && uw.appliedBlock != null ? Number(uw.appliedBlock) : NaN;
+        if (Number.isFinite(current) && current >= n) db.setUnpaidWatermark({ appliedBlock: Math.min(current, n - 1) });
+    } catch (err) {
+        console.warn(`[reorg] block ${n}: unpaid rewards index not rewound after the rescan:`, err && err.message ? err.message : err);
+    }
 
     deriveTransactionsFromLocalEvents(n, n);
 
@@ -10726,7 +10738,7 @@ async function recomputeUnclaimed(stash) {
         for (const e of unclaimedEraIndexCache.keys()) if (e < activeEra - hd) unclaimedEraIndexCache.delete(e);
 
         const { rows: owed, emptyEras } = await computeStashUnclaimed(globalApi, stash, eras, {
-            normalize: normalizeAddress, indexCache: unclaimedEraIndexCache
+            normalize: normalizeAddress, indexCache: unclaimedEraIndexCache, log: console
         });
         if (emptyEras.length) {
             console.warn(`Unclaimed rewards for ${stash}: exposure read empty for ${emptyEras.length} of ${eras.length} eras (${emptyEras.slice(0, 5).join(', ')}${emptyEras.length > 5 ? ', ...' : ''}); keeping stored rows for those eras.`);
@@ -11594,15 +11606,22 @@ const UNPAID_INDEX_ERAS_PER_CYCLE = readPositiveInteger(process.env.UNPAID_INDEX
 const UNPAID_INDEX_CYCLE_TIMEOUT_MS = readPositiveInteger(process.env.UNPAID_INDEX_CYCLE_TIMEOUT_MS, 5 * 60_000);
 const unpaidLedgerCache = new Map();
 let unpaidIndexRunning = false;
+// Each cycle's generation. A cycle abandoned at its bound keeps running in the background; it is no longer the
+// current generation, so it writes no era rows (and no watermark) when its chain reads come back.
+let unpaidIndexGeneration = 0;
 async function runUnpaidIndex() {
     if (unpaidIndexRunning || !isRpcReady() || !globalApi) return;
     unpaidIndexRunning = true;
+    const generation = ++unpaidIndexGeneration;
     try {
         const fresh = freshnessNow();
         const evidenceBound = fresh && fresh.indexed ? fresh.indexed.chain : null;
         await withTimeout(runUnpaidIndexCycle({ api: globalApi, store: db, normalize: normalizeAddress, evidenceBound,
-            maxEras: UNPAID_INDEX_ERAS_PER_CYCLE, ledgerCache: unpaidLedgerCache, log: console }), UNPAID_INDEX_CYCLE_TIMEOUT_MS, 'unpaid rewards index cycle');
+            maxEras: UNPAID_INDEX_ERAS_PER_CYCLE, ledgerCache: unpaidLedgerCache, log: console,
+            isCurrent: () => generation === unpaidIndexGeneration }), UNPAID_INDEX_CYCLE_TIMEOUT_MS, 'unpaid rewards index cycle');
     } catch (err) {
+        // A timeout abandons the cycle: move to the next generation now, so it is stale even before the next cycle.
+        if (generation === unpaidIndexGeneration) unpaidIndexGeneration++;
         console.warn('[unpaid-index] cycle failed; the next cycle resumes from the watermark:', err && err.message ? err.message : err);
     } finally {
         unpaidIndexRunning = false;

@@ -25,6 +25,13 @@ Constants (394): `HistoryDepth` 84, `MaxExposurePageSize` 256. A payout is allow
 `pageCount` 0 and own stake has one page (page 0). The exposure rule is `lib/era-exposure.js`: overview first,
 legacy clipped only for a validator with no overview entry.
 
+Legacy eras: on a paged runtime (one with `ErasStakersOverview`, 392 and later) the pallet may no longer pay an
+era that has only `ErasStakersClipped` and no overview. Such an era is not listed (no rows), so no amount is shown
+that the chain might never pay: the index writes its marker with no rows, logs `era E has only legacy exposure;
+not listed` once, and counts it in the watermark (`legacyEras`); the on-demand fallback skips it the same way
+(`computeStashUnclaimed` reports it in `legacyEras`, logged once per era). On 373, a runtime without paged
+exposure, the legacy stores are the only ones and their eras are listed.
+
 Per (era, validator, page), in planck, with Perbill arithmetic exactly as the pallet does it:
 
     perbill(a, b)   = floor(a * 10^9 / b); 10^9 when a > b or b = 0     (Perbill::from_rational, rounds down)
@@ -54,7 +61,8 @@ validator's own stake paid on page 0 only); the test commit says so.
     unpaid_rewards(address, era, validator, page, amount_planck TEXT, role, PRIMARY KEY (address, era, validator, page))
     index idx_unpaid_rewards_evp (era, validator, page)      payout evidence and era drop
     unpaid_rewards_eras(era PRIMARY KEY, indexed_at, row_count, validators, at_block)   one row per indexed era
-    kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete, everComplete, updatedAt }
+    kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete, everComplete,
+                                    legacyEras, updatedAt }
 
 `indexedEra` is the last era such that every era from the window start up to it is indexed. `appliedBlock` is
 the last block whose payout events were applied. `amount_planck` is a decimal string (u128).
@@ -73,21 +81,32 @@ One cycle (`runUnpaidIndexCycle`), on its own interval:
 4. Index eras of the window that have no marker, oldest first, a few per cycle: read the exposure (three
    `entries` scans), reward, points, prefs and `ClaimedRewards` (`entries` scans), the ledger only for a legacy
    validator (cached), compute rows, then delete and insert the era's rows and write its marker in one
-   transaction. An era whose reward is not set yet, or whose exposure read is empty, is retried next cycle.
+   transaction. An era whose reward is not set yet, or whose exposure read is empty, is retried next cycle. An
+   era with only legacy exposure gets its marker and no rows (section 1).
 5. Write the watermark.
+
+A cycle that hangs is abandoned at its bound (`UNPAID_INDEX_CYCLE_TIMEOUT_MS`) and the next one resumes from the
+watermark. Each cycle carries a generation; the abandoned one is no longer current, so when its chain reads come
+back it writes no era rows and no watermark.
 
 So a live cycle reads two values from the chain when nothing ended, and one era's storage when an era ended.
 Restart-safe: every era write and every evidence step is one transaction keyed by the primary key, so a
 restart resumes from the markers and `appliedBlock` without double rows; replaying evidence only deletes.
-A chain reorganisation repaired at a height at or below `appliedBlock` rewinds `appliedBlock` below it (so
-the canonical events are applied) and clears the markers of the eras the discarded block paid (re-read next
-cycle, so a row a fork removed comes back).
+A chain reorganisation repaired at height `h` sets `appliedBlock` to `min(appliedBlock, h - 1)` (so the canonical
+events are applied) and always clears the markers of the eras the discarded block paid, whatever the height: a
+reorg over several heights is repaired one height at a time in ascending order, and once the first repair has
+rewound the watermark the next heights are above it although their fork payouts were applied. Those eras are
+read again next cycle (a row a fork removed comes back), and the watermark is marked not complete meanwhile, so
+the list is served as "May be behind". The repair rewinds once more after the canonical block's rescan: an index
+cycle that ran while the rescan was awaited may have applied blocks up to its bound while the height held no
+events, and would otherwise pass over the canonical block's payouts.
 
 ## 4. API
 
 `/api/staking-rewards/:address` and `/api/wallet/:address` read the address's rows from `unpaid_rewards`
 (primary-key range), summed per (era, validator) in planck and converted once, so `unclaimed` /
-`unpaidEntries` keep their shape. New fields: `unclaimedIndexedEra` and `unclaimedIndex` (watermark). The list
+`unpaidEntries` keep their shape. New fields: `unclaimedIndexedEra` and `unclaimedIndex` (watermark, with
+`legacyEras`: how many eras of the window are not listed for having only legacy exposure). The list
 is fresh when every era of the window is indexed and the last cycle is recent; otherwise
 `unclaimedFresh: false` with reason `indexing` (first backfill, reported as computing) or `behind`, and
 `rewards.unpaid` is pending. The responses' chain mark is lowered to `appliedBlock`, so a page waiting for its

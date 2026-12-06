@@ -2223,18 +2223,20 @@ export function applyUnpaidEvidence(fromExclusive, toInclusive, { normalize = nu
         return out;
     });
 }
-// The reorg repair, before it deletes a discarded block's rows at `height`. When the index has applied payouts at or
-// past that height, appliedBlock is rewound below it (the canonical block's payouts are applied when it is
-// rescanned) and the eras whose PayoutStarted the discarded block held lose their marker, so the next cycle reads
-// them again (a row the fork removed comes back). forkOnly: do nothing unless the height holds rows of another
-// hash (the consistency check of a height whose block row is canonical).
+// The reorg repair, before it deletes a discarded block's rows at `height`. appliedBlock is lowered to height - 1
+// when it is at or past the height (the canonical block's payouts are applied when it is rescanned), and the eras
+// whose PayoutStarted the discarded block held always lose their marker, at any height: an earlier repair of a
+// lower height may have rewound the watermark below this one after its payout was applied, so the era is read
+// again next cycle (a row the fork removed comes back) and the watermark is no longer complete. forkOnly: do
+// nothing unless the height holds rows of another hash (the consistency check of a height whose block row is
+// canonical).
 export const UNPAID_FORK_EVENTS_SQL = "SELECT section, method, data FROM events WHERE block = ? AND (block_hash IS NULL OR block_hash = '' OR block_hash != ?)";
 export function noteUnpaidReorg(height, canonicalHash, { normalize = null, forkOnly = false } = {}) {
     const h = Number(height);
     return runTx(() => {
         const out = { eras: [], rewound: false };
         const wm = getKv(UNPAID_WATERMARK_KEY);
-        if (!wm || wm.appliedBlock == null || !Number.isFinite(h) || h > Number(wm.appliedBlock)) return out;
+        if (!wm || wm.appliedBlock == null || !Number.isFinite(h)) return out;
         const fork = db.prepare(UNPAID_FORK_EVENTS_SQL).all(h, String(canonicalHash || ''));
         if (forkOnly && !fork.length) return out;
         const eras = new Set();
@@ -2247,9 +2249,12 @@ export function noteUnpaidReorg(height, canonicalHash, { normalize = null, forkO
         }
         const unmark = db.prepare('DELETE FROM unpaid_rewards_eras WHERE era = ?');
         for (const e of eras) unmark.run(e);
-        setKv(UNPAID_WATERMARK_KEY, { ...wm, appliedBlock: h - 1 });
+        const applied = Number(wm.appliedBlock);
+        const next = { ...wm, appliedBlock: Number.isFinite(applied) ? Math.min(applied, h - 1) : h - 1 };
+        if (eras.size) next.backfillComplete = false;
+        setKv(UNPAID_WATERMARK_KEY, next);
         out.eras = [...eras].sort((a, b) => a - b);
-        out.rewound = true;
+        out.rewound = !(next.appliedBlock >= applied);
         return out;
     });
 }
