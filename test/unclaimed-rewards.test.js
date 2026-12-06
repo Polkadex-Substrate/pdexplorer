@@ -8,6 +8,10 @@
 // is what payout_stakers pays from) for an era with no paged data, and takes
 // claimed state from claimedRewards pages and the validator ledger.
 //
+// #179 review: on a paged runtime (392 and later) the pallet may no longer pay an era that has only
+// ErasStakersClipped (no ErasStakersOverview), so such an era is not listed (reported in legacyEras). On 373, a
+// runtime without paged exposure, the legacy stores are the only ones and are still listed.
+//
 // Driven with REAL codecs from the 373 and 392 metadata fixtures when present.
 
 import { test, describe } from 'node:test';
@@ -142,17 +146,19 @@ const fx373 = loadFixture('metadata-mainnet-373.json');
 describe('unclaimed rewards on real testnet spec 393 codecs', () => {
     const registry = fx392 && registryFromMetadata(fx392.metadata);
 
-    test('pre-392 era: nominator reward is owed (the derive saw no exposure at all)', async () => {
+    test('pre-392 era (only legacy clipped exposure): not listed, reported as a legacy era, not as an empty read', async () => {
         const { api } = mockApi(registry, merge(legacyEra(ERA_OLD), eraRewardData(ERA_OLD), ledger392()));
-        // The regression, proved: the derive's only source is empty for this era.
+        // The derive's only source is empty for this era.
         assert.deepEqual(await deriveVisibleValidators(api, ERA_OLD), []);
-        const { rows, emptyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD], opts);
+        const lines = [];
+        const log = { log: (...a) => lines.push(a.join(' ')), warn: (...a) => lines.push(a.join(' ')), error: (...a) => lines.push(a.join(' ')) };
+        const { rows, emptyEras, legacyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD], { ...opts, log });
         assert.deepEqual(emptyEras, []);
-        assert.equal(rows.length, 1);
-        assert.equal(rows[0].validator, V1);
-        assert.equal(rows[0].era, ERA_OLD);
-        // 500 to V1, 10% commission, 450 split by stake: 450 * 140 / 250
-        assert.equal(pdex(rows[0].amount), 252);
+        assert.deepEqual(rows, [], 'an amount the chain might never pay is listed');
+        assert.deepEqual(legacyEras, [ERA_OLD]);
+        await computeStashUnclaimed(api, V1, [ERA_OLD], { ...opts, log });
+        assert.equal(lines.length, 1, 'logged once: ' + lines.join(' | '));
+        assert.ok(lines[0].includes(`era ${ERA_OLD} has only legacy exposure; not listed`), lines[0]);
     });
 
     test('pre-392 era: paid out before the upgrade (ledger.legacyClaimedRewards) is not owed', async () => {
@@ -209,13 +215,14 @@ describe('unclaimed rewards on real testnet spec 393 codecs', () => {
         assert.equal(BigInt(rows[0].amount.toString()), 8_333_333_300_000n);
     });
 
-    test('a window spanning the boundary reports both eras', async () => {
+    test('a window spanning the boundary lists the paged era and reports the legacy one', async () => {
         const { api } = mockApi(registry, merge(legacyEra(ERA_OLD), eraRewardData(ERA_OLD),
             pagedEra(ERA_NEW), eraRewardData(ERA_NEW), ledger392()));
-        const { rows, emptyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD, ERA_NEW], opts);
+        const { rows, emptyEras, legacyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD, ERA_NEW], opts);
         assert.deepEqual(emptyEras, []);
+        assert.deepEqual(legacyEras, [ERA_OLD]);
         // #179: perbill(100, 300) rounds down to 333333333, so the paged era owes 149.999 PDEX, not 150.
-        assert.deepEqual(rows.map(r => [r.era, BigInt(r.amount.toString())]), [[ERA_OLD, 252n * PDEX], [ERA_NEW, 149_999_999_850_000n]]);
+        assert.deepEqual(rows.map(r => [r.era, BigInt(r.amount.toString())]), [[ERA_NEW, 149_999_999_850_000n]]);
     });
 
     test('an era with no exposure anywhere is reported empty, not "nothing owed"', async () => {
@@ -254,8 +261,10 @@ describe('unclaimed rewards on real mainnet spec 373 codecs', () => {
     test('legacy era owed, then claimed via ledger.claimedRewards', async () => {
         let { api } = mockApi(registry, merge(legacyEra(ERA_OLD), eraRewardData(ERA_OLD), ledger373()));
         assert.equal(api.query.staking.erasStakersOverview, undefined);
-        let { rows } = await computeStashUnclaimed(api, N1, [ERA_OLD], opts);
+        let { rows, legacyEras } = await computeStashUnclaimed(api, N1, [ERA_OLD], opts);
+        assert.deepEqual(legacyEras, [], 'a runtime without paged exposure pays its legacy eras');
         assert.equal(rows.length, 1);
+        // 500 to V1, 10% commission, 450 split by stake: 450 * 140 / 250
         assert.equal(pdex(rows[0].amount), 252);
         ({ api } = mockApi(registry, merge(legacyEra(ERA_OLD), eraRewardData(ERA_OLD), ledger373([ERA_OLD]))));
         ({ rows } = await computeStashUnclaimed(api, N1, [ERA_OLD], opts));

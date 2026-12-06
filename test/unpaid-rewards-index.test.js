@@ -8,30 +8,37 @@
 // What is proved here, with REAL codecs from the mainnet 394 metadata fixture and a temp database:
 //   - the reward math per page in planck, Perbill rounding as the pallet does it (from_rational rounds down,
 //     Perbill * Balance rounds to nearest with ties down), commission, the validator's own stake on page 0 only,
-//     several pages, a legacy (clipped) era;
+//     several pages, the legacy (clipped) math;
+//   - an era with only legacy (clipped) exposure on a paged runtime is not listed: no rows, logged once, counted in
+//     the watermark (the pallet may no longer pay it), and the on-demand path lists nothing for it either;
 //   - the first cycles backfill the window once; a live cycle reads two values when no era ended, and only the
 //     new era's storage when one did (the chain reads are counted);
 //   - a PayoutStarted event removes exactly its (era, validator, page) rows;
 //   - a restart resumes from the markers and the watermark without double rows or re-reads;
 //   - an era that leaves the history depth is dropped;
 //   - the index gives the same numbers as the on-demand computation (computeStashUnclaimed) for a sample;
-//   - a reorganisation below the applied block rewinds the evidence watermark and re-reads the eras it touched.
+//   - a reorganisation rewinds the evidence watermark and re-reads the eras it touched, at several heights in a row
+//     too, and a cycle that runs while the repair rescans cannot pass over the canonical payout;
+//   - a cycle abandoned at its timeout writes no era rows later.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { decodeAddress } from '@polkadot/util-crypto';
 import { u8aToHex, u8aConcat } from '@polkadot/util';
 import { registryFromMetadata, loadFixture } from './helpers/extrinsic-builders.js';
 import { readRepo, stripComments, bodyOf } from './helpers/source.js';
 import * as db from '../db.js';
+import { storedRewardStash, REWARD_NOTES_MAX_PER_BLOCK } from '../lib/reward-events.js';
 import { computeStashUnclaimed } from '../lib/unclaimed-rewards.js';
 import {
     perbillFromRational, perbillMul, pagePayouts, eraUnpaidRows, parsePayoutStarted, runUnpaidIndexCycle, aggregateUnpaid
 } from '../lib/unpaid-index.js';
 
+const SERVER = readRepo('server.js', import.meta.url);
 const PDEX = 10n ** 12n;
 const V1 = '0x' + 'd4'.repeat(32);
 const V2 = '0x' + '8e'.repeat(32);
@@ -296,16 +303,14 @@ describe('backfill, then live cycles read only what is new', () => {
         const rows = rowKeys();
         assert.equal(rows.length, new Set(rows).size);
         const get = (era, v, page, who) => one('SELECT amount_planck AS a FROM unpaid_rewards WHERE era = ? AND validator = ? AND page = ? AND address = ?', era, v, page, who);
-        assert.equal(get(1196, V1, 0, V1).a, String(X.legacyV1));
-        assert.equal(get(1196, V1, 0, N1).a, String(X.legacyN1));
-        assert.equal(get(1196, V1, 0, N9).a, undefined, 'a nominator clipped out of the legacy payout set is owed nothing');
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0, 'an era with only legacy exposure is not listed');
         assert.equal(get(1197, V1, 0, V1).a, String(X.pagedV1p0));
         assert.equal(get(1197, V1, 1, V1).a, String(X.pagedV1p1));
         assert.equal(get(1197, V1, 0, N1).a, String(X.pagedN1));
         assert.equal(get(1197, V1, 0, N2).a, String(X.pagedN2));
         assert.equal(get(1197, V1, 1, N3).a, String(X.pagedN3));
         assert.equal(get(1199, V2, 0, V2).a, String(X.V2));
-        assert.equal(rows.length, 3 + 3 * 6, 'legacy era 1196: V1, N1, V2; each paged era 1197..1199: V1 p0, V1 p1, N1, N2, N3, V2');
+        assert.equal(rows.length, 3 * 6, 'legacy era 1196: none; each paged era 1197..1199: V1 p0, V1 p1, N1, N2, N3, V2');
     });
 
     test('a live cycle with no ended era reads two values from the chain and no era storage', async () => {
@@ -405,7 +410,7 @@ describe('restart and idempotence', () => {
         const rows = rowKeys();
         assert.equal(rows.length, new Set(rows).size);
         for (const x of firstRows) assert.ok(rows.includes(x));
-        assert.equal(rows.length, 3 + 3 * 6);
+        assert.equal(rows.length, 3 * 6);
         assert.equal(wm().indexedEra, 1199);
         // replaying an already applied payout deletes nothing more
         payoutStartedRow(210, 1197, V1, 0);
@@ -431,7 +436,8 @@ describe('history depth', () => {
     test('an era that leaves the window is dropped with its rows and marker; nothing else is read for it', async () => {
         const w = world();
         await w.cycle({ bound: 10 });
-        assert.ok(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c > 0);
+        assert.ok(db.getUnpaidIndexedEras().includes(1196));
+        assert.deepEqual(wm().legacyEras, [1196]);
         w.state.active = 1201; w.state.current = 1201;
         w.reset();
         const r = await w.cycle({ bound: 10 });
@@ -439,6 +445,7 @@ describe('history depth', () => {
         assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0);
         assert.ok(!db.getUnpaidIndexedEras().includes(1196));
         assert.equal(wm().windowStart, 1197);
+        assert.deepEqual(wm().legacyEras, [], 'an era that left the window is no longer counted');
         assert.deepEqual(r.indexed, [1200]);
     });
 });
@@ -461,13 +468,26 @@ describe('the index and the on-demand computation agree', () => {
         assert.equal(BigInt(v1.amountPlanck), X.pagedV1p1, 'the validator is owed only its page 1 commission');
     });
 
-    test('a legacy era V1 paid in full before the upgrade (its ledger) owes nothing on V1, in both; V2 is still owed', async () => {
+    test('an era with only legacy (clipped) exposure is not listed: no rows, a marker, logged once, counted; the on-demand path agrees', async () => {
         clearIndex();
-        const w = world({ legacyClaimed: [1196] });
+        const w = world();
         await w.cycle({ bound: 10 });
-        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196 AND validator = ?', V1).c, 0);
-        assert.equal(one('SELECT amount_planck AS a FROM unpaid_rewards WHERE era = 1196 AND validator = ? AND address = ?', V2, V2).a, String(X.V2));
-        assert.deepEqual((await computeStashUnclaimed(w.api, N1, [1196], { normalize: toHex })).rows, []);
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0, 'amounts the chain might never pay are listed');
+        assert.ok(db.getUnpaidIndexedEras().includes(1196), 'the skipped era has no marker: every cycle would read it again');
+        assert.deepEqual(wm().legacyEras, [1196], 'the skipped era is not counted in the index status');
+        assert.equal(wm().backfillComplete, true);
+        await w.cycle({ bound: 10 });
+        const said = w.logs.filter(l => l.includes('era 1196 has only legacy exposure; not listed'));
+        assert.equal(said.length, 1, w.logs.join('\n'));
+        const lines = [];
+        const log = { log: (...a) => lines.push(a.join(' ')), warn: (...a) => lines.push(a.join(' ')), error: (...a) => lines.push(a.join(' ')) };
+        for (const who of [N1, V1, V2]) {
+            const r = await computeStashUnclaimed(w.api, who, [1196, 1197], { normalize: toHex, log });
+            assert.deepEqual(r.rows.filter(x => x.era === 1196), [], `the on-demand path lists era 1196 for ${who.slice(0, 6)}`);
+            assert.deepEqual(r.legacyEras, [1196]);
+            assert.ok(r.rows.some(x => x.era === 1197));
+        }
+        assert.equal(lines.filter(l => l.includes('era 1196 has only legacy exposure; not listed')).length, 1, lines.join('\n'));
     });
 });
 
@@ -492,23 +512,120 @@ describe('a chain reorganisation below the applied block', () => {
         assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1197 AND validator = ? AND page = 0', V1).c, 3, 'the rows the fork removed are back');
     });
 
-    test('a reorg above the applied block changes nothing', () => {
+    test('a reorg above the applied block keeps the watermark, and still re-reads the eras the discarded block paid', () => {
         const mark = wm();
         assert.ok(Number.isFinite(mark.appliedBlock));
-        const out = db.noteUnpaidReorg(mark.appliedBlock + 5, '0xc', { normalize: toHex });
-        assert.deepEqual(out.eras, []);
+        const quiet = db.noteUnpaidReorg(mark.appliedBlock + 5, '0xc', { normalize: toHex });
+        assert.deepEqual(quiet.eras, []);
+        assert.equal(wm().appliedBlock, mark.appliedBlock, 'a height above the applied block moved the watermark');
+        assert.equal(wm().backfillComplete, mark.backfillComplete);
+        // A fork payout above the applied block: it may have been applied before an earlier repair rewound the
+        // watermark below it, so its era is read again all the same.
+        payoutStartedRow(mark.appliedBlock + 6, 1199, V1, 0);
+        const out = db.noteUnpaidReorg(mark.appliedBlock + 6, '0xc', { normalize: toHex });
+        assert.deepEqual(out.eras, [1199]);
         assert.equal(wm().appliedBlock, mark.appliedBlock);
+        assert.ok(!db.getUnpaidIndexedEras().includes(1199));
+        assert.equal(wm().backfillComplete, false, 'an era lost its marker but the watermark still says complete');
+        H.prepare('DELETE FROM events WHERE block = ?').run(mark.appliedBlock + 6);
+    });
+
+    test('a reorg over two heights, repaired in ascending order, restores the rows of both eras; the list is not fresh meanwhile', async () => {
+        clearIndex();
+        const w = world();
+        await w.cycle({ bound: 300 });
+        payoutStartedRow(310, 1197, V1, 0);
+        payoutStartedRow(311, 1198, V1, 1);
+        await w.cycle({ bound: 320 });
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1197 AND validator = ? AND page = 0', V1).c, 0);
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1198 AND validator = ? AND page = 1', V1).c, 0);
+        // Both blocks were on a fork: the sweep repairs 310 (events deleted), then 311.
+        assert.deepEqual(db.noteUnpaidReorg(310, '0xcanonical310', { normalize: toHex }).eras, [1197]);
+        H.prepare('DELETE FROM events WHERE block = 310').run();
+        assert.deepEqual(db.noteUnpaidReorg(311, '0xcanonical311', { normalize: toHex }).eras, [1198], 'the second height lost its era');
+        H.prepare('DELETE FROM events WHERE block = 311').run();
+        assert.equal(wm().appliedBlock, 309);
+        assert.ok(!db.getUnpaidIndexedEras().includes(1197) && !db.getUnpaidIndexedEras().includes(1198));
+        assert.equal(wm().backfillComplete, false);
+        assert.equal(db.unpaidRewardsView(N1).behind, true, 'the list is served as fresh while eras are being read again');
+        const r = await w.cycle({ bound: 320 });
+        assert.deepEqual(r.indexed, [1197, 1198]);
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1197 AND validator = ? AND page = 0', V1).c, 3, 'era 1197 rows are not back');
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1198 AND validator = ? AND page = 1', V1).c, 2, 'era 1198 rows are not back');
+        assert.equal(wm().backfillComplete, true);
+    });
+
+    test('a cycle that runs while the repair rescans cannot pass over the canonical block\'s payout (server.js repairReorgedBlock)', async () => {
+        clearIndex();
+        const w = world();
+        await w.cycle({ bound: 300 });
+        await w.cycle({ bound: 320 });
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1198 AND validator = ? AND page = 1', V1).c, 2);
+        // Block 310 as stored is a fork with no payout; the canonical 310 pays era 1198, V1, page 1.
+        db.insertBlocks([{ number: 310, hash: '0xfork310', authorAddress: V1, authorName: 'n', extrinsicsCount: 1, eventsCount: 0, timestamp: 1 }]);
+        const canonical = '0xcanonical310';
+        let ticked = false;
+        const ctx = {
+            console: { warn() {}, log() {}, error() {} }, Number, String, Array, Set, Map, Math, Date, JSON, Promise, Object,
+            db, storedRewardStash, REWARD_NOTES_MAX_PER_BLOCK, normalizeAddress: toHex,
+            blockHashCache: { evict() {} },
+            scanSingleBlock: async (n) => {
+                // An index tick between the delete and the rescan: block 310 holds no events at this moment.
+                await w.cycle({ bound: 320 });
+                ticked = true;
+                return {
+                    block: { number: n, hash: canonical, authorAddress: V1, authorName: 'n', extrinsicsCount: 1, eventsCount: 1, timestamp: 1 },
+                    events: [{ hash: `0xcanon-${n}-0`, blockHash: canonical, block: n, eventIndex: 0, section: 'staking', method: 'PayoutStarted',
+                        data: { eraIndex: '1,198', validatorStash: V1, page: '1', next: null }, timestamp: 1, status: 'success' }]
+                };
+            },
+            scanBlockForRewards: async () => ({ ok: true, rewards: [] }), toRewardRow: (r) => r, deriveTransactionsFromLocalEvents() { return 0; }
+        };
+        vm.createContext(ctx);
+        vm.runInContext([bodyOf(SERVER, 'noteReorgedRewards'), 'async ' + bodyOf(SERVER, 'repairReorgedBlock'), 'globalThis.__r = { repairReorgedBlock };'].join('\n'), ctx);
+        await ctx.__r.repairReorgedBlock(310, canonical, '0xfork310');
+        assert.ok(ticked);
+        assert.ok(wm().appliedBlock <= 309, `the watermark passed the canonical block before its events were stored (appliedBlock ${wm().appliedBlock})`);
+        await w.cycle({ bound: 320 });
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1198 AND validator = ? AND page = 1', V1).c, 0, 'the canonical payout was never applied');
+        assert.equal(wm().appliedBlock, 320);
+    });
+});
+
+describe('a cycle abandoned at its timeout', () => {
+    before(clearIndex);
+
+    test('writes no era rows when it resumes after a newer generation started', async () => {
+        const w = world();
+        let release = null;
+        const gate = new Promise(r => { release = r; });
+        let reached = null;
+        const waiting = new Promise(r => { reached = r; });
+        const orig = w.api.query.staking.erasValidatorReward;
+        w.api.query.staking.erasValidatorReward = async (era) => { if (Number(era) === 1196) { reached(); await gate; } return orig(era); };
+        let current = true;
+        const run = runUnpaidIndexCycle({ api: w.api, store: db, normalize: toHex, evidenceBound: 10, maxEras: 10, ledgerCache: new Map(),
+            log: { log() {}, warn() {}, error() {} }, isCurrent: () => current });
+        await waiting;
+        current = false;               // the cycle's bound passed: runUnpaidIndex moved to the next generation
+        release();
+        await run;
+        assert.deepEqual(db.getUnpaidIndexedEras(), [], 'an abandoned cycle wrote era markers');
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards').c, 0, 'an abandoned cycle wrote era rows');
+        w.api.query.staking.erasValidatorReward = orig;
+        const r = await w.cycle({ bound: 10 });
+        assert.deepEqual(r.indexed, [1196, 1197, 1198, 1199], 'the next (current) cycle indexes the eras');
     });
 });
 
 describe('server.js wiring', () => {
-    const SERVER = readRepo('server.js', import.meta.url);
     test('the indexer runs the cycle on its own interval, only in the lease holder (startIndexerLoops)', () => {
         const loops = stripComments(bodyOf(SERVER, 'startIndexerLoops'));
         assert.match(loops, /setInterval\(\s*runUnpaidIndex\b/);
         const run = stripComments(bodyOf(SERVER, 'runUnpaidIndex'));
         assert.match(run, /runUnpaidIndexCycle\(/);
         assert.match(run, /evidenceBound/);
+        assert.match(run, /isCurrent:/, 'the cycle is not told when it has been abandoned');
     });
     test('the reorg repair tells the index (noteReorgedRewards)', () => {
         assert.match(stripComments(bodyOf(SERVER, 'noteReorgedRewards')), /noteUnpaidReorg\(/);

@@ -163,6 +163,17 @@ describe('index mode: the list comes from the table only', () => {
         assert.deepEqual(w.eraReads(), [], `era storage was read on request: ${w.eraReads().join(', ')}`);
     });
 
+    test('the index status counts the eras skipped for having only legacy exposure', async () => {
+        db.setUnpaidWatermark({ legacyEras: [427, 428] });
+        const w = world();
+        const r = await w.rewards(at88(ME));
+        assert.equal(r.unclaimedIndex.legacyEras, 2, 'staking-rewards does not count the skipped legacy eras');
+        const wl = await w.wallet(at88(ME));
+        await flush();
+        assert.equal(wl.rewards.unclaimedIndex.legacyEras, 2, 'wallet does not count the skipped legacy eras');
+        db.setUnpaidWatermark({ legacyEras: [] });
+    });
+
     test('an address the index owes nothing reads a real zero, fresh', async () => {
         const w = world();
         const r = await w.rewards(at88(OTHER));
