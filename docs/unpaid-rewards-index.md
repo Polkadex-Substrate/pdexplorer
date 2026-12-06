@@ -27,8 +27,8 @@ legacy clipped only for a validator with no overview entry.
 
 Per (era, validator, page), in planck, with Perbill arithmetic exactly as the pallet does it:
 
-    perbill(a, b)   = round(a * 10^9 / b), ties down; 10^9 when a > b or b = 0   (Perbill::from_rational)
-    p * x           = round(x * p / 10^9), ties down                              (Perbill * Balance)
+    perbill(a, b)   = floor(a * 10^9 / b); 10^9 when a > b or b = 0     (Perbill::from_rational, rounds down)
+    p * x           = round(x * p / 10^9), ties down                    (Perbill * Balance, NearestPrefDown)
 
     validatorTotal  = perbill(points[v], totalPoints) * eraReward
     commissionTotal = commission[v] * validatorTotal
