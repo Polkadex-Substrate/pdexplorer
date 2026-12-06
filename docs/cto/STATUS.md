@@ -2,6 +2,10 @@
 
 Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
 
+## 2026-12-06 (Explorer) #179 unpaid rewards index, branch feat/unpaid-rewards-index (not merged)
+Unpaid rewards are indexed by the indexer (design docs/unpaid-rewards-index.md): My Account and Staking Rewards read them from a table, no chain recalculation on request; a live cycle reads only a newly ended era and new payout blocks. First run backfills the history window in a few minutes; the on-demand path is a fallback only until then.
+Blocked on the CEO: review and merge; after deploy, watch the "[unpaid-index]" log lines until "backfill complete".
+
 ## 2026-12-04 (Explorer) status moved into the repository
 Shipped: main c966b2e is live (PRs 161, 163, 169). Est. APY now accounts for validator stake (2efb079), the identity cache expires, and the Sprint 10 to 12 branches are merged.
 In progress: feat/autodeploy (automatic deploy of CI-green main commits); nominate result text; follow-ups #164 (testnet Stop and Accept test), #165 (device checks at 320 and 375 px, and Safari), #166 (Nova in-app browser check).
