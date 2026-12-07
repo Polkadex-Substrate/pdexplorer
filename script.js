@@ -7732,7 +7732,7 @@ function renderStakingRewards(data) {
         </div>
         <div class="staking-summary-grid">
             <div class="staking-summary-card"><div class="label">Claimed Rewards</div><div class="value accent">${stakingFormatPDEX(summary.claimedTotal)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${stakingFormatPDEX(summary.unclaimedTotal)} PDEX</div></div>
+            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : stakingFormatPDEX(summary.unclaimedTotal) + ' PDEX'}</div></div>
             <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
             <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>

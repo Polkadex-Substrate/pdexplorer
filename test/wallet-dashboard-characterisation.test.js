@@ -165,11 +165,13 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
         p.render(empty());
         const s = signature(p.doc);
         assert.equal(s.heading, 'My Account ?');
-        assert.deepEqual(s.tiles, ['Total Balance = 0.0000 PDEX $0.00', 'Total Staked = 0.0000 PDEX', 'Claimed Rewards = 0.0000 PDEX', 'Unpaid RewardsUpdating = 0.0000 PDEX'], 'fidelity review R4: the bare S1 mark in the label row (the label and its chip, read as text), not "computing..." in the value');
+        // #179: the unpaid list here is not fresh and empty (not known yet), so its figure is the placeholder "--",
+        // never 0.0000 PDEX; the S1 mark stays in the label row.
+        assert.deepEqual(s.tiles, ['Total Balance = 0.0000 PDEX $0.00', 'Total Staked = 0.0000 PDEX', 'Claimed Rewards = 0.0000 PDEX', 'Unpaid RewardsUpdating = --'], 'fidelity review R4: the bare S1 mark in the label row (the label and its chip, read as text), not "computing..." in the value');
         assert.deepEqual(s.actions, [
             { id: 'wallet-act-send', label: 'Send PDEX | Transfer to any Polkadex address', disabled: true, title: 'No transferable balance available.', aria: null },
             { id: 'wallet-act-stake', label: 'Stake | Stake PDEX and earn rewards', disabled: false, title: null, aria: null },
-            { id: 'wallet-act-payout', label: 'Pay out rewards | 0 unclaimed entries', disabled: true, title: 'No unclaimed rewards to pay out.', aria: null },
+            { id: 'wallet-act-payout', label: 'Pay out rewards | -- unclaimed entries', disabled: true, title: 'No unclaimed rewards to pay out.', aria: null },
             { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: true, title: 'No active bond to unstake.', aria: null },
             { id: 'wallet-act-identity', label: 'Set identity | Display name, email, twitter', disabled: false, title: null, aria: null }
         ]);

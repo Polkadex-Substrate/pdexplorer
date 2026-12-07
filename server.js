@@ -60,6 +60,7 @@ import { summarizeCommissionHistory, describeCommissionHistory, raisedRecently, 
 import { readEraSummary, missingEras, buildChoiceSnapshot, readConst, FALLBACK_HISTORY_DEPTH } from './lib/stake-choice-sync.js';
 import { readEraExposureOverview, readEraExposureNominators, readEraValidatorStake, assessStakeHealth } from './lib/era-exposure.js';
 import { computeStashUnclaimed, mergeUnclaimed } from './lib/unclaimed-rewards.js';
+import { runUnpaidIndexCycle } from './lib/unpaid-index.js';
 import { retryTransient, isTransientSqliteError } from './lib/sqlite-errors.js';
 import { contiguousWatermark, isCaughtUp, readHeadSeen } from './lib/watermark.js';
 import { addTail, takeFromTail, tailSize, normalizeTail } from './lib/skip-tail.js';
@@ -1291,6 +1292,14 @@ function noteRewardEvents(records, extrinsics) {
 // before the fork rows are deleted; never throws. `reorged`, not `stale`: the fork may have deleted the
 // stash's last cached row, and the stale mark's EXISTS would then find nothing to mark (review finding 1).
 function noteReorgedRewards(n, canonicalHash) {
+    // The unpaid rewards index (#179): payouts at or past this height are applied again from the canonical block,
+    // and the eras the discarded block paid are read again. Its own try: it must never cost the stale marks below.
+    try {
+        const u = db.noteUnpaidReorg(n, canonicalHash, { normalize: normalizeAddress });
+        if (u && (u.rewound || u.eras.length)) console.warn(`[unpaid-index] reorg at block ${n}: payouts are applied again from block ${n}${u.eras.length ? `; era ${u.eras.join(', ')} read again next cycle` : ''}`);
+    } catch (err) {
+        console.warn(`[reorg] block ${n}: unpaid rewards index not rewound:`, err && err.message ? err.message : err);
+    }
     try {
         const reorged = new Set();
         for (const data of db.getForkRewardEventData(n, canonicalHash).slice(0, REWARD_NOTES_MAX_PER_BLOCK)) {
@@ -4709,16 +4718,24 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
             era: r.era, amount: r.amount, validator: r.validator, block: r.block,
             blockHash: r.blockHash, eventIndex: r.eventIndex, timestamp: r.timestamp, status: 'claimed'
         }));
-        const unclaimedRaw = db.getUnclaimed(address).map(r => ({
-            era: r.era, amount: r.amount, validator: r.validator || null, block: null,
-            blockHash: null, eventIndex: null, timestamp: null, status: 'unclaimed'
-        }));
+        // #179: unpaid rewards come from the unpaid rewards index (db.unpaidRewardsView, no chain read). Until the
+        // index has completed its first backfill, the eras it has not reached come from the on-demand cache below.
+        const unpaid = db.unpaidRewardsView(address);
+        const fromIndex = unpaid.mode === 'index';
+        const indexedEras = new Set(unpaid.indexedEras);
+        const asUnclaimed = (r, amount) => ({ era: r.era, amount, validator: r.validator || null, block: null,
+            blockHash: null, eventIndex: null, timestamp: null, status: 'unclaimed' });
+        const unclaimedRaw = unpaid.rows.map(r => asUnclaimed(r, balanceToPDEX(r.amountPlanck)))
+            .concat(fromIndex ? [] : db.getUnclaimed(address).filter(r => !indexedEras.has(Number(r.era))).map(r => asUnclaimed(r, r.amount)))
+            .sort((a, b) => b.era - a.era);
+        const appliedBlock = unpaid.watermark && Number.isFinite(Number(unpaid.watermark.appliedBlock)) && unpaid.watermark.appliedBlock !== null ? Number(unpaid.watermark.appliedBlock) : null;
 
         // F-002: reconcile at READ time, not just when the cache is recomputed.
         // The cached unclaimed set has a TTL, so right after a claim the era is
         // in `claimed` (the indexer is seconds behind the chain) and still in
         // the cache — and the old code added both into totalAmount.
-        const reconciled = summarizeRewards(claimed, unclaimedRaw);
+        // #179: the index has applied every payout up to appliedBlock, so only a claimed row after it may hide a pair.
+        const reconciled = summarizeRewards(claimed, unclaimedRaw, fromIndex && appliedBlock !== null ? { filterBy: claimed.filter(c => !(Number(c.block) <= appliedBlock)) } : {});
         // Validator names come from the validators table the list page already serves: one read, no chain call per row.
         let validatorNames = new Map();
         try { validatorNames = new Map(db.getValidators().validators.filter(v => v.name && v.name !== 'Unknown').map(v => [v.address, v.name])); } catch (e) { /* names are decoration */ }
@@ -4730,12 +4747,21 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         // workers, with a hard deadline and a backoff after a failure (db.js claimUnclaimedJob, lib/unclaimed-jobs.js).
         // computing is true only while a run holds its lease; a stale list is served with the reason it is stale
         // (computing, stale, failed, timeout, unavailable, incomplete, superseded), never as an endless "computing".
-        const unclaimedAt = db.getUnclaimedComputedAt(address);
-        const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
-        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
-        const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
+        // #179: once the index has completed a backfill, the list is the index's: fresh when it is caught up, "behind"
+        // otherwise, and never recomputed on request. Before that, the fallback below, bounded as in #177.
+        const unclaimedAt = fromIndex ? 0 : db.getUnclaimedComputedAt(address);
+        const unclaimedFresh = fromIndex ? !unpaid.behind : unclaimedAt > Date.now() - UNCLAIMED_TTL;
+        if (!fromIndex && !unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
+        const unclaimedJob = fromIndex || unclaimedFresh ? null : db.unclaimedJobView(address);
         const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
-        const unclaimedStaleReason = unclaimedFresh ? null : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale'));
+        const unclaimedStaleReason = unclaimedFresh ? null : fromIndex ? unpaid.reason : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale'));
+        const freshness = freshnessNow({ chainHead: freshHead, pending: unclaimedFresh ? [] : ['rewards.unpaid'] });
+        // The unpaid list is only as fresh as the block the index has applied payouts up to.
+        if (appliedBlock !== null && freshness && freshness.indexed && freshness.indexed.chain != null && freshness.indexed.chain > appliedBlock) freshness.indexed.chain = appliedBlock;
+        const wm = unpaid.watermark;
+        const unclaimedIndex = wm ? { indexedEra: wm.indexedEra ?? null, targetEra: wm.targetEra ?? null, windowStart: wm.windowStart ?? null,
+            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode,
+            legacyEras: Array.isArray(wm.legacyEras) ? wm.legacyEras.length : 0 } : null;
 
         let identity = 'Unknown';
         try { identity = await getIdentity(globalApi, address); } catch (e) { }
@@ -4828,6 +4854,9 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
             unclaimedComputing,
             unclaimedStaleReason,
             unclaimedRetryAt: unclaimedJob && !unclaimedComputing && unclaimedJob.retryAt ? unclaimedJob.retryAt : null,
+            // #179: the unpaid rewards index's watermark (null before its first cycle).
+            unclaimedIndexedEra: unclaimedIndex ? unclaimedIndex.indexedEra : null,
+            unclaimedIndex,
             index: {
                 latestScannedBlock: syncState.latestScannedBlock || 0,
                 oldestScannedBlock: syncState.oldestScannedBlock || 0,
@@ -4838,7 +4867,7 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
                 permanentFailuresAffectAddress
             },
             status: addressStatus,
-            freshness: freshnessNow({ chainHead: freshHead, pending: unclaimedFresh ? [] : ['rewards.unpaid'] })
+            freshness
         });
     } catch (err) {
         serverError(res, err, req.path);
@@ -6995,16 +7024,30 @@ app.get('/api/wallet/:address', async (req, res) => {
         // already seen claimed doesn't just inflate a total — it puts a button
         // in front of the user whose only possible outcome is an AlreadyClaimed
         // dispatch error. Reconcile against the claimed rows first.
-        const reconciled = summarizeRewards(claimed, db.getUnclaimed(address));
+        // #179: as /api/staking-rewards, the unpaid list comes from the unpaid rewards index (no chain read); before
+        // its first complete backfill, the eras it has not reached come from the on-demand cache.
+        const unpaid = db.unpaidRewardsView(address);
+        const fromIndex = unpaid.mode === 'index';
+        const indexedEras = new Set(unpaid.indexedEras);
+        const unpaidRows = unpaid.rows.map(r => ({ era: r.era, validator: r.validator, amount: balanceToPDEX(r.amountPlanck) }))
+            .concat(fromIndex ? [] : db.getUnclaimed(address).filter(r => !indexedEras.has(Number(r.era))))
+            .sort((a, b) => b.era - a.era);
+        const appliedBlock = unpaid.watermark && Number.isFinite(Number(unpaid.watermark.appliedBlock)) && unpaid.watermark.appliedBlock !== null ? Number(unpaid.watermark.appliedBlock) : null;
+        const reconciled = summarizeRewards(claimed, unpaidRows, fromIndex && appliedBlock !== null ? { filterBy: claimed.filter(c => !(Number(c.block) <= appliedBlock)) } : {});
         const unclaimed = reconciled.unclaimed;
         const claimedTotal = reconciled.summary.claimedTotal;
         const unpaidTotal = reconciled.summary.unclaimedTotal;
-        const unclaimedAt = db.getUnclaimedComputedAt(address);
-        const unclaimedFresh = unclaimedAt > Date.now() - UNCLAIMED_TTL;
+        const unclaimedAt = fromIndex ? 0 : db.getUnclaimedComputedAt(address);
+        const unclaimedFresh = fromIndex ? !unpaid.behind : unclaimedAt > Date.now() - UNCLAIMED_TTL;
         // As /api/staking-rewards: one bounded run per stash, retried with backoff; computing only while it runs.
-        if (!unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
-        const unclaimedJob = unclaimedFresh ? null : db.unclaimedJobView(address);
+        // Only before the index's first complete backfill (#179).
+        if (!fromIndex && !unclaimedFresh && db.unclaimedJobView(address).canStart) Promise.resolve(recomputeUnclaimed(address)).catch((e) => unclaimedStartFailed(address, e));
+        const unclaimedJob = fromIndex || unclaimedFresh ? null : db.unclaimedJobView(address);
         const unclaimedComputing = !!(unclaimedJob && unclaimedJob.computing);
+        const wm = unpaid.watermark;
+        const unclaimedIndex = wm ? { indexedEra: wm.indexedEra ?? null, targetEra: wm.targetEra ?? null, windowStart: wm.windowStart ?? null,
+            appliedBlock, complete: !!unpaid.complete, updatedAt: wm.updatedAt ?? null, source: unpaid.mode,
+            legacyEras: Array.isArray(wm.legacyEras) ? wm.legacyEras.length : 0 } : null;
 
         // Network staking parameters.
         const networkData = await getNetworkInfo().catch(() => null);
@@ -7070,7 +7113,10 @@ app.get('/api/wallet/:address', async (req, res) => {
                 unclaimedFresh,
                 // The tile shows Updating only while this is true, and "May be behind" for a stale list nothing is computing.
                 unclaimedComputing,
-                unclaimedStaleReason: unclaimedFresh ? null : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale')),
+                unclaimedStaleReason: unclaimedFresh ? null : fromIndex ? unpaid.reason : (unclaimedComputing ? 'computing' : (unclaimedJob.reason || 'stale')),
+                // #179: the unpaid rewards index's watermark (null before its first cycle).
+                unclaimedIndexedEra: unclaimedIndex ? unclaimedIndex.indexedEra : null,
+                unclaimedIndex,
                 recentClaimed: claimed.slice(0, 10),
                 // Per-validator/era unpaid entries — the frontend needs these to
                 // build the staking.payoutStakers(validator, era) calls for the
@@ -7134,7 +7180,12 @@ app.get('/api/wallet/:address', async (req, res) => {
             // R2: how far the server has read the chain and indexed it (lib/freshness.js); additive. The unpaid
             // list is pending while this stash's unclaimed cache is not fresh (being recomputed, or marked
             // stale by the forward pass), so a page never takes it as caught up.
-            freshness: freshnessNow({ chainHead: freshHead, pending: unclaimedFresh ? [] : ['rewards.unpaid'] }),
+            // #179: and only as fresh as the block the unpaid rewards index has applied payouts up to.
+            freshness: (() => {
+                const f = freshnessNow({ chainHead: freshHead, pending: unclaimedFresh ? [] : ['rewards.unpaid'] });
+                if (appliedBlock !== null && f && f.indexed && f.indexed.chain != null && f.indexed.chain > appliedBlock) f.indexed.chain = appliedBlock;
+                return f;
+            })(),
             price: db.getLatestPrice()
         });
     } catch (err) {
@@ -9544,6 +9595,16 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
         // transfers we just deleted would be gone permanently.
         db.recordScanFailure('transactions', n, 'reorg repair: events pending — transfers must be re-derived');
     }
+    // The unpaid rewards index (#179): an index cycle that ran while the rescan was awaited may have applied
+    // payouts up to its bound while this height held no events, passing over the canonical block's payouts.
+    // Rewind again now that the canonical events are stored, so the next cycle applies them.
+    try {
+        const uw = db.getUnpaidWatermark();
+        const current = uw && uw.appliedBlock != null ? Number(uw.appliedBlock) : NaN;
+        if (Number.isFinite(current) && current >= n) db.setUnpaidWatermark({ appliedBlock: Math.min(current, n - 1) });
+    } catch (err) {
+        console.warn(`[reorg] block ${n}: unpaid rewards index not rewound after the rescan:`, err && err.message ? err.message : err);
+    }
 
     deriveTransactionsFromLocalEvents(n, n);
 
@@ -9627,6 +9688,9 @@ async function reorgSweep(head) {
                 // verified height also gets the (normally no-op, indexed)
                 // child-table consistency delete, and anything it removes is
                 // queued for rescan through the machinery that owns it.
+                // A fork event about to go may have been applied by the unpaid rewards index (#179): rewind it.
+                try { db.noteUnpaidReorg(n, canonical, { normalize: normalizeAddress, forkOnly: true }); }
+                catch (err) { console.warn(`[reorg] block ${n}: unpaid rewards index not rewound:`, err && err.message ? err.message : err); }
                 const del = db.deleteForkRows(n, canonical);
                 if (!del.skipped && (del.events || del.transactions || del.rewards)) {
                     console.warn(`[reorg] block ${n}: blocks row canonical but child tables held fork rows — removed ${del.events} event(s), ${del.transactions} tx, ${del.rewards} reward(s); queueing rescans`);
@@ -10667,12 +10731,14 @@ async function recomputeUnclaimed(stash) {
         if (!activeOpt || !activeOpt.isSome) { outcome = 'unavailable'; return outcome; }
         const activeEra = activeOpt.unwrap().index.toNumber();
         const hd = Number(globalApi.consts?.staking?.historyDepth ?? 84) || 84;
+        // #179: eras the unpaid rewards index holds are served from it; this fallback reads only the others.
+        const indexedEras = new Set(db.getUnpaidIndexedEras());
         const eras = [];
-        for (let e = Math.max(activeEra - hd, 0); e < activeEra; e++) eras.push(e);
+        for (let e = Math.max(activeEra - hd, 0); e < activeEra; e++) if (!indexedEras.has(e)) eras.push(e);
         for (const e of unclaimedEraIndexCache.keys()) if (e < activeEra - hd) unclaimedEraIndexCache.delete(e);
 
         const { rows: owed, emptyEras } = await computeStashUnclaimed(globalApi, stash, eras, {
-            normalize: normalizeAddress, indexCache: unclaimedEraIndexCache
+            normalize: normalizeAddress, indexCache: unclaimedEraIndexCache, log: console
         });
         if (emptyEras.length) {
             console.warn(`Unclaimed rewards for ${stash}: exposure read empty for ${emptyEras.length} of ${eras.length} eras (${emptyEras.slice(0, 5).join(', ')}${emptyEras.length > 5 ? ', ...' : ''}); keeping stored rows for those eras.`);
@@ -11531,6 +11597,37 @@ function renewIndexerLease() {
 // invoked, so we don't open the WebSocket again here. The immediate sync
 // kicks below all gate on isRpcReady() and become no-ops until the
 // handshake completes; connectRpc's own post-connect kicks then catch up.
+// The unpaid rewards index (story #179, docs/unpaid-rewards-index.md; lib/unpaid-index.js runUnpaidIndexCycle).
+// Indexer only (the lease holder), one cycle at a time. Payout evidence is applied up to the chain index's
+// hole-free mark (the freshness field's indexed.chain), so a block the chain index has not stored in full is never
+// passed over. A cycle that hangs is abandoned at the bound; the next one resumes from the watermark.
+const UNPAID_INDEX_INTERVAL_MS = readPositiveInteger(process.env.UNPAID_INDEX_INTERVAL_MS, 30_000);
+const UNPAID_INDEX_ERAS_PER_CYCLE = readPositiveInteger(process.env.UNPAID_INDEX_ERAS_PER_CYCLE, 4);
+const UNPAID_INDEX_CYCLE_TIMEOUT_MS = readPositiveInteger(process.env.UNPAID_INDEX_CYCLE_TIMEOUT_MS, 5 * 60_000);
+const unpaidLedgerCache = new Map();
+let unpaidIndexRunning = false;
+// Each cycle's generation. A cycle abandoned at its bound keeps running in the background; it is no longer the
+// current generation, so it writes no era rows (and no watermark) when its chain reads come back.
+let unpaidIndexGeneration = 0;
+async function runUnpaidIndex() {
+    if (unpaidIndexRunning || !isRpcReady() || !globalApi) return;
+    unpaidIndexRunning = true;
+    const generation = ++unpaidIndexGeneration;
+    try {
+        const fresh = freshnessNow();
+        const evidenceBound = fresh && fresh.indexed ? fresh.indexed.chain : null;
+        await withTimeout(runUnpaidIndexCycle({ api: globalApi, store: db, normalize: normalizeAddress, evidenceBound,
+            maxEras: UNPAID_INDEX_ERAS_PER_CYCLE, ledgerCache: unpaidLedgerCache, log: console,
+            isCurrent: () => generation === unpaidIndexGeneration }), UNPAID_INDEX_CYCLE_TIMEOUT_MS, 'unpaid rewards index cycle');
+    } catch (err) {
+        // A timeout abandons the cycle: move to the next generation now, so it is stale even before the next cycle.
+        if (generation === unpaidIndexGeneration) unpaidIndexGeneration++;
+        console.warn('[unpaid-index] cycle failed; the next cycle resumes from the watermark:', err && err.message ? err.message : err);
+    } finally {
+        unpaidIndexRunning = false;
+    }
+}
+
 function startIndexerLoops() {
     // One-time repair of blocks that were abandoned because the NODE was
     // unavailable rather than because the block was undecodable. Those attempts
@@ -11702,6 +11799,8 @@ function startIndexerLoops() {
     // (default 30s). Lower this and/or raise STAKING_REWARDS_BACKFILL_CHUNK to
     // make backfill complete sooner.
     setInterval(syncStakingRewards, STAKING_REWARDS_INTERVAL_MS);
+    // Unpaid rewards index (#179): the whole history window once, then only new eras and new blocks.
+    setInterval(runUnpaidIndex, UNPAID_INDEX_INTERVAL_MS);
     // Governance history indexer: forward pass for new blocks + resumable
     // backfill of treasury proposals and council motions toward genesis.
     // Cadence: GOVERNANCE_INDEXER_INTERVAL_MS (default 30s).
