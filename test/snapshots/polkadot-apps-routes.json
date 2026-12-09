@@ -184,6 +184,10 @@
     {
       "module": "whitelist",
       "name": "whitelist"
+    },
+    {
+      "module": "child-bounties",
+      "name": "child-bounties"
     }
   ]
 }
