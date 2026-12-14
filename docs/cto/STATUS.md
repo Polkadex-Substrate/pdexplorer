@@ -2,6 +2,10 @@
 
 Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
 
+## 2026-12-14 (Explorer) stake card for a staker who changes validators, branch fix/stake-card-extra-stake (not merged)
+A staker's amount now reads optional, with a hint to leave it empty to keep the stake and only change validators. When a staker's plan also stakes free PDEX (bondExtra), What you will sign says so in one line with the unstaking time. Max fills the amount only when pressed.
+Blocked on the CEO: review and merge.
+
 ## 2026-12-06 (Explorer) #179 unpaid rewards index, branch feat/unpaid-rewards-index (not merged)
 Unpaid rewards are indexed by the indexer (design docs/unpaid-rewards-index.md): My Account and Staking Rewards read them from a table, no chain recalculation on request; a live cycle reads only a newly ended era and new payout blocks. First run backfills the history window in a few minutes; the on-demand path is a fallback only until then.
 Blocked on the CEO: review and merge; after deploy, watch the "[unpaid-index]" log lines until "backfill complete".
