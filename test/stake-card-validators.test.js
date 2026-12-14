@@ -426,3 +426,116 @@ describe('S12 wiring: the card opened by an intent from My stashes', () => {
         c.close();
     });
 });
+
+// Changing validators without staking more. A staker changed validators with Max in the amount, and one utility.batchAll
+// signed bondExtra with nominate, so the free PDEX was staked too. A staker's amount is optional and says how to keep the
+// stake as it is (SC-03c, SC-04b); What you will sign says when the plan also adds PDEX, with the unstaking time (SC-81 or
+// SC-81b, then SC-82), and only for bondExtra; Max is written into the field only by Max and by SC-102.
+describe('a staker who changes validators is told when the same signature also stakes PDEX', () => {
+    const kinds = (c) => { const f = c.tab.ctx.stakeCard.model().form; return f.plan && !f.message ? f.plan.calls.map(x => x.kind) : []; };
+    const stakesMore = (c) => ['SC-81', 'SC-81b', 'SC-82'].map(id => c.sc(id)).filter(Boolean).join(' ');
+    const optional = (c) => [c.sc('SC-03c'), c.sc('SC-04b')];
+    const OPTIONAL = ['Amount to add (PDEX, optional)', 'Leave it empty to keep your stake as it is and only change validators.'];
+
+    test('the amount is optional for a staker in Simple, Advanced and the editor, and says how to keep the stake as it is', async () => {
+        const c = await card({ data: staker([1, 2]) });
+        assert.deepEqual(optional(c), OPTIONAL, 'Simple');
+        assert.equal(c.sc('SC-04'), 'You can stake up to 499.8 PDEX.', 'the figure stays');
+        assert.equal(c.reason(), SC['SC-55b'], 'nothing asks for an amount (SC-55a)');
+        await c.click('#stake-view-switch');
+        assert.deepEqual(optional(c), OPTIONAL, 'Advanced');
+        await c.click('#stake-view-switch');
+        await c.click('#stake-simple [data-stake-action="edit"]');
+        c.q('details#stake-optional').open = true;
+        assert.deepEqual(optional(c), OPTIONAL, 'the editor');
+        c.close();
+        const f = await card({ data: firstTimer() });
+        assert.deepEqual([f.sc('SC-03'), f.sc('SC-04b')], ['Amount to stake (PDEX)', ''], 'a first stake needs its amount');
+        assert.equal(f.reason(), SC['SC-55a']);
+        f.close();
+    });
+    test('a new staker: bond and nominate, and no such line', async () => {
+        const c = await card({ data: firstTimer(), view: 'advanced' });
+        await c.type('150');
+        assert.deepEqual(kinds(c), ['bond', 'nominate']);
+        assert.deepEqual(c.lines(), ['Stake 150 PDEX', 'Choose 8 validators']);
+        assert.equal(stakesMore(c), '');
+        await c.submit();
+        assert.deepEqual(c.signed().map(name), ['staking.bond', 'staking.nominate']);
+        c.close();
+    });
+    test('a staker who changes validators with the amount empty: nominate alone, and no such line', async () => {
+        const c = await card({ data: staker([1, 2, 3]), open: EDIT });
+        await c.removeRow(V(2));
+        await c.addFromList(V(5));
+        assert.deepEqual(kinds(c), ['nominate']);
+        assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 1', 'This sends your full list of 3 validators in one transaction.']);
+        assert.equal(stakesMore(c), '');
+        await c.submit();
+        assert.deepEqual(c.signed().map(name), ['staking.nominate']);
+        c.close();
+    });
+    test('the same change with Max in the amount: bondExtra and nominate in one batchAll, and the review says it also stakes that PDEX', async () => {
+        const c = await card({ data: staker([1, 2, 3]), open: EDIT });
+        await c.removeRow(V(2));
+        await c.addFromList(V(5));
+        await c.click('#stake-max-btn');
+        assert.deepEqual(kinds(c), ['bondExtra', 'nominate']);
+        assert.equal(c.lines()[0], 'Add 499.8 PDEX to your stake');
+        assert.equal(stakesMore(c), 'This also stakes 499.8 PDEX from your free balance. Unstaking takes 28 days.', 'the chain\'s 28 eras of 24 hours');
+        assert.ok(c.q('#stake-sign [data-sc="SC-81"]')?.closest('.ui-panel.is-warn.is-line'), 'an amber line in What you will sign');
+        await c.type('5');
+        assert.equal(stakesMore(c), 'This also stakes 5 PDEX from your free balance. Unstaking takes 28 days.', 'the amount the plan signs');
+        await c.submit();
+        assert.equal(name(decode(c.sent[0].tx)), 'utility.batchAll');
+        assert.deepEqual(c.signed().map(name), ['staking.bondExtra', 'staking.nominate']);
+        assert.equal(c.signed()[0].args[0].toBigInt(), 5n * stakePlan.PLANCK_PER_PDEX);
+        c.close();
+    });
+    test('adding PDEX alone says it without "also", and the line goes when the amount is cleared', async () => {
+        const c = await card({ data: staker([1, 2]), view: 'advanced' });
+        await c.type('5');
+        assert.deepEqual(kinds(c), ['bondExtra']);
+        assert.deepEqual(c.lines(), ['Add 5 PDEX to your stake']);
+        assert.equal(stakesMore(c), 'This stakes 5 PDEX from your free balance. Unstaking takes 28 days.');
+        await c.type('');
+        assert.deepEqual(kinds(c), []);
+        assert.equal(stakesMore(c), '');
+        c.close();
+    });
+    test('Max is written into the field only by Max and by SC-102: no other press, redraw, reload or opening fills it', async () => {
+        const c = await card({ data: staker([1, 20]), snapshots: [await snapshotOf(withT())] });
+        const empty = (step) => assert.equal(c.input().value, '', step);
+        empty('on open');
+        for (const [step, sel] of [['See a replacement', '[data-sc="SC-161a"]'], ['Keep my validators', '[data-sc="SC-161b"]'], ['Advanced', '#stake-view-switch'],
+            ['Use the automatic choice', '[data-stake-action="auto"]'], ['Replace my selection', '[data-stake-action="auto-replace"]'], ['Simple', '#stake-view-switch'],
+            ['the editor', '#stake-simple [data-stake-action="edit"]'], ['Remove the ones not earning', '[data-stake-action="drop-unhealthy"]']]) {
+            await c.click(sel);
+            empty(step);
+        }
+        await c.putBack(V(20));
+        await c.addFromList(V(5));
+        await c.removeRow(V(5));
+        empty('editing the list');
+        await c.tab.fn('loadStakeChoice')();
+        await flush();
+        empty('a list reload');
+        c.tab.ctx.stakeCard.refreshed(staker([1, 2]));
+        await flush();
+        empty('the account refreshed under the card');
+        await c.submit();
+        empty('a press that signs nothing');
+        assert.equal(c.sent.length, 0);
+        await c.tab.fn('openStakeModal')(EDIT);
+        await flush();
+        empty('opened again');
+        await c.click('#stake-max-btn');
+        assert.equal(c.input().value, '499.8', 'Max');
+        await c.type('600');
+        assert.equal(c.sc('SC-102'), 'Use 499.8 PDEX');
+        assert.equal(c.input().value, '600', 'the offer alone writes nothing');
+        await c.click('[data-sc="SC-102"]');
+        assert.equal(c.input().value, '499.8', 'SC-102');
+        c.close();
+    });
+});
