@@ -25,12 +25,19 @@ Constants (394): `HistoryDepth` 84, `MaxExposurePageSize` 256. A payout is allow
 `pageCount` 0 and own stake has one page (page 0). The exposure rule is `lib/era-exposure.js`: overview first,
 legacy clipped only for a validator with no overview entry.
 
-Legacy eras: on a paged runtime (one with `ErasStakersOverview`, 392 and later) the pallet may no longer pay an
-era that has only `ErasStakersClipped` and no overview. Such an era is not listed (no rows), so no amount is shown
-that the chain might never pay: the index writes its marker with no rows, logs `era E has only legacy exposure;
-not listed` once, and counts it in the watermark (`legacyEras`); the on-demand fallback skips it the same way
-(`computeStashUnclaimed` reports it in `legacyEras`, logged once per era). On 373, a runtime without paged
-exposure, the legacy stores are the only ones and their eras are listed.
+Legacy eras: on a paged runtime (one with `ErasStakersOverview`, 392 and later) an era elected before the paged
+upgrade has only `ErasStakersClipped` and no overview. The pallet still pays it (#188): runtime 394 is built with
+pallet-staking 45.1.0, where `EraInfo::get_page_count` returns 1 for an era with no `ErasStakersOverview` entry and
+`get_paged_exposure` returns the clipped exposure for page 0, so `payout_stakers` pays such an era as one page,
+page 0; the chain has done so since the upgrade (`ClaimedRewards`, which only the paged runtime writes, holds page
+0 for most validators of the last era before it). Such an era is therefore listed like any other, as page 0 read
+from `ErasStakersClipped`, by the index and by the on-demand fallback, until it leaves the history depth. It is
+paid when `ClaimedRewards(e, v)` holds page 0 (paid by the paged runtime) or the validator ledger's
+`legacyClaimedRewards` holds `e` (paid by the old runtime). The index counts these eras in the watermark
+(`legacyEras`) and `computeStashUnclaimed` reports them in `legacyEras`. (The #179 review had skipped them on the
+belief that the pallet may no longer pay them; that was wrong, and eras skipped that way are read again once, see
+section 3.) On 373, a runtime without paged exposure, the legacy stores are the only ones and their eras are
+listed the same way.
 
 Per (era, validator, page), in planck, with Perbill arithmetic exactly as the pallet does it:
 
@@ -42,6 +49,10 @@ Per (era, validator, page), in planck, with Perbill arithmetic exactly as the pa
     leftover        = validatorTotal - commissionTotal
     own(page)       = paged: own on page 0, 0 on other pages; legacy: own
     pageStake(page) = paged: pageTotal + own(page); legacy: total + own (saturates to the whole commission)
+
+For a legacy era `total`, `own` and the nominators are those of `ErasStakersClipped(e, v)` (the pallet's
+`PagedExposure::from_clipped`: page total and total are the clipped total, own stake on page 0, the clipped
+others as page 0), and the commission comes from `ErasValidatorPrefs(e, v)` as for a paged era.
 
     validator share = perbill(own(page), total) * leftover + perbill(pageStake(page), total) * commissionTotal
     nominator share = perbill(value, total) * leftover            for each nominator listed on that page
@@ -62,7 +73,7 @@ validator's own stake paid on page 0 only); the test commit says so.
     index idx_unpaid_rewards_evp (era, validator, page)      payout evidence and era drop
     unpaid_rewards_eras(era PRIMARY KEY, indexed_at, row_count, validators, at_block)   one row per indexed era
     kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete, everComplete,
-                                    legacyEras, updatedAt }
+                                    legacyEras, legacyRelisted, updatedAt }
 
 `indexedEra` is the last era such that every era from the window start up to it is indexed. `appliedBlock` is
 the last block whose payout events were applied. `amount_planck` is a decimal string (u128).
@@ -82,8 +93,13 @@ One cycle (`runUnpaidIndexCycle`), on its own interval:
    `entries` scans), reward, points, prefs and `ClaimedRewards` (`entries` scans), the ledger only for a legacy
    validator (cached), compute rows, then delete and insert the era's rows and write its marker in one
    transaction. An era whose reward is not set yet, or whose exposure read is empty, is retried next cycle. An
-   era with only legacy exposure gets its marker and no rows (section 1).
+   era with only legacy exposure is listed as page 0 (section 1) and counted in `legacyEras`.
 5. Write the watermark.
+
+Before #188 an era with only legacy exposure got its marker and no rows. The first cycle after #188 (a watermark
+without `legacyRelisted`) clears the markers of the eras its `legacyEras` lists that are still in the window
+(`unmarkUnpaidEras`), so step 4 reads them again as page 0, and writes `legacyRelisted: true`, so this happens
+once.
 
 A cycle that hangs is abandoned at its bound (`UNPAID_INDEX_CYCLE_TIMEOUT_MS`) and the next one resumes from the
 watermark. Each cycle carries a generation; the abandoned one is no longer current, so when its chain reads come
@@ -106,7 +122,8 @@ events, and would otherwise pass over the canonical block's payouts.
 `/api/staking-rewards/:address` and `/api/wallet/:address` read the address's rows from `unpaid_rewards`
 (primary-key range), summed per (era, validator) in planck and converted once, so `unclaimed` /
 `unpaidEntries` keep their shape. New fields: `unclaimedIndexedEra` and `unclaimedIndex` (watermark, with
-`legacyEras`: how many eras of the window are not listed for having only legacy exposure). The list
+`legacyEras`: how many eras of the window are listed from legacy (clipped) exposure as page 0; a count, as
+before #188). The list
 is fresh when every era of the window is indexed and the last cycle is recent; otherwise
 `unclaimedFresh: false` with reason `indexing` (first backfill, reported as computing) or `behind`, and
 `rewards.unpaid` is pending. The responses' chain mark is lowered to `appliedBlock`, so a page waiting for its

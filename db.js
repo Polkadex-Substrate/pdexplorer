@@ -2145,7 +2145,7 @@ export function claimUnclaimedJob(stash) {
 // transaction keyed by the primary key, so a restart resumes from the era markers and the watermark without double
 // rows, and replaying payout evidence only deletes.
 //   kv 'unpaid_index:watermark' = { indexedEra, targetEra, windowStart, appliedBlock, backfillComplete,
-//                                  everComplete, updatedAt }
+//                                  everComplete, legacyEras, legacyRelisted, updatedAt }
 export const UNPAID_WATERMARK_KEY = 'unpaid_index:watermark';
 // How old the last cycle may be before the served list is "may be behind".
 export const UNPAID_INDEX_POLICY = Object.freeze({ staleMs: 10 * 60 * 1000 });
@@ -2188,6 +2188,18 @@ export function replaceUnpaidEra(era, rows, meta = {}) {
         db.prepare('INSERT OR REPLACE INTO unpaid_rewards_eras(era, indexed_at, row_count, validators, at_block) VALUES(?,?,?,?,?)')
             .run(e, Date.now(), n, meta.validators == null ? null : Number(meta.validators), meta.atBlock == null ? null : Number(meta.atBlock));
         return { rows: n };
+    });
+}
+// The markers of `eras` (their rows stay until the era is read again and replaced), so the next cycles read them
+// again. #188: the eras the #179 code marked with no rows for having only legacy exposure. Returns how many.
+export function unmarkUnpaidEras(eras) {
+    const list = (eras || []).map(Number).filter(Number.isFinite);
+    if (!list.length) return 0;
+    return runTx(() => {
+        const unmark = db.prepare('DELETE FROM unpaid_rewards_eras WHERE era = ?');
+        let n = 0;
+        for (const e of list) n += unmark.run(e).changes;
+        return n;
     });
 }
 // Eras below `era` (out of the history depth): rows and markers.

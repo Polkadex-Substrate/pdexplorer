@@ -9,8 +9,10 @@
 //   - the reward math per page in planck, Perbill rounding as the pallet does it (from_rational rounds down,
 //     Perbill * Balance rounds to nearest with ties down), commission, the validator's own stake on page 0 only,
 //     several pages, the legacy (clipped) math;
-//   - an era with only legacy (clipped) exposure on a paged runtime is not listed: no rows, logged once, counted in
-//     the watermark (the pallet may no longer pay it), and the on-demand path lists nothing for it either;
+//   - an era with only legacy (clipped) exposure on a paged runtime is listed as one page, page 0, read from
+//     ErasStakersClipped (#188: pallet-staking 45.1.0 pays it; the #179 review had skipped it), paid when
+//     ClaimedRewards holds page 0 or the ledger's legacyClaimedRewards holds the era, counted in the watermark,
+//     and the on-demand path gives the same numbers; eras the old code skipped are re-read once;
 //   - the first cycles backfill the window once; a live cycle reads two values when no era ended, and only the
 //     new era's storage when one did (the chain reads are counted);
 //   - a PayoutStarted event removes exactly its (era, validator, page) rows;
@@ -303,14 +305,19 @@ describe('backfill, then live cycles read only what is new', () => {
         const rows = rowKeys();
         assert.equal(rows.length, new Set(rows).size);
         const get = (era, v, page, who) => one('SELECT amount_planck AS a FROM unpaid_rewards WHERE era = ? AND validator = ? AND page = ? AND address = ?', era, v, page, who);
-        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0, 'an era with only legacy exposure is not listed');
+        // #188 (amended): the legacy era 1196 is listed as page 0 from ErasStakersClipped (was: no rows).
+        assert.equal(get(1196, V1, 0, V1).a, String(X.legacyV1), 'an era with only legacy exposure is not listed as page 0');
+        assert.equal(get(1196, V1, 0, N1).a, String(X.legacyN1));
+        assert.equal(get(1196, V2, 0, V2).a, String(X.V2));
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196 AND page != 0').c, 0, 'a legacy era has page 0 only');
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196 AND address = ?', N9).c, 0, 'N9 was clipped out');
         assert.equal(get(1197, V1, 0, V1).a, String(X.pagedV1p0));
         assert.equal(get(1197, V1, 1, V1).a, String(X.pagedV1p1));
         assert.equal(get(1197, V1, 0, N1).a, String(X.pagedN1));
         assert.equal(get(1197, V1, 0, N2).a, String(X.pagedN2));
         assert.equal(get(1197, V1, 1, N3).a, String(X.pagedN3));
         assert.equal(get(1199, V2, 0, V2).a, String(X.V2));
-        assert.equal(rows.length, 3 * 6, 'legacy era 1196: none; each paged era 1197..1199: V1 p0, V1 p1, N1, N2, N3, V2');
+        assert.equal(rows.length, 3 + 3 * 6, 'legacy era 1196: V1, N1, V2 on page 0; each paged era 1197..1199: V1 p0, V1 p1, N1, N2, N3, V2');
     });
 
     test('a live cycle with no ended era reads two values from the chain and no era storage', async () => {
@@ -410,7 +417,7 @@ describe('restart and idempotence', () => {
         const rows = rowKeys();
         assert.equal(rows.length, new Set(rows).size);
         for (const x of firstRows) assert.ok(rows.includes(x));
-        assert.equal(rows.length, 3 * 6);
+        assert.equal(rows.length, 3 + 3 * 6, '#188 (amended): the legacy era 1196 adds its three page 0 rows');
         assert.equal(wm().indexedEra, 1199);
         // replaying an already applied payout deletes nothing more
         payoutStartedRow(210, 1197, V1, 0);
@@ -438,6 +445,8 @@ describe('history depth', () => {
         await w.cycle({ bound: 10 });
         assert.ok(db.getUnpaidIndexedEras().includes(1196));
         assert.deepEqual(wm().legacyEras, [1196]);
+        // #188 (amended): the legacy era now has rows, and they go when it leaves the history depth.
+        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 3, 'the legacy era 1196 is not listed');
         w.state.active = 1201; w.state.current = 1201;
         w.reset();
         const r = await w.cycle({ bound: 10 });
@@ -468,26 +477,96 @@ describe('the index and the on-demand computation agree', () => {
         assert.equal(BigInt(v1.amountPlanck), X.pagedV1p1, 'the validator is owed only its page 1 commission');
     });
 
-    test('an era with only legacy (clipped) exposure is not listed: no rows, a marker, logged once, counted; the on-demand path agrees', async () => {
+    // #188 (amended): this test pinned the #179 skip (no rows, "not listed"). The paged runtime pays such an era as
+    // page 0 from ErasStakersClipped, so both paths list it and agree, and it is counted in the watermark.
+    test('an era with only legacy (clipped) exposure is listed as page 0 by both paths, with the same numbers, counted', async () => {
         clearIndex();
         const w = world();
         await w.cycle({ bound: 10 });
-        assert.equal(one('SELECT COUNT(*) AS c FROM unpaid_rewards WHERE era = 1196').c, 0, 'amounts the chain might never pay are listed');
-        assert.ok(db.getUnpaidIndexedEras().includes(1196), 'the skipped era has no marker: every cycle would read it again');
-        assert.deepEqual(wm().legacyEras, [1196], 'the skipped era is not counted in the index status');
+        assert.deepEqual(wm().legacyEras, [1196], 'the legacy era is not counted in the index status');
         assert.equal(wm().backfillComplete, true);
-        await w.cycle({ bound: 10 });
-        const said = w.logs.filter(l => l.includes('era 1196 has only legacy exposure; not listed'));
-        assert.equal(said.length, 1, w.logs.join('\n'));
-        const lines = [];
-        const log = { log: (...a) => lines.push(a.join(' ')), warn: (...a) => lines.push(a.join(' ')), error: (...a) => lines.push(a.join(' ')) };
-        for (const who of [N1, V1, V2]) {
-            const r = await computeStashUnclaimed(w.api, who, [1196, 1197], { normalize: toHex, log });
-            assert.deepEqual(r.rows.filter(x => x.era === 1196), [], `the on-demand path lists era 1196 for ${who.slice(0, 6)}`);
+        assert.ok(!w.logs.some(l => l.includes('not listed')), w.logs.join('\n'));
+        for (const who of [N1, V1, V2, N9]) {
+            const r = await computeStashUnclaimed(w.api, who, [1196], { normalize: toHex });
+            const onDemand = r.rows.map(x => `${x.era}:${x.validator}:${BigInt(x.amount.toString())}`).sort();
+            const indexed = aggregateUnpaid(db.getUnpaidRows(who)).filter(x => x.era === 1196).map(x => `${x.era}:${x.validator}:${BigInt(x.amountPlanck)}`).sort();
+            assert.deepEqual(indexed, onDemand, `index and on-demand differ for ${who.slice(0, 6)}`);
             assert.deepEqual(r.legacyEras, [1196]);
-            assert.ok(r.rows.some(x => x.era === 1197));
         }
-        assert.equal(lines.filter(l => l.includes('era 1196 has only legacy exposure; not listed')).length, 1, lines.join('\n'));
+        assert.deepEqual(aggregateUnpaid(db.getUnpaidRows(N1)).filter(x => x.era === 1196).map(x => BigInt(x.amountPlanck)), [X.legacyN1]);
+        assert.deepEqual(aggregateUnpaid(db.getUnpaidRows(V1)).filter(x => x.era === 1196).map(x => BigInt(x.amountPlanck)), [X.legacyV1]);
+        assert.deepEqual(aggregateUnpaid(db.getUnpaidRows(N9)), [], 'N9 was clipped out of the payout set');
+    });
+});
+
+describe('legacy (clipped) eras on the paged runtime 394 (#188)', () => {
+    const legacyRows = () => allRows().filter(r => r.era === 1196).map(r => `${r.validator.slice(0, 4)}:${r.page}:${r.address.slice(0, 4)}:${r.role}`).sort();
+    const v1Rows = [`${V1.slice(0, 4)}:0:${N1.slice(0, 4)}:nominator`, `${V1.slice(0, 4)}:0:${V1.slice(0, 4)}:validator`];
+    const v2Rows = [`${V2.slice(0, 4)}:0:${V2.slice(0, 4)}:validator`];
+
+    test('paid after the upgrade (ClaimedRewards holds page 0): no rows for that validator, the others stay; on-demand agrees', async () => {
+        clearIndex();
+        const w = world({ claimed: { [`1196:${V1}`]: [0] } });
+        await w.cycle({ bound: 10 });
+        assert.deepEqual(legacyRows(), v2Rows.slice().sort());
+        for (const who of [N1, V1]) assert.deepEqual((await computeStashUnclaimed(w.api, who, [1196], { normalize: toHex })).rows, []);
+        assert.equal((await computeStashUnclaimed(w.api, V2, [1196], { normalize: toHex })).rows.length, 1);
+    });
+
+    test('paid before the upgrade (the ledger\'s legacyClaimedRewards holds the era): no rows for that validator; on-demand agrees', async () => {
+        clearIndex();
+        const w = world({ legacyClaimed: [1196] });
+        await w.cycle({ bound: 10 });
+        assert.deepEqual(legacyRows(), v2Rows.slice().sort());
+        for (const who of [N1, V1]) assert.deepEqual((await computeStashUnclaimed(w.api, who, [1196], { normalize: toHex })).rows, []);
+    });
+
+    test('a PayoutStarted for page 0 of the legacy era removes exactly its rows', async () => {
+        clearIndex();
+        const w = world();
+        await w.cycle({ bound: 100 });
+        assert.deepEqual(legacyRows(), [...v1Rows, ...v2Rows].sort());
+        payoutStartedRow(105, 1196, V1, 0);
+        const r = await w.cycle({ bound: 110 });
+        assert.equal(r.evidence.pages, 1);
+        assert.equal(r.evidence.removed, 2);
+        assert.deepEqual(legacyRows(), v2Rows.slice().sort());
+    });
+
+    test('eras the old code skipped as legacy (marker, no rows) are re-read once after the upgrade, then never again', async () => {
+        clearIndex();
+        const w = world();
+        await w.cycle({ bound: 10 });
+        // The state the #179 code left: 1196 marked with no rows, counted in legacyEras, a watermark written before #188.
+        const old = { ...wm() };
+        for (const k of Object.keys(old)) if (!['indexedEra', 'targetEra', 'windowStart', 'appliedBlock', 'backfillComplete', 'everComplete', 'legacyEras', 'updatedAt'].includes(k)) delete old[k];
+        H.prepare("DELETE FROM kv WHERE key LIKE 'unpaid_index:%'").run();
+        db.setUnpaidWatermark({ ...old, legacyEras: [1196] });
+        db.replaceUnpaidEra(1196, [], { validators: 2, atBlock: 10 });
+        assert.deepEqual(legacyRows(), []);
+        w.reset();
+        const r = await w.cycle({ bound: 10 });
+        assert.deepEqual(r.indexed, [1196], 'the era skipped as legacy is not re-read');
+        assert.deepEqual(legacyRows(), [...v1Rows, ...v2Rows].sort());
+        assert.deepEqual(wm().legacyEras, [1196]);
+        assert.equal(wm().backfillComplete, true);
+        // Once: a later cycle reads nothing again, even if the era has no rows (all paid) by then.
+        db.replaceUnpaidEra(1196, [], { validators: 2, atBlock: 10 });
+        w.reset();
+        const again = await w.cycle({ bound: 10 });
+        assert.deepEqual(again.indexed, []);
+        assert.deepEqual(w.calls.sort(), ['ActiveEra', 'CurrentEra']);
+    });
+
+    test('a fresh index (no era skipped before) re-reads nothing extra', async () => {
+        clearIndex();
+        const w = world();
+        const first = await w.cycle({ bound: 10 });
+        assert.deepEqual(first.indexed, [1196, 1197, 1198, 1199]);
+        w.reset();
+        const r = await w.cycle({ bound: 10 });
+        assert.deepEqual(r.indexed, []);
+        assert.deepEqual(w.calls.sort(), ['ActiveEra', 'CurrentEra']);
     });
 });
 

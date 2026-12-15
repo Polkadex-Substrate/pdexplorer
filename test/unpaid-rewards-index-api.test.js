@@ -163,14 +163,15 @@ describe('index mode: the list comes from the table only', () => {
         assert.deepEqual(w.eraReads(), [], `era storage was read on request: ${w.eraReads().join(', ')}`);
     });
 
-    test('the index status counts the eras skipped for having only legacy exposure', async () => {
+    // #188 (amended wording): legacyEras stays a count, now of the eras listed from legacy (clipped) exposure as page 0.
+    test('the index status counts the eras of the window listed from legacy (clipped) exposure', async () => {
         db.setUnpaidWatermark({ legacyEras: [427, 428] });
         const w = world();
         const r = await w.rewards(at88(ME));
-        assert.equal(r.unclaimedIndex.legacyEras, 2, 'staking-rewards does not count the skipped legacy eras');
+        assert.equal(r.unclaimedIndex.legacyEras, 2, 'staking-rewards does not count the legacy eras');
         const wl = await w.wallet(at88(ME));
         await flush();
-        assert.equal(wl.rewards.unclaimedIndex.legacyEras, 2, 'wallet does not count the skipped legacy eras');
+        assert.equal(wl.rewards.unclaimedIndex.legacyEras, 2, 'wallet does not count the legacy eras');
         db.setUnpaidWatermark({ legacyEras: [] });
     });
 
