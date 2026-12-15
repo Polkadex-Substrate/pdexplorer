@@ -286,7 +286,7 @@ describe('state 20: after an included stake, My Account and the card follow in p
         assert.equal(c.sc('SC-141'), 'Your last staking action is in block #42. The figures here update in a moment.');
         const line = c.q('#stake-modal [data-sc="SC-141"]');
         assert.ok(line.compareDocumentPosition(c.input()) & 4, 'SC-141 is above the amount');
-        assert.equal(c.sc('SC-03c') || c.sc('SC-03b'), SC['SC-03b'], 'the card draws an existing staker: the figures of the chain read');
+        assert.equal(c.sc('SC-03c'), SC['SC-03c'], 'the card draws an existing staker: the figures of the chain read');
         assert.equal(c.input().disabled, false, 'the amount is usable');
         assert.equal(c.q('#stake-max-btn').disabled, false, 'Max is usable');
         assert.equal(c.q('#stake-view-switch').disabled, false, 'the switch is usable');
@@ -394,7 +394,7 @@ describe('WP4 review fixes: the chain read stands until the server has the block
         c.dash.stakeBtn().click();
         await flush();
         assert.equal(c.sc('SC-141'), 'Your last staking action is in block #42. The figures here update in a moment.');
-        assert.equal(c.sc('SC-03c') || c.sc('SC-03b'), SC['SC-03b'], 'the card draws an existing staker');
+        assert.equal(c.sc('SC-03c'), SC['SC-03c'], 'the card draws an existing staker');
         await c.type('25');
         await c.submit();
         assert.equal(c.sent.length, 2, 'the second action was signed');
@@ -422,7 +422,7 @@ describe('WP4 review fixes: the chain read stands until the server has the block
         assert.deepEqual(c.refresh().tracked(ME), { block: 42 });
         c.dash.stakeBtn().click();
         await flush();
-        assert.equal(c.sc('SC-03c') || c.sc('SC-03b'), SC['SC-03b'], 'the card draws an existing staker');
+        assert.equal(c.sc('SC-03c'), SC['SC-03c'], 'the card draws an existing staker');
         await c.type('25');
         await c.submit();
         assert.deepEqual(callsOf(c, 1), ['staking.bondExtra'], 'a bonded account planned a first stake');

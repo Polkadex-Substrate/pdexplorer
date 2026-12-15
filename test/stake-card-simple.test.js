@@ -466,13 +466,14 @@ describe('Simple and Advanced share one state (sections 2, 5.1; M5)', () => {
 describe('existing stakers: never re-picked, a replacement only offered (sections 3.3, 4.2; decision Q2; M7, M8)', () => {
     test('all earning: "stay as they are", add-only wording, the rewards setting read and stated, and only bondExtra is signed', async () => {
         const c = await card({ data: staker([1, 2]), payee: { kind: 'staked', account: '' } });
-        assert.equal(c.sc('SC-03b'), 'Amount to add (PDEX)');
+        // Amended: a staker's amount is optional (SC-03c), so nothing under the primary asks for one (SC-55b, not SC-55a).
+        assert.equal(c.sc('SC-03c'), 'Amount to add (PDEX, optional)');
         assert.equal(c.sc('SC-30c'), 'Your 2 validators stay as they are');
         assert.equal(c.sc('SC-14'), 'Rewards are added to your stake, so they earn too.');
         assert.equal(c.sc('SC-160'), '', 'no replacement offered when all earn');
         assert.equal(c.sc('SC-21'), '19.5% to 20.0% a year', 'the return of the staker\'s own validators');
         assert.equal(c.primary().disabled, true);
-        assert.equal(c.sc('SC-55a'), 'Enter an amount to continue.');
+        assert.equal(c.sc('SC-55b'), 'Nothing to sign yet. Change the amount, the validators or the rewards.');
         await c.type('5');
         assert.equal(c.sc('SC-11b'), 'You add 5 PDEX to the 200 PDEX you have staked.');
         assert.deepEqual(c.qa('.stake-plan-lines li').map(li => li.textContent.trim()), ['Add 5 PDEX to your stake']);
@@ -628,7 +629,7 @@ describe('the press plans from the data the card was drawn from (WP2 review, ite
         assert.equal(nothingSent(c), 0, 'the press signed from data the card never showed (bondExtra alone under a card showing bond and nominate)');
         assert.equal(c.sc('SC-39b'), SC39B, 'the account or the plan on screen changed: SC-39b (fidelity review ruling b)');
         assert.equal(c.q('details.stake-validators')?.open, true, 'the card opens on what it now shows');
-        assert.equal(c.sc('SC-03b'), 'Amount to add (PDEX)');
+        assert.equal(c.sc('SC-03c'), 'Amount to add (PDEX, optional)');
         assert.equal(c.sc('SC-30c'), 'Your 8 validators stay as they are');
         assert.equal(c.sc('SC-11b'), 'You add 150 PDEX to the 150 PDEX you have staked.');
         assert.deepEqual(planLines(c), ['Add 150 PDEX to your stake'], 'the review is redrawn on the new data');
