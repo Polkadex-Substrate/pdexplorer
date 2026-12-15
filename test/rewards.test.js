@@ -153,6 +153,42 @@ describe('summarizeRewards — the number on the card', () => {
     });
 });
 
+// #192: the chain pays a reward only while its validator's stash is bonded (Staking.Bonded). An unpaid entry whose
+// validator stopped staking cannot be paid: it is not counted as unpaid, and it is listed apart so a page can say why.
+describe('summarizeRewards: rewards from a validator that stopped staking (#192)', () => {
+    const claimed = [{ era: 10, validator: V1, amount: 5 }];
+    const unpaid = [{ era: 12, validator: V1, amount: 2 }, { era: 12, validator: V2, amount: 3 }, { era: 11, validator: V2, amount: 4 }];
+
+    test('left out of unclaimed and every unpaid figure, and listed as unclaimable with the reason', () => {
+        const r = summarizeRewards(claimed, unpaid, { notBonded: new Set([V2]) });
+        assert.ok(Array.isArray(r.unclaimable), 'no unclaimable list');
+        assert.deepEqual(r.unclaimed.map(u => `${u.era}|${u.validator}`), [`12|${V1}`]);
+        assert.equal(r.summary.unclaimedTotal, 2);
+        assert.equal(r.summary.unclaimedCount, 1);
+        assert.equal(r.summary.totalAmount, 7, 'a reward the chain cannot pay was added to the total');
+        assert.equal(r.summary.eraCount, 2, 'an era with only rewards that cannot be paid was counted');
+        assert.deepEqual(r.unclaimable.map(u => [u.era, u.validator, u.amount, u.status, u.reason]),
+            [[12, V2, 3, 'unclaimable', 'validator-not-bonded'], [11, V2, 4, 'unclaimable', 'validator-not-bonded']]);
+        assert.equal(r.summary.unclaimableCount, 2);
+        assert.equal(r.summary.unclaimableTotal, 7);
+    });
+
+    test('an entry already paid is not reported as unclaimable', () => {
+        const r = summarizeRewards(claimed, [{ era: 10, validator: V1, amount: 5 }], { notBonded: new Set([V1]) });
+        assert.deepEqual(r.unclaimable, []);
+        assert.equal(r.summary.unclaimableCount, 0);
+        assert.equal(r.summary.reconciledCount, 1);
+    });
+
+    test('without the option nothing is unclaimable: a bond state not read hides nothing', () => {
+        const r = summarizeRewards(claimed, unpaid);
+        assert.equal(r.unclaimed.length, 3);
+        assert.deepEqual(r.unclaimable, []);
+        assert.equal(r.summary.unclaimableCount, 0);
+        assert.equal(r.summary.unclaimableTotal, 0);
+    });
+});
+
 describe('attributeBatchRewards — per-validator attribution (defect 1)', () => {
     test('maps each Rewarded event to the batch item that emitted it', () => {
         // utility.batch([payoutStakers(V1, 1234), payoutStakers(V2, 1234)]):

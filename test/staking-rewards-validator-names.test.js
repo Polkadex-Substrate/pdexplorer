@@ -40,7 +40,10 @@ async function callRoute() {
         serverError: (res, err) => res.status(500).json({ error: String(err && err.message) })
     };
     vm.createContext(ctx);
-    vm.runInContext(routeSource('/api/staking-rewards/:address'), ctx);
+    // #192: the bond check the route makes (no staking query here: the read fails, so every entry stays claimable).
+    const optLine = (start) => { const i = SERVER.indexOf(start); return i === -1 ? '' : SERVER.slice(i, SERVER.indexOf('\n', i)); };
+    const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
+    vm.runInContext([optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const res = fakeRes();
     await handlers['/api/staking-rewards/:address']({ params: { address: ME }, query: {}, path: 'x' }, res);
     return res;

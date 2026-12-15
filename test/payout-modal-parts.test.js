@@ -58,10 +58,11 @@ before(async () => {
 });
 after(async () => { await api?.disconnect(); });
 
-// The fake chain: real 394 constants and builders; claimed pages and weights the test controls.
+// The fake chain: real 394 constants and builders; claimed pages and weights the test controls. Staking.Bonded: every
+// validator is bonded unless the test puts it in `gone` (it stopped staking); `failBonded` makes those reads fail.
 function fakeChain() {
     const claimed = new Set();
-    const st = { claimed, reads: 0, failReads: false, weighed: 0 };
+    const st = { claimed, reads: 0, failReads: false, weighed: 0, gone: new Set(), failBonded: false };
     const weighable = (tx) => { tx.paymentInfo = async () => { st.weighed++; return { weight: (st.weigh || weightOf)(tx) }; }; return tx; };
     st.api = {
         registry: api.registry, consts: api.consts,
@@ -69,7 +70,8 @@ function fakeChain() {
         query: { staking: {
             claimedRewards: async (era, v) => { st.reads++; if (st.failReads) throw new Error('rpc down'); return claimed.has(`${era}:${v}`) ? [0] : []; },
             erasStakersOverview: async () => ({ isSome: true, unwrap: () => ({ pageCount: 1 }) }),
-            currentEra: async () => (st.currentEra == null ? { isSome: false } : { isSome: true, unwrap: () => ({ toString: () => String(st.currentEra) }) })
+            currentEra: async () => (st.currentEra == null ? { isSome: false } : { isSome: true, unwrap: () => ({ toString: () => String(st.currentEra) }) }),
+            bonded: async (v) => { if (st.failBonded) throw new Error('rpc down'); return st.gone.has(String(v)) ? { isSome: false, isNone: true } : { isSome: true, isNone: false, unwrap: () => v }; }
         } }
     };
     return st;
@@ -268,5 +270,58 @@ describe('the Pay out modal signs in parts that fit the block (live bug 1010)', 
         await w.submit();
         assert.equal(w.calls.length, 1);
         assert.deepEqual((await w.paid(0)).map(p => p.era), range(400, 30), 'one signature carries more than the 30 ceiling');
+    });
+});
+
+// #192: a validator that stopped staking (no Staking.Bonded entry) makes every payout of its eras fail with NotStash,
+// and only the fee is charged. The modal never hands such a payout to the wallet: the review leaves it out and says
+// how many, and the validators of the part are read again just before signing.
+describe('the Pay out modal never signs a reward whose validator stopped staking (#192)', () => {
+    const three = () => [{ era: 400, validator: V1, amount: 1.5 }, { era: 401, validator: V2, amount: 1.5 }, { era: 402, validator: V3, amount: 1.5 }];
+
+    test('the review leaves them out and says how many; the signature pays the rest', async () => {
+        const w = world(three());
+        w.chain.gone.add(V2);
+        await w.open();
+        assert.equal(w.state(), 'note');
+        assert.equal(w.text(), "This signature pays out 2 entries: eras 400, 402. 1 reward can't be paid because its validator stopped staking.");
+        await w.submit();
+        assert.equal(w.calls.length, 1);
+        assert.deepEqual((await w.paid(0)).map(keyOf), [`400:${V1}`, `402:${V3}`]);
+    });
+
+    test('a validator that stops staking after the review is dropped just before signing; the rest is signed', async () => {
+        const w = world(three());
+        await w.open();
+        assert.equal(w.text(), 'This signature pays out 3 entries: eras 400 to 402.');
+        w.chain.gone.add(V3);
+        await w.submit();
+        assert.equal(w.calls.length, 1);
+        assert.deepEqual((await w.paid(0)).map(keyOf), [`400:${V1}`, `401:${V2}`], 'a payout the chain will refuse was signed');
+        assert.equal(w.text(), "This signature pays out 2 entries: eras 400 to 401. 1 reward can't be paid because its validator stopped staking.");
+        const params = w.calls[0].action.params;
+        assert.equal(params.k, 2);
+        assert.deepEqual(params.pairs.map(keyOf), [`400:${V1}`, `401:${V2}`]);
+        assert.equal(params.remaining, 0, 'a reward that cannot be paid is counted as left to pay out');
+    });
+
+    test('none left just before signing: the wallet is not asked, and the modal says why', async () => {
+        const w = world(three());
+        await w.open();
+        [V1, V2, V3].forEach(v => w.chain.gone.add(v));
+        await w.submit();
+        assert.equal(w.calls.length, 0, 'the wallet was asked to sign payouts the chain will refuse');
+        assert.equal(w.state(), 'error');
+        assert.equal(w.text(), "3 rewards can't be paid because their validator stopped staking. Nothing was sent.");
+    });
+
+    test('the bond cannot be read just before signing: nothing is signed', async () => {
+        const w = world(three());
+        await w.open();
+        w.chain.failBonded = true;
+        await w.submit();
+        assert.equal(w.calls.length, 0, 'signed without a fresh read of the validators\' bond');
+        assert.equal(w.state(), 'error');
+        assert.match(w.text(), /Nothing was sent\./);
     });
 });
