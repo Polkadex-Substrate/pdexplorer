@@ -4674,6 +4674,27 @@ registerStakingStatusRoute(app, { api: () => globalApi, ready: requireRpc, gate:
     incidents: (address, since) => db.getValidatorIncidents(address, since), nameOf: (address) => getIdentity(globalApi, address) });
 
 // --- STAKING REWARDS ENDPOINTS ---
+// #192: pallet-staking pays a reward only while the validator's stash is bonded (Staking.Bonded); otherwise
+// payout_stakers fails with NotStash and only the fee is charged. The unpaid lists below leave out the entries of a
+// validator with no Bonded entry now (lib/reward-dedup.js summarizeRewards notBonded). Read on request and kept a
+// minute, because a validator that bonds again within the history depth is payable again. A failed read is not kept
+// and hides nothing. Resolves to the set of stashes that are not bonded.
+const BONDED_TTL_MS = 60_000, bondedSeen = new Map();
+function validatorsNotBonded(rows) {
+    const stashes = Array.from(new Set((rows || []).map(r => r && r.validator).filter(Boolean).map(String)));
+    const now = Date.now();
+    if (bondedSeen.size > 5000) bondedSeen.clear();
+    return Promise.all(stashes.map((stash) => {
+        const seen = bondedSeen.get(stash);
+        if (seen && (seen.pending || now - seen.at < BONDED_TTL_MS)) return seen.pending || seen.bonded;
+        const pending = Promise.resolve().then(() => globalApi.query.staking.bonded(stash)).then(
+            (o) => { const bonded = !!(o && o.isSome); bondedSeen.set(stash, { at: Date.now(), bonded }); return bonded; },
+            () => { bondedSeen.delete(stash); return null; });
+        bondedSeen.set(stash, { pending });
+        return pending;
+    })).then((bonded) => new Set(stashes.filter((s, i) => bonded[i] === false)));
+}
+
 app.get('/api/staking-rewards-status', (req, res) => {
     try {
         const s = db.getSyncState('staking_rewards');
@@ -4735,13 +4756,16 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         // in `claimed` (the indexer is seconds behind the chain) and still in
         // the cache — and the old code added both into totalAmount.
         // #179: the index has applied every payout up to appliedBlock, so only a claimed row after it may hide a pair.
-        const reconciled = summarizeRewards(claimed, unclaimedRaw, fromIndex && appliedBlock !== null ? { filterBy: claimed.filter(c => !(Number(c.block) <= appliedBlock)) } : {});
+        // #192: an entry whose validator is not bonded now cannot be paid: listed apart as `unclaimable`.
+        const reconciled = summarizeRewards(claimed, unclaimedRaw, { notBonded: await validatorsNotBonded(unclaimedRaw),
+            filterBy: fromIndex && appliedBlock !== null ? claimed.filter(c => !(Number(c.block) <= appliedBlock)) : null });
         // Validator names come from the validators table the list page already serves: one read, no chain call per row.
         let validatorNames = new Map();
         try { validatorNames = new Map(db.getValidators().validators.filter(v => v.name && v.name !== 'Unknown').map(v => [v.address, v.name])); } catch (e) { /* names are decoration */ }
         const named = (r) => ({ ...r, validatorName: (r.validator && validatorNames.get(r.validator)) || null });
         claimed.forEach((r, i) => { claimed[i] = named(r); });
         const unclaimed = reconciled.unclaimed.map(named);
+        const unclaimable = reconciled.unclaimable.map(named);
 
         // Unpaid rewards are computed on demand; refresh in the background when stale. One run per stash across the
         // workers, with a hard deadline and a backoff after a failure (db.js claimUnclaimedJob, lib/unclaimed-jobs.js).
@@ -4839,6 +4863,8 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
             identity,
             claimed,
             unclaimed,
+            // #192: unpaid but not payable (reason validator-not-bonded); in no figure but summary.unclaimable*.
+            unclaimable,
             apr,
             summary: {
                 // claimedTotal / unclaimedTotal / totalAmount / eraCount all
@@ -7033,7 +7059,9 @@ app.get('/api/wallet/:address', async (req, res) => {
             .concat(fromIndex ? [] : db.getUnclaimed(address).filter(r => !indexedEras.has(Number(r.era))))
             .sort((a, b) => b.era - a.era);
         const appliedBlock = unpaid.watermark && Number.isFinite(Number(unpaid.watermark.appliedBlock)) && unpaid.watermark.appliedBlock !== null ? Number(unpaid.watermark.appliedBlock) : null;
-        const reconciled = summarizeRewards(claimed, unpaidRows, fromIndex && appliedBlock !== null ? { filterBy: claimed.filter(c => !(Number(c.block) <= appliedBlock)) } : {});
+        // #192: and leave out what the chain cannot pay (a validator that stopped staking): Pay out never offers it.
+        const reconciled = summarizeRewards(claimed, unpaidRows, { notBonded: await validatorsNotBonded(unpaidRows),
+            filterBy: fromIndex && appliedBlock !== null ? claimed.filter(c => !(Number(c.block) <= appliedBlock)) : null });
         const unclaimed = reconciled.unclaimed;
         const claimedTotal = reconciled.summary.claimedTotal;
         const unpaidTotal = reconciled.summary.unclaimedTotal;
@@ -7121,7 +7149,11 @@ app.get('/api/wallet/:address', async (req, res) => {
                 // Per-validator/era unpaid entries — the frontend needs these to
                 // build the staking.payoutStakers(validator, era) calls for the
                 // "Pay out rewards" action.
-                unpaidEntries: unclaimed.slice(0, 200)
+                unpaidEntries: unclaimed.slice(0, 200),
+                // #192: unpaid but not payable (the validator stopped staking): counted for the tile's line, never signed.
+                unclaimableCount: reconciled.summary.unclaimableCount,
+                unclaimableTotal: reconciled.summary.unclaimableTotal,
+                unclaimable: reconciled.unclaimable.slice(0, 200)
             },
             ...walletRecentFields(db, address, raw), // newest 10 + cursor + indexed total (F-080)
             // ── F-085 (wallet route) ─────────────────────────────────────────

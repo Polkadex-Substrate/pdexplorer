@@ -81,7 +81,7 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
-import { payoutLimits, planPayoutPart, unpaidNow, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
+import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
@@ -7672,10 +7672,13 @@ function renderStakingRewards(data) {
     const identity = data.identity && data.identity !== 'Unknown' ? data.identity : null;
     const claimedCount = (data.claimed || []).length;
     const unclaimedCount = (data.unclaimed || []).length;
+    // #192: unpaid rewards the chain cannot pay (their validator stopped staking): in no figure, one line in the Unpaid card.
+    const unclaimableCount = Number(summary.unclaimableCount) || (data.unclaimable || []).length;
+    const unclaimableLine = unclaimableCount ? `<div class="ui-caption" id="staking-rewards-unclaimable">${notBondedLinkHtml(unclaimableCount, stakingEscapeHtml)}</div>` : '';
 
     // The unpaid list is not known yet while it is not fresh (never computed, or its run failed): not a zero.
     const unpaidPending = !!data.unclaimedComputing || data.unclaimedFresh === false;
-    if (claimedCount === 0 && unclaimedCount === 0) {
+    if (claimedCount === 0 && unclaimedCount === 0 && !unclaimableCount) {
         if (stakingRewardsChart) { stakingRewardsChart.destroy(); stakingRewardsChart = null; }   // its canvas is about to go
         const note = unpaidPending
             ? 'Unpaid rewards are still being computed — this can take a moment.'
@@ -7732,7 +7735,7 @@ function renderStakingRewards(data) {
         </div>
         <div class="staking-summary-grid">
             <div class="staking-summary-card"><div class="label">Claimed Rewards</div><div class="value accent">${stakingFormatPDEX(summary.claimedTotal)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : stakingFormatPDEX(summary.unclaimedTotal) + ' PDEX'}</div></div>
+            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : stakingFormatPDEX(summary.unclaimedTotal) + ' PDEX'}</div>${unclaimableLine}</div>
             <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
             <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>
@@ -9451,11 +9454,14 @@ function openPayoutModal() {
             if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
             errEl.style.display = text ? 'block' : 'none';
         };
+        // What this signature pays, and how many rewards were left out because their validator stopped staking (issue 192).
+        const review = (v) => (v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(v.part) + (v.gone && v.gone.length ? ' ' + payoutNotBondedText(v.gone.length) : '');
         const render = (v) => {
             if (payoutRun !== run) return;
             const busy = !!submitBtn && submitBtn.getAttribute('aria-busy') === 'true';
             if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
-            else if (v.phase === 'review') { run.note((v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(v.part), 'note'); if (submitBtn) submitBtn.disabled = busy; }
+            else if (v.phase === 'review') { run.note(review(v), 'note'); if (submitBtn) submitBtn.disabled = busy; }
+            else if (v.phase === 'signing') run.note(review(v), 'note');   // the part as signed, after the last checks
             else if (v.phase === 'stopped' || v.phase === 'refused') run.note(v.message, 'error');
             else if (v.phase === 'finished' && v.paid) document.getElementById('payout-modal').style.display = 'none';   // every listed reward paid, as before parts
             else if (v.phase === 'finished') { run.note(PAYOUT_SPLIT_TEXT.finished, 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
@@ -9471,6 +9477,8 @@ function openPayoutModal() {
                 const w = payoutWeigher(globalApi, run.address);
                 return planPayoutPart({ entries: left, limits: payoutLimits(globalApi.consts), build: w.build, weigh: w.weigh, max: PAYOUT_BATCH_MAX });
             },
+            // #192: a validator with no Staking.Bonded entry cannot be paid (NotStash): read fresh for the review and just before signing.
+            bonded: (list) => payoutBonded(globalApi, list),
             sign: (part, v) => run.signPart(part, v),
             render
         });
@@ -9499,11 +9507,14 @@ async function submitPayoutTx() {
     if (payoutRun !== run || v.phase === 'signing') return;
     if (v.phase !== 'review') return openPayoutModal();
     const listed = new Set(entries.map(e => `${e.era}:${e.validator}`));
-    const batch = v.part.filter(e => listed.has(`${e.era}:${e.validator}`));   // a row the modal stopped listing is not signed (F2)
-    if (!batch.length) return openPayoutModal();
-    if (batch.length < v.part.length) run.note((v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(batch), 'note');
+    const part = v.part.filter(e => listed.has(`${e.era}:${e.validator}`));   // a row the modal stopped listing is not signed (F2)
+    if (!part.length) return openPayoutModal();
     const truncated = v.total > 1;   // more parts follow this one
-    run.signPart = (part, view) => new Promise((resolve, reject) => {
+    // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
+    // and the wallet is not asked.
+    let handedOver;
+    const handed = new Promise((r) => { handedOver = r; });
+    run.signPart = (batch, view) => new Promise((resolve, reject) => {
         let settled = false;
         // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
         const stop = (m, unconfirmed) => {
@@ -9514,7 +9525,7 @@ async function submitPayoutTx() {
         run.sent = submitSignedTx({
             buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
             label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
-            action: { key: 'staking.payout', params: { k: batch.length, remaining: entries.length - batch.length, account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
+            action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
             button: document.getElementById('submit-payout-tx-btn'),
             busyText: 'Signing…',
             idleText: 'Sign and pay out',
@@ -9525,8 +9536,11 @@ async function submitPayoutTx() {
             // opening Pay out again reads the chain, so a part that did land is not signed twice.
             onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); }
         });
+        handedOver();
     });
-    run.ready = run.seq.confirm();
+    run.sent = null;
+    run.ready = run.seq.confirm(part);
+    await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
     await run.sent;
 }
 

@@ -22,6 +22,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { HELP_TOPICS, HELP_CATEGORIES } from '../lib/help-topics.js';
 import { readRepo, stripComments } from './helpers/source.js';
+import * as payoutSplit from '../lib/payout-split.js';
 
 const slugs = HELP_TOPICS.map(t => t.slug);
 const categoryIds = new Set(HELP_CATEGORIES.map(c => c.id));
@@ -162,5 +163,18 @@ describe('validator setup help: how the setup is sent', () => {
         assert.match(body, /sent as one transaction where possible/);
         assert.match(body, /A single remaining step is sent on its own/);
         assert.match(body, /the review also offers <b>Sign in separate steps<\/b>/);
+    });
+});
+
+// #192: the line for rewards whose validator stopped staking (Unpaid Rewards tile, Staking Rewards page) links here.
+describe('claiming rewards help: a validator that stopped staking', () => {
+    test('the paragraph the line links to exists and says why, and when the rewards are payable again', () => {
+        const [path, anchor] = String(payoutSplit.NOT_BONDED_HELP || '').split('#');
+        assert.equal(path, '/help/claiming-rewards', 'the line does not link to the claiming rewards help');
+        const topic = HELP_TOPICS.find(t => t.slug === 'claiming-rewards');
+        assert.ok(anchor && topic.body.includes(`id="${anchor}"`), `no #${anchor} in the claiming rewards help`);
+        const body = topic.body.replace(/\s+/g, ' ');
+        assert.match(body, /NotStash/);
+        assert.match(body, /bonds again/);
     });
 });

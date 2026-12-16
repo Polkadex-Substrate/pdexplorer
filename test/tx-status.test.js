@@ -240,6 +240,49 @@ describe('inner failures are failures (forceBatch)', () => {
     });
 });
 
+// #192: in a payout, NotStash means the VALIDATOR stopped staking (its stash is no longer bonded), not that the wrong
+// account signed: anyone may sign a payout. The controller text stays where it is right (bond, unbond, nominate).
+describe('a payout refused with NotStash (#192)', () => {
+    const R = registryWith({
+        notStash: { section: 'staking', name: 'NotStash', docs: ['Not a stash account.'] },
+        alreadyClaimed: { section: 'staking', name: 'AlreadyClaimed', docs: ['Rewards for this era have already been claimed for this validator.'] }
+    });
+    const PAYOUT = "The validator for this reward has stopped staking, so the chain can't pay it.";
+    const refused = () => ev('utility', 'ItemFailed', [moduleErr('notStash')]);
+
+    test('every payout of the batch refused: the validator text, never the controller text', () => {
+        const r = evaluateEvents([refused(), refused(), ev('utility', 'BatchCompletedWithErrors'), ev('system', 'ExtrinsicSuccess')], R, { actionKey: 'staking.payout' });
+        assert.equal(r.ok, false);
+        assert.equal(r.key, 'staking.NotStash');
+        assert.equal(r.text, `2 of 2 actions in this transaction failed: ${PAYOUT}`);
+        assert.doesNotMatch(r.text, /controller|Connect that account/);
+    });
+
+    test('one payout call refused (ExtrinsicFailed, or the dispatch error itself)', () => {
+        assert.equal(evaluateEvents([ev('system', 'ExtrinsicFailed', [moduleErr('notStash'), {}])], R, { actionKey: 'staking.payout' }).text, PAYOUT);
+        assert.equal(decodeDispatchError(moduleErr('notStash'), R, 'staking.payout').text, PAYOUT);
+        const m = buildTxModel({ id: 't', key: 'staking.payout', label: 'Payout rewards', params: { k: 1 } }, 'failed', null, moduleErr('notStash'), { registry: R });
+        assert.equal(m.body, PAYOUT);
+    });
+
+    test('some paid, some refused: the warning says why they were skipped', () => {
+        const r = evaluateEvents([ev('utility', 'ItemCompleted'), refused(), ev('utility', 'BatchCompletedWithErrors'), ev('system', 'ExtrinsicSuccess')], R, { actionKey: 'staking.payout' });
+        assert.equal(r.ok, true);
+        assert.equal(r.tone, 'warn');
+        assert.equal(r.text, `1 of 2 payouts were skipped: ${PAYOUT}`);
+        const claimed = evaluateEvents([ev('utility', 'ItemCompleted'), ev('utility', 'ItemFailed', [moduleErr('alreadyClaimed')])], R, { actionKey: 'staking.payout' });
+        assert.equal(claimed.text, '1 of 2 payouts were skipped, most likely already claimed.', 'the already claimed warning changed');
+    });
+
+    test('bond, unbond and nominate keep the controller text', () => {
+        for (const actionKey of ['staking.bondNominate', 'staking.unbond']) {
+            const r = evaluateEvents([ev('system', 'ExtrinsicFailed', [moduleErr('notStash'), {}])], R, { actionKey });
+            assert.match(r.text, /controller \(or stash\) account/, actionKey);
+        }
+        assert.match(decodeDispatchError(moduleErr('notStash'), R).text, /controller \(or stash\) account/);
+    });
+});
+
 describe('council inner call results', () => {
     test('Executed with Err is a failure with the decoded reason', () => {
         const events = [ev('council', 'Closed'), ev('council', 'Approved'), ev('council', 'Executed', ['0xabc', err(badOrigin)]), ev('system', 'ExtrinsicSuccess')];

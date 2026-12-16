@@ -20,6 +20,7 @@ import { encodeAddress } from '@polkadot/util-crypto';
 import { bodyOf } from './helpers/source.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
+import { escapeHtml } from '../lib/html-escape.js';
 
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 let lib = null;
@@ -305,5 +306,125 @@ describe('payouts split to fit the block: small payouts and the pool error', () 
         assert.equal(text, lib && lib.PAYOUT_SPLIT_TEXT.blockFull);
         assert.ok(!/1010|invalid transaction/i.test(text));
         assert.equal(L.payoutErrorText('Rejected in wallet'), 'Rejected in wallet');
+    });
+});
+
+// #192: the chain pays a reward only while its validator's stash is bonded (Staking.Bonded). A validator that stopped
+// staking makes the payout fail with NotStash, and only the fee is charged. The review leaves such entries out and
+// says how many; just before signing every validator of the part is read again, and when none is left nothing is
+// signed. A read that fails signs nothing.
+describe('rewards from a validator that stopped staking (#192)', () => {
+    const mk = (pairs) => pairs.map(([era, validator]) => ({ era, validator, key: `${era}:${validator}` }));
+    const bondedChain = (st) => ({ query: { staking: {
+        bonded: async (v) => { st.reads.push(String(v)); if (st.fail) throw new Error('rpc'); return st.gone.includes(String(v)) ? { isSome: false, isNone: true } : { isSome: true, isNone: false, unwrap: () => v }; }
+    } } });
+    const has = (name) => assert.ok(lib && typeof lib[name] === 'function', `no ${name} in lib/payout-split.js`);
+
+    test('payoutBonded: kept and gone, one fresh read per validator, the order kept', async () => {
+        has('payoutBonded');
+        const st = { reads: [], gone: [V2] };
+        const { kept, gone } = await lib.payoutBonded(bondedChain(st), mk([[400, V1], [400, V2], [401, V2], [402, V3]]));
+        assert.deepEqual(kept.map(e => e.key), [`400:${V1}`, `402:${V3}`]);
+        assert.deepEqual(gone.map(e => e.key), [`400:${V2}`, `401:${V2}`]);
+        assert.deepEqual(st.reads.slice().sort(), [V1, V2, V3].sort(), 'not one read per validator');
+    });
+
+    test('payoutBonded: a failed read is thrown (nothing is signed on a guess)', async () => {
+        has('payoutBonded');
+        await assert.rejects(lib.payoutBonded(bondedChain({ reads: [], gone: [], fail: true }), mk([[400, V1]])));
+    });
+
+    test('the line, in plain words, linked to the help paragraph', () => {
+        has('payoutNotBondedText');
+        assert.equal(lib.payoutNotBondedText(1), "1 reward can't be paid because its validator stopped staking.");
+        assert.equal(lib.payoutNotBondedText(3), "3 rewards can't be paid because their validator stopped staking.");
+        assert.equal(lib.NOT_BONDED_HELP, '/help/claiming-rewards#validator-stopped');
+        has('notBondedLinkHtml');
+        assert.equal(lib.notBondedLinkHtml(2, escapeHtml),
+            '<a href="/help/claiming-rewards#validator-stopped" class="item-link">2 rewards can&#39;t be paid because their validator stopped staking.</a>');
+    });
+
+    // The sequence with a bond check the test controls: `gone` lists the validators that stopped staking.
+    function harness(left, gone = []) {
+        const views = [], signs = [];
+        const st = { fail: false, checks: 0 };
+        const seq = lib.createPayoutSequence({
+            recompute: async () => left.slice(),
+            plan: async (entries) => ({ part: entries.slice(0, 3), mode: 'measured' }),
+            bonded: async (list) => {
+                st.checks++;
+                if (st.fail) throw new Error('rpc');
+                return { kept: list.filter(e => !gone.includes(e.validator)), gone: list.filter(e => gone.includes(e.validator)) };
+            },
+            sign: (part, view) => new Promise((resolve, reject) => signs.push({ part, view, inBlock: resolve, fail: (m) => reject(new Error(m)) })),
+            render: (v) => views.push({ ...v })
+        });
+        return { seq, views, signs, st, gone };
+    }
+    const tick = () => new Promise(r => setImmediate(r));
+    // Confirm, and count what was handed to the wallet; anything that was is then put in a block, so a sequence
+    // that signed (wrongly) still ends instead of waiting for ever.
+    async function confirmed(h) {
+        const p = h.seq.confirm();
+        await tick();
+        const signed = h.signs.length;
+        h.signs.forEach(s => s.inBlock());
+        await p;
+        return signed;
+    }
+
+    test('the review leaves them out and says how many', async () => {
+        const h = harness(mk([[400, V1], [401, V2], [402, V1], [403, V3]]), [V2]);
+        await h.seq.start();
+        const v = h.views.at(-1);
+        assert.equal(v.phase, 'review');
+        assert.deepEqual(v.part.map(e => e.key), [`400:${V1}`, `402:${V1}`, `403:${V3}`]);
+        assert.deepEqual((v.gone || []).map(e => e.key), [`401:${V2}`], 'the review does not count what it left out');
+        assert.equal(v.total, 1, 'entries that cannot be paid are counted as a part still to sign');
+    });
+
+    test('a validator that stops staking after the review is dropped just before signing; the rest is signed', async () => {
+        const h = harness(mk([[400, V1], [401, V2], [402, V3]]));
+        await h.seq.start();
+        h.gone.push(V3);
+        const p = h.seq.confirm();
+        await tick();
+        assert.equal(h.signs.length, 1);
+        assert.deepEqual(h.signs[0].part.map(e => e.key), [`400:${V1}`, `401:${V2}`], 'a payout the chain will refuse was signed');
+        const v = h.views.at(-1);
+        assert.equal(v.phase, 'signing');
+        assert.deepEqual(v.part.map(e => e.key), [`400:${V1}`, `401:${V2}`], 'the view does not show the part as signed');
+        assert.deepEqual((v.gone || []).map(e => e.key), [`402:${V3}`]);
+        h.signs[0].inBlock();
+        await p;
+    });
+
+    test('none left at signing: nothing is signed, and the sequence says why', async () => {
+        const h = harness(mk([[400, V2], [401, V3]]));
+        await h.seq.start();
+        h.gone.push(V2, V3);
+        assert.equal(await confirmed(h), 0, 'the wallet was asked to sign payouts the chain will refuse');
+        const v = h.views.at(-1);
+        assert.equal(v.phase, 'stopped');
+        assert.equal(v.message, "2 rewards can't be paid because their validator stopped staking. Nothing was sent.");
+    });
+
+    test('a bond read that fails just before signing signs nothing', async () => {
+        const h = harness(mk([[400, V1]]));
+        await h.seq.start();
+        h.st.fail = true;
+        assert.equal(await confirmed(h), 0);
+        const v = h.views.at(-1);
+        assert.equal(v.phase, 'stopped');
+        assert.match(v.message, /Nothing was sent\./);
+    });
+
+    test('every listed reward from validators that stopped staking: nothing to review, and the sequence says why', async () => {
+        const h = harness(mk([[400, V2], [401, V2]]), [V2]);
+        await h.seq.start();
+        const v = h.views.at(-1);
+        assert.notEqual(v.phase, 'review', 'a part of payouts the chain will refuse was offered');
+        assert.equal(v.message, "2 rewards can't be paid because their validator stopped staking.");
+        assert.equal(await confirmed(h), 0);
     });
 });

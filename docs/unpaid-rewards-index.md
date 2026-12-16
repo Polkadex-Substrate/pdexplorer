@@ -135,13 +135,26 @@ only for the window's eras the index has not reached (eras it has indexed are se
 it is never started; a lagging index is reported as "May be behind" instead of recalculated on request.
 Removing it outright would show nothing for the first minutes after deploy.
 
+#192: the chain pays a reward only while the validator's stash is bonded (`Staking.Bonded`); for a validator that
+stopped staking, `payout_stakers` fails with `NotStash` and only the fee is charged. Both routes read `Staking.Bonded`
+for the listed validators on request (kept for a minute, a failed read is not kept and hides nothing). An entry of a
+validator with no entry is not claimable: it leaves `unclaimed` / `unpaidEntries` and every figure and comes back
+apart, as `unclaimable` on `/api/staking-rewards` and `rewards.unclaimable` on `/api/wallet` (reason
+`validator-not-bonded`), counted in `unclaimableCount` and `unclaimableTotal`. The index itself is unchanged: a
+validator that bonds again within the history depth is payable again at the next read.
+
 ## 5. UI
 
 The Unpaid Rewards tile, the Pay Out count and the Staking Rewards summary read these figures with the existing
 freshness marks (Updating, May be behind). A list that is not known yet (not fresh and empty) shows the mark's
-word in the figure, never 0.0000 PDEX.
+word in the figure, never 0.0000 PDEX. Rewards that are not claimable (#192) are in no figure: the Unpaid Rewards
+tile and card show one line, "N rewards can't be paid because their validator stopped staking", linked to the
+claiming rewards help.
 
 ## 6. Pay out
 
 The payout modal still reads `ClaimedRewards` fresh before signing; what it signs is unchanged. After the
 payout's block, its `PayoutStarted` events remove the paid pages in the next cycle that passes that block.
+Since #192 it also reads `Staking.Bonded` for the part's validators when it plans a part and again just before signing:
+an entry whose validator stopped staking is left out and counted in the review, and when none is left the wallet is
+not asked. A payout refused with `NotStash` says the validator stopped staking.
