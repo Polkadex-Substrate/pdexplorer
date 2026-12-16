@@ -263,11 +263,15 @@ describe('the view preference: simple unless the store says advanced, never thro
 });
 
 describe('copy', () => {
+    test('SC-03b (Amount to add) is retired: no stake card renders it', () => {
+        assert.equal(Object.hasOwn(STAKE_COPY, 'SC-03b'), false);
+    });
+
     test('the strings WP1 and WP2 use, as the spec writes them; no dashes, no exclamation marks', () => {
         // WP3 (the advanced view) adds SC-02, SC-40 to SC-43, SC-61 to SC-76, the SC-78 and SC-79 parts and SC-90 to SC-94.
         // WP4 (states) adds SC-120, SC-121, SC-141, and SC-150 and SC-151 with their lines (s).
         // Changing validators without staking more adds SC-04b and SC-81, SC-81b, SC-82 (verbatim in test/stake-card-validators.test.js).
-        assert.deepEqual(Object.keys(STAKE_COPY), ['SC-01', 'SC-02', 'SC-03', 'SC-03b', 'SC-03c', 'SC-04', 'SC-04b', 'SC-05', 'SC-10', 'SC-11', 'SC-11b', 'SC-12', 'SC-13',
+        assert.deepEqual(Object.keys(STAKE_COPY), ['SC-01', 'SC-02', 'SC-03', 'SC-03c', 'SC-04', 'SC-04b', 'SC-05', 'SC-10', 'SC-11', 'SC-11b', 'SC-12', 'SC-13',
             'SC-14', 'SC-14b', 'SC-14c', 'SC-14d', 'SC-14e', 'SC-14f', 'SC-20', 'SC-21', 'SC-21b', 'SC-22', 'SC-23', 'SC-24a', 'SC-24b', 'SC-25',
             'SC-30', 'SC-30b', 'SC-30s', 'SC-30bs', 'SC-30c', 'SC-30d', 'SC-31', 'SC-32', 'SC-33', 'SC-35', 'SC-36', 'SC-37', 'SC-38', 'SC-39', 'SC-39b', 'SC-40', 'SC-41', 'SC-42', 'SC-43',
             'SC-50', 'SC-51', 'SC-52', 'SC-53', 'SC-55a', 'SC-55b', 'SC-60', 'SC-60t', 'SC-61', 'SC-62', 'SC-63', 'SC-64', 'SC-65', 'SC-66', 'SC-67', 'SC-68',

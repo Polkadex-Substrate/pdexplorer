@@ -2,9 +2,9 @@
 
 Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
 
-## 2026-12-15 (Explorer) #192 rewards from validators that stopped staking, branch fix/192-left-validator-rewards (not merged)
+## 2026-12-15 (Explorer) #192 rewards from validators that stopped staking (#193, merged)
 The chain pays a reward only while its validator is still bonded. The unpaid lists did not check this, so they counted rewards from validators that stopped staking, and Pay out signed payouts the chain refused with NotStash, for the fee alone. Those rewards now stay out of the unpaid figures and out of Pay out. The tile and the Staking Rewards page say how many in one line linked to the help. Pay out reads the bond again just before signing, and a refused payout says the validator stopped staking.
-Blocked on the CEO: review and merge. The change edits lib/tx-status.js, one of the frozen files, for the payout error text only.
+Merged to main (#193). The change edits lib/tx-status.js, one of the frozen files, for the payout error text only. Follow-up: a 3 s bound on the bond read and plain wording when nothing is payable.
 
 ## 2026-12-04 (Explorer) status moved into the repository
 Shipped: main c966b2e is live (PRs 161, 163, 169). Est. APY now accounts for validator stake (2efb079), the identity cache expires, and the Sprint 10 to 12 branches are merged.
