@@ -13,7 +13,9 @@
 //     (unclaimedFresh false, not computing, rewards.unpaid pending), never recalculated on request;
 //   - the response's chain mark never runs past the block the index has applied payouts up to;
 //   - a claimed row the index already applied does not hide a validator's remaining page;
-//   - before the first complete backfill the on-demand path is a fallback for the eras the index has not reached.
+//   - before the first complete backfill the on-demand path is a fallback for the eras the index has not reached;
+//   - #192: an entry whose validator is not bonded now (Staking.Bonded, read at request time, cached a minute) is
+//     not claimable: it is left out of unclaimed / unpaidEntries and their totals and listed apart.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,11 +73,21 @@ after(() => { Date.now = realNow; for (const d of dirs) { try { fs.rmSync(d, { r
 
 // The real handlers and the real recompute over the temp database. Every staking read of the fake chain is
 // recorded by name; `eraReads` are the ones a reward recalculation needs.
-function world() {
+// Staking.Bonded: the validators V1 to V3 are bonded unless listed in `unbonded` (a validator that stopped staking);
+// any other account is not. `bondedReads` records each read's account; `failBonded` makes the reads fail.
+const VALIDATORS = new Set([V1, V2, V3].map(at88));
+function world({ unbonded = [] } = {}) {
     const computeCalls = [];
     const reads = [];
+    const bond = { unbonded: new Set(unbonded), reads: [], fail: false };
     const staking = new Proxy({
-        bonded: async () => opt(null), nominators: async () => opt(null), ledger: async () => opt(null),
+        bonded: async (who) => {
+            const a = String(who);
+            bond.reads.push(a);
+            if (bond.fail) throw new Error('rpc down');
+            return opt(VALIDATORS.has(a) && !bond.unbonded.has(a) ? a : null);
+        },
+        nominators: async () => opt(null), ledger: async () => opt(null),
         activeEra: async () => opt({ index: num(511) })
     }, { get: (t, k) => { if (typeof k !== 'string') return t[k]; reads.push(k); return t[k] || (async () => null); } });
     const chain = {
@@ -109,11 +121,11 @@ function world() {
     vm.createContext(ctx);
     vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
         bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
-        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'),
+        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
         routeSource('/api/wallet/:address'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const call = async (p, params) => { const res = fakeRes(); await handlers[p]({ params, query: {}, path: p }, res); assert.equal(res.statusCode, 200, JSON.stringify(res.body)); return res.body; };
     const eraReads = () => reads.filter(k => /^eras|^claimedRewards$/.test(k));
-    return { computeCalls, reads, eraReads, rewards: (who) => call('/api/staking-rewards/:address', { address: who }), wallet: (who) => call('/api/wallet/:address', { address: who }) };
+    return { computeCalls, reads, eraReads, bond, rewards: (who) => call('/api/staking-rewards/:address', { address: who }), wallet: (who) => call('/api/wallet/:address', { address: who }) };
 }
 
 function resetIndex() {
@@ -262,5 +274,71 @@ describe('before the first complete backfill: the on-demand path is a fallback f
         const eras = w.computeCalls[0].eras;
         assert.ok(!eras.includes(509) && !eras.includes(510), 'the fallback re-read eras the index already holds');
         assert.ok(eras.includes(505) && eras.includes(427));
+    });
+});
+
+// #192: pallet-staking pays a reward only while the validator's stash is bonded; a validator that stopped staking makes
+// every payout of its eras fail with NotStash, and only the fee is charged. Its entries are not claimable.
+describe('#192: rewards from a validator that stopped staking are not claimable', () => {
+    before(resetIndex);
+    const N = at88(ME), A = at88(V1), B = at88(V2);
+    // Owed by A in era 510 and by B in eras 510 and 509; B stopped staking.
+    function seed() {
+        completeIndex();
+        db.replaceUnpaidEra(510, [row(N, 510, A, 0, 3n * PDEX), row(N, 510, B, 0, 2n * PDEX)], { validators: 2 });
+        db.replaceUnpaidEra(509, [row(N, 509, B, 0, PDEX)], { validators: 2 });
+    }
+    const keys = (list) => (list || []).map(u => `${u.era}:${u.validator}`);
+    const ALL = [`510:${A}`, `510:${B}`, `509:${B}`].sort();
+
+    test('staking-rewards: out of unclaimed and its totals, listed under unclaimable with the reason', async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        const r = await w.rewards(N);
+        assert.deepEqual(keys(r.unclaimed), [`510:${A}`]);
+        assert.equal(r.summary.unclaimedTotal, 3);
+        assert.equal(r.summary.unclaimedCount, 1);
+        assert.ok(Array.isArray(r.unclaimable), 'no unclaimable list');
+        assert.deepEqual(r.unclaimable.map(u => [u.era, u.validator, u.amount, u.reason]), [[510, B, 2, 'validator-not-bonded'], [509, B, 1, 'validator-not-bonded']]);
+        assert.equal(r.summary.unclaimableCount, 2);
+        assert.equal(r.summary.unclaimableTotal, 3);
+    });
+
+    test('wallet: unpaidEntries (what Pay out signs) holds only claimable entries; the rest is counted apart', async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        const wl = await w.wallet(N);
+        await flush();
+        assert.deepEqual(keys(wl.rewards.unpaidEntries), [`510:${A}`], 'a payout the chain will refuse is offered for signing');
+        assert.equal(wl.rewards.unpaidCount, 1);
+        assert.equal(wl.rewards.unpaidTotal, 3);
+        assert.deepEqual(keys(wl.rewards.unclaimable), [`510:${B}`, `509:${B}`]);
+        assert.equal(wl.rewards.unclaimableCount, 2);
+        assert.equal(wl.rewards.unclaimableTotal, 3);
+    });
+
+    test('checked at read time: not read again inside a minute, and a validator that bonds again is claimable again after it', async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        assert.deepEqual(keys((await w.rewards(N)).unclaimed), [`510:${A}`]);
+        w.bond.unbonded.delete(B);   // B bonds again
+        clock += 30_000;
+        assert.deepEqual(keys((await w.rewards(N)).unclaimed), [`510:${A}`], 'the bond state was not cached');
+        assert.equal(w.bond.reads.filter(a => a === B).length, 1, 'the bond state was read again inside the cache window');
+        clock += 31_000;
+        const later = await w.rewards(N);
+        assert.deepEqual(keys(later.unclaimed).sort(), ALL, 'a validator that bonded again stayed unclaimable');
+        assert.deepEqual(later.unclaimable, []);
+    });
+
+    test('a failed read hides nothing (the entry stays claimable) and is not cached', async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        w.bond.fail = true;
+        const r = await w.rewards(N);
+        assert.deepEqual(keys(r.unclaimed).sort(), ALL);
+        assert.deepEqual(r.unclaimable, []);
+        w.bond.fail = false;
+        assert.deepEqual(keys((await w.rewards(N)).unclaimed), [`510:${A}`], 'the failed read was cached');
     });
 });

@@ -104,7 +104,8 @@ function world({ compute, api = true, dbApi = db } = {}) {
         rpc: { chain: { getHeader: async () => ({ number: num(1000) }) } },
         query: {
             system: { account: async () => ({ data: { free: num(5n * 10n ** 12n), reserved: num(0), frozen: num(0) } }) },
-            staking: { bonded: async () => opt(null), nominators: async () => opt(null), ledger: async () => opt(null),
+            // #192: the validators V1 to V3 are bonded (a payout is claimable only then); any other account is not.
+            staking: { bonded: async (who) => opt([V1, V2, V3].map(at88).includes(String(who)) ? String(who) : null), nominators: async () => opt(null), ledger: async () => opt(null),
                 activeEra: async () => opt({ index: num(510) }), erasValidatorReward: async () => null },
             session: { validators: async () => [] },
             proxy: { proxies: async () => [[], num(0)] },
@@ -132,7 +133,7 @@ function world({ compute, api = true, dbApi = db } = {}) {
     vm.createContext(ctx);
     vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
         bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
-        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'),
+        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
         routeSource('/api/wallet/:address'), routeSource('/api/staking-rewards/:address'), routeSource('/api/staking-rewards-status')].join('\n'), ctx);
     const call = async (p, params) => { const res = fakeRes(); await handlers[p]({ params, query: {}, path: p }, res); assert.equal(res.statusCode, 200, JSON.stringify(res.body)); return res.body; };
     const rewards = (who) => call('/api/staking-rewards/:address', { address: who });

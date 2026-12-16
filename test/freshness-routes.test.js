@@ -57,7 +57,8 @@ function world({ head = 1000, unclaimedFresh = true } = {}) {
         rpc: { chain: { getHeader: async () => { order.push('head'); return { number: num(head) }; } } },
         query: {
             system: { account: async () => { order.push('state'); return { data: { free: num(5n * 10n ** 12n), reserved: num(0), frozen: num(0) } }; } },
-            staking: { bonded: async () => { order.push('state'); return opt(null); }, nominators: async () => { order.push('state'); return opt(null); },
+            // #192: the validators V1 and V2 are bonded (a payout is claimable only then); any other account is not.
+            staking: { bonded: async (who) => { order.push('state'); return opt([V1, V2].map(at88).includes(String(who)) ? String(who) : null); }, nominators: async () => { order.push('state'); return opt(null); },
                 activeEra: async () => { order.push('state'); return opt({ index: num(10) }); }, ledger: async () => { order.push('state'); return opt(null); } },
             session: { validators: async () => { order.push('state'); return []; } },
             proxy: { proxies: async () => [[], num(0)] },
@@ -83,8 +84,10 @@ function world({ head = 1000, unclaimedFresh = true } = {}) {
     vm.createContext(ctx);
     // The head read's memo and timeout (review finding 4) live beside freshnessHead; each world gets its own memo.
     const optLine = (start) => { const i = SERVER.indexOf(start); return i === -1 ? '' : SERVER.slice(i, SERVER.indexOf('\n', i)); };
+    const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
     vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
         bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
+        optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
         routeSource('/api/wallet/:address'), routeSource('/api/staking-rewards/:address'), routeSource('/api/proxies/:address'), routeSource('/api/multisigs/:address')].join('\n'), ctx);
     const call = async (p, params, query = {}) => { const res = fakeRes(); await handlers[p]({ params, query, path: p }, res); return res; };
     return { api, order, recomputed, handlers, call, ctx };
