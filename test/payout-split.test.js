@@ -427,4 +427,42 @@ describe('rewards from a validator that stopped staking (#192)', () => {
         assert.equal(v.message, "2 rewards can't be paid because their validator stopped staking.");
         assert.equal(await confirmed(h), 0);
     });
+
+    // Follow-up: part 1 is paid, and what is left is all from a validator that stopped staking. The sequence ends (there
+    // is nothing more to sign) and says how many cannot be paid, not "Every listed reward is paid out.", which is then
+    // untrue. Here the chain remembers what was paid, so a part in a block leaves the next recompute.
+    function paidHarness(list) {
+        const views = [], signs = [], gone = [], paid = new Set();
+        const seq = lib.createPayoutSequence({
+            recompute: async () => list.filter(e => !paid.has(e.key)),
+            plan: async (entries) => ({ part: entries.slice(0, 3), mode: 'measured' }),
+            bonded: async (l) => ({ kept: l.filter(e => !gone.includes(e.validator)), gone: l.filter(e => gone.includes(e.validator)) }),
+            sign: (part) => new Promise((resolve) => signs.push({ part, inBlock: () => { part.forEach(e => paid.add(e.key)); resolve(); } })),
+            render: (v) => views.push({ ...v })
+        });
+        return { seq, views, signs, gone };
+    }
+    test('after a paid part, everything left is from a validator that stopped staking: the end says so, not "every reward is paid out"', async () => {
+        has('createPayoutSequence');
+        const h = paidHarness(mk([[400, V1], [401, V1], [402, V1], [403, V2], [404, V2]]));
+        await h.seq.start();
+        assert.deepEqual(['phase', 'index', 'total'].map(k => h.views.at(-1)[k]), ['review', 1, 2]);
+        const p = h.seq.confirm();
+        await tick();
+        assert.equal(h.signs.length, 1);
+        h.gone.push(V2);   // V2 stops staking while part 1 is being signed
+        h.signs[0].inBlock();
+        await p;
+        const v = h.views.at(-1);
+        assert.equal(v.paid, 1);
+        assert.equal(v.phase, 'finished', 'the sequence did not end');
+        assert.equal(v.message, "2 rewards can't be paid because their validator stopped staking.", 'the end does not say why the rest is not paid');
+        assert.deepEqual((v.gone || []).map(e => e.key), [`403:${V2}`, `404:${V2}`]);
+        assert.equal(h.signs.length, 1, 'something more was handed to the wallet');
+        // Guard: when what is left was all paid, the end still says every listed reward is paid out.
+        const all = paidHarness(mk([[400, V1], [401, V1], [402, V1], [403, V2], [404, V2]]));
+        await all.seq.start();
+        for (let i = 0; i < 2; i++) { const q = all.seq.confirm(); await tick(); all.signs[i].inBlock(); await q; }
+        assert.deepEqual([all.views.at(-1).phase, all.views.at(-1).paid, all.views.at(-1).message], ['finished', 2, 'Every listed reward is paid out.']);
+    });
 });

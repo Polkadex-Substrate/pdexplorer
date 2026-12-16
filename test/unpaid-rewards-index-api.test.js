@@ -15,7 +15,9 @@
 //   - a claimed row the index already applied does not hide a validator's remaining page;
 //   - before the first complete backfill the on-demand path is a fallback for the eras the index has not reached;
 //   - #192: an entry whose validator is not bonded now (Staking.Bonded, read at request time, cached a minute) is
-//     not claimable: it is left out of unclaimed / unpaidEntries and their totals and listed apart.
+//     not claimable: it is left out of unclaimed / unpaidEntries and their totals and listed apart;
+//   - #192 follow-up: that read is bounded (about 3 s). A read that never answers does not hold the page: the route
+//     answers, the entry stays claimable (as for a failed read), and nothing is kept for that validator.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,17 +76,20 @@ after(() => { Date.now = realNow; for (const d of dirs) { try { fs.rmSync(d, { r
 // The real handlers and the real recompute over the temp database. Every staking read of the fake chain is
 // recorded by name; `eraReads` are the ones a reward recalculation needs.
 // Staking.Bonded: the validators V1 to V3 are bonded unless listed in `unbonded` (a validator that stopped staking);
-// any other account is not. `bondedReads` records each read's account; `failBonded` makes the reads fail.
+// any other account is not. `bond.reads` records each read's account; `bond.fail` makes the reads fail; `bond.stall`
+// makes a validator's read never answer (a stalled RPC). The account's own read, which the routes make for its
+// stake and which the bond check does not, still answers.
 const VALIDATORS = new Set([V1, V2, V3].map(at88));
 function world({ unbonded = [] } = {}) {
     const computeCalls = [];
     const reads = [];
-    const bond = { unbonded: new Set(unbonded), reads: [], fail: false };
+    const bond = { unbonded: new Set(unbonded), reads: [], fail: false, stall: false };
     const staking = new Proxy({
         bonded: async (who) => {
             const a = String(who);
             bond.reads.push(a);
             if (bond.fail) throw new Error('rpc down');
+            if (bond.stall && VALIDATORS.has(a)) return new Promise(() => {});
             return opt(VALIDATORS.has(a) && !bond.unbonded.has(a) ? a : null);
         },
         nominators: async () => opt(null), ledger: async () => opt(null),
@@ -340,5 +345,47 @@ describe('#192: rewards from a validator that stopped staking are not claimable'
         assert.deepEqual(r.unclaimable, []);
         w.bond.fail = false;
         assert.deepEqual(keys((await w.rewards(N)).unclaimed), [`510:${A}`], 'the failed read was cached');
+    });
+
+    // Follow-up: a stalled RPC. Both routes wait on the bond check, so a Staking.Bonded read that never answers would
+    // hold the page up to the provider's own timeout (60 s). The read is bounded at about 3 s; one that takes longer
+    // is a failed read: the entry stays claimable and nothing is kept, so the next request reads it again. Measured in
+    // real time (the test clock fakes Date.now only); the guard is 4.5 s.
+    const LATE = Symbol('no answer');
+    const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r(LATE), ms); })]).finally(() => clearTimeout(t)); };
+    async function answered(call) {
+        const t0 = performance.now();
+        const body = await within(call(), 4500);
+        const ms = Math.round(performance.now() - t0);
+        assert.notEqual(body, LATE, 'no answer in 4.5 s: the route waits on a Staking.Bonded read that never answers');
+        assert.ok(ms >= 2500, `answered after ${ms} ms: the bound is about 3 s, so a read is not given up on before then`);
+        return body;
+    }
+
+    test('a bond read that never answers: staking-rewards answers within the bound, lists the entries, and keeps nothing', { timeout: 30_000 }, async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        w.bond.stall = true;
+        const r = await answered(() => w.rewards(N));
+        assert.deepEqual(keys(r.unclaimed).sort(), ALL, 'an entry whose bond could not be read was hidden');
+        assert.deepEqual(r.unclaimable, []);
+        assert.equal(r.summary.unclaimableCount, 0);
+        w.bond.stall = false;
+        const next = await w.rewards(N);
+        assert.equal(w.bond.reads.filter(a => a === B).length, 2, 'the read that never answered was kept: B was not read again');
+        assert.deepEqual(keys(next.unclaimed), [`510:${A}`]);
+        assert.equal(next.summary.unclaimableCount, 2);
+    });
+
+    test('a bond read that never answers: the wallet answers within the bound and Pay out still lists the entries', { timeout: 30_000 }, async () => {
+        seed();
+        const w = world({ unbonded: [B] });
+        w.bond.stall = true;
+        const wl = await answered(() => w.wallet(N));
+        await flush();
+        assert.deepEqual(keys(wl.rewards.unpaidEntries).sort(), ALL, 'an entry whose bond could not be read was hidden from Pay out');
+        assert.equal(wl.rewards.unpaidCount, 3);
+        assert.deepEqual(wl.rewards.unclaimable, []);
+        assert.equal(wl.rewards.unclaimableCount, 0);
     });
 });
