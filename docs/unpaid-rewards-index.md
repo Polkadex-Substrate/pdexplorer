@@ -137,7 +137,8 @@ Removing it outright would show nothing for the first minutes after deploy.
 
 #192: the chain pays a reward only while the validator's stash is bonded (`Staking.Bonded`); for a validator that
 stopped staking, `payout_stakers` fails with `NotStash` and only the fee is charged. Both routes read `Staking.Bonded`
-for the listed validators on request (kept for a minute, a failed read is not kept and hides nothing). An entry of a
+for the listed validators on request (kept for a minute; each read is bounded at 3 s, and a read that fails or takes
+longer is not kept and hides nothing, so a stalled RPC does not hold the page). An entry of a
 validator with no entry is not claimable: it leaves `unclaimed` / `unpaidEntries` and every figure and comes back
 apart, as `unclaimable` on `/api/staking-rewards` and `rewards.unclaimable` on `/api/wallet` (reason
 `validator-not-bonded`), counted in `unclaimableCount` and `unclaimableTotal`. The index itself is unchanged: a
@@ -157,4 +158,7 @@ The payout modal still reads `ClaimedRewards` fresh before signing; what it sign
 payout's block, its `PayoutStarted` events remove the paid pages in the next cycle that passes that block.
 Since #192 it also reads `Staking.Bonded` for the part's validators when it plans a part and again just before signing:
 an entry whose validator stopped staking is left out and counted in the review, and when none is left the wallet is
-not asked. A payout refused with `NotStash` says the validator stopped staking.
+not asked. When everything left after a paid part is of that kind, the sequence ends by saying how many cannot be
+paid, not "Every listed reward is paid out." (the modal itself still closes after a paid part). A modal opened when
+the server lists only such rewards shows the tile's line instead of "try again in a minute". A payout refused with
+`NotStash` says the validator stopped staking.

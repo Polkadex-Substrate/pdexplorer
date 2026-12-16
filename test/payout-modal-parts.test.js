@@ -22,7 +22,7 @@ import { bodyOf } from './helpers/source.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import { escapeHtml } from '../lib/html-escape.js';
-import { payoutSignSet } from '../lib/payout-refresh.js';
+import { payoutSignSet, payoutModel } from '../lib/payout-refresh.js';
 import * as payoutSplit from '../lib/payout-split.js';
 
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
@@ -78,18 +78,23 @@ function fakeChain() {
 }
 
 // The modal on index.html's body, with the server's list (the payout view is a fake that lists everything given).
-function world(list) {
+// With `rewards` (the /api/wallet rewards block) the wallet data carries it and the payout view is the real model
+// (lib/payout-refresh.js payoutModel) over it.
+function world(list, { rewards = null } = {}) {
     const chain = fakeChain();
     const win = new Window({ url: 'https://explorer.test/wallet', settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
     const doc = win.document;
     doc.body.innerHTML = BODY;
     const calls = [];
+    const view = rewards
+        ? { model: (d) => payoutModel(d && d.rewards), signable: (d) => payoutModel(d && d.rewards).signable }
+        : { model: () => ({ button: 'enabled', payable: list, payableTotal: list.length * 1.5 }), signable: () => list };
     const ctx = vm.createContext({
         window: win, document: doc, console, setTimeout, clearTimeout, Promise, Map, Set, Array, Object, Number, String, BigInt, JSON, Math, Error, Date,
         getStoredWallet: () => ME, showTxNotice: () => {}, submitSignedTx: async (o) => { calls.push(o); },
         stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n || 0).toFixed(4), stakingFormatNumber: (n) => String(n),
-        payoutSignSet, globalApi: chain.api, currentWalletData: { address: ME },
-        payoutRefresh: { model: () => ({ button: 'enabled', payable: list, payableTotal: list.length * 1.5 }), signable: () => list, modalLine: () => {}, paint: () => {},
+        payoutSignSet, globalApi: chain.api, currentWalletData: rewards ? { address: ME, rewards } : { address: ME },
+        payoutRefresh: { ...view, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${keyOf(e)}">${e.era}</div>`).join('') },
         ...payoutSplit
     });
@@ -323,5 +328,23 @@ describe('the Pay out modal never signs a reward whose validator stopped staking
         assert.equal(w.calls.length, 0, 'signed without a fresh read of the validators\' bond');
         assert.equal(w.state(), 'error');
         assert.match(w.text(), /Nothing was sent\./);
+    });
+
+    // Follow-up: the server lists nothing that can be paid, only rewards whose validator stopped staking. Trying again
+    // in a minute will not help, so the empty modal says why, in the line the tile already uses (payoutNotBondedText).
+    test('every listed reward is from a validator that stopped staking: the opened modal says so, not "try again in a minute"', async () => {
+        const unclaimable = three().map(e => ({ ...e, status: 'unclaimable', reason: 'validator-not-bonded' }));
+        const w = world([], { rewards: { unpaidEntries: [], unpaidCount: 0, unpaidTotal: 0, unclaimedFresh: true, unclaimable, unclaimableCount: 3, unclaimableTotal: 4.5 } });
+        await w.open();
+        assert.equal(w.get('payout-modal').style.display, 'flex');
+        const box = w.get('payout-entries');
+        assert.equal(norm(box.textContent), "3 rewards can't be paid because their validator stopped staking.", 'the modal does not say why nothing can be paid');
+        assert.ok(box.querySelector('.ui-state.is-empty'), 'not the empty state');
+        assert.equal(w.get('submit-payout-tx-btn').disabled, true);
+        assert.equal(w.calls.length, 0);
+        // Guard: with nothing unclaimable, the empty modal keeps today's words.
+        const none = world([], { rewards: { unpaidEntries: [], unpaidCount: 0, unpaidTotal: 0, unclaimedFresh: true, unclaimable: [], unclaimableCount: 0, unclaimableTotal: 0 } });
+        await none.open();
+        assert.equal(norm(none.get('payout-entries').textContent), 'No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.');
     });
 });

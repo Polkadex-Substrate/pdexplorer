@@ -9440,7 +9440,10 @@ function openPayoutModal() {
     const submitBtn = document.getElementById('submit-payout-tx-btn');
     payoutRun = null;
     if (!entries.length) {
-        listEl.innerHTML = '<div class="ui-state is-empty">No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.</div>';
+        // #192: what the server lists may all be rewards the chain cannot pay (their validator stopped staking). Trying
+        // again will not help then, so the empty state says why, in the tile's own line.
+        const unpayable = Math.max(0, Number(data.rewards && data.rewards.unclaimableCount) || 0);
+        listEl.innerHTML = `<div class="ui-state is-empty">${unpayable ? stakingEscapeHtml(payoutNotBondedText(unpayable)) : 'No unclaimed rewards available to pay out. The indexer recomputes unpaid rewards in the background; try again in a minute.'}</div>`;
         if (submitBtn) submitBtn.disabled = true;
     } else {
         listEl.innerHTML = payoutRefresh.rowsHtml(entries);

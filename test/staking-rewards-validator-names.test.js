@@ -37,13 +37,15 @@ async function callRoute() {
         isValidAddress: (a) => { try { decodeAddress(a); return true; } catch { return false; } }, normalizeAddress: (a) => a,
         getIdentity: async () => 'Unknown', balanceToPDEX: Number, UNCLAIMED_TTL: 1e9, computingUnclaimed: new Set(), recomputeUnclaimed() {},
         freshnessHead: async () => 1, freshnessNow: () => ({}), isFreshRequest: () => false, computeRealizedApr: () => null,
-        serverError: (res, err) => res.status(500).json({ error: String(err && err.message) })
+        serverError: (res, err) => res.status(500).json({ error: String(err && err.message) }),
+        setTimeout, clearTimeout, process: { env: {} }
     };
     vm.createContext(ctx);
-    // #192: the bond check the route makes (no staking query here: the read fails, so every entry stays claimable).
+    // #192: the bond check the route makes (no staking query here: the read fails, so every entry stays claimable),
+    // with the timeout helper that bounds each of its reads.
     const optLine = (start) => { const i = SERVER.indexOf(start); return i === -1 ? '' : SERVER.slice(i, SERVER.indexOf('\n', i)); };
     const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
-    vm.runInContext([optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
+    vm.runInContext([bodyOf(SERVER, 'withTimeout'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const res = fakeRes();
     await handlers['/api/staking-rewards/:address']({ params: { address: ME }, query: {}, path: 'x' }, res);
     return res;

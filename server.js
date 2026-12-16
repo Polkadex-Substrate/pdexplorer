@@ -4678,8 +4678,10 @@ registerStakingStatusRoute(app, { api: () => globalApi, ready: requireRpc, gate:
 // payout_stakers fails with NotStash and only the fee is charged. The unpaid lists below leave out the entries of a
 // validator with no Bonded entry now (lib/reward-dedup.js summarizeRewards notBonded). Read on request and kept a
 // minute, because a validator that bonds again within the history depth is payable again. A failed read is not kept
-// and hides nothing. Resolves to the set of stashes that are not bonded.
-const BONDED_TTL_MS = 60_000, bondedSeen = new Map();
+// and hides nothing (Pay out reads the bond again before it signs, lib/payout-split.js payoutBonded). Each read is
+// bounded (BONDED_READ_TIMEOUT_MS): both routes wait on it, and a stalled RPC would otherwise hold the page up to the
+// provider's own timeout; a read that takes longer is a failed read. Resolves to the set of stashes that are not bonded.
+const BONDED_TTL_MS = 60_000, BONDED_READ_TIMEOUT_MS = 3000, bondedSeen = new Map();
 function validatorsNotBonded(rows) {
     const stashes = Array.from(new Set((rows || []).map(r => r && r.validator).filter(Boolean).map(String)));
     const now = Date.now();
@@ -4687,7 +4689,7 @@ function validatorsNotBonded(rows) {
     return Promise.all(stashes.map((stash) => {
         const seen = bondedSeen.get(stash);
         if (seen && (seen.pending || now - seen.at < BONDED_TTL_MS)) return seen.pending || seen.bonded;
-        const pending = Promise.resolve().then(() => globalApi.query.staking.bonded(stash)).then(
+        const pending = withTimeout(Promise.resolve().then(() => globalApi.query.staking.bonded(stash)), BONDED_READ_TIMEOUT_MS, 'staking.bonded').then(
             (o) => { const bonded = !!(o && o.isSome); bondedSeen.set(stash, { at: Date.now(), bonded }); return bonded; },
             () => { bondedSeen.delete(stash); return null; });
         bondedSeen.set(stash, { pending });
