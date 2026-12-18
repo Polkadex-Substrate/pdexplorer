@@ -42,6 +42,7 @@ import { callToTree } from './lib/call-tree.js';
 import { fanStage, refreshCollectiveForSubmit } from './lib/gov-actions.js';
 import { MAX_APY_BASE, estimatedApy } from './lib/apy.js';
 import { NOMINATOR_APY_FIELD, compareNominatorApy, formatNominatorApy, nominatorApyCaption } from './lib/nominator-apy.js';
+import { PAYOUTS_LABEL, PAYOUTS_HEADER_TITLE, PAYOUT_FILTER_OPTIONS, comparePayouts, payoutFilterTag, payoutCellHtml, payoutLineHtml } from './lib/payout-health.js';
 import { validatorsWithStakeState } from './lib/stake-display.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { ogCardFor, ogImageUrl } from './lib/og-route.js';
@@ -482,7 +483,7 @@ function makeTable(config) {
             const classes = ['table-th'];
             if (col.sort) classes.push('sortable');
             if (isSortKey) classes.push('sorted');
-            html += `<th class="${classes.join(' ')}" data-col="${stakingEscapeHtml(col.key)}">${stakingEscapeHtml(col.label || col.key)}${indicator}</th>`;
+            html += `<th class="${classes.join(' ')}" data-col="${stakingEscapeHtml(col.key)}"${col.title ? ` title="${stakingEscapeHtml(col.title)}"` : ''}>${stakingEscapeHtml(col.label || col.key)}${indicator}</th>`;
         }
         return html;
     }
@@ -2272,6 +2273,14 @@ function renderValidators() {
                             ? `<span class="ui-positive">${v}</span>`
                             : '<span class="ui-quiet">—</span>';
                     }
+                },
+                {
+                    // #198 Payouts health (lib/payout-health.js): words rendered by the server, one chip and a quiet
+                    // second line; best first on the first click, No data yet last both ways.
+                    key: 'payouts', label: PAYOUTS_LABEL, title: PAYOUTS_HEADER_TITLE,
+                    sort: comparePayouts, directional: true,
+                    filter: { type: 'select', options: PAYOUT_FILTER_OPTIONS, derive: payoutFilterTag },
+                    format: row => payoutCellHtml(row.payouts, stakingEscapeHtml)
                 },
             ]
         });
@@ -6901,6 +6910,7 @@ async function fetchValidatorDetails(address) {
             </div>
             
             <div style="padding: 20px;">
+                ${payoutLineHtml(data.payouts, stakingEscapeHtml)}
                 <div style="margin-bottom: 15px;">
                     <strong>Validator:</strong> ${identityStr}
                 </div>
