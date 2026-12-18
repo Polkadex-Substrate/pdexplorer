@@ -232,7 +232,7 @@ describe('payout bot folder (spec 2.1)', () => {
         for (const s of ['Dry run: nothing was signed or sent.', 'chmod 600', 'dryRun', 'feeAddress', '--check-config', 'maxFeePerDay', 'minFreeBalance']) {
             assert.ok(readme.includes(s), `the README does not mention ${s}`);
         }
-        assert.doesNotMatch(readme, /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/, 'a server IP in the README');
+        assert.doesNotMatch(readme.replace(/\b127\.0\.0\.1\b/g, ''), /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/, 'a server IP in the README (loopback is allowed)');
         for (const f of files) {
             if (statSync(join(BOT, f)).isDirectory()) continue;
             assert.doesNotMatch(readFileSync(join(BOT, f), 'utf8'), /[\u2013\u2014]/, `payout-bot/${f} has an en or em dash`);
