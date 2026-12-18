@@ -54,8 +54,8 @@ describe('the server switch', () => {
         assert.equal(validatorAlertsSendEnabled({ VALIDATOR_ALERTS_SEND: 'true' }), false);
         assert.equal(validatorAlertsSendEnabled({ VALIDATOR_ALERTS_SEND: '1' }), true);
     });
-    test('the six kinds and the 85 percent rule are the spec ones', () => {
-        assert.deepEqual([...ALERT_KINDS].sort(), ['commission-changed', 'disabled', 'keys-changed', 'no-heartbeat', 'not-elected', 'slashed']);
+    test('the seven kinds (#198 added the opt-in payouts-behind) and the 85 percent rule are the spec ones', () => {
+        assert.deepEqual([...ALERT_KINDS].sort(), ['commission-changed', 'disabled', 'keys-changed', 'no-heartbeat', 'not-elected', 'payouts-behind', 'slashed']);
         assert.equal(HEARTBEAT_ALERT_PROGRESS, 0.85);
         assert.equal(MAX_FOLLOWS_PER_EMAIL, 5);
     });
@@ -77,7 +77,9 @@ describe('observationFromStatus: the chain snapshot reduced to what the detector
     test('copies the fields and takes the block from the caller', () => {
         const o = observationFromStatus(snap, { block: 4242 });
         assert.deepEqual(o, { stash: S1, block: 4242, era: 10, session: 60, progress: 0.4, intent: true, elected: true, inSession: true,
-            disabled: false, heartbeat: true, blocks: 2, lastSlashEra: null, commission: 100_000_000, keys: o.keys });
+            disabled: false, heartbeat: true, blocks: 2, lastSlashEra: null, commission: 100_000_000, keys: o.keys,
+            // #198: the payouts health fields, unknown when the caller passes no health row
+            unpaidEras: null, oldestUnpaidEra: null, expiresInEras: null });
         assert.equal(typeof o.keys, 'string');
     });
     test('elected: in the session set or holding an exposure; false when validating and neither; null when not validating', () => {
@@ -199,7 +201,7 @@ describe('detectValidatorEvents: one function per rule, over two observations', 
 describe('the mail text', () => {
     const unsub = `${ORIGIN}/api/validator-alerts/unsubscribe?token=tok`;
     const ctx = { origin: ORIGIN, unsubscribeUrl: unsub, name: 'Example Validator' };
-    const events = detectValidatorEvents(obs(), obs({ elected: false, disabled: true, lastSlashEra: 10, commission: 100_000_000, keys: 'k9', progress: 0.9, heartbeat: false, blocks: 0 }));
+    const events = detectValidatorEvents(obs({ unpaidEras: 2 }), obs({ elected: false, disabled: true, lastSlashEra: 10, commission: 100_000_000, keys: 'k9', progress: 0.9, heartbeat: false, blocks: 0, unpaidEras: 3, oldestUnpaidEra: 5, expiresInEras: 80 }));
 
     test('every kind has a subject, a plain text body and a simple HTML body with the explorer link and the unsubscribe link', () => {
         assert.deepEqual(kinds(events).sort(), [...ALERT_KINDS].sort());
@@ -404,7 +406,9 @@ describe('runValidatorAlertsTick: a replay of recorded observations', () => {
         const all = [...h.sent, ...h2.sent];
         assert.equal(toOf(all, a).length, 6, toOf(all, a).map(m => m.subject).join(' | '));
         assert.equal(toOf(all, b).length, 6);
-        for (const k of ALERT_KINDS) assert.equal(all.filter(m => m.to === a && m.tag === `validator.${k}`).length, 1, k);
+        // payouts-behind is opt-in per follow (#198): these follows did not choose it and the replay has no unpaid eras.
+        for (const k of ALERT_KINDS.filter(k => k !== 'payouts-behind')) assert.equal(all.filter(m => m.to === a && m.tag === `validator.${k}`).length, 1, k);
+        assert.equal(all.filter(m => m.tag === 'validator.payouts-behind').length, 0);
     });
 
     test('replaying the same recorded sequence again after it was processed mails nothing more', async () => {

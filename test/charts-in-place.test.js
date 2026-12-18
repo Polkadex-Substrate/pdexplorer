@@ -14,6 +14,7 @@ import { escapeHtml } from '../lib/html-escape.js';
 // The price card's empty sentence is one constant (fidelity review 2026-11-24, R1); undefined before it.
 const { PRICE_COLLECTING } = await import('../lib/wallet-sections.js');
 import { formatNominatorApy, nominatorApyCaption } from '../lib/nominator-apy.js';
+import { payoutLineHtml } from '../lib/payout-health.js';
 
 const chartConfigs = await import('../lib/chart-configs.js').catch(() => ({}));
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -43,7 +44,7 @@ function world({ reduced = false } = {}) {
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, Error, isFinite: Number.isFinite,
         window: win, document: doc, Chart: FakeChart, ...chartUpdate, ...chartConfigs, REFRESH_UI, PRICE_COLLECTING,
-        formatNominatorApy, nominatorApyCaption, stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (v) => String(v), stakingFormatNumber: (v) => String(v),
+        formatNominatorApy, nominatorApyCaption, payoutLineHtml, stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (v) => String(v), stakingFormatNumber: (v) => String(v),
         updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorAddControl() {}, copyToClipboard() {},
         renderApiError: (c, e) => { c.textContent = 'ERR ' + e.message; },
         fetchApiJson: (...a) => ctx.__fetch(...a), parseJsonResponse: async (r) => r.body,

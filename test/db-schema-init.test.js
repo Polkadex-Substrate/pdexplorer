@@ -123,7 +123,7 @@ describe('F-139 — the migrator applies the DDL, other workers do not', () => {
         // the thing you changed, every HTTP worker will decide the schema is
         // current, skip your ALTER, and 500 on every query touching the new
         // column while the indexer looks perfectly healthy.
-        const EXPECTED = '1116961b79d76085';   // + unpaid_rewards, unpaid_rewards_eras (unpaid rewards index, #179)
+        const EXPECTED = 'ee0b4bbc9f476133';   // + payout_lag, era_bounds, validator_alert_follows.payouts_behind_eras (payouts health, #198)
         assert.equal(db.schemaInitInfo().fingerprint, EXPECTED);
     });
 

@@ -27,6 +27,7 @@ import { attributeMotionEvents, EVENT_KINDS } from './lib/collective-motions.js'
 import { UNCLAIMED_JOB_POLICY, normalizePolicy, jobView, claimJob, settleJob } from './lib/unclaimed-jobs.js';
 import { storedRewardStash } from './lib/reward-events.js';
 import { parsePayoutStarted, aggregateUnpaid } from './lib/unpaid-index.js';
+import { parseEraPaid, HEALTH_KEY, HEALTH_WATERMARK_KEY } from './lib/payout-health.js';
 
 let db = null;
 
@@ -210,6 +211,20 @@ CREATE TABLE IF NOT EXISTS unpaid_rewards_eras (
   row_count INTEGER NOT NULL,
   validators INTEGER,
   at_block INTEGER
+);
+-- Payouts health (issue 198, lib/payout-health.js): when each validator's era was paid (the block of its last
+-- PayoutStarted page, and the era that block belongs to), and the block each era ended at (its EraPaid). Written only
+-- by the indexer from the stored events, pruned to the last 31 eras, so both stay small. New tables only.
+CREATE TABLE IF NOT EXISTS payout_lag (
+  validator TEXT,
+  era INTEGER,
+  paid_block INTEGER,
+  paid_era INTEGER,
+  PRIMARY KEY (validator, era)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS era_bounds (
+  era INTEGER PRIMARY KEY,
+  end_block INTEGER
 );
 CREATE TABLE IF NOT EXISTS price_history (
   timestamp INTEGER PRIMARY KEY,
@@ -540,6 +555,9 @@ const ADDITIVE_MIGRATIONS = [
     // referendum about the same call (lib/discussion-lifecycle.js). NULL when
     // unknown or not applicable.
     ['discussion_threads', 'proposal_hash', 'TEXT DEFAULT NULL'],
+    // Validator alerts (#198): the opt-in 'payouts-behind' threshold of a follow (3, 7, 14 or 28 eras). NULL is
+    // off, so every follow that existed before gets nothing new.
+    ['validator_alert_follows', 'payouts_behind_eras', 'INTEGER DEFAULT NULL'],
 ];
 
 // One-off statements that must run after SCHEMA + the ALTERs, in the same
@@ -2270,6 +2288,87 @@ export function noteUnpaidReorg(height, canonicalHash, { normalize = null, forkO
         return out;
     });
 }
+// --- payouts health (#198, lib/payout-health.js runPayoutHealthCycle) ---
+// Written by the indexer only. kv HEALTH_WATERMARK_KEY = { appliedBlock, caughtUp, unpaidSig }; kv HEALTH_KEY is the
+// one row a request reads. The evidence read is the events block index over (from, to], at most 5,000 blocks a cycle.
+export const PAYOUT_HEALTH_EVENTS_SQL = "SELECT block, event_index, method, data FROM events INDEXED BY idx_events_block WHERE block > ? AND block <= ? AND section = 'staking' AND method IN ('PayoutStarted', 'EraPaid') ORDER BY block, event_index";
+export function getPayoutHealthWatermark() { return getKv(HEALTH_WATERMARK_KEY); }
+export function setPayoutHealthWatermark(fields) {
+    return runTx(() => {
+        const next = { ...(getKv(HEALTH_WATERMARK_KEY) || {}), ...(fields || {}) };
+        setKv(HEALTH_WATERMARK_KEY, next);
+        return next;
+    });
+}
+export function getPayoutHealth() { return getKv(HEALTH_KEY); }
+export function setPayoutHealth(row) { setKv(HEALTH_KEY, row); }
+// EraPaid rows become era ends; a PayoutStarted gets the era its block belongs to (1 plus the highest era that ended at
+// or below it; null when none is known) and keeps the highest block per (validator, era), so an era with several
+// pages is paid when its last page is. Upserts only: a second pass over the same range changes nothing. The
+// watermark's appliedBlock moves to `to` in the same transaction.
+export function applyPayoutHealthEvents(fromExclusive, toInclusive, { normalize = null } = {}) {
+    const from = Number(fromExclusive), to = Number(toInclusive);
+    return runTx(() => {
+        const out = { payouts: 0, eraEnds: 0, unreadable: 0 };
+        const bound = db.prepare('INSERT OR REPLACE INTO era_bounds(era, end_block) VALUES(?, ?)');
+        const eraAt = db.prepare('SELECT MAX(era) AS era FROM era_bounds WHERE end_block <= ?');
+        const lag = db.prepare(`INSERT INTO payout_lag(validator, era, paid_block, paid_era) VALUES(?, ?, ?, ?)
+            ON CONFLICT(validator, era) DO UPDATE SET paid_block = excluded.paid_block, paid_era = excluded.paid_era
+            WHERE excluded.paid_block >= payout_lag.paid_block`);
+        for (const ev of db.prepare(PAYOUT_HEALTH_EVENTS_SQL).all(from, to)) {
+            let data = null;
+            try { data = JSON.parse(ev.data); } catch (e) { data = null; }
+            if (ev.method === 'EraPaid') {
+                const p = parseEraPaid(data);
+                if (!p) { out.unreadable++; continue; }
+                bound.run(p.era, Number(ev.block));
+                out.eraEnds++;
+                continue;
+            }
+            const p = parsePayoutStarted(data, normalize);
+            if (!p) { out.unreadable++; continue; }
+            const ended = eraAt.get(Number(ev.block));
+            const paidEra = ended && ended.era != null ? Number(ended.era) + 1 : null;
+            lag.run(p.validator, p.era, Number(ev.block), paidEra);
+            out.payouts++;
+        }
+        setKv(HEALTH_WATERMARK_KEY, { ...(getKv(HEALTH_WATERMARK_KEY) || {}), appliedBlock: to });
+        return out;
+    });
+}
+// Both tables below `era` (activeEra - 31).
+export function prunePayoutHealth(era) {
+    const e = Number(era);
+    if (!Number.isFinite(e)) return;
+    runTx(() => {
+        db.prepare('DELETE FROM payout_lag WHERE era < ?').run(e);
+        db.prepare('DELETE FROM era_bounds WHERE era < ?').run(e);
+    });
+}
+// The reorg repair at height h: rows from blocks at or above h go, and appliedBlock is rewound to h - 1 when it is at
+// or past h, so the canonical blocks are read again.
+export function notePayoutHealthReorg(height) {
+    const h = Number(height);
+    if (!Number.isFinite(h)) return;
+    runTx(() => {
+        db.prepare('DELETE FROM payout_lag WHERE paid_block >= ?').run(h);
+        db.prepare('DELETE FROM era_bounds WHERE end_block >= ?').run(h);
+        const wm = getKv(HEALTH_WATERMARK_KEY);
+        if (wm && wm.appliedBlock != null && Number(wm.appliedBlock) >= h) setKv(HEALTH_WATERMARK_KEY, { ...wm, appliedBlock: h - 1 });
+    });
+}
+export function getPayoutLagRows(fromEra, toEra) {
+    return db.prepare('SELECT validator, era, paid_block AS paidBlock, paid_era AS paidEra FROM payout_lag WHERE era >= ? AND era <= ? ORDER BY validator, era')
+        .all(Number(fromEra), Number(toEra)).map(r => ({ validator: r.validator, era: Number(r.era), paidBlock: Number(r.paidBlock), paidEra: r.paidEra == null ? null : Number(r.paidEra) }));
+}
+export function getEraBounds() {
+    return db.prepare('SELECT era, end_block AS endBlock FROM era_bounds ORDER BY era').all().map(r => ({ era: Number(r.era), endBlock: Number(r.endBlock) }));
+}
+// Unpaid eras per validator from the unpaid rewards index (its rows hold only completed eras of the history depth).
+export function countUnpaidByValidator() {
+    return db.prepare('SELECT validator, COUNT(DISTINCT era) AS u, MIN(era) AS o FROM unpaid_rewards GROUP BY validator').all()
+        .map(r => ({ validator: r.validator, u: Number(r.u), o: Number(r.o) }));
+}
 export function getUnpaidRows(address) {
     return db.prepare('SELECT era, validator, page, amount_planck AS amountPlanck, role FROM unpaid_rewards WHERE address = ? ORDER BY era DESC, validator, page').all(String(address));
 }
@@ -3621,6 +3720,7 @@ function mapFollow(row) {
         confirmationToken: row.confirmation_token, unsubscribeToken: row.unsubscribe_token,
         confirmedAt: row.confirmed_at, unsubscribedAt: row.unsubscribed_at,
         subscriberUnsubscribedAt: row.sub_unsubscribed_at ?? null,
+        payoutsBehindEras: row.payouts_behind_eras ?? null,
         createdAt: row.created_at, updatedAt: row.updated_at
     };
 }
@@ -3651,7 +3751,10 @@ export function isValidatorAlertConfirmationFresh(follow) {
 // 'exists' (already confirmed and live: send nothing), 'cap' (too many live
 // follows for this address), 'blocked' (the address left all explorer mail).
 // A subscriber row made here has no preferences, so it receives no governance mail.
-export function addValidatorAlertFollow({ email, stash, subscriberConfirmationToken, subscriberUnsubscribeToken, confirmationToken, unsubscribeToken, maxPerEmail = 5 }) {
+// payoutsBehindEras (#198): the opt-in threshold, stored with the pending follow (null is off) and effective on confirm.
+// A confirmed live follow keeps its setting: to change it a person unsubscribes and subscribes again.
+export function addValidatorAlertFollow({ email, stash, subscriberConfirmationToken, subscriberUnsubscribeToken, confirmationToken, unsubscribeToken, maxPerEmail = 5, payoutsBehindEras = null }) {
+    const pbe = payoutsBehindEras == null ? null : Number(payoutsBehindEras);
     const lc = String(email || '').trim().toLowerCase();
     let sub = getEmailSubscriberByEmail(lc);
     if (!sub) {
@@ -3666,14 +3769,14 @@ export function addValidatorAlertFollow({ email, stash, subscriberConfirmationTo
     if (existing && existing.confirmed_at && !existing.unsubscribed_at) return { status: 'exists', follow: getFollowById(existing.id) };
     if (existing) {
         // Pending, or left earlier: a new link, the old one stops working, the 24 hours restart.
-        db.prepare('UPDATE validator_alert_follows SET confirmation_token = ?, updated_at = ? WHERE id = ?').run(confirmationToken, now, existing.id);
+        db.prepare('UPDATE validator_alert_follows SET confirmation_token = ?, payouts_behind_eras = ?, updated_at = ? WHERE id = ?').run(confirmationToken, pbe, now, existing.id);
         return { status: 'pending', follow: getFollowById(existing.id) };
     }
     const live = db.prepare('SELECT COUNT(*) AS c FROM validator_alert_follows WHERE subscriber_id = ? AND unsubscribed_at IS NULL').get(sub.id).c;
     if (live >= maxPerEmail) return { status: 'cap', follow: null };
     const r = db.prepare(`INSERT INTO validator_alert_follows
-        (subscriber_id, stash, confirmation_token, unsubscribe_token, created_at, updated_at) VALUES (?,?,?,?,?,?)`)
-        .run(sub.id, stash, confirmationToken, unsubscribeToken, now, now);
+        (subscriber_id, stash, confirmation_token, unsubscribe_token, payouts_behind_eras, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`)
+        .run(sub.id, stash, confirmationToken, unsubscribeToken, pbe, now, now);
     return { status: 'pending', follow: getFollowById(Number(r.lastInsertRowid)) };
 }
 
