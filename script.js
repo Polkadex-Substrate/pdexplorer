@@ -21,6 +21,7 @@ import { pdexToPlanck, isPositiveNumberInput, isValidPolkadexAddress,
 // Audit F-017 — folding REST snapshots into the live arrays instead of
 // replacing them. See lib/merge-rows.js for the rules.
 import { mergeRows, blockRank, txRank, txIdentity } from './lib/merge-rows.js';
+import { compareRewardDate, unpaidDateCellHtml } from './lib/reward-date.js';
 // Audit F-107 — same-origin redirect validation. Deliberately NOT a regex:
 // see lib/safe-return.js for why every string-shaped check of a URL loses.
 import { safeReturnPath } from './lib/safe-return.js';
@@ -7790,8 +7791,10 @@ function renderStakingRewards(data) {
             },
             {
                 key: 'timestamp', label: 'Date',
-                sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                format: row => row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">—</span>'
+                // #196: an unpaid row is dated and sorted by when its era ended (lib/reward-date.js).
+                sort: (a, b) => compareRewardDate(a, b),
+                format: row => row.status !== 'claimed' ? unpaidDateCellHtml(row, { esc: stakingEscapeHtml, fmt: formatLocalDateTime })
+                    : row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">—</span>'
             },
             {
                 key: 'amount', label: 'Amount',
@@ -7803,7 +7806,7 @@ function renderStakingRewards(data) {
                 sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
                 format: row => row.status === 'claimed'
                     ? '<span class="reward-badge claimed">Claimed</span>'
-                    : '<span class="reward-badge unclaimed">Unpaid</span>'
+                    : '<span class="reward-badge unpaid">Unpaid</span>'
             },
             {
                 key: 'validator', label: 'Validator', searchable: true,
@@ -7820,7 +7823,7 @@ function renderStakingRewards(data) {
                 sort: (a, b) => (a.block || 0) - (b.block || 0),
                 format: row => row.block != null
                     ? `<a href="/block/${row.block}" class="item-link">${stakingFormatNumber(row.block)}</a>`
-                    : '<span class="ui-quiet">—</span>'
+                    : row.status !== 'claimed' ? '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">—</span>' : '<span class="ui-quiet">—</span>'
             }
         ]
     });

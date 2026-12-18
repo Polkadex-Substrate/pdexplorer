@@ -2,6 +2,10 @@
 
 Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
 
+## 2026-12-18 (Explorer) #196 unpaid rows dated by era end, amber Unpaid badge
+Unpaid rewards on the Staking Rewards table showed a dash for Date and a red badge. They now show when the era ended (from the block of the staking.EraPaid event, stored in a new small era_ends table filled by the indexer, with a bounded background backfill), and an amber Unpaid badge, since nothing has failed. Date sorting puts them in time order with claimed rows. Tax export stays claimed only.
+Branch fix/unpaid-row-date-badge, Checker PASS WITH FIXES (no must fix). Follow-up: the backfill timer keeps waiting if the unpaid index never records its window start; cap it or log it.
+
 ## 2026-12-15 (Explorer) #192 rewards from validators that stopped staking (#193, merged)
 The chain pays a reward only while its validator is still bonded. The unpaid lists did not check this, so they counted rewards from validators that stopped staking, and Pay out signed payouts the chain refused with NotStash, for the fee alone. Those rewards now stay out of the unpaid figures and out of Pay out. The tile and the Staking Rewards page say how many in one line linked to the help. Pay out reads the bond again just before signing, and a refused payout says the validator stopped staking.
 Merged to main (#193). The change edits lib/tx-status.js, one of the frozen files, for the payout error text only. Follow-up: a 3 s bound on the bond read and plain wording when nothing is payable.

@@ -1526,6 +1526,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     background: rgba(0, 230, 118, 0.16);
     color: var(--brand-secondary);
 }
+.reward-badge.unpaid {
+    background: var(--accent-amber-tint);
+    color: var(--accent-amber);
+}
 .reward-badge.unclaimed {
     background: var(--accent-pink-tint);
     color: var(--text-primary);
