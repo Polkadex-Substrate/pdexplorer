@@ -63,6 +63,18 @@ export function formatPdex(planck) {
 export const isPolkadexAddress = (a) => typeof a === 'string' && a.length > 0 && checkAddress(a, SS58_PREFIX)[0] === true;
 const publicKeyOf = (a) => u8aToHex(decodeAddress(a));
 
+// An endpoint as it may appear in a log line: host and port only. Userinfo, path and query (where an rpc provider's
+// API key often sits) never reach the log.
+export function endpointHost(url) {
+    try { return new URL(String(url)).host || 'invalid endpoint'; } catch (e) { return 'invalid endpoint'; }
+}
+// Every ws:// or wss:// URL inside a text (a library's error message, say) replaced by its host.
+export const scrubEndpoints = (text) => String(text).replace(/\bwss?:\/\/[^\s'"()<>]+/gi, (m) => endpointHost(m));
+
+// A secret pasted where a path or a variable name belongs: a mnemonic (12 to 24 lowercase words) or a 32-byte hex
+// seed, with or without 0x. Such a value is refused without being echoed.
+const looksLikeSecret = (v) => /^\s*(0x)?[0-9a-fA-F]{64}\s*$/.test(v) || /^\s*[a-z]+(\s+[a-z]+){11,23}\s*$/.test(v);
+
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 function checkEndpoint(url, allowLocalWs) {
     let u;
@@ -116,6 +128,9 @@ export function parseConfig(text, { baseDir = process.cwd() } = {}) {
     if (typeof c.feeAddress !== 'string') fail('feeAddress must be a string.');
     if (c.feeAddress && !isPolkadexAddress(c.feeAddress)) fail('feeAddress is not a Polkadex address (SS58 prefix 88).');
     for (const k of ['keyFile', 'keyPasswordFile', 'keyEnv', 'statusFile']) if (typeof c[k] !== 'string') fail(`${k} must be a string.`);
+    if (c.keyFile && looksLikeSecret(c.keyFile)) fail('keyFile must be the path of the key file, not the secret itself.');
+    if (c.keyPasswordFile && looksLikeSecret(c.keyPasswordFile)) fail('keyPasswordFile must be the path of the password file, not the secret itself.');
+    if (c.keyEnv && looksLikeSecret(c.keyEnv)) fail('keyEnv must be the name of an environment variable, not the secret itself.');
     if (c.keyEnv && !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(c.keyEnv)) fail('keyEnv must be the name of an environment variable.');
     if (c.keyPasswordFile && !c.keyFile) fail('keyPasswordFile needs keyFile.');
     if (!c.dryRun) {

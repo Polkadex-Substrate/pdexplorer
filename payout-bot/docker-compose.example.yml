@@ -2,6 +2,13 @@
 # Copy this file next to your config, adjust the folder, then: docker compose -f docker-compose.example.yml up -d
 # The folder mounted at /bot holds payout-bot.config.json, fee-account.key (chmod 600) and the status file.
 # It must be owned by uid 1000, the user the image runs as: sudo chown -R 1000:1000 "$HOME/payout-bot"
+#
+# stop_grace_period: on SIGTERM the bot starts no new part and waits for the part in flight to be finalized, which
+# can take up to 10 minutes; 11 minutes leaves room to write the status file. Should it be killed anyway, the part
+# is already recorded in the status file and the next start sends nothing until that transaction can no longer be
+# included.
+# restart: on-failure with a bound, so a config or key error (exit 2 or 3) is not retried forever. A stop by
+# SIGTERM exits 0 and is not restarted.
 services:
   payout-bot:
     build:
@@ -9,7 +16,8 @@ services:
       dockerfile: payout-bot/Dockerfile
     image: polkadex-payout-bot
     container_name: polkadex-payout-bot
-    restart: unless-stopped
+    restart: "on-failure:5"
+    stop_grace_period: 11m
     command: ["--config", "/bot/payout-bot.config.json"]
     volumes:
       - ${HOME}/payout-bot:/bot

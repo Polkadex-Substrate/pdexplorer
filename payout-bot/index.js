@@ -9,7 +9,12 @@
 // --dry-run forces dry run on. There is no flag that turns dry run off: only "dryRun": false in the file does.
 // --check-config validates the file, prints "Config OK" and exits, with no network.
 // Exit codes: 0 done, 1 unexpected error or failed chain read, 2 config invalid, 3 key or fee account refused,
-// 4 chain refused, 5 stopped by the balance floor or the daily fee cap, 6 partial.
+// 4 chain refused, 5 stopped by the balance floor or the daily fee cap, 6 partial, 7 (loop) no rpc endpoint answered
+// after repeated reconnects.
+//
+// An uncaught exception or an unhandled rejection is logged as one fixed sentence (no stack, no message, so no
+// secret can ride along), the status file is set to error (the part in flight is already on disk, spec 2.3 and
+// review fix 1), no new part starts and the process exits 1.
 
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -17,8 +22,12 @@ import { realpathSync } from 'node:fs';
 import { createLogger, BotExit } from './log.js';
 import { loadConfigFile, BOT_VERSION } from './config.js';
 import { connectChain } from './chain.js';
-import { runBot } from './run.js';
+import { runBot, RUN_TEXT } from './run.js';
 import { healthHandler } from './status.js';
+
+// After a crash: exit 1 once stdout has had a moment to drain. Not unref'd: a crash must end the process even when a
+// socket would keep it alive.
+function defaultExit(code) { process.exitCode = code; setTimeout(() => process.exit(code), 1000); }
 
 const FLAGS = new Set(['--once', '--dry-run', '--check-config', '--version']);
 
@@ -60,7 +69,8 @@ function makeStopper() {
  */
 export async function main({
     argv = process.argv.slice(2), env = process.env, write = (s) => process.stdout.write(s),
-    connect = connectChain, now = () => new Date(), sleep, stopping, maxChecks, listen = true
+    connect = connectChain, now = () => new Date(), sleep, stopping, maxChecks, listen = true,
+    proc = null, exit = defaultExit, heartbeatMs
 } = {}) {
     const log = createLogger({ level: 'info', write, now });
     let args;
@@ -85,13 +95,28 @@ export async function main({
         server.on('error', (e) => log.error('error', `The health listener failed: ${String(e && e.message || e)}`));
         server.listen(config.healthPort, '127.0.0.1');
     };
+    // Crash handlers: on `proc` (the process when run as a program; an emitter in the tests).
+    const hooks = {};
+    let crashed = false;
+    const onCrash = (kind) => () => {
+        if (crashed) return;
+        crashed = true;
+        if (typeof hooks.crash === 'function') { try { hooks.crash(kind); } catch (e) { /* the exit below still happens */ } }
+        else log.error('error', RUN_TEXT.crash, { kind });
+        exit(1);
+    };
+    const handlers = proc ? { uncaughtException: onCrash('uncaughtException'), unhandledRejection: onCrash('unhandledRejection') } : {};
+    for (const [evt, fn] of Object.entries(handlers)) proc.on(evt, fn);
     try {
-        return await runBot({
+        const code = await runBot({
             config, once: args.once, connect, env, log, now,
-            sleep: sleep || stopper.sleep, stopping: isStopping, maxChecks: maxChecks ?? Infinity, onStatus
+            sleep: sleep || stopper.sleep, stopping: isStopping, maxChecks: maxChecks ?? Infinity, onStatus,
+            hooks, ...(heartbeatMs ? { heartbeatMs } : {})
         });
+        return crashed ? 1 : code;
     } finally {
         if (server) server.close();
+        for (const [evt, fn] of Object.entries(handlers)) proc.removeListener(evt, fn);
     }
 }
 
@@ -105,8 +130,8 @@ if (isMain) {
     process.on('SIGINT', () => stopper.stop());
     // exitCode lets stdout drain; the unref'd timer ends the process should a socket still hold it open.
     const exit = (code) => { process.exitCode = code; setTimeout(() => process.exit(code), 2000).unref(); };
-    main({ stopping: stopper.stopping, sleep: stopper.sleep }).then(exit, (e) => {
-        process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'error', msg: `Unexpected error: ${String(e && e.message || e)}` }) + '\n');
+    main({ stopping: stopper.stopping, sleep: stopper.sleep, proc: process }).then(exit, () => {
+        process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'error', msg: RUN_TEXT.crash }) + '\n');
         exit(1);
     });
 }

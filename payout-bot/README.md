@@ -52,10 +52,10 @@ With Docker, from a copy of this repository:
 git clone <repository> pdexplorer && cd pdexplorer
 docker build -f payout-bot/Dockerfile -t polkadex-payout-bot .
 sudo chown -R 1000:1000 "$HOME/payout-bot"
-docker run -d --name polkadex-payout-bot --restart unless-stopped -v "$HOME/payout-bot:/bot" polkadex-payout-bot --config /bot/payout-bot.config.json
+docker run -d --name polkadex-payout-bot --restart on-failure:5 --stop-timeout 660 -v "$HOME/payout-bot:/bot" polkadex-payout-bot --config /bot/payout-bot.config.json
 ```
 
-The image runs as the unprivileged user `node` (uid 1000), so the folder must belong to that uid. `docker-compose.example.yml` in this folder does the same with Docker Compose. The bot is not part of the explorer's own `docker-compose.yml`.
+The image runs as the unprivileged user `node` (uid 1000), so the folder must belong to that uid. `--stop-timeout 660` gives the bot 11 minutes to finish a part it already sent when you stop it (see "Stopping the bot" below); Docker's default of 10 seconds would kill it during the wait. `--restart on-failure:5` restarts it after a crash or a lost connection, at most 5 times in a row, so a mistake in the config or the key (exit 2 or 3) does not restart it forever; a normal stop exits 0 and is not restarted. `docker-compose.example.yml` in this folder does the same with Docker Compose. The bot is not part of the explorer's own `docker-compose.yml`.
 
 With Node 22:
 
@@ -74,7 +74,7 @@ Without `--once` the bot keeps running and checks every `checkEveryMinutes`. Wit
 
 Run `docker logs -f polkadex-payout-bot` and look for `dry_run_part` lines (what it would pay, with the estimated fee) and `Dry run: nothing was signed or sent.`
 
-When the list looks right, edit the config: set `"dryRun": false` and fill in `feeAddress` with the fee account's public address. Restart the bot (`docker restart polkadex-payout-bot`). In live mode the log shows `part_submitted`, `part_finalized` and `run_done`.
+When the list looks right, edit the config: set `"dryRun": false` and fill in `feeAddress` with the fee account's public address. Restart the bot (`docker restart -t 660 polkadex-payout-bot`). In live mode the log shows `part_submitted`, `part_finalized` and `run_done`.
 
 To go back to dry run at any time, set `dryRun` to `true` again, or start the bot with `--dry-run`. No flag turns dry run off: only the config file can.
 
@@ -108,27 +108,44 @@ Unknown keys, wrong types and values out of range are refused, so a typo never c
 
 The status file (mode 600) says what the bot last did: `state` (`ok`, `dry-run`, `stopped-balance`, `stopped-fee-cap`, `partial` or `error`), what is owed, what the last run paid, the fee account's balance and today's fees. The bot keeps today's fee total and the last era it finished in it, so the daily fee limit holds across restarts. If the file is damaged, the bot treats today's fees as already at `maxFeePerDay` and pays nothing until the next UTC day: delete the file after checking the log if you want it to start fresh.
 
-A lock file next to it (`payout-bot.status.json.lock`) stops a second bot from using the same status file.
+A lock file next to it (`payout-bot.status.json.lock`) stops a second bot from using the same status file. It holds a random token and a time the bot refreshes every minute (in containers every process is pid 1, so a pid would say nothing). A lock that has not been refreshed for 5 minutes is left by a bot that is gone and is taken over. A bot that finds another bot's token in the lock sends nothing more and exits 1.
 
-With `healthPort` set, `curl http://localhost:<port>/health` answers 200 with the status when the last check is recent and the state is `ok` or `dry-run`, and 503 otherwise. Use it with your monitoring.
+The status file also remembers payouts that failed for a reason other than "already paid": such a payout is not sent again in the same era, and is tried once more in the next era, after the new payouts, so it never holds up the others. A validator whose payout failed with `NotStash` is skipped for the rest of that era.
+
+With `healthPort` set, `GET /health` answers 200 with the status when the last check is recent and the state is `ok` or `dry-run`, and 503 otherwise. Use it with your monitoring. The listener is on the loopback address only. Run with Node, ask it with `curl http://127.0.0.1:<port>/health`. In Docker the loopback address is the container's own, so a port mapping does not reach it; ask from inside the container instead:
+
+```sh
+docker exec polkadex-payout-bot wget -qO- http://127.0.0.1:<port>/health
+```
+
+`wget` exits non-zero on a 503, so the same line works as a Docker `HEALTHCHECK` or in a monitoring script. Reading the status file itself works too.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Done, or nothing to do (dry run included). |
-| 1 | Unexpected error, or a chain read failed. Nothing was sent on a guess. |
+| 1 | Unexpected error, or a chain read failed, or another bot holds the status file. Nothing was sent on a guess. |
 | 2 | The config is invalid. |
 | 3 | The key or the fee account was refused. |
 | 4 | The chain was refused: wrong genesis hash, no endpoint answered, or a missing call. |
 | 5 | Stopped by `minFreeBalance` or `maxFeePerDay` with work left. |
-| 6 | Partial: a payout failed (other than already paid), a part was not confirmed, or a part could not be planned. |
+| 6 | Partial: a payout failed (other than already paid), a part was not confirmed or was refused by the node, or a part could not be planned. |
+| 7 | Looping only: the chain did not answer for 3 checks in a row and 3 reconnects through the `rpc` list failed. The restart policy starts the bot fresh. |
 
-When looping, only 2, 3 and 4 end the bot. Everything else is logged, written to the status file and tried again at the next check. On SIGTERM or SIGINT it finishes the part in flight, writes the status file and exits.
+When looping, 2, 3, 4 and 7 end the bot, and so do a crash and a lost lock (exit 1). Everything else is logged, written to the status file and tried again at the next check. After every reconnect the bot checks the genesis hash again before it uses anything it reads.
+
+## Stopping the bot
+
+On SIGTERM or SIGINT (`docker stop`, Ctrl+C) the bot stops starting new parts. A part it already sent is waited for until it is finalized (up to 10 minutes) or recorded as unconfirmed; then it writes the status file and exits 0. A dry run stops after the part it is planning.
+
+Before a part is sent, the status file already holds its estimated fee (counted in today's total) and the last block in which the transaction can still be included. So even when the bot is killed while waiting, a restart sends nothing until that block has passed, and the fee limit counts the part. When the part is finalized the real fee replaces the estimate; when the node refuses it outright the estimate is taken back out.
+
+On an unexpected error the bot writes one fixed line (`The payout bot stopped after an unexpected error.`, without details that could carry a secret), sets the status to `error`, starts no new part and exits 1.
 
 ## Log lines
 
-One JSON object per line: `ts`, `level`, `event`, `msg` and details. Events: `start`, `config_loaded`, `chain_connected`, `era_check`, `owed_found`, `validator_not_bonded`, `part_planned`, `dry_run_part`, `part_submitted`, `part_finalized`, `call_already_claimed`, `call_failed`, `part_unconfirmed`, `stopped_balance`, `stopped_fee_cap`, `balance_high`, `status_unreadable`, `run_done`, `refused`, `error`.
+One JSON object per line: `ts`, `level`, `event`, `msg` and details. Events: `start`, `config_loaded`, `chain_connected`, `era_check`, `owed_found`, `validator_not_bonded`, `part_planned`, `dry_run_part`, `part_submitted`, `part_finalized`, `call_already_claimed`, `call_failed`, `part_unconfirmed`, `part_rejected`, `chain_reconnect`, `stopped_balance`, `stopped_fee_cap`, `balance_high`, `status_unreadable`, `run_done`, `refused`, `error`.
 
 Things to act on:
 
