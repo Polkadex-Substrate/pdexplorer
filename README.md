@@ -300,7 +300,7 @@ nginx is already configured (in `nginx.conf`) to trust Cloudflare's ranges as pr
        --dns-cloudflare \
        --dns-cloudflare-credentials /tmp/cf.ini \
        -d explorer.polkadex.ee \
-       -m vivek@polkadex.ee --agree-tos --non-interactive
+       -m admin@example.com --agree-tos --non-interactive
    ```
 3. **Temporarily grey-cloud during cert issuance/renewal.** Toggle the DNS record to "DNS only" in the CF dashboard, run certbot, toggle back. Works, but every 60-day renewal needs the same manual toggle, so it is a standing outage risk.
 

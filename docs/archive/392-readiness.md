@@ -321,8 +321,8 @@ The 392 fixture must come from a chain running 392. The default is the public
 testnet `wss://polkadex-testnet.polkadex.ee`. It is a single RPC with no
 fallback and it has been down before (2026-10-08). If it does not answer, use
 any other endpoint that runs 392, for example the copy of mainnet state that
-was upgraded to 392 for the soak (Vivek ran it; its endpoint is not recorded
-in anything we hold, so ask him). It must be an ARCHIVE node. Whatever
+was upgraded to 392 for the soak (its endpoint is not recorded
+in anything we hold). It must be an ARCHIVE node. Whatever
 endpoint you use here, use the same one in step C.
 
 ```

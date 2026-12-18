@@ -4956,6 +4956,11 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .ui-chip.is-step { background: var(--accent-violet-tint); color: var(--accent-violet-text); border: 1px solid var(--accent-violet-line); }
 .ui-chip.is-error { background: var(--accent-red-tint); color: var(--accent-red); }
 .ui-chip.is-neutral { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
+/* Payouts health (issue 198): the validator page line; the table cell's second line is hidden on a phone (the chip stays). */
+.payouts-line { margin: 0 0 15px; }
+@media (max-width: 640px) {
+    .payouts-detail { display: none; }
+}
 .ui-tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: 8px; font-size: 20px; line-height: 1; }
 .ui-tile.is-sm { width: 28px; height: 28px; font-size: 16px; }
 .ui-tile.is-lg { width: 48px; height: 48px; border-radius: 12px; font-size: 24px; }
@@ -5539,6 +5544,11 @@ a.ui-action { text-decoration: none; }
 .validate-keys-input { width: 100%; box-sizing: border-box; padding: 12px 16px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; line-height: 1.6; resize: vertical; word-break: break-all; }
 .validate-keys-input[aria-invalid="true"] { border-color: var(--accent-red-line); }
 .validate-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+/* /validate/payouts (lib/payout-guide-view.js): the button row wraps at 320 px; the lists of stashes */
+.payout-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.payout-guide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.payout-guide-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.payout-guide-list li .ui-panel { flex: 1 1 100%; }
 .validate-alert .bx { color: var(--accent-red); font-size: 20px; vertical-align: -4px; margin-right: 8px; }
 .validate-alert { padding: 12px 16px; border: 1px solid var(--accent-red-line); border-radius: var(--radius-sm); background: var(--accent-red-wash); color: var(--text-primary); font-size: 0.9rem; line-height: 1.6; overflow-wrap: anywhere; }
 .validate-mismatch { margin: 0; }

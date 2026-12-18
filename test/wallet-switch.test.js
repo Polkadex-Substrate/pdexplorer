@@ -39,7 +39,7 @@ const session = (token, address) => JSON.stringify({ token, address });
 const DISCUSS = 'pdex_discuss_session';
 const stored = (tab) => tab.read('pdex_wallet_address');
 
-describe('root cause: the symptoms Vivek reported', () => {
+describe('root cause: the reported symptoms', () => {
     test('Disconnect sticks: a reload or new tab shows the picker instead of reconnecting the account', async () => {
         const profile = makeProfile({ extensions: [polkadotJs(acct(1, 'Alice'), acct(2, 'Bob'))] });
         const tab1 = openTab(profile, { path: '/wallet' });

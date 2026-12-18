@@ -61,6 +61,7 @@ import { readEraSummary, missingEras, buildChoiceSnapshot, readConst, FALLBACK_H
 import { readEraExposureOverview, readEraExposureNominators, readEraValidatorStake, assessStakeHealth } from './lib/era-exposure.js';
 import { computeStashUnclaimed, mergeUnclaimed } from './lib/unclaimed-rewards.js';
 import { runUnpaidIndexCycle } from './lib/unpaid-index.js';
+import { runPayoutHealthCycle, withPayoutHealth, payoutsForAddress, payoutObservation } from './lib/payout-health.js';
 import { retryTransient, isTransientSqliteError } from './lib/sqlite-errors.js';
 import { contiguousWatermark, isCaughtUp, readHeadSeen } from './lib/watermark.js';
 import { addTail, takeFromTail, tailSize, normalizeTail } from './lib/skip-tail.js';
@@ -3847,6 +3848,15 @@ app.get('/api/validators', (req, res) => {
         } catch (e) {
             console.warn('[api] nominator APY enrichment skipped:', e && e.message);
         }
+        // Payouts health (#198): one kv row the indexer wrote; nothing is computed here. Best-effort, like the
+        // commission enrichment: a failure drops the two fields, never the list.
+        try {
+            const health = withPayoutHealth(payload.validators, db.getPayoutHealth(), { now: Date.now() });
+            payload.validators = health.validators;
+            payload.payoutsHealth = health.payoutsHealth;
+        } catch (e) {
+            console.warn('[api] payouts health enrichment skipped:', e && e.message);
+        }
 
         cacheMedium(res);
         res.json(payload);
@@ -4289,7 +4299,10 @@ async function readValidatorObservation(stash) {
     if (!globalApi) throw new Error('no chain connection');
     const snap = await readValidatorStatus(globalApi, stash, {});
     const n = await globalApi.query.system.number();
-    return observationFromStatus(snap, { block: Number(n.toString()) });
+    // #198: the unpaid eras from the payouts health row (null fields when it is not fresh or cannot be read).
+    let payouts = null;
+    try { payouts = payoutObservation(db.getPayoutHealth(), stash, Date.now()); } catch (e) { payouts = null; }
+    return observationFromStatus(snap, { block: Number(n.toString()), payouts });
 }
 let validatorAlertsRunning = false;
 async function dispatchValidatorAlerts() {
@@ -4364,7 +4377,11 @@ app.get('/api/validator/:address', async (req, res) => {
             console.warn('[api] validator nominator APY skipped:', e && e.message);
         }
 
-        res.json({ address, identity, controller, history, triggers, scorecard });
+        // Payouts health (#198): the same object as the list, from the one kv row. Best-effort.
+        let payouts;
+        try { payouts = payoutsForAddress(db.getPayoutHealth(), address, Date.now()); } catch (e) { payouts = undefined; }
+
+        res.json({ address, identity, controller, history, triggers, scorecard, payouts });
     } catch (err) { serverError(res, err, req.path); }
 });
 
@@ -9663,6 +9680,9 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
     } catch (err) {
         console.warn(`[reorg] block ${n}: unpaid rewards index not rewound after the rescan:`, err && err.message ? err.message : err);
     }
+    // Payouts health (#198): rows from this height up go and its watermark rewinds, so the canonical events are read again.
+    try { db.notePayoutHealthReorg(n); }
+    catch (err) { console.warn(`[reorg] block ${n}: payouts health not rewound:`, err && err.message ? err.message : err); }
 
     deriveTransactionsFromLocalEvents(n, n);
 
@@ -9750,6 +9770,10 @@ async function reorgSweep(head) {
                 try { db.noteUnpaidReorg(n, canonical, { normalize: normalizeAddress, forkOnly: true }); }
                 catch (err) { console.warn(`[reorg] block ${n}: unpaid rewards index not rewound:`, err && err.message ? err.message : err); }
                 const del = db.deleteForkRows(n, canonical);
+                if (!del.skipped && del.events) {
+                    try { db.notePayoutHealthReorg(n); }
+                    catch (err) { console.warn(`[reorg] block ${n}: payouts health not rewound:`, err && err.message ? err.message : err); }
+                }
                 if (!del.skipped && (del.events || del.transactions || del.rewards)) {
                     console.warn(`[reorg] block ${n}: blocks row canonical but child tables held fork rows — removed ${del.events} event(s), ${del.transactions} tx, ${del.rewards} reward(s); queueing rescans`);
                     if (del.events) db.recordScanFailure('chain_index', n, 'reorg consistency: fork events removed — rescan');
@@ -11681,6 +11705,16 @@ async function runUnpaidIndex() {
         // A timeout abandons the cycle: move to the next generation now, so it is stale even before the next cycle.
         if (generation === unpaidIndexGeneration) unpaidIndexGeneration++;
         console.warn('[unpaid-index] cycle failed; the next cycle resumes from the watermark:', err && err.message ? err.message : err);
+    }
+    // Payouts health (#198, lib/payout-health.js): right after the unpaid index cycle, at the same hole-free bound, on
+    // the indexer only. Bounded work (at most 5,000 blocks of stored events by the block index) into one kv row the
+    // routes read. Its own try: a failure never touches the unpaid index.
+    try {
+        const fresh = freshnessNow();
+        const evidenceBound = fresh && fresh.indexed ? fresh.indexed.chain : null;
+        await withTimeout(runPayoutHealthCycle({ api: globalApi, store: db, normalize: normalizeAddress, evidenceBound, log: console }), UNPAID_INDEX_CYCLE_TIMEOUT_MS, 'payout health cycle');
+    } catch (err) {
+        console.warn('[payout-health] cycle failed; the next cycle resumes from the watermark:', err && err.message ? err.message : err);
     } finally {
         unpaidIndexRunning = false;
     }
