@@ -10,8 +10,8 @@
 
 import { ApiPromise } from '@polkadot/api';
 import { Keyring } from '@polkadot/keyring';
-import { cryptoWaitReady, encodeAddress } from '@polkadot/util-crypto';
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync } from 'node:fs';
+import { cryptoWaitReady, encodeAddress, decodeAddress } from '@polkadot/util-crypto';
+import { mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadFixture } from './extrinsic-builders.js';
@@ -86,6 +86,10 @@ const rec = (section, method, data = []) => ({ phase: { isApplyExtrinsic: true }
 /**
  * world(real, opts)
  *   opts.activeEra, opts.currentEra, opts.best, opts.genesis, opts.free (planck), opts.bonded (stashes bonded now)
+ *   opts.pointsPrefix   the SS58 prefix the reward point keys are written in (88 by default; the bot compares by
+ *                       public key, so another prefix must find the same validator)
+ * State (w.st): epoch (bumped to say the provider reconnected), deathOffset (blocks from the best block to the
+ * signed transaction's death block), submitMode 'finalize' | 'timeout' | 'reject'.
  * Methods:
  *   owe(validator, era, { pages = 1, claimed = [], points = 10, legacy = false, reward = true })
  *   failWith(validator, era, page, errorName)   the next submit answers ItemFailed for that call
@@ -103,9 +107,12 @@ export function world(real, opts = {}) {
         legacyClaimed: new Map(),
         fail: new Map(),
         submitMode: 'finalize',
-        readFails: false
+        readFails: false,
+        epoch: 0,
+        deathOffset: 64
     };
-    const w = { st, built: [], submits: [], feeAsks: [], connects: 0, disconnected: false, reads: [] };
+    const w = { st, built: [], submits: [], signs: [], feeAsks: [], connects: 0, disconnected: false, reads: [] };
+    const pointsKey = (v) => (opts.pointsPrefix && opts.pointsPrefix !== 88 ? encodeAddress(decodeAddress(v), opts.pointsPrefix) : v);
     const eraRec = (era) => {
         era = Number(era);
         if (!st.eras.has(era)) st.eras.set(era, { reward: null, points: new Map(), overview: new Map(), claimed: new Map() });
@@ -132,7 +139,7 @@ export function world(real, opts = {}) {
             const e = st.eras.get(Number(era));
             const individual = new Map();
             let total = 0;
-            if (e) for (const [v, p] of e.points) { individual.set({ toString: () => v }, p); total += p; }
+            if (e) for (const [v, p] of e.points) { const k = pointsKey(v); individual.set({ toString: () => k }, p); total += p; }
             return { total, individual };
         },
         erasStakersOverview: Object.assign(async (era, v) => {
@@ -180,6 +187,7 @@ export function world(real, opts = {}) {
         consts: real.consts,
         registry: {
             chainDecimals: [12],
+            chainSS58: 88,
             findMetaError: ({ index, error }) => ({ section: Number(index) === 9 ? 'staking' : 'unknown', name: ERROR_NAMES[Number(error)] || 'Other', docs: [] })
         },
         query: {
@@ -204,16 +212,28 @@ export function world(real, opts = {}) {
         get genesisHash() { return st.genesis; },
         specVersion: 394,
         decimals: 12,
-        readGenesis: async () => st.genesis,
+        readGenesis: async () => { w.genesisReads = (w.genesisReads || 0) + 1; return st.genesis; },
+        epoch: () => st.epoch,
         paymentInfo: async (tx, address) => { w.feeAsks.push(String(address)); return { weight: weightOf(tx), partialFee: feeOf(tx) }; },
         nextNonce: async () => 7,
         bestBlock: async () => st.best,
-        submit: async (tx, pair, options = {}) => {
+        // sign: never signs; answers like chain.js sign (the death block of the mortal era it would use).
+        sign: async (tx, pair, options = {}) => {
+            const signed = { tx, address: pair && pair.address, options: { nonce: options.nonce, mortalBlocks: options.mortalBlocks, tip: options.tip },
+                txHash: '0x' + String(w.signs.length + 1).padStart(64, '0'), pendingUntilBlock: st.best + st.deathOffset };
+            w.signs.push(signed);
+            return signed;
+        },
+        // The old one-step form, kept so a bot that signs and sends in one call still works against this fake.
+        submit: async (tx, pair, options = {}) => w.chain.send(await w.chain.sign(tx, pair, options), options),
+        send: async (signed, options = {}) => {
+            const tx = signed.tx, pair = { address: signed.address };
             const calls = callsOf(tx);
-            w.submits.push({ calls, address: pair && pair.address, options: { ...options, onSubmitted: undefined } });
-            const txHash = '0x' + String(w.submits.length).padStart(64, '0');
+            w.submits.push({ calls, address: signed.address, options: { ...signed.options, timeoutMs: options.timeoutMs } });
+            const txHash = signed.txHash;
             if (typeof options.onSubmitted === 'function') options.onSubmitted(txHash);
             if (st.submitMode === 'timeout') return { finalized: false, txHash };
+            if (st.submitMode === 'reject') return { finalized: false, rejected: true, txHash, error: '1010: Invalid Transaction: Transaction is outdated' };
             const events = [];
             const fails = calls.map(c => st.fail.get(`${c.validator}:${c.era}:${c.page}`) || null);
             calls.forEach((c, i) => {
@@ -238,7 +258,11 @@ export function world(real, opts = {}) {
     return w;
 }
 
-export function tmp(prefix = 'payout-bot-') { return mkdtempSync(join(tmpdir(), prefix)); }
+// Temporary folders: every test file calls cleanupTmp() in its after() hook, so nothing is left in TMPDIR.
+const made = [];
+export function tmp(prefix = 'payout-bot-') { const d = mkdtempSync(join(tmpdir(), prefix)); made.push(d); return d; }
+export function cleanupTmp() { while (made.length) { try { rmSync(made.pop(), { recursive: true, force: true }); } catch (e) { /* gone */ } } }
+export const tmpCount = () => made.length;
 
 // Writes payout-bot.config.json in `dir` from the fixture, with `over` applied. Returns its path.
 export function writeConfig(dir, over = {}) {
@@ -260,7 +284,7 @@ export function writeSecret(dir, name, text, mode = 0o600) {
 // Runs the CLI entry in process with the fake chain; returns { code, out, events }.
 export async function runCli(main, w, argv, extra = {}) {
     const out = [];
-    const code = await main({ argv, env: extra.env || {}, write: (s) => out.push(String(s)), connect: w ? w.connect : async () => { throw new Error('no chain in this test'); }, now: extra.now, sleep: extra.sleep, stopping: extra.stopping, maxChecks: extra.maxChecks });
+    const code = await main({ argv, env: extra.env || {}, write: (s) => out.push(String(s)), connect: w ? w.connect : async () => { throw new Error('no chain in this test'); }, now: extra.now, sleep: extra.sleep, stopping: extra.stopping, maxChecks: extra.maxChecks, proc: extra.proc, exit: extra.exit, heartbeatMs: extra.heartbeatMs });
     const text = out.join('');
     const events = text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
     return { code, out: text, events };

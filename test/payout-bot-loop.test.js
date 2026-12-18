@@ -3,13 +3,14 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { main } from '../payout-bot/index.js';
 import { healthOf, healthHandler } from '../payout-bot/status.js';
-import { real394, closeReal, world, devKeys, tmp, writeConfig, writeSecret, runCli, readJson, V1, V2, DEV_PHRASE } from './helpers/payout-bot-world.js';
+import { real394, closeReal, world, devKeys, tmp, writeConfig, writeSecret, runCli, readJson, V1, V2, DEV_PHRASE, cleanupTmp } from './helpers/payout-bot-world.js';
 
 let real, keys;
 before(async () => { real = await real394(); keys = await devKeys(); });
-after(async () => { await closeReal(); });
+after(async () => { await closeReal(); cleanupTmp(); });
 
 const ev = (r, name) => r.events.filter(e => e.event === name);
 function clock(start = '2026-12-18T10:00:00Z') {
@@ -81,8 +82,8 @@ describe('payout bot loop', () => {
         writeSecret(dir, 'fee-account.key', DEV_PHRASE + '\n');
         const file = writeConfig(dir, { dryRun: false, feeAddress: keys.phraseAddress });
         let stop = false;
-        const submit = w.chain.submit;
-        w.chain.submit = async (...a) => { const res = await submit(...a); stop = true; return res; };
+        const send = w.chain.send;
+        w.chain.send = async (...a) => { const res = await send(...a); stop = true; return res; };
         const r = await runCli(main, w, ['--config', file], { now: clock().now, sleep: async () => {}, stopping: () => stop, maxChecks: 5 });
         assert.equal(r.code, 0, r.out);
         assert.equal(w.submits.length, 1, 'a second part was signed after the stop signal');
@@ -119,5 +120,103 @@ describe('payout bot /health', () => {
         assert.deepEqual(JSON.parse(stale.body), base);
         assert.equal(call('/other').code, 404);
         assert.equal(call('/health', 'POST').code, 405);
+    });
+});
+
+describe('payout bot review fixes: stop and crash (2, 6)', () => {
+    test('a stop signal during a dry run ends it after the current part', async () => {
+        const w = world(real);
+        for (let i = 0; i < 40; i++) w.owe(V1, 1220 + i);
+        const dir = tmp();
+        const file = writeConfig(dir, { maxCallsPerRun: 300 });
+        let stop = false;
+        const pi = w.chain.paymentInfo;
+        let asks = 0;
+        w.chain.paymentInfo = async (...a) => { asks++; const r = await pi(...a); if (asks >= 3) stop = true; return r; };
+        const r = await runCli(main, w, ['--config', file], { now: clock().now, sleep: async () => {}, stopping: () => stop, maxChecks: 5 });
+        assert.equal(r.code, 0, r.out);
+        assert.ok(ev(r, 'dry_run_part').length < 3, 'dry run kept planning after the stop signal');
+    });
+    test('an uncaught exception: a fixed sentence (no stack, no secret), status error with the part in flight recorded, exit 1, no new part', async () => {
+        const w = world(real, { best: 1000 });
+        for (let i = 0; i < 20; i++) w.owe(V1, 1250 + i);
+        const dir = tmp();
+        writeSecret(dir, 'fee-account.key', DEV_PHRASE + '\n');
+        const file = writeConfig(dir, { dryRun: false, feeAddress: keys.phraseAddress });
+        const proc = new EventEmitter();
+        const exits = [];
+        const send = w.chain.send;
+        w.chain.send = async (signed, o) => {
+            const err = new Error('boom ' + DEV_PHRASE);
+            err.stack = 'Error: boom ' + DEV_PHRASE + '\n    at secret (/srv/fee-account.key:1:1)';
+            proc.emit('uncaughtException', err);
+            return send(signed, o);
+        };
+        const r = await runCli(main, w, ['--config', file, '--once'], { now: clock().now, proc, exit: (c) => exits.push(c) });
+        assert.deepEqual(exits, [1]);
+        assert.ok(r.events.some(e => e.level === 'error' && e.event === 'error' && e.msg === 'The payout bot stopped after an unexpected error.'), r.out);
+        assert.ok(!r.out.includes('bottom drive'), 'the secret reached the log');
+        assert.ok(!r.out.includes('at secret'), 'a stack reached the log');
+        assert.equal(w.submits.length, 1, 'a new part was started after the crash');
+        const st = readJson(join(dir, 'payout-bot.status.json'));
+        assert.equal(st.state, 'error');
+        assert.equal(st.message, 'The payout bot stopped after an unexpected error.');
+    });
+    test('an unhandled rejection is handled the same way', async () => {
+        const w = world(real);
+        const dir = tmp();
+        const file = writeConfig(dir);
+        const proc = new EventEmitter();
+        const exits = [];
+        const pi = w.chain.paymentInfo;
+        w.owe(V1, 1290);
+        w.chain.paymentInfo = async (...a) => { proc.emit('unhandledRejection', new Error('nope'), Promise.resolve()); return pi(...a); };
+        const r = await runCli(main, w, ['--config', file, '--once'], { now: clock().now, proc, exit: (c) => exits.push(c) });
+        assert.deepEqual(exits, [1]);
+        assert.ok(r.events.some(e => e.msg === 'The payout bot stopped after an unexpected error.' && e.kind === 'unhandledRejection'), r.out);
+        assert.equal(readJson(join(dir, 'payout-bot.status.json')).state, 'error');
+    });
+});
+
+describe('payout bot review fixes: reconnect (7, 9)', () => {
+    const LOST = 'Stopped: no rpc endpoint answered after repeated tries.';
+    test('after 3 failed checks the bot reconnects through the rpc list; when that keeps failing it exits 7', async () => {
+        const w = world(real).owe(V1, 1290);
+        w.st.readFails = true;
+        let connects = 0;
+        const connect = async (eps) => { connects++; if (connects > 1) throw new Error('no endpoint answered'); return w.chain; };
+        const dir = tmp();
+        const file = writeConfig(dir);
+        const r = await runCli(main, { connect }, ['--config', file], { now: clock().now, sleep: async () => {}, maxChecks: 50 });
+        assert.equal(r.code, 7, r.out);
+        assert.equal(connects, 4, 'one connect and three bounded reconnects');
+        assert.ok(r.events.some(e => e.level === 'error' && e.msg === LOST), r.out);
+        assert.ok(ev(r, 'chain_reconnect').length >= 1);
+        assert.equal(readJson(join(dir, 'payout-bot.status.json')).state, 'error');
+    });
+    test('a reconnect that lands on another chain is refused (exit 4) before any read', async () => {
+        const w = world(real).owe(V1, 1290);
+        w.st.readFails = true;
+        const other = world(real, { genesis: '0x' + '44'.repeat(32) }).owe(V1, 1290);
+        let connects = 0;
+        const connect = async () => (++connects === 1 ? w.chain : other.chain);
+        const dir = tmp();
+        const r = await runCli(main, { connect }, ['--config', writeConfig(dir)], { now: clock().now, sleep: async () => {}, maxChecks: 50 });
+        assert.equal(r.code, 4, r.out);
+        assert.equal(connects, 2);
+        assert.deepEqual(other.reads, [], 'the other chain was read before its genesis was checked');
+        assert.equal(w.disconnected, true, 'the old connection was not closed');
+    });
+    test('a reconnect to the same chain goes on with the runs', async () => {
+        const w = world(real).owe(V1, 1290);
+        w.st.readFails = true;
+        const fresh = world(real).owe(V1, 1290);
+        let connects = 0;
+        const connect = async () => (++connects === 1 ? w.chain : fresh.chain);
+        const dir = tmp();
+        const r = await runCli(main, { connect }, ['--config', writeConfig(dir)], { now: clock().now, sleep: async () => {}, maxChecks: 5 });
+        assert.equal(r.code, 0, r.out);
+        assert.equal(connects, 2);
+        assert.equal(ev(r, 'run_done').length, 1, r.out);
     });
 });

@@ -4,15 +4,17 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { encodeAddress, decodeAddress } from '@polkadot/util-crypto';
 import { main } from '../payout-bot/index.js';
 import {
     real394, closeReal, world, devKeys, tmp, writeConfig, writeSecret, runCli, readJson, existsSync,
-    V1, V2, V3, ZERO_ACCOUNT, DEV_PHRASE, PDEX
+    V1, V2, V3, ZERO_ACCOUNT, DEV_PHRASE, PDEX, cleanupTmp
 } from './helpers/payout-bot-world.js';
 
 let real, keys;
 before(async () => { real = await real394(); keys = await devKeys(); });
-after(async () => { await closeReal(); });
+after(async () => { await closeReal(); cleanupTmp(); });
 
 const ev = (r, name) => r.events.filter(e => e.event === name);
 const one = (r, name) => { const l = ev(r, name); assert.equal(l.length, 1, `expected one ${name} line, got ${l.length}: ${r.out}`); return l[0]; };
@@ -64,7 +66,7 @@ describe('payout bot: chain refusals (exit 4)', () => {
         const r = await once(w, dry().file);
         assert.equal(r.code, 0);
         const c = one(r, 'chain_connected');
-        assert.equal(c.endpoint, 'wss://rpc.example.invalid');
+        assert.equal(c.endpoint, 'rpc.example.invalid', 'the endpoint is logged as its host only');
         assert.equal(c.specVersion, 394);
         assert.equal(c.genesis, w.st.genesis);
         assert.deepEqual(w.endpoints, ['wss://rpc.polkadex.ee']);
@@ -291,5 +293,177 @@ describe('payout bot: idempotence (spec 2.7)', () => {
         assert.equal(r3.code, 0, r3.out);
         assert.equal(w.submits.length, 2);
         assert.equal(readJson(join(dir, 'payout-bot.status.json')).pendingUntilBlock, 0);
+    });
+});
+
+describe('payout bot review fixes: endpoints in logs (12)', () => {
+    test('userinfo and query of an rpc endpoint never reach a log line; the host does', async () => {
+        const w = world(real).owe(V1, 1290);
+        w.chain.endpoint = 'wss://opuser:oppass99@rpc.example.invalid/ws?apikey=k123secret';
+        const r = await once(w, dry({ rpc: ['wss://opuser:oppass99@rpc.example.invalid/ws?apikey=k123secret'] }).file);
+        assert.equal(r.code, 0, r.out);
+        for (const bad of ['oppass99', 'opuser', 'k123secret', 'apikey']) assert.ok(!r.out.includes(bad), `${bad} is in the log`);
+        assert.equal(one(r, 'chain_connected').endpoint, 'rpc.example.invalid');
+        assert.deepEqual(one(r, 'config_loaded').config.rpc, ['rpc.example.invalid']);
+    });
+});
+
+describe('payout bot review fixes: the part in flight is on disk before it is sent (1, 10)', () => {
+    test('pendingUntilBlock and the estimated fee are in the status file when send is called; finalize corrects both', async () => {
+        const w = world(real, { best: 1000 }).owe(V1, 1290);
+        const { dir, file } = live();
+        const status = join(dir, 'payout-bot.status.json');
+        const send = w.chain.send;
+        let atSend = null;
+        let sent = false;
+        w.chain.send = async (signed, o) => { sent = true; try { atSend = JSON.parse(readFileSync(status, 'utf8')); } catch (e) { atSend = null; } return send(signed, o); };
+        const r = await once(w, file);
+        assert.ok(sent, 'send was not called');
+        assert.ok(atSend, 'the status file was not written before sending');
+        assert.equal(r.code, 0, r.out);
+        assert.equal(atSend.pendingUntilBlock, 1064, 'pendingUntilBlock was not written before sending');
+        assert.equal(atSend.feeSpentTodayPlanck, '15000000000', 'the estimated fee was not counted before sending');
+        const st = readJson(status);
+        assert.equal(st.pendingUntilBlock, 0, 'not cleared on finalize');
+        assert.equal(st.feeSpentTodayPlanck, '14000000000', 'not corrected to the actual fee');
+    });
+    test('a kill while waiting for finality: the restarted bot sends nothing while the part may still be in the pool', async () => {
+        const w = world(real, { best: 1000 }).owe(V1, 1290).owe(V1, 1291);
+        const { dir, file } = live();
+        const status = join(dir, 'payout-bot.status.json');
+        let snapshot = null;
+        const send = w.chain.send;
+        w.chain.send = async (signed, o) => { try { snapshot = readFileSync(status, 'utf8'); } catch (e) { snapshot = null; } return send(signed, o); };
+        await once(w, file);
+        assert.ok(snapshot, 'the status file was not written before sending');
+        // The process died during the wait: the status file is what it was when the part was sent.
+        writeFileSync(status, snapshot);
+        w.chain.send = send;
+        const before = w.submits.length;
+        const r = await once(w, file);
+        assert.equal(r.code, 6, r.out);
+        assert.equal(w.submits.length, before, 'a restart sent while the earlier part could still be included');
+        assert.equal(ev(r, 'part_unconfirmed').length, 1);
+    });
+    test('a definite rejection by the node clears pendingUntilBlock and takes the estimate back out of today\'s spend', async () => {
+        const w = world(real, { best: 1000 }).owe(V1, 1290);
+        w.st.submitMode = 'reject';
+        const { dir, file } = live();
+        const r = await once(w, file);
+        assert.equal(r.code, 6, r.out);
+        const st = readJson(join(dir, 'payout-bot.status.json'));
+        assert.equal(st.pendingUntilBlock, 0);
+        assert.equal(st.feeSpentTodayPlanck, '0');
+        assert.equal(st.state, 'partial');
+        assert.equal(ev(r, 'part_rejected').length, 1, r.out);
+    });
+    test('pendingUntilBlock is the signed transaction\'s death block, not best + 64', async () => {
+        const w = world(real, { best: 1000 }).owe(V1, 1290);
+        w.st.submitMode = 'timeout';
+        w.st.deathOffset = 40;
+        const { dir, file } = live();
+        const r = await once(w, file);
+        assert.equal(r.code, 6, r.out);
+        assert.equal(readJson(join(dir, 'payout-bot.status.json')).pendingUntilBlock, 1040);
+        assert.equal(w.signs.length, 1);
+        assert.equal(w.signs[0].options.mortalBlocks, 64);
+    });
+});
+
+describe('payout bot review fixes: calls that fail (4)', () => {
+    test('a failed call is stored, not retried in the same era, retried once in the next era after the fresh entries', async () => {
+        const w = world(real).owe(V1, 1290).owe(V2, 1291).failWith(V1, 1290, 0, 'InvalidEraToReward');
+        const { dir, file } = live();
+        const status = join(dir, 'payout-bot.status.json');
+        const r1 = await once(w, file);
+        assert.equal(r1.code, 6, r1.out);
+        const st1 = readJson(status);
+        assert.ok(st1.failedCalls && st1.failedCalls[`${V1}:1290:0`], 'the failed call is not in the status file');
+        assert.equal(st1.failedCalls[`${V1}:1290:0`].era, 1300);
+        // Same era: it is left out, nothing is sent for it.
+        const r2 = await once(w, file);
+        assert.equal(w.submits.length, 1, 'the failed call was sent again in the same era');
+        assert.ok(r2.code === 6 || r2.code === 0, r2.out);
+        // Next era: one retry, after the fresh entry, then stored again.
+        w.st.activeEra = 1301; w.st.currentEra = 1301;
+        w.owe(V2, 1300);
+        w.failWith(V1, 1290, 0, 'InvalidEraToReward');
+        const r3 = await once(w, file);
+        assert.equal(r3.code, 6, r3.out);
+        assert.deepEqual(w.submits.at(-1).calls, [{ validator: V2, era: 1300, page: 0 }, { validator: V1, era: 1290, page: 0 }]);
+        assert.equal(readJson(status).failedCalls[`${V1}:1290:0`].era, 1301);
+        const n = w.submits.length;
+        await once(w, file);
+        assert.equal(w.submits.length, n, 'retried more than once in an era');
+    });
+    test('a failed call does not hold up the others when the run is cut by maxCallsPerRun', async () => {
+        const w = world(real).owe(V1, 1290).owe(V2, 1295).failWith(V1, 1290, 0, 'InvalidEraToReward');
+        const { file } = live({ maxCallsPerRun: 1 });
+        await once(w, file);
+        assert.deepEqual(w.submits[0].calls, [{ validator: V1, era: 1290, page: 0 }]);
+        await once(w, file);
+        assert.deepEqual(w.submits[1].calls, [{ validator: V2, era: 1295, page: 0 }], 'the failed call stayed at the head of the queue');
+    });
+    test('NotStash marks the validator skipped: none of its calls in the rest of the run or the era', async () => {
+        const w = world(real);
+        for (let i = 0; i < 10; i++) { w.owe(V1, 1250 + i); w.owe(V2, 1250 + i); }
+        w.failWith(V1, 1250, 0, 'NotStash');
+        const { dir, file } = live();
+        const r = await once(w, file);
+        assert.equal(r.code, 6, r.out);
+        assert.equal(w.submits.length, 2);
+        assert.ok(w.submits[1].calls.every(c => c.validator !== V1), 'a call for the NotStash validator was sent after it failed');
+        const st = readJson(join(dir, 'payout-bot.status.json'));
+        assert.ok(st.skippedValidators && st.skippedValidators[V1], 'the validator is not marked skipped');
+        assert.equal(st.skippedValidators[V1].era, 1300);
+        const n = w.submits.length;
+        await once(w, file);
+        assert.ok(w.submits.slice(n).flatMap(s => s.calls).every(c => c.validator !== V1), 'the skipped validator was paid again in the same era');
+    });
+});
+
+describe('payout bot review fixes: chain identity (8, 9)', () => {
+    test('a chain whose registry is not SS58 prefix 88 is refused (exit 4)', async () => {
+        const w = world(real).owe(V1, 1290);
+        w.api.registry.chainSS58 = 42;
+        const r = await once(w, dry().file);
+        assert.equal(r.code, 4, r.out);
+        assert.ok(r.events.some(e => e.event === 'refused' && e.msg === 'Refusing to run: the chain does not use SS58 prefix 88.'), r.out);
+        assert.equal(w.built.length, 0);
+    });
+    test('validators are matched by public key: reward points keyed in another address format still count', async () => {
+        const w = world(real, { pointsPrefix: 42 }).owe(V1, 1290);
+        const r = await once(w, dry().file);
+        assert.equal(r.code, 0, r.out);
+        assert.deepEqual(one(r, 'dry_run_part').entries, [{ validator: V1, era: 1290, page: 0 }]);
+    });
+    test('all mode keys are canonical prefix 88 addresses', async () => {
+        const w = world(real, { pointsPrefix: 42 }).owe(V1, 1290);
+        const r = await once(w, dry({ mode: 'all', validators: [] }).file);
+        assert.equal(r.code, 0, r.out);
+        assert.deepEqual(one(r, 'dry_run_part').entries, [{ validator: V1, era: 1290, page: 0 }]);
+    });
+    test('a reconnect inside a run re-checks the genesis before the next part: another chain stops the run (exit 4)', async () => {
+        const w = world(real);
+        for (let i = 0; i < 20; i++) w.owe(V1, 1250 + i);
+        const { file } = live();
+        const send = w.chain.send;
+        w.chain.send = async (signed, o) => { const res = await send(signed, o); w.st.epoch++; w.st.genesis = '0x' + '33'.repeat(32); return res; };
+        const r = await once(w, file);
+        assert.equal(r.code, 4, r.out);
+        assert.equal(w.submits.length, 1, 'a part was sent after a reconnect to another chain');
+        assert.ok(r.events.some(e => e.event === 'refused' && e.msg === 'Refusing to run: the chain\'s genesis hash is not the configured one.'), r.out);
+    });
+    test('a reconnect to the same chain is checked and the run goes on', async () => {
+        const w = world(real);
+        for (let i = 0; i < 20; i++) w.owe(V1, 1250 + i);
+        const { file } = live();
+        const send = w.chain.send;
+        w.chain.send = async (signed, o) => { const res = await send(signed, o); w.st.epoch++; return res; };
+        const before = w.genesisReads || 0;
+        const r = await once(w, file);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(w.submits.length, 2);
+        assert.ok((w.genesisReads || 0) > before, 'the genesis was not read again after the reconnect');
     });
 });

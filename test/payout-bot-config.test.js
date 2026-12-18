@@ -1,6 +1,6 @@
 // #199 payout bot: the shared config contract (spec section 1), the CLI's --check-config and --version, and the
 // shape of the payout-bot/ folder (a separate entry point that does not import the explorer server).
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -8,13 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseConfig, DEFAULTS, toPlanck } from '../payout-bot/config.js';
 import { main } from '../payout-bot/index.js';
-import { MAINNET_GENESIS, V1, V2, addr, fixtureText, tmp, writeConfig, runCli } from './helpers/payout-bot-world.js';
+import { MAINNET_GENESIS, V1, V2, addr, fixtureText, tmp, writeConfig, runCli, cleanupTmp, tmpCount, DEV_PHRASE, DEV_SEED_HEX } from './helpers/payout-bot-world.js';
+
 import { encodeAddress } from '@polkadot/util-crypto';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BOT = join(ROOT, 'payout-bot');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8');
 const BASE = '/srv/bot';
+after(() => { cleanupTmp(); });
 
 const TABLE_DEFAULTS = {
     configVersion: 1,
@@ -121,11 +123,27 @@ describe('payout bot config: refusals (exit 2, exact words)', () => {
         ['a password file without a key file', (o) => { o.keyFile = ''; o.keyPasswordFile = './p'; }, 'Config error: keyPasswordFile needs keyFile.'],
         ['an invalid fee address', (o) => { o.feeAddress = 'not-an-address'; }, 'Config error: feeAddress is not a Polkadex address (SS58 prefix 88).'],
         ['a bad key variable name', (o) => { o.keyEnv = 'FEE SEED'; o.keyFile = ''; }, 'Config error: keyEnv must be the name of an environment variable.'],
-        ['an unknown log level', (o) => { o.logLevel = 'trace'; }, 'Config error: logLevel must be one of debug, info, warn, error.']
+        ['an unknown log level', (o) => { o.logLevel = 'trace'; }, 'Config error: logLevel must be one of debug, info, warn, error.'],
+        // Review fix 14: the secret pasted where the path or the variable name goes is refused without echoing it.
+        ['a mnemonic pasted into keyFile', (o) => { o.keyFile = DEV_PHRASE; }, 'Config error: keyFile must be the path of the key file, not the secret itself.'],
+        ['a 0x seed pasted into keyFile', (o) => { o.keyFile = DEV_SEED_HEX; }, 'Config error: keyFile must be the path of the key file, not the secret itself.'],
+        ['a bare hex seed pasted into keyFile', (o) => { o.keyFile = DEV_SEED_HEX.slice(2); }, 'Config error: keyFile must be the path of the key file, not the secret itself.'],
+        ['a hex seed pasted into keyEnv', (o) => { o.keyFile = ''; o.keyEnv = 'e' + DEV_SEED_HEX.slice(3); }, 'Config error: keyEnv must be the name of an environment variable, not the secret itself.']
     ];
     for (const [name, change, message] of cases) {
         test(name, () => { const o = base(); change(o); assert.equal(refusal(o), message); });
     }
+    test('a refused secret-looking keyFile is not echoed in the message', () => {
+        const o = base(); o.keyFile = DEV_PHRASE;
+        const msg = refusal(o);
+        assert.ok(msg && !msg.includes('bottom') && !msg.includes('walk'), msg);
+    });
+    test('a path with words or a hex-named folder is still a path', () => {
+        const o = base(); o.keyFile = './keys/fee account.key';
+        assert.equal(refusal(o), null);
+        const o2 = base(); o2.keyFile = '/srv/' + DEV_SEED_HEX.slice(2) + '/fee.key';
+        assert.equal(refusal(o2), null);
+    });
     test('a file that is not JSON, or not one object', () => {
         assert.throws(() => parseConfig('{ "configVersion": 1,', { baseDir: BASE }), { message: 'Config error: the file is not valid JSON.' });
         assert.throws(() => parseConfig('[]', { baseDir: BASE }), { message: 'Config error: the file must hold one JSON object.' });
@@ -219,5 +237,52 @@ describe('payout bot folder (spec 2.1)', () => {
             if (statSync(join(BOT, f)).isDirectory()) continue;
             assert.doesNotMatch(readFileSync(join(BOT, f), 'utf8'), /[\u2013\u2014]/, `payout-bot/${f} has an en or em dash`);
         }
+    });
+});
+
+describe('payout bot deployment files (review fixes 2, 5, 16)', () => {
+    const compose = () => read('payout-bot/docker-compose.example.yml');
+    const readme = () => read('payout-bot/README.md');
+    test('compose gives the bot 11 minutes to finish the part in flight (stop_grace_period)', () => {
+        const m = compose().match(/^\s*stop_grace_period:\s*"?(\d+)m"?\s*$/m);
+        assert.ok(m, 'no stop_grace_period in minutes');
+        assert.ok(Number(m[1]) >= 11, `stop_grace_period ${m[1]}m is shorter than the 10 minute finality wait`);
+    });
+    test('the README docker run line sets --stop-timeout of at least 660 seconds and an on-failure restart with a retry bound', () => {
+        const run = readme().split('\n').find(l => l.startsWith('docker run '));
+        assert.ok(run, 'no docker run line');
+        const t = run.match(/--stop-timeout (\d+)/);
+        assert.ok(t && Number(t[1]) >= 660, run);
+        assert.match(run, /--restart on-failure:\d+/);
+        assert.doesNotMatch(run, /unless-stopped/);
+    });
+    test('compose restarts on failure with a retry bound, so a config error does not loop forever', () => {
+        assert.match(compose(), /^\s*restart:\s*"?on-failure:\d+"?\s*$/m);
+        assert.doesNotMatch(compose(), /unless-stopped/);
+    });
+    test('the README says what a stop does and how to reach /health inside the container, and documents exit code 7', () => {
+        const r = readme();
+        assert.match(r, /SIGTERM/);
+        assert.match(r, /stops starting new parts/);
+        assert.match(r, /docker exec polkadex-payout-bot wget -qO- http:\/\/127\.0\.0\.1:/);
+        assert.match(r, /^\| 7 \| /m);
+    });
+    test('the Dockerfile pins the same exact node image as the explorer backend, with a note on the digest', () => {
+        const from = (t) => (t.match(/^FROM\s+(\S+)/m) || [])[1];
+        const bot = read('payout-bot/Dockerfile');
+        assert.equal(from(bot), from(read('Dockerfile.backend')));
+        assert.match(from(bot), /^node:22\.\d+(\.\d+)?-alpine(@sha256:[0-9a-f]{64})?$/);
+        assert.match(bot, /digest/i);
+    });
+});
+
+describe('payout bot test hygiene (review fix 18)', () => {
+    test('cleanupTmp removes every folder tmp() made', () => {
+        const a = tmp(), b = tmp();
+        assert.ok(existsSync(a) && existsSync(b));
+        cleanupTmp();
+        assert.equal(existsSync(a), false);
+        assert.equal(existsSync(b), false);
+        assert.equal(tmpCount(), 0);
     });
 });

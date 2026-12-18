@@ -4,17 +4,17 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { writeFileSync, readFileSync, statSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { writeFileSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { main } from '../payout-bot/index.js';
+import { acquireLock } from '../payout-bot/status.js';
 import {
     real394, closeReal, world, devKeys, tmp, writeConfig, writeSecret, runCli, readJson, existsSync,
-    V1, V2, addr, DEV_PHRASE, DEV_SEED_HEX, KEYSTORE_PASSWORD, PDEX
+    V1, V2, addr, DEV_PHRASE, DEV_SEED_HEX, KEYSTORE_PASSWORD, PDEX, cleanupTmp
 } from './helpers/payout-bot-world.js';
 
 let real, keys;
 before(async () => { real = await real394(); keys = await devKeys(); });
-after(async () => { await closeReal(); });
+after(async () => { await closeReal(); cleanupTmp(); });
 
 const ev = (r, name) => r.events.filter(e => e.event === name);
 const DAY1 = () => new Date('2026-12-18T10:00:00Z');
@@ -222,7 +222,7 @@ describe('payout bot: the secret is never written anywhere', () => {
     });
     test('an error thrown while signing does not carry the secret into the log', async () => {
         const w = world(real).owe(V1, 1290);
-        w.chain.submit = async () => { throw new Error('1010: Invalid Transaction: Inability to pay some fees'); };
+        w.chain.send = async () => { throw new Error('1010: Invalid Transaction: Inability to pay some fees'); };
         const { file, status } = live();
         const r = await run(w, file);
         assert.equal(r.code, 6, r.out);
@@ -254,20 +254,75 @@ describe('payout bot: status file and lock (spec 2.6)', () => {
         assert.equal(typeof st.lastRun.feePlanck, 'string');
         if (POSIX) assert.equal(statSync(status).mode & 0o777, 0o600);
     });
-    test('a lock held by a running process stops a second bot (exit 1); a lock whose pid is gone is replaced', async () => {
+    const LOCKED = 'Another payout bot is using this status file.';
+    const lockOf = (dir) => join(dir, 'payout-bot.status.json.lock');
+    test('a lock with a fresh heartbeat stops a second bot (exit 1), even when it names this very pid (containers all run as pid 1)', async () => {
         const w = world(real).owe(V1, 1290);
         const dir = tmp();
         const file = writeConfig(dir);
-        const lock = join(dir, 'payout-bot.status.json.lock');
-        writeFileSync(lock, String(process.ppid));
+        writeFileSync(lockOf(dir), JSON.stringify({ token: 'b'.repeat(32), pid: process.pid, heartbeatAt: DAY1().toISOString() }));
         const r = await run(w, file);
-        assert.equal(r.code, 1);
-        assert.ok(r.events.some(e => e.msg === 'Another payout bot is using this status file.'), r.out);
+        assert.equal(r.code, 1, r.out);
+        assert.ok(r.events.some(e => e.msg === LOCKED), r.out);
         assert.equal(w.connects, 0);
-        const dead = spawnSync(process.execPath, ['-e', '0']).pid;
-        writeFileSync(lock, String(dead));
-        const r2 = await run(w, file);
+        assert.equal(JSON.parse(readFileSync(lockOf(dir), 'utf8')).token, 'b'.repeat(32), 'the other bot\'s lock was touched');
+    });
+    test('an old-style lock holding only this pid, written just now, is not taken as stale', async () => {
+        const w = world(real).owe(V1, 1290);
+        const dir = tmp();
+        const file = writeConfig(dir);
+        writeFileSync(lockOf(dir), String(process.pid));
+        const r = await run(w, file, () => new Date());
+        assert.equal(r.code, 1, r.out);
+        assert.ok(r.events.some(e => e.msg === LOCKED), r.out);
+    });
+    test('a lock whose heartbeat is older than the bound is replaced, and removed after the run', async () => {
+        const w = world(real).owe(V1, 1290);
+        const dir = tmp();
+        const file = writeConfig(dir);
+        writeFileSync(lockOf(dir), JSON.stringify({ token: 'c'.repeat(32), pid: 1, heartbeatAt: new Date(DAY1().getTime() - 60 * 60 * 1000).toISOString() }));
+        const r = await run(w, file);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(existsSync(lockOf(dir)), false, 'the lock is left behind after the run');
+        // An old-style pid lock that has not been touched for an hour is stale too.
+        writeFileSync(lockOf(dir), '1');
+        const old = new Date(Date.now() - 60 * 60 * 1000);
+        utimesSync(lockOf(dir), old, old);
+        const r2 = await run(w, file, () => new Date());
         assert.equal(r2.code, 0, r2.out);
-        assert.equal(existsSync(lock), false, 'the lock is left behind after the run');
+    });
+    test('the lock holds a random token and a heartbeat; heartbeat() refreshes it; release() leaves another bot\'s lock alone', () => {
+        const dir = tmp();
+        const file = lockOf(dir);
+        const t0 = new Date('2026-12-18T10:00:00Z');
+        const a = acquireLock(file, { now: () => t0 });
+        const held = JSON.parse(readFileSync(file, 'utf8'));
+        assert.equal(typeof held, 'object', 'the lock file holds no token and heartbeat');
+        assert.match(held.token, /^[0-9a-f]{32}$/);
+        assert.equal(held.heartbeatAt, t0.toISOString());
+        assert.throws(() => acquireLock(file, { now: () => new Date(t0.getTime() + 60_000) }), { message: LOCKED });
+        assert.equal(a.heartbeat(new Date(t0.getTime() + 120_000)), true);
+        assert.equal(JSON.parse(readFileSync(file, 'utf8')).heartbeatAt, '2026-12-18T10:02:00.000Z');
+        writeFileSync(file, JSON.stringify({ token: 'd'.repeat(32), pid: 1, heartbeatAt: t0.toISOString() }));
+        assert.equal(a.owned(), false);
+        assert.equal(a.heartbeat(new Date(t0.getTime() + 180_000)), false, 'a heartbeat over another bot\'s lock');
+        a.release();
+        assert.equal(JSON.parse(readFileSync(file, 'utf8')).token, 'd'.repeat(32));
+    });
+    test('a bot that lost its lock to another sends no further part (exit 1)', async () => {
+        const w = world(real);
+        for (let i = 0; i < 20; i++) w.owe(V1, 1250 + i);
+        const { dir, file } = live();
+        const send = w.chain.send;
+        w.chain.send = async (signed, o) => {
+            const res = await send(signed, o);
+            writeFileSync(lockOf(dir), JSON.stringify({ token: 'e'.repeat(32), pid: 1, heartbeatAt: DAY1().toISOString() }));
+            return res;
+        };
+        const r = await run(w, file);
+        assert.equal(r.code, 1, r.out);
+        assert.equal(w.submits.length, 1, 'a part was sent without the lock');
+        assert.ok(r.events.some(e => e.msg === LOCKED), r.out);
+        assert.equal(JSON.parse(readFileSync(lockOf(dir), 'utf8')).token, 'e'.repeat(32));
     });
 });
