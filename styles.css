@@ -5540,6 +5540,11 @@ a.ui-action { text-decoration: none; }
 .validate-keys-input { width: 100%; box-sizing: border-box; padding: 12px 16px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; line-height: 1.6; resize: vertical; word-break: break-all; }
 .validate-keys-input[aria-invalid="true"] { border-color: var(--accent-red-line); }
 .validate-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+/* /validate/payouts (lib/payout-guide-view.js): the button row wraps at 320 px; the lists of stashes */
+.payout-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.payout-guide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.payout-guide-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.payout-guide-list li .ui-panel { flex: 1 1 100%; }
 .validate-alert .bx { color: var(--accent-red); font-size: 20px; vertical-align: -4px; margin-right: 8px; }
 .validate-alert { padding: 12px 16px; border: 1px solid var(--accent-red-line); border-radius: var(--radius-sm); background: var(--accent-red-wash); color: var(--text-primary); font-size: 0.9rem; line-height: 1.6; overflow-wrap: anywhere; }
 .validate-mismatch { margin: 0; }

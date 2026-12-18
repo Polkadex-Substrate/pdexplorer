@@ -111,6 +111,7 @@ import { startInputActionsObserver, enhanceInputActions } from './lib/input-acti
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
 import { mountStashesPage } from './lib/stashes-view.js';
+import { mountPayoutGuide } from './lib/payout-guide-view.js';
 import { runWalletIntent } from './lib/wallet-intent.js';
 import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
@@ -7382,11 +7383,12 @@ function initValidatePage(address) {
     if (address === 'setup') { updateSeoMeta('validate', { canonicalPath: '/validate/setup', noindex: true }); }   // a tool page: not indexed
     if (address === 'setup') return settleHeader(mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(true)));
     if (address === 'keys') { updateSeoMeta('validate', { title: KEYS_PAGE_TITLE, canonicalPath: '/validate/keys' }); return settleHeader(mountKeysPage(document.getElementById('validate-root'), { getAccount: () => walletSession.getActiveAccount(), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml })); }
+    if (address === 'payouts' && FEATURE_FLAGS.payoutGuide) { updateSeoMeta('validate', { title: 'Set up automatic payouts | Polkadex Mainnet Explorer', canonicalPath: '/validate/payouts' }); pageScope.add(walletSession.onActiveAccountChange(() => mountPayoutGuide(document.getElementById('validate-root'), payoutGuideDeps()))); return settleHeader(mountPayoutGuide(document.getElementById('validate-root'), payoutGuideDeps())); }
     if (address === 'stashes') { updateSeoMeta('validate', { title: 'My stashes | Polkadex Mainnet Explorer', canonicalPath: '/validate/stashes', noindex: true }); return settleHeader(mountStashesPage(document.getElementById('validate-root'), stashesDeps())); }
     const mount = (a) => {
         updateSeoMeta('validate', { canonicalPath: a ? '/validate/' + a : '/validate', noindex: ogPathNoindex('/validate/' + a) });
         return settleHeader(mountValidatePage(document.getElementById('validate-root'), { manage: validateSetupDeps(false), post: postAction, urlAddress: a, account: walletSession.getActiveAccount(), isSame: isSameAddress,
-        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r),
+        fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, navigate: (r) => navigateTo(r), payoutGuide: FEATURE_FLAGS.payoutGuide,
         manageStart: () => { const s = manageStart; manageStart = null; return s; }, isAddress: isSearchableAddress, nodeName }));
     };
     pageScope.add(walletSession.onActiveAccountChange((change) => {
@@ -7397,6 +7399,9 @@ function initValidatePage(address) {
     }));
     mount(address || '');
 }
+
+// /validate/payouts (lib/payout-guide-view.js), behind FEATURE_FLAGS.payoutGuide: signs nothing; reads the chain only through the connected api.
+function payoutGuideDeps() { return { esc: stakingEscapeHtml, shortAddr: stakingShortAddress, account: walletSession.getActiveAccount(), isSame: isSameAddress, getAccounts: () => getInjectedAccounts(), waitApi: waitGlobalApi, getApi: () => globalApi, setTimer: walletSections.timer }; }
 
 // /validate/stashes (lib/stashes-view.js): its wallet action is select (the existing walletSession.select); the row actions open the
 // existing flows (the manage panel with the hub's own deps, or a one-shot wallet intent to /stake), which sign as they always did.
