@@ -115,6 +115,14 @@ describe('the mail text (4.7)', () => {
         assert.ok(m.html.includes(escapeHtml(L2)));
         for (const body of [m.subject, m.text, m.html]) assert.ok(!/[\u2013\u2014]/.test(body), 'no dash characters');
     });
+    test('without the expiry (current era unreadable) the first line says nothing about a number of eras left', () => {
+        const [ev] = detectValidatorEvents(behind(6), behind(7, { era: 703, expiresInEras: null }));
+        const m = alertMail(ev, { origin: ORIGIN, unsubscribeUrl: unsub, name: 'Example Validator' });
+        const L1 = 'Rewards for 7 completed eras of this validator have not been paid out. The oldest is era 690. Rewards that stay unpaid for 84 eras are lost (an era is about a day).';
+        assert.ok(m.text.includes(`\n${L1}\n`), m.text);
+        assert.ok(m.html.includes(escapeHtml(L1)));
+        for (const body of [m.subject, m.text, m.html]) assert.ok(!/null|undefined|NaN/.test(body), body);
+    });
 });
 
 describe('the confirm mail', () => {

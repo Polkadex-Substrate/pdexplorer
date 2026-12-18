@@ -15,7 +15,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as db from '../db.js';
 import {
-    runPayoutHealthCycle, withPayoutHealth, MAX_BLOCKS_PER_CYCLE, FIRST_RUN_ERAS, PRUNE_ERAS, HEALTH_KEY, blocksPerEraOf
+    runPayoutHealthCycle, withPayoutHealth, isHealthFresh, MAX_BLOCKS_PER_CYCLE, FIRST_RUN_ERAS, PRUNE_ERAS, HEALTH_KEY, blocksPerEraOf
 } from '../lib/payout-health.js';
 import { readRepo, stripComments, bodyOf, assertOrder } from './helpers/source.js';
 
@@ -240,7 +240,97 @@ describe('runPayoutHealthCycle', () => {
         assert.equal(db.getPayoutHealth().validators.V3.u, 1);
         db.setUnpaidWatermark({ appliedBlock: 5001 });
         await run();
-        assert.equal(calls, 2, 'the watermark moved: counted again');
+        assert.equal(calls, 1, 'the unpaid index applied block moves every cycle and is not part of the signature');
+        db.setUnpaidWatermark({ indexedEra: 1295 });
+        await run();
+        assert.equal(calls, 2, 'indexedEra changed: counted again');
+        db.setUnpaidWatermark({ targetEra: 1295 });
+        await run();
+        assert.equal(calls, 3, 'targetEra changed: counted again');
+        db.setUnpaidWatermark({ windowStart: 1212 });
+        await run();
+        assert.equal(calls, 4, 'windowStart changed: counted again');
+    });
+
+    test('otherwise the unpaid counts are redone at most once every 10 minutes', async () => {
+        fresh();
+        seedChain();
+        db.replaceUnpaidEra(1290, [{ address: 'N1', era: 1290, validator: 'V3', page: 0, amount: 5n, role: 'nominator' }]);
+        db.setUnpaidWatermark({ appliedBlock: 5000, indexedEra: 1294, targetEra: 1294, windowStart: 1211, backfillComplete: true, everComplete: true });
+        let calls = 0;
+        const store = { ...db, countUnpaidByValidator: () => { calls++; return db.countUnpaidByValidator(); } };
+        const T0 = 1_000_000_000;
+        const run = (t) => runPayoutHealthCycle({ api: api(), store, evidenceBound: 5000, now: () => t, log: quiet });
+        await run(T0);
+        assert.equal(calls, 1);
+        await run(T0 + 30_000);
+        await run(T0 + 5 * 60_000);
+        assert.equal(calls, 1, 'under 10 minutes: carried');
+        await run(T0 + 10 * 60_000);
+        assert.equal(calls, 2, 'after 10 minutes: counted again');
+        await run(T0 + 10 * 60_000 + 30_000);
+        assert.equal(calls, 2);
+    });
+
+    test('the kv row and the watermark row are written only on a change, or as a heartbeat every 10 minutes', async () => {
+        fresh();
+        seedChain();
+        db.setUnpaidWatermark({ appliedBlock: 5000, indexedEra: 1294, targetEra: 1294, windowStart: 1211, backfillComplete: true, everComplete: true });
+        const writes = { row: 0, wm: 0 };
+        const store = {
+            ...db,
+            setPayoutHealth: (r) => { writes.row++; return db.setPayoutHealth(r); },
+            setPayoutHealthWatermark: (f) => { writes.wm++; return db.setPayoutHealthWatermark(f); }
+        };
+        const T0 = 1_000_000_000;
+        const run = (t, chain) => runPayoutHealthCycle({ api: api(chain), store, evidenceBound: 5000, now: () => t, log: quiet });
+        await run(T0);
+        assert.deepEqual(writes, { row: 1, wm: 1 }, 'first cycle writes both');
+        await run(T0 + 30_000);
+        await run(T0 + 60_000);
+        assert.deepEqual(writes, { row: 1, wm: 1 }, 'nothing changed: nothing written');
+        assert.equal(db.getPayoutHealth().updatedAt, T0);
+                await run(T0 + 10 * 60_000);
+        assert.equal(writes.row, 2, 'heartbeat');
+        assert.equal(db.getPayoutHealth().updatedAt, T0 + 10 * 60_000, 'updatedAt moves with the heartbeat');
+        await run(T0 + 10 * 60_000 + 30_000);
+        assert.equal(writes.row, 2);
+        await run(T0 + 10 * 60_000 + 60_000, { activeEra: 1296 });
+        assert.equal(writes.row, 3, 'content changed: written at once');
+        assert.equal(db.getPayoutHealth().activeEra, 1296);
+        assert.equal(db.getPayoutHealth().updatedAt, T0 + 10 * 60_000 + 60_000);
+    });
+
+    test('freshness still works when writes are skipped: the row stays fresh for 2 hours through the heartbeat, and goes stale when the cycle stops', async () => {
+        fresh();
+        seedChain();
+        db.setUnpaidWatermark({ appliedBlock: 5000, indexedEra: 1294, targetEra: 1294, windowStart: 1211, backfillComplete: true, everComplete: true });
+        const T0 = 1_000_000_000;
+        for (let t = T0; t <= T0 + 3 * 60 * 60_000; t += 30_000) await runPayoutHealthCycle({ api: api(), store: db, evidenceBound: 5000, now: () => t, log: quiet });
+        const end = T0 + 3 * 60 * 60_000;
+        assert.equal(isHealthFresh(db.getPayoutHealth(), end), true);
+        assert.ok(end - db.getPayoutHealth().updatedAt <= 10 * 60_000, 'updatedAt is at most one heartbeat old');
+        assert.equal(isHealthFresh(db.getPayoutHealth(), end + 2 * 60 * 60_000 + 11 * 60_000), false);
+    });
+
+    test('caught up is not sticky: falling behind by more than one cycle bound makes the row not fresh until it catches up', async () => {
+        fresh();
+        seedChain();
+        db.setUnpaidWatermark({ appliedBlock: 5000, indexedEra: 1294, targetEra: 1294, windowStart: 1211, backfillComplete: true, everComplete: true });
+        const run = (bound) => runPayoutHealthCycle({ api: api(), store: db, evidenceBound: bound, maxBlocks: 1000, log: quiet });
+        for (let i = 0; i < 5; i++) await run(5000);
+        assert.equal(db.getPayoutHealthWatermark().appliedBlock, 5000);
+        assert.equal(db.getPayoutHealth().backfillComplete, true);
+        await run(9000);
+        assert.equal(db.getPayoutHealthWatermark().appliedBlock, 6000);
+        assert.equal(db.getPayoutHealthWatermark().caughtUp, false, '3000 blocks behind after the cycle');
+        assert.equal(db.getPayoutHealth().backfillComplete, false, 'not fresh');
+        await run(9000);
+        assert.equal(db.getPayoutHealth().backfillComplete, false);
+        await run(9000);
+        await run(9000);
+        assert.equal(db.getPayoutHealthWatermark().appliedBlock, 9000);
+        assert.equal(db.getPayoutHealth().backfillComplete, true, 'caught up again');
     });
 
     test('no bound yet: nothing is applied and nothing is complete', async () => {

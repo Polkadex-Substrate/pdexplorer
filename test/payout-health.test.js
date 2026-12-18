@@ -46,6 +46,17 @@ describe('4.2 lag, median and the era of a block', () => {
         assert.equal(lagEras(100, 104), 4);
         assert.equal(lagEras(100, null), null);
     });
+    test('a lag below 1 is dropped: it never reaches the median', () => {
+        assert.equal(lagEras(100, 100), null);
+        assert.equal(lagEras(100, 99), null);
+        const row = buildHealthRow({
+            lagRows: [{ validator: 'V1', era: 70, paidEra: 70 }, { validator: 'V1', era: 71, paidEra: 60 }, { validator: 'V1', era: 72, paidEra: 73 },
+                { validator: 'V1', era: 73, paidEra: 74 }, { validator: 'V1', era: 74, paidEra: 75 }],
+            activeEra: 100, currentEra: 100, backfillComplete: true, now: 5
+        });
+        assert.equal(row.validators.V1.p, 3, 'only the three lags of 1 count');
+        assert.equal(row.validators.V1.l, 1);
+    });
     test('median: the upper middle value for an even count, null for nothing', () => {
         assert.equal(medianUpper([3]), 3);
         assert.equal(medianUpper([1, 2, 3]), 2);
