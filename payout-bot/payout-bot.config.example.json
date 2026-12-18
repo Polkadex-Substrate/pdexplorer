@@ -1,0 +1,24 @@
+{
+  "configVersion": 1,
+  "network": "polkadex-mainnet",
+  "genesisHash": "0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c",
+  "rpc": ["wss://rpc.polkadex.ee"],
+  "allowLocalWs": false,
+  "mode": "list",
+  "validators": [
+    "eskni91Xv3Ps6BkNmJoQnBq3VtJDbnxGT2VRkpUnx5Yp6Va4Z",
+    "eskp2V5rTkRXGpBBV35ue1Dzbtu8QG2riA3FsfycBLfbwxd89"
+  ],
+  "dryRun": true,
+  "feeAddress": "",
+  "keyFile": "./fee-account.key",
+  "keyPasswordFile": "",
+  "keyEnv": "",
+  "minFreeBalance": "2",
+  "maxFeePerDay": "1",
+  "maxCallsPerRun": 28,
+  "checkEveryMinutes": 30,
+  "statusFile": "./payout-bot.status.json",
+  "healthPort": 0,
+  "logLevel": "info"
+}

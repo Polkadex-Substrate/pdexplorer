@@ -26,7 +26,8 @@ describe('fixture file naming', () => {
     });
     test('every committed fixture is named exactly as the script would name it', () => {
         const dir = new URL('./fixtures/', import.meta.url);
-        const files = readdirSync(dir).filter(f => f.endsWith('.json'));
+        // Metadata fixtures only: other JSON fixtures (payout-bot.config.example.json, #199) are not metadata.
+        const files = readdirSync(dir).filter(f => f.endsWith('.json') && f.startsWith('metadata-'));
         assert.ok(files.length >= 2);
         for (const f of files) {
             const j = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
