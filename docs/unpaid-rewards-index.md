@@ -162,3 +162,20 @@ not asked. When everything left after a paid part is of that kind, the sequence 
 paid, not "Every listed reward is paid out." (the modal itself still closes after a paid part). A modal opened when
 the server lists only such rewards shows the tile's line instead of "try again in a minute". A payout refused with
 `NotStash` says the validator stopped staking.
+
+## 7. When an unpaid era ended (#196)
+
+An unpaid row has no payout block, so the Staking Rewards table dates it by when its era ended. The indexer keeps
+`era_ends(era PRIMARY KEY, block, timestamp)`, one row per era from its `staking.EraPaid`:
+
+- forward: `db.insertEvents` records every `staking.EraPaid` it stores (new blocks, gap fills, reorg rescans; the
+  latest write wins, so a canonical rescan replaces a fork's row);
+- backfill: `db.backfillEraEnds`, ticked by the indexer (`syncEraEnds`, `ERA_ENDS_CHUNK` 2,000 blocks every
+  `ERA_ENDS_INTERVAL_MS` 2 s), walks the stored events newest first by block range on `idx_events_block`, so it
+  never scans the events table by section and method. It waits for the unpaid index's `windowStart` and stops once
+  `era_ends` holds every era from `windowStart` up to the newest it holds, or at its floor: the oldest stored event,
+  or `ERA_ENDS_SPAN_BLOCKS` (88 eras of 14,400 blocks) below the newest stored block when it began. It writes with
+  `INSERT OR IGNORE`, so it never overwrites the forward path. Its state is `sync:era_ends_backfill`.
+
+`/api/staking-rewards/:address` adds `eraEnd` (ms or null) to every unpaid row with one `db.getEraEnds` read for
+the set of eras; `timestamp` stays null, so the tax CSV (kept by `timestamp`) holds no unpaid row.

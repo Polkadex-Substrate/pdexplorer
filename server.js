@@ -499,6 +499,10 @@ const TX_BACKFILL_CHUNK = readPositiveInteger(process.env.TX_BACKFILL_CHUNK, 500
 // Account-links backfill (lib/account-links.js): blocks of stored events per tick, and the tick interval.
 const ACCOUNT_LINKS_CHUNK = readPositiveInteger(process.env.ACCOUNT_LINKS_CHUNK, 5000);
 const ACCOUNT_LINKS_INTERVAL_MS = readPositiveInteger(process.env.ACCOUNT_LINKS_INTERVAL_MS, 2000);
+// #196: the era_ends walk (db.js backfillEraEnds): blocks read per tick, and how often it ticks until it is done.
+const ERA_ENDS_CHUNK = 2000;
+const ERA_ENDS_INTERVAL_MS = 2000;
+const ERA_ENDS_SPAN_BLOCKS = db.ERA_ENDS_SPAN_BLOCKS;
 // Below this height there is nothing to derive (block 1 onward by default).
 const TX_MIN_BLOCK = readPositiveInteger(process.env.TX_MIN_BLOCK, 1);
 const TX_SCAN_BATCH_SIZE = readPositiveInteger(process.env.TX_SCAN_BATCH_SIZE, 25);
@@ -4751,6 +4755,9 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         const unclaimedRaw = unpaid.rows.map(r => asUnclaimed(r, balanceToPDEX(r.amountPlanck)))
             .concat(fromIndex ? [] : db.getUnclaimed(address).filter(r => !indexedEras.has(Number(r.era))).map(r => asUnclaimed(r, r.amount)))
             .sort((a, b) => b.era - a.era);
+        // #196: when each unpaid era ended (db.getEraEnds, kept by the indexer), ms or null; timestamp stays null (no payout).
+        const eraEnds = db.getEraEnds(unclaimedRaw.map(r => r.era));
+        unclaimedRaw.forEach(r => { r.eraEnd = eraEnds.get(Number(r.era)) ?? null; });
         const appliedBlock = unpaid.watermark && Number.isFinite(Number(unpaid.watermark.appliedBlock)) && unpaid.watermark.appliedBlock !== null ? Number(unpaid.watermark.appliedBlock) : null;
 
         // F-002: reconcile at READ time, not just when the cache is recomputed.
@@ -9595,6 +9602,23 @@ function syncAccountLinks() {
     }
 }
 
+// #196: one tick of the era_ends walk (db.js backfillEraEnds) for the eras whose EraPaid was stored before era_ends
+// existed. It waits until the unpaid rewards index knows its window (the oldest era the list can show). Returns true
+// once the walk is done, so the timer stops; new eras come from insertEvents from then on.
+function syncEraEnds() {
+    try {
+        const wm = db.getUnpaidWatermark();
+        const oldestEra = wm && Number.isInteger(Number(wm.windowStart)) && wm.windowStart !== null ? Number(wm.windowStart) : null;
+        if (oldestEra === null) return false;
+        const st = db.backfillEraEnds({ oldestEra, chunk: ERA_ENDS_CHUNK, spanBlocks: ERA_ENDS_SPAN_BLOCKS });
+        if (st && st.complete && st.scanned) console.log(`[era-ends] backfill complete (${st.reason}): ${st.found || 0} era end(s) read from stored events, blocks ${st.cursor + 1}..${st.top}`);
+        return !!(st && st.complete);
+    } catch (err) {
+        console.warn('[era-ends] backfill tick failed, retrying next tick:', err && err.message ? err.message : err);
+        return false;
+    }
+}
+
 // Repair one height whose canonical hash is known and differs from storage.
 async function repairReorgedBlock(n, canonicalHash, storedHash) {
     console.warn(`[reorg] block ${n}: stored ${storedHash} is not canonical ${canonicalHash} — repairing`);
@@ -11842,6 +11866,8 @@ function startIndexerLoops() {
     setInterval(syncPrice, PRICE_SYNC_INTERVAL);
     // Links and treasury payout rows for events stored before they existed; the timer stops once the walk is done.
     const accountLinksTimer = setInterval(() => { if (syncAccountLinks()) clearInterval(accountLinksTimer); }, ACCOUNT_LINKS_INTERVAL_MS);
+    // #196: era ends for eras stored before era_ends existed; the timer stops once the walk is done.
+    const eraEndsTimer = setInterval(() => { if (syncEraEnds()) clearInterval(eraEndsTimer); }, ERA_ENDS_INTERVAL_MS);
 }
 
 // Surface anything that escapes a sync's try/catch so we never see a

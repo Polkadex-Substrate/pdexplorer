@@ -27,6 +27,7 @@ import { attributeMotionEvents, EVENT_KINDS } from './lib/collective-motions.js'
 import { UNCLAIMED_JOB_POLICY, normalizePolicy, jobView, claimJob, settleJob } from './lib/unclaimed-jobs.js';
 import { storedRewardStash } from './lib/reward-events.js';
 import { parsePayoutStarted, aggregateUnpaid } from './lib/unpaid-index.js';
+import { parseEraPaid, isEraPaid } from './lib/era-ends.js';
 
 let db = null;
 
@@ -210,6 +211,14 @@ CREATE TABLE IF NOT EXISTS unpaid_rewards_eras (
   row_count INTEGER NOT NULL,
   validators INTEGER,
   at_block INTEGER
+);
+-- When each era ended (story 196, lib/era-ends.js): the block and time of its staking.EraPaid, one row per era, written
+-- only by the indexer (insertEvents as events are stored; backfillEraEnds once for events stored before). The
+-- Staking Rewards page shows an unpaid row's era end from here. A new table: nothing existing is altered.
+CREATE TABLE IF NOT EXISTS era_ends (
+  era INTEGER PRIMARY KEY,
+  block INTEGER NOT NULL,
+  timestamp INTEGER
 );
 CREATE TABLE IF NOT EXISTS price_history (
   timestamp INTEGER PRIMARY KEY,
@@ -1810,8 +1819,15 @@ export function insertEvents(list) {
     runTx(() => {
         const stmt = db.prepare('INSERT OR IGNORE INTO events(hash,tx_hash,block_hash,block,event_index,extrinsic_index,section,method,data,signer_address,signer_name,timestamp,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
         const link = db.prepare(LINK_SQL), stored = db.prepare('SELECT rowid FROM events WHERE hash = ?');
+        let eraEnd = null;
         for (const e of list) {
             if (!e || !e.hash) continue;
+            // #196: an era's end is recorded on the same path; the latest write wins, so a reorg's canonical rescan
+            // replaces a fork's row.
+            if (isEraPaid(e) && e.block != null) {
+                const era = parseEraPaid(e.data);
+                if (era != null) (eraEnd || (eraEnd = db.prepare(ERA_END_REPLACE_SQL))).run(era, e.block, e.timestamp ?? null);
+            }
             const r = stmt.run(e.hash, e.txHash ?? null, e.blockHash ?? null, e.block ?? null, e.eventIndex ?? null,
                 e.extrinsicIndex ?? null, e.section ?? null, e.method ?? null, JSON.stringify(e.data ?? null),
                 e.signerAddress ?? null, e.signerName ?? null, e.timestamp ?? null, e.status ?? null);
@@ -2286,6 +2302,64 @@ export function unpaidRewardsView(address, { now = Date.now() } = {}) {
     const mode = wm.everComplete ? 'index' : 'fallback';
     const behind = !complete || stale;
     return { mode, rows, indexedEras, watermark: wm, complete, stale, behind, reason: behind ? (mode === 'index' ? 'behind' : 'indexing') : null };
+}
+
+// When each era ended (#196, lib/era-ends.js). insertEvents records every staking.EraPaid it stores (the forward
+// path: new blocks, gap fills and reorg rescans). backfillEraEnds fills the eras whose EraPaid was stored before
+// era_ends existed: one bounded read per tick, newest first, by block range on idx_events_block (events has no
+// section/method index, so a section/method query would scan the whole table). It stops once era_ends holds every
+// era from oldestEra (the unpaid window's start) up to the newest era it holds, or at its block floor: the oldest
+// stored event, or spanBlocks below the newest stored block when the walk began. Indexer only; the API only reads.
+export const ERA_END_REPLACE_SQL = 'INSERT OR REPLACE INTO era_ends(era, block, timestamp) VALUES(?,?,?)';
+export const ERA_END_IGNORE_SQL = 'INSERT OR IGNORE INTO era_ends(era, block, timestamp) VALUES(?,?,?)';
+export const ERA_ENDS_BACKFILL_SQL = "SELECT block, data, timestamp FROM events INDEXED BY idx_events_block WHERE block >= ? AND block <= ? AND section = 'staking' AND method = 'EraPaid'";
+export const ERA_ENDS_STATE = 'era_ends_backfill';
+// HistoryDepth (84) eras of about 14,400 blocks, with a few eras to spare.
+export const ERA_ENDS_SPAN_BLOCKS = 88 * 14_400;
+// The end of each given era that is known, in ms: Map(era -> timestamp). One statement for the whole set.
+export function getEraEnds(eras) {
+    const list = [...new Set((eras || []).map(Number).filter(Number.isInteger))];
+    const out = new Map();
+    if (!list.length) return out;
+    for (const r of db.prepare('SELECT era, timestamp FROM era_ends WHERE era IN (SELECT value FROM json_each(?)) AND timestamp IS NOT NULL').all(JSON.stringify(list))) {
+        out.set(Number(r.era), Number(r.timestamp));
+    }
+    return out;
+}
+// True when era_ends holds every era from `oldest` up to the newest era it holds (a primary-key range count).
+function eraEndsReach(oldest) {
+    const r = db.prepare('SELECT COUNT(*) AS n, MIN(era) AS lo, MAX(era) AS hi FROM era_ends WHERE era >= ?').get(oldest);
+    return !!r && Number(r.lo) === oldest && Number(r.n) === Number(r.hi) - oldest + 1;
+}
+export function backfillEraEnds({ oldestEra = null, chunk = 2000, spanBlocks = ERA_ENDS_SPAN_BLOCKS } = {}) {
+    const st = getSyncState(ERA_ENDS_STATE);
+    if (st.complete) return { ...st, scanned: null };
+    const oldest = Number(oldestEra);
+    if (oldestEra == null || !Number.isInteger(oldest)) return { ...st, complete: false, waiting: true, scanned: null };
+    const save = (next) => { setSyncState(ERA_ENDS_STATE, next); return next; };
+    if (eraEndsReach(oldest)) return { ...save({ ...st, complete: true, reason: 'oldest', oldestEra: oldest, lastSync: Date.now() }), scanned: null };
+    let { cursor, floor } = st;
+    if (cursor == null || floor == null) {
+        const span = getEventBlockSpan();
+        if (span.hi == null) return { ...st, complete: false, waiting: true, scanned: null };
+        cursor = Number(span.hi);
+        floor = Math.max(Number(span.lo), cursor - Math.max(1, Number(spanBlocks) || ERA_ENDS_SPAN_BLOCKS) + 1);
+    }
+    const to = cursor, from = Math.max(floor, to - Math.max(1, Number(chunk) || 1) + 1);
+    const found = runTx(() => {
+        const ins = db.prepare(ERA_END_IGNORE_SQL);
+        let n = 0;
+        for (const ev of db.prepare(ERA_ENDS_BACKFILL_SQL).all(from, to)) {
+            const era = parseEraPaid(ev.data);
+            if (era != null) n += ins.run(era, ev.block, ev.timestamp ?? null).changes;
+        }
+        return n;
+    });
+    const reached = eraEndsReach(oldest);
+    const complete = reached || from <= floor;
+    const next = save({ ...st, cursor: from - 1, floor, top: st.top ?? to, oldestEra: oldest, found: (st.found || 0) + found,
+        complete, reason: complete ? (reached ? 'oldest' : 'floor') : null, lastSync: Date.now() });
+    return { ...next, scanned: { from, to } };
 }
 
 // The run's end. false when its lease was abandoned and claimed again since (nothing written).
