@@ -87,7 +87,10 @@ process.on('exit', () => restoreStaleBackups());
 // this checks the UNMUTATED tree once, before the first file is rewritten.
 try {
   execFileSync('node', [FIRST_FAIL, ...listTests()], { stdio: 'pipe' });
-} catch {
+} catch (e) {
   console.error('BASELINE RED: the unmutated suite fails, so every mutant verdict would be meaningless.');
+  // first-fail.mjs names the failing file and prints the end of its output on stderr.
+  const why = e && e.stderr ? String(e.stderr).trim() : '';
+  if (why) console.error(why);
   process.exit(2);
 }
