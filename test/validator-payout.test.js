@@ -506,6 +506,133 @@ describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
     });
 });
 
+describe('review round 2 (#206): the slot is tied to its page, singular, no lost in 0 eras, a cut list, accurate outcomes', () => {
+    const slotOn = (doc, o = {}) => need('createValidatorPayoutSlot')({ el: () => doc.getElementById('validator-payout-action'), validator: ALICE, name: 'Alice', returnTo: '/validator/' + ALICE, ...fmt,
+        account: () => connected(), open: () => {}, ...o });
+    const page = (attrs = '') => { const w = new Window({ url: 'https://explorer.test/validator/' + ALICE }); w.document.body.innerHTML = `<div id="validator-payout-action"${attrs}></div>`; return w.document; };
+    const truncData = () => {
+        const entries = [];
+        for (let era = 1211; era <= 1283; era++) for (let p = 0; p < 7; p++) entries.push({ era, page: p, stakers: 3, amount: null });
+        return routeData({ eras: 84, pages: 588, total: null, totalPlanck: null, oldestEra: 1211, expiresInEras: 1, truncated: true, entries });
+    };
+    test('item 1: a disposed slot paints nothing when its read returns after the page changed', async () => {
+        const doc = page();
+        let answerA = null;
+        const a = slotOn(doc, { read: () => new Promise(r => { answerA = r; }) });
+        assert.equal(typeof a.dispose, 'function', 'the slot has no dispose()');
+        a.load();
+        a.dispose();
+        doc.getElementById('validator-payout-action').innerHTML = '<p>page B</p>';
+        answerA(routeData());
+        await flush();
+        assert.equal(norm(doc.getElementById('validator-payout-action').textContent), 'page B', 'validator A\'s answer was painted after the slot was disposed');
+        a.paint();
+        assert.equal(norm(doc.getElementById('validator-payout-action').textContent), 'page B', 'a disposed slot repainted');
+    });
+    test('item 1: an answer for another validator is dropped', async () => {
+        const doc = page();
+        let answer = null;
+        const s = slotOn(doc, { read: () => new Promise(r => { answer = r; }) });
+        s.load();
+        answer(routeData({ validator: BOB }));
+        await flush();
+        const el = doc.getElementById('validator-payout-action');
+        assert.equal(!!el.querySelector('#validator-payout-btn'), false, 'another validator\'s pages are offered on this page');
+        assert.equal(norm(el.textContent), 'Checking unpaid rewards…');
+        // The same validator written another way (the page's own address check says so) is kept.
+        const doc2 = page();
+        let answer2 = null;
+        const s2 = slotOn(doc2, { read: () => new Promise(r => { answer2 = r; }), same: (x, y) => String(x).toLowerCase() === String(y).toLowerCase() });
+        s2.load();
+        answer2(routeData({ validator: ALICE.toUpperCase() }));
+        await flush();
+        assert.ok(doc2.getElementById('validator-payout-btn'), 'the same validator was dropped');
+    });
+    test('item 1: the slot never paints into another validator\'s page slot', async () => {
+        const doc = page(` data-validator="${BOB}"`);
+        let answer = null;
+        const s = slotOn(doc, { read: () => new Promise(r => { answer = r; }) });
+        s.load();
+        answer(routeData());
+        await flush();
+        assert.equal(doc.getElementById('validator-payout-action').innerHTML, '', 'validator A painted into validator B\'s slot');
+        const mine = page(` data-validator="${ALICE}"`);
+        let answerMine = null;
+        const m = slotOn(mine, { read: () => new Promise(r => { answerMine = r; }) });
+        m.load();
+        answerMine(routeData());
+        await flush();
+        assert.ok(mine.getElementById('validator-payout-btn'), 'the slot of its own page stayed empty');
+    });
+    test('item 2: the stopped-staking panel says 1 era in the singular', () => {
+        const one = view({ data: routeData({ bonded: false, eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, entries: [routeData().entries[4]] }) });
+        assert.equal(one.state, 'not-bonded');
+        const t = words(html(one));
+        assert.ok(!/1 unpaid eras/.test(t), t);
+        assert.equal(t, 'This validator stopped staking, so the chain can\'t pay its 1 unpaid era. If it bonds again before that era expires, it can be paid. Why');
+        assert.equal(words(html(view({ data: routeData({ bonded: false }) }))), 'This validator stopped staking, so the chain can\'t pay its 4 unpaid eras. If it bonds again before they expire, they can be paid. Why');
+    });
+    test('item 6: never lost in 0 eras or a negative count: the oldest expires this era', () => {
+        for (const x of [0, -1, -3]) {
+            const m = html(view({ data: routeData({ expiresInEras: x }) }));
+            const chip = shown(m).querySelector('.ui-chip.is-error');
+            assert.ok(chip, `no red chip at ${x}`);
+            assert.equal(norm(chip.textContent), 'Oldest expires this era');
+            assert.ok(!/lost in (0|-)/.test(words(m)), words(m));
+        }
+        assert.equal(need('validatorPayoutExpiringText')(1), 'Oldest is lost in 1 era');
+        assert.equal(need('validatorPayoutExpiringText')(7), 'Oldest is lost in 7 eras');
+    });
+    test('item 6: a cut list: the button and the modal tile count only what the modal lists, and the slot says the rest comes next', async () => {
+        const v = view({ data: truncData() });
+        assert.equal(v.state, 'pay');
+        const body = shown(html(v));
+        assert.equal(norm(body.querySelector('#validator-payout-btn').textContent), 'Pay out 73 eras', 'the button promises more than the modal lists');
+        assert.ok(norm(body.textContent).includes('84 eras (588 pages) are not paid out yet.'), 'the whole counts are not in the summary');
+        const quiet = Array.from(body.querySelectorAll('.ui-quiet')).map(e => norm(e.textContent));
+        assert.ok(quiet.includes('Pay out lists the oldest 73 eras first; open it again for the rest.'), quiet.join(' | '));
+        assert.ok(!words(html(view())).includes('open it again for the rest'), 'the note shows on a list that was not cut');
+        const doc = page();
+        const opened = [];
+        const s = slotOn(doc, { read: async () => truncData(), open: (o) => opened.push(o) });
+        await s.load();
+        doc.getElementById('validator-payout-btn').click();
+        assert.equal(opened.length, 1);
+        assert.deepEqual([opened[0].eras, opened[0].pages, opened[0].entries.length], [73, 511, 511], 'the modal tile counts more than the modal lists');
+    });
+    test('item 4: a validator that stops staking after part 1 was paid is not told Nothing was sent', () => {
+        const note = (v, o = {}) => need('validatorPayoutNote')({ index: 2, total: 2, part: null, paid: 0, message: '', gone: [], ...v }, { name: 'Alice', ...o });
+        const later = 'Alice stopped staking, so the chain can\'t pay the rest of these rewards. What you already paid out stays paid; nothing more was sent.';
+        const fin = note({ phase: 'finished', paid: 1, gone: pages5().slice(3), message: split.payoutNotBondedText(2) });
+        assert.deepEqual([fin.text, fin.state, fin.disable], [later, 'error', true]);
+        const late = note({ phase: 'stopped', paid: 1, gone: pages5().slice(3), message: `${split.payoutNotBondedText(2)} Nothing was sent.` });
+        assert.deepEqual([late.text, late.state], [later, 'error']);
+        assert.equal(note({ phase: 'stopped', paid: 0, gone: pages5(), message: 'x' }).text, 'Alice stopped staking, so the chain can\'t pay these rewards. Nothing was sent.');
+    });
+    test('item 4: eras dropped because they expired are not described as paid by another account', () => {
+        const note = (o) => need('validatorPayoutNote')({ phase: 'finished', index: 1, total: 1, part: null, paid: 0, message: '', gone: [] }, { name: 'Alice', ...o });
+        const all = note({ expired: 5, listed: 5 });
+        assert.equal(all.text, 'These rewards expired before anyone paid them out; the chain no longer pays them. Nothing to sign.');
+        assert.equal(all.nothingLeft, false, 'the slot is told every era is paid');
+        const some = note({ expired: 2, listed: 5 });
+        assert.equal(some.text, 'Some of these rewards expired and the rest were paid out by another account. Nothing to sign.');
+        assert.equal(note({ expired: 0, listed: 5 }).text, 'These rewards were paid out a moment ago by another account. Nothing to sign.');
+        assert.equal(note({}).nothingLeft, true);
+    });
+    test('item 4: the hooks count what the fresh read dropped because it expired', async () => {
+        const st = stubChain();
+        st.api.query.staking.currentEra = async () => ({ isSome: true, unwrap: () => ({ toString: () => '1376' }) });   // keeps era 1292 and later
+        const h = need('validatorPayoutHooks')({ api: () => st.api, signer: BOB, listed: () => pages5(), split, batch: st.batch, max: 30 });
+        assert.equal(typeof h.dropped, 'function', 'the hooks do not say what expired');
+        await h.recompute();
+        assert.deepEqual(h.dropped(), { expired: 2, listed: 5 });
+        st.api.query.staking.currentEra = async () => { throw new Error('rpc down'); };
+        const h2 = need('validatorPayoutHooks')({ api: () => st.api, signer: BOB, listed: () => pages5(), split, batch: st.batch, max: 30 });
+        await h2.recompute().catch(() => {});
+        assert.equal(h2.dropped().expired, 0, 'a failed era read counts as expired');
+    });
+});
+
 describe('the module (spec 5.15)', () => {
     test('lib/validator-payout.js exists and has no imports', () => {
         assert.ok(SRC.length > 0, 'lib/validator-payout.js does not exist');

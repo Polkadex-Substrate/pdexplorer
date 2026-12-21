@@ -258,6 +258,26 @@ describe('not bonded and paid first (spec 3.4, 3.5, 5.11, 5.12)', () => {
         assert.equal(w.calls.length, 1, 'a click after AlreadyClaimed signed again');
         assert.equal(w.text(), 'These rewards were paid out a moment ago by another account. Nothing to sign.');
     });
+    test('review round 2, item 4: the validator stops staking after part 1 was paid: not Nothing was sent', async () => {
+        const w = world({ maxCalls: 4 });
+        await w.open();
+        await w.submit();
+        w.chain.gone = true;
+        await w.inBlock(0);
+        assert.equal(w.text(), 'Alice stopped staking, so the chain can\'t pay the rest of these rewards. What you already paid out stays paid; nothing more was sent.');
+        assert.equal(w.state(), 'error');
+        assert.ok(!/Nothing was sent/.test(w.text()));
+    });
+    test('review round 2, item 4: every listed era expired by the fresh read: not paid by another account', async () => {
+        const w = world();
+        w.chain.api.query.staking.currentEra = async () => ({ isSome: true, unwrap: () => ({ toString: () => '1400' }) });
+        await w.open();
+        assert.equal(w.text(), 'These rewards expired before anyone paid them out; the chain no longer pays them. Nothing to sign.');
+        assert.equal(w.get('submit-payout-tx-btn').disabled, true);
+        assert.equal(w.slot.nothingLeft, 0, 'the slot was told every era is paid');
+        await w.submit();
+        assert.equal(w.calls.length, 0);
+    });
     test('NotStash in the block: the existing payout wording, then nothing was paid', async () => {
         const w = world();
         await w.open();
@@ -297,7 +317,7 @@ describe('the page (spec 1.1, 5.6, 5.15)', () => {
         const ctx = vm.createContext({ document: doc, window: win, console, Promise, encodeURIComponent, String, Number, Array, Object, Set, Map, Math,
             fetchApiJson: async (u) => { fetched.push(u); return { validator: ALICE, bonded: true, fresh: true, reason: null, eras: 1, pages: 1, total: 1, totalPlanck: '1000000000000', oldestEra: 1294, expiresInEras: 85, truncated: false, entries: [{ era: 1294, page: 0, stakers: 3, amount: 1 }] }; },
             walletSession: { getActiveAccount: () => account, onActiveAccountChange: (cb) => { listeners.push(cb); return () => {}; } }, pageScope: { add: (f) => scoped.push(f) },
-            stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n).toFixed(4), stakingShortAddress: (a) => String(a).slice(0, 8) + '…',
+            isSameAddress: (a, b) => String(a) === String(b), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n).toFixed(4), stakingShortAddress: (a) => String(a).slice(0, 8) + '…',
             openValidatorPayoutModal: (v) => opened.push(v), ...VP });
         vm.runInContext(['let validatorPayoutSlot = null;', lift('mountValidatorPayout'), 'globalThis.__m = mountValidatorPayout;'].join('\n'), ctx);
         ctx.__m({ address: ALICE, identity: 'Alice', payouts: undefined });
@@ -305,7 +325,7 @@ describe('the page (spec 1.1, 5.6, 5.15)', () => {
         assert.deepEqual(fetched, [`/api/validator/${encodeURIComponent(ALICE)}/unpaid-payouts`]);
         assert.ok(norm(doc.body.textContent).includes('Connect a wallet to pay out'));
         assert.equal(listeners.length, 1);
-        assert.equal(scoped.length, 1, 'the account listener is not released with the page');
+        assert.ok(scoped.length >= 1, 'the account listener is not released with the page');
         Object.assign(account, { address: BOB, source: 'polkadot-js', status: 'connected' });
         listeners[0]({ reason: 'connect' });
         await flush();
@@ -317,6 +337,35 @@ describe('the page (spec 1.1, 5.6, 5.15)', () => {
         await flush();
         doc.getElementById('validator-payout-btn').click();
         assert.equal(opened[1].name, 'espAlice…', 'without an identity the name is the short address');
+    });
+    test('review round 2, item 1: validator A to B before A\'s read returns: A\'s answer never reaches B\'s slot', async () => {
+        assert.match(page, /<div id="validator-payout-action"[^>]*data-validator="\$\{stakingEscapeHtml\(data\.address\)\}"/, 'the slot does not say whose page it is on');
+        const CAROL = 'espCarolValidator3333333333333333333333333333333333';
+        const win = new Window({ url: 'https://explorer.test/validator/' + ALICE });
+        const doc = win.document;
+        const slotFor = (v) => { doc.body.innerHTML = `<div id="validator-payout-action" data-validator="${v}"></div>`; };
+        const pending = new Map(), scoped = [];
+        const answerOf = (v, over = {}) => ({ validator: v, bonded: true, fresh: true, reason: null, eras: 1, pages: 1, total: 1, totalPlanck: '1000000000000', oldestEra: 1294, expiresInEras: 85, truncated: false, entries: [{ era: 1294, page: 0, stakers: 3, amount: 1 }], ...over });
+        const ctx = vm.createContext({ document: doc, window: win, console, Promise, encodeURIComponent, decodeURIComponent, String, Number, Array, Object, Set, Map, Math,
+            fetchApiJson: (u) => new Promise((r) => pending.set(decodeURIComponent(u.split('/')[3]), r)),
+            walletSession: { getActiveAccount: () => ({ address: BOB, source: 'polkadot-js', status: 'connected' }), onActiveAccountChange: () => () => {} }, pageScope: { add: (f) => scoped.push(f) },
+            isSameAddress: (a, b) => String(a) === String(b), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n).toFixed(4), stakingShortAddress: (a) => String(a).slice(0, 8) + '…',
+            openValidatorPayoutModal: () => {}, ...VP });
+        vm.runInContext(['let validatorPayoutSlot = null;', lift('mountValidatorPayout'), 'globalThis.__m = mountValidatorPayout;'].join('\n'), ctx);
+        slotFor(ALICE);
+        ctx.__m({ address: ALICE, identity: 'Alice' });
+        // The router leaves A's page (routeTo: pageScope.leave()) and B's page mounts before A's read returns.
+        for (const f of scoped.splice(0)) f();
+        slotFor(CAROL);
+        ctx.__m({ address: CAROL, identity: 'Carol' });
+        pending.get(CAROL)(answerOf(CAROL, { bonded: false }));
+        await flush();
+        const before = norm(doc.body.textContent);
+        assert.ok(before.startsWith('This validator stopped staking'), before);
+        pending.get(ALICE)(answerOf(ALICE));
+        await flush();
+        assert.equal(norm(doc.body.textContent), before, 'validator A\'s answer was painted into validator B\'s slot');
+        assert.equal(!!doc.getElementById('validator-payout-btn'), false);
     });
     test('script.js imports the module, stays thin and under 15,000 lines', () => {
         assert.match(SCRIPT, /from '\.\/lib\/validator-payout\.js'/);

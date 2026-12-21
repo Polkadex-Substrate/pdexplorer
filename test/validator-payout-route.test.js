@@ -190,13 +190,19 @@ describe('the cost (spec 2.3, 4.2, 5.2)', () => {
         assert.equal(res.body.totalPlanck, null);
         assert.ok(res.body.entries.every(e => e.amount === null));
     });
-    test('over 512 entries: truncated, 512 listed oldest first, the counts are the whole', async () => {
+    test('over 512 entries: truncated, cut at an era boundary (no era half listed), oldest first, the counts are the whole', async () => {
         const res = await world().get(V4);
         assert.equal(res.body.truncated, true);
-        assert.equal(res.body.entries.length, 512);
+        // 512 / 7 pages an era: 73 whole eras (511 pages); era 1284 would be cut after 1 of its 7 pages, so it is left out.
+        assert.equal(res.body.entries.length, 511, 'the cut fell inside an era');
         assert.deepEqual(res.body.entries.slice(0, 8).map(e => [e.era, e.page]), [[1211, 0], [1211, 1], [1211, 2], [1211, 3], [1211, 4], [1211, 5], [1211, 6], [1212, 0]]);
+        const per = new Map();
+        for (const e of res.body.entries) per.set(e.era, (per.get(e.era) || 0) + 1);
+        assert.deepEqual(Array.from(per.values()).filter(n => n !== 7), [], 'an era is listed with only some of its pages');
+        assert.equal(Math.max(...per.keys()), 1283);
         assert.equal(res.body.eras, 84);
         assert.equal(res.body.pages, 588);
+        assert.equal(res.body.oldestEra, 1211);
     });
     test('the query plan: an equality seek on idx_unpaid_rewards_evp, the page counts from the index alone', () => {
         assert.equal(typeof db.VALIDATOR_UNPAID_PAGES_SQL, 'string', 'db.VALIDATOR_UNPAID_PAGES_SQL is not exported');
