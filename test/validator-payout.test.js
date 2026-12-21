@@ -11,6 +11,7 @@ import { Window } from 'happy-dom';
 import { escapeHtml } from '../lib/html-escape.js';
 import * as split from '../lib/payout-split.js';
 import { STRINGS } from '../lib/refresh-ui.js';
+import { payoutsView, PAYOUTS_HELP_LINK, UNPAID_SHOW, LAG_PROMPT, LAG_SLOW, EXPIRING_ERAS } from '../lib/payout-health.js';
 
 // The module is new: a missing file is a failing assertion here, not an import error.
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
@@ -41,136 +42,237 @@ function routeData(over = {}) {
 const connected = (address = BOB, source = 'polkadot-js') => ({ address, source, status: 'connected' });
 const none = { address: '', source: '', status: 'none' };
 const view = (o) => need('validatorPayoutView')({ phase: 'ready', data: routeData(), account: connected(), ...o });
-const html = (v, o = {}) => need('validatorPayoutSlotHtml')(v, { ...fmt, name: 'Alice', returnTo: '/validator/' + ALICE, ...o });
+// The #198 field of the validator page (data.payouts): what the row's chip says when nothing is waiting.
+const health = (l, u = 0, o = null) => payoutsView({ l, p: 20, u, o }, { currentEra: 1295, fresh: true });
+const HEALTH = { prompt: health(1), steady: health(4), slow: health(9), behind: health(1, 4, 1291), none: payoutsView(null) };
+const html = (v, o = {}) => need('validatorPayoutSlotHtml')(v, { ...fmt, name: 'Alice', returnTo: '/validator/' + ALICE, health: HEALTH.behind, ...o });
 const shown = (markup) => { const w = new Window(); w.document.body.innerHTML = markup; return w.document.body; };
 const words = (markup) => norm(shown(markup).textContent);
 
-describe('the slot states, first match wins (spec 1.3)', () => {
-    test('1 to 4: loading, failed, indexing, nothing to pay', () => {
-        assert.equal(view({ phase: 'loading' }).state, 'loading');
-        assert.equal(words(html(view({ phase: 'loading' }))), 'Checking unpaid rewards…');
-        assert.equal(view({ phase: 'failed' }).state, 'failed');
-        assert.equal(words(html(view({ phase: 'failed' }))), 'Could not load this validator\'s unpaid rewards. Try again');
-        const retry = shown(html(view({ phase: 'failed' }))).querySelector('[data-vp-action="retry"]');
-        assert.ok(retry, 'no Try again control');
-        assert.equal(retry.tagName, 'BUTTON');
-        assert.match(retry.className, /validate-text-btn/, 'Try again is a text button');
-        const indexing = view({ data: routeData({ fresh: false, reason: 'indexing', entries: [], eras: 0, pages: 0, total: null }) });
-        assert.equal(indexing.state, 'indexing');
-        assert.equal(words(html(indexing)), 'Unpaid rewards are still being indexed. Check back in a few minutes.');
-        const empty = view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0, totalPlanck: '0', oldestEra: null, expiresInEras: null }) });
-        assert.equal(empty.state, 'none');
-        assert.equal(words(html(empty)), 'Nothing to pay out. Every completed era of this validator is paid.');
-        for (const v of [view({ phase: 'loading' }), indexing, empty]) assert.match(html(v), /class="[^"]*ui-quiet/, `${v.state} is not quiet`);
+// The compact Payouts row (cto-team/design/payouts-row-compact-spec.md): the #198 line and this slot are one row.
+// Line 1: Payouts, one status chip, the amount, the action. Line 2 (quiet): short facts and the help icon.
+const row = (markup) => shown(markup).querySelector('.payouts-row');
+const line1 = (markup) => { const r = row(markup); assert.ok(r, 'no .payouts-row'); return r; };
+const line2 = (markup) => shown(markup).querySelector('.payouts-row-sub');
+const chipsOf = (markup) => Array.from(shown(markup).querySelectorAll('.ui-chip'));
+const helpOf = (el) => el && el.querySelector('a[aria-label="How payouts work"]');
+const amountOf = (el) => Array.from(el.querySelectorAll('strong')).find(s => /PDEX/.test(s.textContent)) || null;
+
+describe('the compact Payouts row: states, first match wins', () => {
+    test('1: unpaid and payable: Payouts, the clock chip, the amount, Pay out; line 2 the oldest era and who can pay', () => {
+        const m = html(view());
+        const r = line1(m);
+        assert.equal(norm(r.textContent), 'Payouts 4 eras unpaid 1,240.5512 PDEX waiting Pay out');
+        const chips = chipsOf(m);
+        assert.equal(chips.length, 1, 'one status chip');
+        assert.ok(chips[0].classList.contains('is-wait') && chips[0].querySelector('.bx.bx-time-five'), 'not the amber clock chip');
+        assert.equal(norm(chips[0].textContent), '4 eras unpaid');
+        const amount = amountOf(r);
+        assert.ok(amount, 'no bold amount');
+        assert.equal(norm(amount.textContent), '1,240.5512 PDEX');
+        assert.equal(amount.parentElement.getAttribute('title'), 'Goes to Alice and its nominators, not to you.');
+        const sub = line2(m);
+        assert.ok(sub && sub.classList.contains('ui-quiet'), 'line 2 is not quiet');
+        assert.equal(norm(sub.textContent), 'Oldest era 1291, lost in 81 eras · Anyone can pay; you pay only the fee');
+        const help = helpOf(sub);
+        assert.ok(help, 'no info icon link on line 2');
+        assert.equal(help.getAttribute('href'), '/help/claiming-rewards');
+        assert.ok(help.querySelector('.bx.bx-info-circle'), 'the help link is not the info icon');
+        assert.ok(sub.lastElementChild === help, 'line 2 does not end with the info icon');
     });
-    test('5: entries of a validator that stopped staking: the amber panel, a Why link, no button', () => {
+    test('1: the Pay out button is in line 1, after the amount, and the only button in the row', () => {
+        const body = shown(html(view()));
+        const r = body.querySelector('.payouts-row');
+        const btn = body.querySelector('#validator-payout-btn');
+        assert.ok(btn && r && r.contains(btn), 'the button is not in line 1');
+        assert.equal(norm(btn.textContent), 'Pay out');
+        assert.equal(btn.getAttribute('type'), 'button');
+        assert.equal(btn.getAttribute('data-vp-action'), 'pay');
+        assert.match(btn.className, /\bvalidate-secondary\b/);
+        assert.ok(amountOf(r).compareDocumentPosition(btn) & 4, 'the button is not after the amount');
+        assert.equal(body.querySelectorAll('button').length, 1, 'another button in the row');
+    });
+    test('1: singular forms and the oldest era that expires this era', () => {
+        const one = (x) => view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: x, entries: [routeData().entries[4]] }) });
+        const m = html(one(1));
+        assert.equal(norm(chipsOf(m)[0].textContent), '1 era unpaid');
+        assert.equal(norm(line2(m).textContent), 'Oldest era 1294, lost in 1 era · Anyone can pay; you pay only the fee');
+        for (const x of [0, -2]) {
+            const t = norm(line2(html(one(x))).textContent);
+            assert.equal(t, 'Oldest era 1294 expires this era · Anyone can pay; you pay only the fee');
+            assert.ok(!/lost in (0|-)/.test(t), t);
+        }
+    });
+    test('1: no amount when the total is unknown or the list was cut; the counts stay whole', () => {
+        const noTotal = html(view({ data: routeData({ total: null, totalPlanck: null }) }));
+        assert.equal(norm(line1(noTotal).textContent), 'Payouts 4 eras unpaid Pay out');
+        assert.ok(!/waiting/.test(norm(shown(noTotal).textContent)));
+        const entries = [];
+        for (let era = 1211; era <= 1283; era++) for (let p = 0; p < 7; p++) entries.push({ era, page: p, stakers: 3, amount: 1 });
+        const cut = html(view({ data: routeData({ eras: 84, pages: 588, total: 588, oldestEra: 1211, expiresInEras: 9, truncated: true, entries }) }));
+        assert.equal(norm(line1(cut).textContent), 'Payouts 84 eras unpaid Pay out');
+    });
+    test('2: expiring: the chip says when the oldest is lost; line 2 counts the eras', () => {
+        const m = html(view({ data: routeData({ expiresInEras: 7 }) }));
+        const chips = chipsOf(m);
+        assert.equal(chips.length, 1);
+        assert.ok(chips[0].classList.contains('is-wait') && chips[0].querySelector('.bx.bx-error'), 'not the amber bx-error chip');
+        assert.equal(norm(chips[0].textContent), 'Oldest lost in 7 eras');
+        assert.equal(norm(line1(m).textContent), 'Payouts Oldest lost in 7 eras 1,240.5512 PDEX waiting Pay out');
+        assert.equal(norm(line2(m).textContent), '4 eras unpaid · Anyone can pay; you pay only the fee');
+        assert.ok(helpOf(line2(m)));
+        assert.equal(norm(chipsOf(html(view({ data: routeData({ expiresInEras: 1 }) })))[0].textContent), 'Oldest lost in 1 era');
+        assert.equal(norm(chipsOf(html(view({ data: routeData({ expiresInEras: 0 }) })))[0].textContent), 'Oldest expires this era');
+        assert.equal(norm(chipsOf(html(view({ data: routeData({ expiresInEras: 8 }) })))[0].textContent), '4 eras unpaid', 'expiring at 8 eras left');
+    });
+    test('3: healthy with nothing waiting: the #198 lag chip, Nothing waiting, the info icon, no button', () => {
+        const empty = view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0, totalPlanck: '0', oldestEra: null, expiresInEras: null }) });
+        const m = html(empty, { health: HEALTH.prompt });
+        assert.equal(norm(line1(m).textContent), 'Payouts Pays within 1 era Nothing waiting');
+        const c = chipsOf(m);
+        assert.equal(c.length, 1);
+        assert.ok(c[0].classList.contains('is-positive') && c[0].querySelector('.bx.bx-check'));
+        const quiet = Array.from(shown(m).querySelectorAll('.ui-quiet')).map(e => norm(e.textContent));
+        assert.ok(quiet.includes('Nothing waiting'), quiet.join(' | '));
+        assert.ok(helpOf(shown(m)), 'no info icon');
+        assert.equal(!!shown(m).querySelector('button'), false, 'a button when nothing is waiting');
+        const steady = html(empty, { health: HEALTH.steady });
+        assert.equal(norm(line1(steady).textContent), 'Payouts Pays in about 4 eras Nothing waiting');
+        assert.ok(chipsOf(steady)[0].classList.contains('is-neutral'));
+    });
+    test('3: healthy with one era waiting (below UNPAID_SHOW): Nothing waiting, no button; unless it expires soon', () => {
+        const one = (x) => view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: x, entries: [routeData().entries[4]] }) });
+        const m = html(one(84), { health: HEALTH.prompt });
+        assert.equal(norm(line1(m).textContent), 'Payouts Pays within 1 era Nothing waiting');
+        assert.equal(!!shown(m).querySelector('#validator-payout-btn'), false);
+        assert.ok(shown(html(one(5), { health: HEALTH.prompt })).querySelector('#validator-payout-btn'), 'an era about to be lost is hidden');
+    });
+    test('4: a slow payer with nothing waiting keeps the #198 chip; with one era waiting it is state 1', () => {
+        const empty = view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0 }) });
+        const m = html(empty, { health: HEALTH.slow });
+        assert.equal(norm(line1(m).textContent), 'Payouts Pays in about 9 eras Nothing waiting');
+        assert.ok(chipsOf(m)[0].classList.contains('is-wait') && chipsOf(m)[0].querySelector('.bx.bx-time-five'));
+        assert.equal(!!shown(m).querySelector('button'), false);
+        const one = view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: 84, entries: [routeData().entries[4]] }) });
+        assert.equal(norm(line1(html(one, { health: HEALTH.slow })).textContent), 'Payouts 1 era unpaid 298.5491 PDEX waiting Pay out');
+    });
+    test('5: no data yet: a neutral chip, no button', () => {
+        const empty = view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0 }) });
+        for (const health of [HEALTH.none, undefined, null]) {
+            const m = html(empty, { health });
+            const c = chipsOf(m);
+            assert.equal(c.length, 1);
+            assert.ok(c[0].classList.contains('is-neutral'), 'not a neutral chip');
+            assert.equal(norm(c[0].textContent), 'No data yet');
+            assert.equal(!!shown(m).querySelector('button'), false);
+        }
+    });
+    test('6: a validator that stopped staking: the amber panel on one line, a Why link, no button', () => {
         const v = view({ data: routeData({ bonded: false }) });
         assert.equal(v.state, 'not-bonded');
         const body = shown(html(v));
-        assert.equal(norm(body.textContent), 'This validator stopped staking, so the chain can\'t pay its 4 unpaid eras. If it bonds again before they expire, they can be paid. Why');
+        assert.equal(norm(body.textContent), 'This validator stopped staking, so its 4 unpaid eras can\'t be paid. Why');
         assert.ok(body.querySelector('.ui-panel.is-warn > .bx.bx-time-five'), 'not the amber panel with bx-time-five');
         const why = Array.from(body.querySelectorAll('a')).find(a => norm(a.textContent) === 'Why');
         assert.ok(why, 'no Why link');
         assert.equal(why.getAttribute('href'), split.NOT_BONDED_HELP);
+        assert.equal(!!body.querySelector('button'), false);
+        const one = view({ data: routeData({ bonded: false, eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, entries: [routeData().entries[4]] }) });
+        assert.equal(words(html(one)), 'This validator stopped staking, so its 1 unpaid era can\'t be paid. Why');
     });
-    test('6 to 8: no wallet, watch only, a wallet that can sign', () => {
+    test('7: no wallet: Connect a wallet in the button slot; watch only: the quiet sentence there', () => {
         const connect = view({ account: none });
         assert.equal(connect.state, 'connect');
-        const link = Array.from(shown(html(connect)).querySelectorAll('a')).find(a => norm(a.textContent) === 'Connect a wallet to pay out');
-        assert.ok(link, 'no Connect a wallet to pay out link');
+        const r = line1(html(connect));
+        const link = Array.from(r.querySelectorAll('a')).find(a => norm(a.textContent) === 'Connect a wallet to pay out');
+        assert.ok(link, 'no Connect a wallet to pay out link in line 1');
         assert.equal(link.getAttribute('href'), '/wallet?returnTo=' + encodeURIComponent('/validator/' + ALICE));
         assert.match(link.className, /\bvalidate-secondary\b/);
+        assert.equal(norm(r.textContent), 'Payouts 4 eras unpaid 1,240.5512 PDEX waiting Connect a wallet to pay out');
+        assert.equal(!!r.querySelector('button'), false);
         const watch = view({ account: connected(BOB, '') });
         assert.equal(watch.state, 'watch');
-        assert.ok(words(html(watch)).endsWith('This account is watch only. Connect a signing wallet to pay out.'));
-        const pay = view();
-        assert.equal(pay.state, 'pay');
-        const btn = shown(html(pay)).querySelector('#validator-payout-btn');
-        assert.ok(btn, 'no #validator-payout-btn');
-        assert.equal(norm(btn.textContent), 'Pay out 4 eras');
-        const one = view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, entries: [routeData().entries[4]] }) });
-        assert.equal(norm(shown(html(one)).querySelector('#validator-payout-btn').textContent), 'Pay out 1 era');
-    });
-    test('a restoring wallet is not connected yet; a not-bonded read that failed (null) counts as bonded (1.5)', () => {
+        assert.equal(norm(line1(html(watch)).textContent), 'Payouts 4 eras unpaid 1,240.5512 PDEX waiting This account is watch only. Connect a signing wallet to pay out.');
+        assert.equal(!!shown(html(watch)).querySelector('button'), false);
         assert.equal(view({ account: { address: '', source: '', status: 'restoring' } }).state, 'connect');
         assert.equal(view({ data: routeData({ bonded: null }) }).state, 'pay');
     });
-    test('the first match wins: in flight beats a failed or empty answer; indexing needs no entries', () => {
+    test('8: loading: Checking payouts, quiet, no button; failed: the quiet failed text with Try again in the button slot', () => {
+        const loading = html(view({ phase: 'loading' }));
+        assert.equal(norm(line1(loading).textContent), 'Payouts Checking payouts');
+        assert.ok(Array.from(shown(loading).querySelectorAll('.ui-quiet')).some(e => norm(e.textContent) === 'Checking payouts'));
+        assert.equal(!!shown(loading).querySelector('button'), false);
+        assert.equal(chipsOf(loading).length, 0);
+        const failed = html(view({ phase: 'failed' }));
+        assert.equal(norm(line1(failed).textContent), 'Payouts Could not load this validator\'s unpaid rewards. Try again');
+        const retry = line1(failed).querySelector('[data-vp-action="retry"]');
+        assert.ok(retry && retry.tagName === 'BUTTON', 'no Try again button in line 1');
+        assert.match(retry.className, /validate-text-btn/);
+        const indexing = html(view({ data: routeData({ fresh: false, reason: 'indexing', entries: [], eras: 0, pages: 0, total: null }) }));
+        assert.equal(norm(line1(indexing).textContent), 'Payouts Unpaid rewards are still being indexed. Check back in a few minutes.');
+        assert.equal(!!shown(indexing).querySelector('button'), false);
         assert.equal(view({ phase: 'loading', data: routeData({ bonded: false }) }).state, 'loading');
         assert.equal(view({ data: routeData({ fresh: false, reason: 'indexing' }) }).state, 'pay', 'indexing with entries still pays');
-        assert.equal(view({ data: routeData({ bonded: false }), account: none }).state, 'not-bonded');
+    });
+    test('9: after the visitor paid: Paid out, and the short sentence on line 2', () => {
+        const paid = (n) => need('validatorPayoutView')({ phase: 'ready', data: routeData({ entries: [], eras: 0, pages: 0, total: 0 }), account: connected(), paidEras: n });
+        const m = html(paid(4));
+        const c = chipsOf(m);
+        assert.equal(c.length, 1);
+        assert.ok(c[0].classList.contains('is-positive') && c[0].querySelector('.bx.bx-check'));
+        assert.equal(norm(line1(m).textContent), 'Payouts Paid out');
+        assert.equal(norm(line2(m).textContent), 'You paid out 4 eras.');
+        assert.equal(!!shown(m).querySelector('button'), false);
+        assert.equal(norm(line2(html(paid(1))).textContent), 'You paid out 1 era.');
+    });
+    test('the index is behind: still one status chip, and the action stays', () => {
+        assert.equal(VP.VP_BEHIND_TEXT, STRINGS.S14);
+        const m = html(view({ data: routeData({ fresh: false, reason: 'behind' }) }));
+        assert.equal(chipsOf(m).length, 1);
+        assert.ok(shown(m).querySelector('#validator-payout-btn'));
+    });
+    test('the validator\'s own stash sees exactly the same row', () => {
+        assert.equal(html(view({ account: connected(ALICE) })), html(view({ account: connected(BOB) })));
     });
 });
 
-describe('the summary line (spec 1.4, 1.5)', () => {
-    test('with and without a total, and the quiet second sentence', () => {
-        const t = words(html(view()));
-        assert.ok(t.startsWith('4 eras (5 pages) are not paid out yet: about 1,240.5512 PDEX for Alice and its nominators.'), t);
-        assert.ok(t.includes('Anyone can pay them out. You pay only the network fee; the rewards do not go to you.'));
-        const quiet = Array.from(shown(html(view())).querySelectorAll('.ui-quiet')).map(e => norm(e.textContent));
-        assert.ok(quiet.includes('Anyone can pay them out. You pay only the network fee; the rewards do not go to you.'), 'the second sentence is not quiet');
-        const noTotal = words(html(view({ data: routeData({ total: null, totalPlanck: null }) })));
-        assert.ok(noTotal.startsWith('4 eras (5 pages) are not paid out yet. Anyone can pay'), noTotal);
-        for (const st of [view({ account: none }), view({ account: connected(BOB, '') })]) assert.ok(words(html(st)).startsWith('4 eras (5 pages) are not paid out yet: about'), st.state);
+describe('the compact Payouts row: acceptance', () => {
+    const all = () => [view(), view({ account: none }), view({ account: connected(BOB, '') }), view({ data: routeData({ expiresInEras: 3 }) }), view({ data: routeData({ fresh: false, reason: 'behind' }) }),
+        view({ phase: 'loading' }), view({ phase: 'failed' }), view({ data: routeData({ bonded: false }) }), view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0 }) })];
+    test('the count of unpaid eras appears once; no pages and no "and its nominators" in the visible row', () => {
+        for (const v of [view(), view({ data: routeData({ expiresInEras: 3 }) })]) {
+            const m = html(v);
+            assert.equal((m.match(/4 eras? unpaid/g) || []).length, 1, m);
+            const t = norm(shown(m).textContent);
+            assert.ok(!/\bpages?\b/.test(t), t);
+            assert.ok(!t.includes('and its nominators'), t);
+            assert.ok(!t.includes('not paid out yet'), t);
+            assert.ok(!t.includes('Anyone can pay them out'), t);
+        }
     });
     test('the name is escaped (an identity is untrusted input)', () => {
         const m = html(view(), { name: '<img src=x onerror=1>' });
         assert.ok(!m.includes('<img'), 'the identity reached the markup unescaped');
-        assert.ok(words(m).includes('for <img src=x onerror=1> and its nominators.'));
+        const amount = amountOf(shown(m));
+        assert.ok(amount, 'no amount');
+        assert.equal(amount.parentElement.getAttribute('title'), 'Goes to <img src=x onerror=1> and its nominators, not to you.');
     });
-    test('the red chip at 7 eras left, none at 8; singular at 1', () => {
-        const at7 = shown(html(view({ data: routeData({ expiresInEras: 7 }) })));
-        const chip = at7.querySelector('.ui-chip.is-error');
-        assert.ok(chip, 'no red chip at 7');
-        assert.ok(chip.querySelector('.bx.bx-error-circle'));
-        assert.equal(norm(chip.textContent), 'Oldest is lost in 7 eras');
-        assert.ok(norm(at7.textContent).startsWith('Oldest is lost in 7 eras'), 'the chip is not before the line');
-        assert.equal(shown(html(view({ data: routeData({ expiresInEras: 8 }) }))).querySelector('.ui-chip.is-error'), null, 'a chip at 8');
-        assert.equal(norm(shown(html(view({ data: routeData({ expiresInEras: 1 }) }))).querySelector('.ui-chip.is-error').textContent), 'Oldest is lost in 1 era');
-    });
-    test('May be behind (STRINGS.S14) as a neutral chip when the index is behind', () => {
-        assert.equal(VP.VP_BEHIND_TEXT, STRINGS.S14);
-        const behind = shown(html(view({ data: routeData({ fresh: false, reason: 'behind' }) })));
-        const chip = behind.querySelector('.ui-chip.is-neutral');
-        assert.ok(chip, 'no neutral chip');
-        assert.equal(norm(chip.textContent), 'May be behind');
-        assert.ok(behind.querySelector('#validator-payout-btn'), 'states 6 to 8 still show when behind');
-        assert.equal(shown(html(view())).querySelector('.ui-chip.is-neutral'), null);
-    });
-    test('the one era that just ended shows the action, in the same quiet styling (1.7)', () => {
-        const one = view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: 84, entries: [routeData().entries[4]] }) });
-        const body = shown(html(one));
-        assert.ok(body.querySelector('#validator-payout-btn'));
-        assert.equal(body.querySelector('.ui-chip'), null, 'no chip for the one era that just ended');
-        assert.ok(norm(body.textContent).startsWith('1 era (1 page) are not paid out yet') || norm(body.textContent).startsWith('1 era (1 page) is not paid out yet'));
-    });
-});
-
-describe('the page button (spec 1.2, 5.6)', () => {
-    test('no button in states 1 to 5; validate-secondary, never validate-primary', () => {
-        const states = [view({ phase: 'loading' }), view({ phase: 'failed' }), view({ data: routeData({ fresh: false, reason: 'indexing', entries: [] }) }),
-            view({ data: routeData({ entries: [] }) }), view({ data: routeData({ bonded: false }) })];
-        for (const v of states) {
-            const body = shown(html(v));
-            assert.equal(body.querySelector('#validator-payout-btn'), null, `a pay button in ${v.state}`);
-            assert.equal(body.querySelector('[data-vp-action="pay"]'), null, `a pay control in ${v.state}`);
-        }
-        for (const v of [...states, view(), view({ account: none }), view({ account: connected(BOB, '') })]) assert.ok(!/validate-primary/.test(html(v)), `validate-primary in ${v.state}`);
-        const btn = shown(html(view())).querySelector('#validator-payout-btn');
-        assert.match(btn.className, /\bvalidate-secondary\b/);
-        assert.equal(btn.getAttribute('data-vp-action'), 'pay');
-        assert.equal(btn.getAttribute('type'), 'button');
-    });
-    test('the validator\'s own stash sees exactly the same slot (1.7)', () => {
-        assert.equal(html(view({ account: connected(ALICE) })), html(view({ account: connected(BOB) })));
-    });
-    test('no inline style, no pink, no dash characters in what the slot draws', () => {
-        for (const v of [view(), view({ account: none }), view({ data: routeData({ bonded: false }) }), view({ data: routeData({ expiresInEras: 3, fresh: false, reason: 'behind' }) })]) {
-            const m = html(v);
+    test('only the existing kit: no inline style, no hex, no pink, no primary, no dash characters, no successfully or please', () => {
+        for (const v of all()) for (const health of [HEALTH.behind, HEALTH.prompt, HEALTH.slow, HEALTH.none]) {
+            const m = html(v, { health });
             assert.ok(!/style=/.test(m), 'inline style');
+            assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(m.replace(/href="[^"]*"/g, '')), 'a hex colour');
             assert.ok(!/is-pink|validate-primary/.test(m));
             assert.ok(!/[\u2013\u2014]/.test(m), 'a dash character');
+            assert.ok(!/successfully|please/i.test(m));
         }
+    });
+    test('the copies of the #198 numbers and the help link stay equal to lib/payout-health.js', () => {
+        assert.equal(VP.VP_HELP_LINK, PAYOUTS_HELP_LINK);
+        assert.equal(VP.VP_UNPAID_SHOW, UNPAID_SHOW);
+        assert.equal(VP.VP_LAG_PROMPT, LAG_PROMPT);
+        assert.equal(VP.VP_LAG_SLOW, LAG_SLOW);
+        assert.equal(VP.VP_EXPIRING_ERAS, EXPIRING_ERAS);
     });
 });
 
@@ -421,7 +523,7 @@ describe('the modal\'s second mode on index.html (spec 3.1, 5.7, 5.8)', () => {
 });
 
 describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
-    const slotWorld = ({ answers = [routeData()], account = connected() } = {}) => {
+    const slotWorld = ({ answers = [routeData()], account = connected(), health = HEALTH.behind } = {}) => {
         const w = new Window({ url: 'https://explorer.test/validator/' + ALICE });
         const doc = w.document;
         doc.body.innerHTML = '<div id="validator-payout-action"></div>';
@@ -429,7 +531,7 @@ describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
         const pending = [];
         const opened = [];
         const st = { account };
-        const slot = need('createValidatorPayoutSlot')({ el: () => doc.getElementById('validator-payout-action'), validator: ALICE, name: 'Alice', returnTo: '/validator/' + ALICE, ...fmt,
+        const slot = need('createValidatorPayoutSlot')({ el: () => doc.getElementById('validator-payout-action'), validator: ALICE, name: 'Alice', returnTo: '/validator/' + ALICE, ...fmt, health,
             read: (a) => { reads.push(a); const next = answers.length > 1 ? answers.shift() : answers[0]; return new Promise((res, rej) => pending.push(() => (next instanceof Error ? rej(next) : res(next)))); },
             account: () => st.account, open: (v) => opened.push(v) });
         const answer = async () => { while (pending.length) pending.shift()(); await flush(); };
@@ -438,9 +540,9 @@ describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
     test('one read per open: Checking while in flight, then the action; Try again reads again', async () => {
         const w = slotWorld({ answers: [Object.assign(new Error('HTTP 429'), { status: 429 }), routeData()] });
         w.slot.load();
-        assert.equal(w.words(), 'Checking unpaid rewards…');
+        assert.equal(w.words(), 'Payouts Checking payouts');
         await w.answer();
-        assert.equal(w.words(), 'Could not load this validator\'s unpaid rewards. Try again');
+        assert.equal(w.words(), 'Payouts Could not load this validator\'s unpaid rewards. Try again');
         w.el().querySelector('[data-vp-action="retry"]').click();
         assert.equal(w.reads.length, 2);
         await w.answer();
@@ -471,7 +573,7 @@ describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
         assert.equal(w.reads.length, 1, 'an account change read the route again');
         assert.ok(w.el().querySelector('#validator-payout-btn'));
     });
-    test('after the last part: paid pages leave at once, Paid out and the sentence, then one read of the route', async () => {
+    test('after the last part: paid pages leave at once, Paid out and the short sentence, then one read of the route', async () => {
         const w = slotWorld({ answers: [routeData(), routeData()] });
         w.slot.load();
         await w.answer();
@@ -480,29 +582,31 @@ describe('the slot on the page (spec 1.1, 1.6, 5.14)', () => {
         const chip = w.el().querySelector('.ui-chip.is-positive');
         assert.ok(chip && chip.querySelector('.bx.bx-check'), 'no green chip');
         assert.equal(norm(chip.textContent), 'Paid out');
-        assert.ok(w.words().includes('You paid out 4 eras. The rewards went to Alice and its nominators.'));
-        assert.equal(w.el().querySelector('#validator-payout-btn'), null, 'the paid pages are still offered');
+        assert.equal(w.words(), 'Payouts Paid out You paid out 4 eras.');
+        assert.equal(!!w.el().querySelector('#validator-payout-btn'), false, 'the paid pages are still offered');
         await w.answer();   // the index still lists them (it is behind the chain): kept in memory, not offered again
-        assert.equal(w.el().querySelector('#validator-payout-btn'), null, 'the paid pages came back from a lagging index');
+        assert.equal(!!w.el().querySelector('#validator-payout-btn'), false, 'the paid pages came back from a lagging index');
         assert.ok(w.words().includes('You paid out 4 eras.'));
         assert.equal(w.reads.length, 2);
     });
-    test('a later part not signed: state 8 again with the new counts, under Paid out', async () => {
+    test('a later part not signed: the unpaid row again with the new counts (state 1 matches before Paid out)', async () => {
         const w = slotWorld();
         w.slot.load();
         await w.answer();
         w.slot.paid(pages5().slice(0, 3));
         await w.answer();
-        assert.ok(w.words().includes('You paid out 2 eras.'));
-        assert.equal(norm(w.el().querySelector('#validator-payout-btn').textContent), 'Pay out 2 eras');
-        assert.ok(w.words().includes('2 eras (2 pages) are not paid out yet: about 588.5491 PDEX for Alice and its nominators.'));
+        const r = w.el().querySelector('.payouts-row'), sub = w.el().querySelector('.payouts-row-sub');
+        assert.ok(r && sub, 'no compact row');
+        assert.equal(norm(r.textContent), 'Payouts 2 eras unpaid 588.5491 PDEX waiting Pay out');
+        assert.equal(norm(sub.textContent), 'Oldest era 1293, lost in 83 eras · Anyone can pay; you pay only the fee');
     });
     test('paid first by another account: the slot moves to state 4', async () => {
         const w = slotWorld();
         w.slot.load();
         await w.answer();
         w.slot.nothingLeft();
-        assert.equal(w.words(), 'Nothing to pay out. Every completed era of this validator is paid.');
+        assert.equal(w.words(), 'Payouts Pays within 1 era Nothing waiting');
+        assert.equal(!!w.el().querySelector('button'), false);
     });
 });
 
@@ -538,7 +642,7 @@ describe('review round 2 (#206): the slot is tied to its page, singular, no lost
         await flush();
         const el = doc.getElementById('validator-payout-action');
         assert.equal(!!el.querySelector('#validator-payout-btn'), false, 'another validator\'s pages are offered on this page');
-        assert.equal(norm(el.textContent), 'Checking unpaid rewards…');
+        assert.equal(norm(el.textContent), 'Payouts Checking payouts');
         // The same validator written another way (the page's own address check says so) is kept.
         const doc2 = page();
         let answer2 = null;
@@ -569,29 +673,30 @@ describe('review round 2 (#206): the slot is tied to its page, singular, no lost
         assert.equal(one.state, 'not-bonded');
         const t = words(html(one));
         assert.ok(!/1 unpaid eras/.test(t), t);
-        assert.equal(t, 'This validator stopped staking, so the chain can\'t pay its 1 unpaid era. If it bonds again before that era expires, it can be paid. Why');
-        assert.equal(words(html(view({ data: routeData({ bonded: false }) }))), 'This validator stopped staking, so the chain can\'t pay its 4 unpaid eras. If it bonds again before they expire, they can be paid. Why');
+        assert.equal(t, 'This validator stopped staking, so its 1 unpaid era can\'t be paid. Why');
+        assert.equal(words(html(view({ data: routeData({ bonded: false }) }))), 'This validator stopped staking, so its 4 unpaid eras can\'t be paid. Why');
     });
     test('item 6: never lost in 0 eras or a negative count: the oldest expires this era', () => {
         for (const x of [0, -1, -3]) {
             const m = html(view({ data: routeData({ expiresInEras: x }) }));
-            const chip = shown(m).querySelector('.ui-chip.is-error');
-            assert.ok(chip, `no red chip at ${x}`);
+            const chip = shown(m).querySelector('.ui-chip');
+            assert.ok(chip, `no chip at ${x}`);
             assert.equal(norm(chip.textContent), 'Oldest expires this era');
             assert.ok(!/lost in (0|-)/.test(words(m)), words(m));
         }
-        assert.equal(need('validatorPayoutExpiringText')(1), 'Oldest is lost in 1 era');
-        assert.equal(need('validatorPayoutExpiringText')(7), 'Oldest is lost in 7 eras');
+        assert.equal(need('validatorPayoutExpiringText')(1), 'Oldest lost in 1 era');
+        assert.equal(need('validatorPayoutExpiringText')(7), 'Oldest lost in 7 eras');
     });
-    test('item 6: a cut list: the button and the modal tile count only what the modal lists, and the slot says the rest comes next', async () => {
+    test('item 6: a cut list: the chip counts the whole, the modal tile only what the modal lists, and the button title says the rest comes next', async () => {
         const v = view({ data: truncData() });
         assert.equal(v.state, 'pay');
         const body = shown(html(v));
-        assert.equal(norm(body.querySelector('#validator-payout-btn').textContent), 'Pay out 73 eras', 'the button promises more than the modal lists');
-        assert.ok(norm(body.textContent).includes('84 eras (588 pages) are not paid out yet.'), 'the whole counts are not in the summary');
-        const quiet = Array.from(body.querySelectorAll('.ui-quiet')).map(e => norm(e.textContent));
-        assert.ok(quiet.includes('Pay out lists the oldest 73 eras first; open it again for the rest.'), quiet.join(' | '));
-        assert.ok(!words(html(view())).includes('open it again for the rest'), 'the note shows on a list that was not cut');
+        const btn = body.querySelector('#validator-payout-btn');
+        assert.equal(norm(btn.textContent), 'Pay out');
+        assert.equal(norm(body.querySelector('.ui-chip').textContent), 'Oldest lost in 1 era');
+        assert.equal(norm(body.querySelector('.payouts-row-sub').textContent), '84 eras unpaid · Anyone can pay; you pay only the fee', 'the whole count is not on the row');
+        assert.equal(btn.getAttribute('title'), 'Pay out lists the oldest 73 eras first; open it again for the rest.');
+        assert.ok(!html(view()).includes('open it again for the rest'), 'the note shows on a list that was not cut');
         const doc = page();
         const opened = [];
         const s = slotOn(doc, { read: async () => truncData(), open: (o) => opened.push(o) });

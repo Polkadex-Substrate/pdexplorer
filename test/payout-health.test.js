@@ -243,26 +243,14 @@ describe('4.5 the validator page sentence', () => {
         assert.equal(payoutPageSentence(view(E(1, 20, 3, oFor(1)))), `3 completed eras are not paid out yet. The oldest, era ${oFor(1)}, is lost in 1 era.`);
         assert.equal(payoutPageSentence(view(null)), 'Not enough paid eras yet to say how quickly this validator\'s rewards are paid.');
     });
-    test('the line: label, chip, sentence and the help link; nothing when the field is absent', () => {
-        const html = payoutLineHtml(view(E(1, 20, 4, 1291)), escapeHtml);
-        assert.match(html, /Payouts/);
-        assert.match(html, /class="ui-chip is-wait"/);
-        assert.match(html, /bx-time-five/);
-        assert.ok(html.includes('4 eras unpaid'));
-        assert.ok(html.includes('4 completed eras are not paid out yet. The oldest is era 1291.'));
-        assert.ok(html.includes(`href="${PAYOUTS_HELP_LINK}"`));
+    test('the help link the page row uses', () => {
         assert.equal(PAYOUTS_HELP_LINK, '/help/claiming-rewards');
-        assert.ok(html.includes('>How payouts work</a>'));
-        assert.ok(!/style=/.test(html), 'no inline style');
-        for (const [entry, cls] of [[E(1, 20), 'is-positive'], [E(4, 20), 'is-neutral'], [E(9, 20), 'is-wait'], [E(1, 20, 3, oFor(5)), 'is-error']]) {
-            const p = view(entry);
-            const line = payoutLineHtml(p, escapeHtml);
-            assert.ok(line.includes(`class="ui-chip ${cls}"`), line);
-            assert.ok(line.includes(escapeHtml(payoutPageSentence(p))), line);
+    });
+    test('the #198 line is merged into the compact Payouts row (lib/validator-payout.js): it draws nothing on its own', () => {
+        // payouts-row-compact-spec: one row, so "34 eras unpaid" is said once; the long sentence is gone from the page.
+        for (const entry of [E(1, 20, 4, 1291), E(1, 20), E(4, 20), E(9, 20), E(1, 20, 3, oFor(5)), null]) {
+            assert.equal(payoutLineHtml(view(entry), escapeHtml), '');
         }
-        const none = payoutLineHtml(view(null), escapeHtml);
-        assert.match(none, /class="ui-quiet"[^>]*>No data yet/);
-        assert.ok(none.includes('Not enough paid eras yet to say how quickly this validator&#39;s rewards are paid.'));
         assert.equal(payoutLineHtml(undefined, escapeHtml), '');
         assert.equal(payoutLineHtml(null, escapeHtml), '');
     });
