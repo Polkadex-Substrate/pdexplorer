@@ -93,7 +93,7 @@ function world(list, { rewards = null } = {}) {
         window: win, document: doc, console, setTimeout, clearTimeout, Promise, Map, Set, Array, Object, Number, String, BigInt, JSON, Math, Error, Date,
         getStoredWallet: () => ME, showTxNotice: () => {}, submitSignedTx: async (o) => { calls.push(o); },
         stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n || 0).toFixed(4), stakingFormatNumber: (n) => String(n),
-        payoutSignSet, globalApi: chain.api, currentWalletData: rewards ? { address: ME, rewards } : { address: ME },
+        payoutSignSet, setPayoutModalMode: () => {}, globalApi: chain.api, currentWalletData: rewards ? { address: ME, rewards } : { address: ME },
         payoutRefresh: { ...view, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${keyOf(e)}">${e.era}</div>`).join('') },
         ...payoutSplit

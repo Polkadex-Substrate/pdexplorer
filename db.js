@@ -2386,6 +2386,51 @@ export function countUnpaidByValidator() {
     return db.prepare('SELECT validator, COUNT(DISTINCT era) AS u, MIN(era) AS o FROM unpaid_rewards GROUP BY validator').all()
         .map(r => ({ validator: r.validator, u: Number(r.u), o: Number(r.o) }));
 }
+// #206 the unpaid pages of one validator (lib/validator-payout-api.js, GET /api/validator/:address/unpaid-payouts). Both
+// statements are equality seeks on idx_unpaid_rewards_evp (era, validator, page); the page counts are answered from
+// the index alone. Never a range over era with a validator filter: that walks every validator's rows.
+export const VALIDATOR_UNPAID_PAGES_SQL = 'SELECT page, COUNT(*) AS stakers FROM unpaid_rewards WHERE era = ? AND validator = ? GROUP BY page';
+export const VALIDATOR_UNPAID_AMOUNTS_SQL = 'SELECT amount_planck AS amountPlanck FROM unpaid_rewards WHERE era = ? AND validator = ? AND page = ?';
+export const VALIDATOR_UNPAID_BOUNDS = Object.freeze({ maxEras: 85, maxEntries: 512, maxRows: 20_000 });
+// One page statement per era of [fromEra, toEra] (at most the last maxEras of it), oldest first. entries: the (era, page)
+// pairs with their staker counts, whole eras only, oldest first, at most maxEntries: when the cut would fall inside an
+// era, that era and every later one are left out (truncated), so no era is listed with only some of its pages and the
+// modal never marks an era paid while pages of it remain. Only an oldest era alone over maxEntries is cut inside
+// itself. eras and pages always count the whole. The amounts of those entries are read and summed in planck
+// only when their rows number at most maxRows in total and nothing was cut, else every amount is null (summed false).
+export function getValidatorUnpaidPages(validator, fromEra, toEra, { maxEntries = VALIDATOR_UNPAID_BOUNDS.maxEntries, maxRows = VALIDATOR_UNPAID_BOUNDS.maxRows } = {}) {
+    const v = String(validator);
+    const to = Math.floor(Number(toEra));
+    let from = Math.floor(Number(fromEra));
+    const out = { entries: [], eras: 0, pages: 0, truncated: false, summed: false, totalPlanck: null };
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return { ...out, summed: true, totalPlanck: '0' };
+    from = Math.max(from, to - VALIDATOR_UNPAID_BOUNDS.maxEras + 1);
+    const pageStmt = db.prepare(VALIDATOR_UNPAID_PAGES_SQL);
+    for (let era = from; era <= to; era++) {
+        const rows = pageStmt.all(era, v);
+        if (!rows.length) continue;
+        out.eras++;
+        const list = rows.map(x => ({ page: Number(x.page), stakers: Number(x.stakers) })).sort((a, b) => a.page - b.page);
+        out.pages += list.length;
+        if (out.truncated) continue;
+        if (out.entries.length + list.length > maxEntries) {
+            out.truncated = true;
+            if (out.entries.length) continue;
+        }
+        for (const r of list.slice(0, maxEntries - out.entries.length)) out.entries.push({ era, page: r.page, stakers: r.stakers, amountPlanck: null });
+    }
+    const rowsToRead = out.entries.reduce((n, e) => n + e.stakers, 0);
+    if (out.truncated || rowsToRead > maxRows) return out;
+    const amountStmt = db.prepare(VALIDATOR_UNPAID_AMOUNTS_SQL);
+    let total = 0n;
+    for (const e of out.entries) {
+        let sum = 0n;
+        for (const r of amountStmt.all(e.era, v, e.page)) sum += BigInt(String(r.amountPlanck));
+        e.amountPlanck = sum.toString();
+        total += sum;
+    }
+    return { ...out, summed: true, totalPlanck: total.toString() };
+}
 export function getUnpaidRows(address) {
     return db.prepare('SELECT era, validator, page, amount_planck AS amountPlanck, role FROM unpaid_rewards WHERE address = ? ORDER BY era DESC, validator, page').all(String(address));
 }
@@ -2393,15 +2438,21 @@ export function getUnpaidRows(address) {
 // so the list is the table's; 'fallback': it has not yet, so eras it holds come from the table and the others
 // from the on-demand path. behind: an era of the window is not indexed, or the last cycle is older than the bound.
 export function unpaidRewardsView(address, { now = Date.now() } = {}) {
-    const wm = getKv(UNPAID_WATERMARK_KEY);
+    const state = unpaidIndexState({ now });
     const indexedEras = getUnpaidIndexedEras();
     const rows = aggregateUnpaid(getUnpaidRows(address));
-    if (!wm) return { mode: 'fallback', rows, indexedEras, watermark: null, complete: false, stale: true, behind: true, reason: 'indexing' };
+    return { ...state, rows, indexedEras };
+}
+// The index's own state from its watermark alone (a kv read, no table read): what unpaidRewardsView and the #206
+// validator route report as behind and reason.
+export function unpaidIndexState({ now = Date.now() } = {}) {
+    const wm = getKv(UNPAID_WATERMARK_KEY);
+    if (!wm) return { mode: 'fallback', watermark: null, complete: false, stale: true, behind: true, reason: 'indexing' };
     const complete = !!wm.backfillComplete;
     const stale = !(Number(wm.updatedAt) > now - unpaidIndexPolicy.staleMs);
     const mode = wm.everComplete ? 'index' : 'fallback';
     const behind = !complete || stale;
-    return { mode, rows, indexedEras, watermark: wm, complete, stale, behind, reason: behind ? (mode === 'index' ? 'behind' : 'indexing') : null };
+    return { mode, watermark: wm, complete, stale, behind, reason: behind ? (mode === 'index' ? 'behind' : 'indexing') : null };
 }
 
 // When each era ended (#196, lib/era-ends.js). insertEvents records every staking.EraPaid it stores (the forward

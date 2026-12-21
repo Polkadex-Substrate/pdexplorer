@@ -69,6 +69,9 @@ Access notes:
 - GET /api/validator/statuses?addresses=<a>,<b> - the same status model for
   up to 16 distinct addresses in one request ({ statuses: [...] }, in order;
   { address, error } for one that could not be read)
+- GET /api/validator/:address/unpaid-payouts - one validator's unpaid pages
+  from the unpaid rewards index (eras, pages, total, entries with era, page,
+  stakers, amount; read only, 30 a minute per IP)
 - GET /api/validator/:address/status - one stash as a validator: state
   (not-bonded, bonded-no-keys, keys-not-validating, waiting, elected-next,
   active, active-leaving, disabled), headline and rows (keys, online, points,

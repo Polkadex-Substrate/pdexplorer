@@ -45,6 +45,7 @@ import { rewardNotesForBlock, storedRewardStash, REWARD_NOTES_MAX_PER_BLOCK } fr
 import { balanceBreakdown, accountBalances } from './lib/balance-locks.js';
 import { registerStakingStatusRoute } from './lib/nomination-status-api.js';
 import { registerValidatorRoutes, createKeyCheckLimiter } from './lib/validator-status-api.js';
+import { createValidatorUnpaidReader, registerValidatorUnpaidRoute } from './lib/validator-payout-api.js';
 import { registerProxiedStashesRoute } from './lib/proxied-stashes.js';
 import { readValidatorStatus } from './lib/validator-status-chain.js';
 import { validatorAlertsSendEnabled, observationFromStatus, MAX_FOLLOWS_PER_EMAIL } from './lib/validator-alerts.js';
@@ -61,7 +62,7 @@ import { readEraSummary, missingEras, buildChoiceSnapshot, readConst, FALLBACK_H
 import { readEraExposureOverview, readEraExposureNominators, readEraValidatorStake, assessStakeHealth } from './lib/era-exposure.js';
 import { computeStashUnclaimed, mergeUnclaimed } from './lib/unclaimed-rewards.js';
 import { runUnpaidIndexCycle } from './lib/unpaid-index.js';
-import { runPayoutHealthCycle, withPayoutHealth, payoutsForAddress, payoutObservation } from './lib/payout-health.js';
+import { runPayoutHealthCycle, withPayoutHealth, payoutsForAddress, payoutObservation, isHealthFresh } from './lib/payout-health.js';
 import { retryTransient, isTransientSqliteError } from './lib/sqlite-errors.js';
 import { contiguousWatermark, isCaughtUp, readHeadSeen } from './lib/watermark.js';
 import { addTail, takeFromTail, tailSize, normalizeTail } from './lib/skip-tail.js';
@@ -4280,6 +4281,10 @@ function parseValidatorAddress(raw) {
 }
 registerValidatorRoutes(app, { api: () => globalApi, ready: requireRpc, gate: (req, res) => gateAddressParams(req, res, 'address'), parseAddress: parseValidatorAddress,
     cacheShort, cacheMedium, serverError, incidents: (address, since) => db.getValidatorIncidents(address, since), nameOf: (address) => getIdentity(globalApi, address), rateOk: keyCheckRateOk, statusRateOk: validatorStatusRateOk, head: freshnessHead });
+// #206: a validator's unpaid pages for the Pay out action on its page (lib/validator-payout-api.js). Read only, from the
+// unpaid rewards index; 30 a minute per IP (a constant, divided across workers); the bond from the #192 cache below.
+registerValidatorUnpaidRoute(app, { parseAddress: parseValidatorAddress, read: createValidatorUnpaidReader({ db, healthFresh: isHealthFresh }).read,
+    bonded: validatorBonded, limiter: createKeyCheckLimiter, workers: () => WORKERS, clientIp, serverError });
 // Sprint 7: the stashes an account is a proxy for (lib/proxied-stashes.js): the event index, then Proxy.Proxies live.
 registerProxiedStashesRoute(app, { api: () => globalApi, ready: requireRpc, gate: (req, res) => gateAddressParams(req, res, 'address'), events: (address, limit) => db.getProxyEventsChecked(address, limit), cacheShort, serverError, rateOk: validatorStatusRateOk });
 
@@ -4716,6 +4721,15 @@ function validatorsNotBonded(rows) {
         bondedSeen.set(stash, { pending });
         return pending;
     })).then((bonded) => new Set(stashes.filter((s, i) => bonded[i] === false)));
+}
+// #206: one stash through the same cache and bounded read: true or false, null when the read failed (not kept).
+function validatorBonded(stash) {
+    const s = String(stash);
+    return validatorsNotBonded([{ validator: s }]).then((notBonded) => {
+        if (notBonded.has(s)) return false;
+        const seen = bondedSeen.get(s);
+        return seen && seen.bonded === true ? true : null;
+    });
 }
 
 app.get('/api/staking-rewards-status', (req, res) => {

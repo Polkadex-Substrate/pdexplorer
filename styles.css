@@ -4958,6 +4958,13 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .ui-chip.is-neutral { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
 /* Payouts health (issue 198): the validator page line; the table cell's second line is hidden on a phone (the chip stays). */
 .payouts-line { margin: 0 0 15px; }
+/* Issue 206: Pay out this validator's unpaid rewards, under the payouts line (lib/validator-payout.js). */
+.validator-payout-action { margin: 0 0 15px; }
+.validator-payout-action:empty { display: none; }
+.validator-payout-action p { margin: 0 0 6px; }
+.validator-payout-action .ui-chip { margin-right: 6px; }
+.validator-payout-actions { margin-top: 8px; }
+.validator-payout-actions a.validate-secondary { text-decoration: none; }
 @media (max-width: 640px) {
     .payouts-detail { display: none; }
 }

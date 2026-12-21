@@ -45,7 +45,7 @@ function world({ reduced = false } = {}) {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, Error, isFinite: Number.isFinite,
         window: win, document: doc, Chart: FakeChart, ...chartUpdate, ...chartConfigs, REFRESH_UI, PRICE_COLLECTING,
         formatNominatorApy, nominatorApyCaption, payoutLineHtml, stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (v) => String(v), stakingFormatNumber: (v) => String(v),
-        updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorAddControl() {}, copyToClipboard() {},
+        updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorPayout() {}, mountValidatorAddControl() {}, copyToClipboard() {},
         renderApiError: (c, e) => { c.textContent = 'ERR ' + e.message; },
         fetchApiJson: (...a) => ctx.__fetch(...a), parseJsonResponse: async (r) => r.body,
         renderDemocracy() { log.democracyRenders++; }, democracyView: { fetchRest: async () => ctx.__res, update() {}, data: () => null },
