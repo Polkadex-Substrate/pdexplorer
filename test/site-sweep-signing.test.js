@@ -231,7 +231,7 @@ describe('Submit candidacy (SIGNING VIEW): I5, I6, P5, P8, I45', () => {
 // reads, the mainnet 394 constants, an empty claimed-rewards read and a weigher (a 256-nominator payoutStakers page per
 // call, as in test/payout-split.test.js), and the page gains the planner. What the views show and build is unchanged.
 const PAYOUT_PER_CALL = { refTime: 132_386_000_000n, proofSize: 997_088n };
-const payoutChain = () => ({ globalApi: { registry: api.registry, consts: api.consts, query: { staking: { claimedRewards: async () => [] } } },
+const payoutChain = () => ({ setPayoutModalMode: () => {}, globalApi: { registry: api.registry, consts: api.consts, query: { staking: { claimedRewards: async () => [] } } },
     payoutWeigher: () => ({ build: (list) => ({ n: list.length, encodedLength: 64 * list.length }),
         weigh: async (t) => ({ refTime: PAYOUT_PER_CALL.refTime * BigInt(t.n) + 5_000_000n * BigInt(t.n + 1), proofSize: PAYOUT_PER_CALL.proofSize * BigInt(t.n) }) }),
     ...payoutSplit });

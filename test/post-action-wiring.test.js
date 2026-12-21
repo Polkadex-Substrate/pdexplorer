@@ -32,7 +32,8 @@ describe('R1 wiring', () => {
     test('submitPayoutTx signs only signable pairs and hands the batch pairs and the account to the effects', () => {
         const submit = body('async function submitPayoutTx(');
         // F2: never more than the modal lists: the signable pairs intersected with the rows shown.
-        assert.match(submit, /const entries = payoutSignSet\(payoutRefresh\.signable\(data\), Array\.from\(document\.querySelectorAll\('#payout-entries \.payout-entry\[data-key\]'\)\)\.map\(r => r\.getAttribute\('data-key'\)\)\);/);
+        // #206: in validator mode the run lists its own pages (lib/validator-payout.js); the own mode is this line.
+        assert.match(submit, /const entries = (vrun \? vrun\.listed\(\) : )?payoutSignSet\(payoutRefresh\.signable\(data\), Array\.from\(document\.querySelectorAll\('#payout-entries \.payout-entry\[data-key\]'\)\)\.map\(r => r\.getAttribute\('data-key'\)\)\);/);
         assert.match(submit, /account: data\.address, pairs: batch\.map\(e => \(\{ era: e\.era, validator: e\.validator \}\)\)/);
         assert.ok(!/unpaidEntries/.test(submit), 'the submit reads the raw server list');
     });
