@@ -6796,12 +6796,17 @@ function mountValidatorManageLink(data) {
 }
 
 // Issue 206: Pay out this validator's unpaid rewards (lib/validator-payout.js): one read of its unpaid pages per page open, a
-// repaint (no read) when the connected account changes, and the payout modal in validator mode.
+// repaint (no read) when the connected account changes, and the payout modal in validator mode. The slot is disposed when
+// the page is left or drawn again, and it drops an answer for another validator (A to B before A's read returned).
+let validatorPayoutSlot = null;
 function mountValidatorPayout(data) {
+    if (validatorPayoutSlot) validatorPayoutSlot.dispose();
     const name = data.identity && data.identity !== 'Unknown' ? data.identity : stakingShortAddress(data.address);
     const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
-        esc: stakingEscapeHtml, pdex: stakingFormatPDEX, account: () => walletSession.getActiveAccount(),
+        esc: stakingEscapeHtml, pdex: stakingFormatPDEX, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
         read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view) });
+    validatorPayoutSlot = slot;
+    pageScope.add(() => slot.dispose());
     pageScope.add(walletSession.onActiveAccountChange(() => slot.paint()));
     slot.load();
 }
@@ -6923,7 +6928,7 @@ async function fetchValidatorDetails(address) {
             
             <div style="padding: 20px;">
                 ${payoutLineHtml(data.payouts, stakingEscapeHtml)}
-                <div id="validator-payout-action" class="validator-payout-action" aria-live="polite"></div>
+                <div id="validator-payout-action" class="validator-payout-action" data-validator="${stakingEscapeHtml(data.address)}" aria-live="polite"></div>
                 <div style="margin-bottom: 15px;">
                     <strong>Validator:</strong> ${identityStr}
                 </div>
@@ -9548,7 +9553,7 @@ function openValidatorPayoutModal(view) {
         onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m); } });
     const render = (v) => {
         if (payoutRun !== run) return;
-        const n = validatorPayoutNote(v, { name: view.name, failText: run.failText });
+        const n = validatorPayoutNote(v, { name: view.name, failText: run.failText, ...run.hooks.dropped() });
         if (!n) return;
         if (n.close) { modal.style.display = 'none'; return; }
         run.note(n.text, n.state);

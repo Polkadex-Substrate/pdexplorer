@@ -2375,8 +2375,11 @@ export function countUnpaidByValidator() {
 export const VALIDATOR_UNPAID_PAGES_SQL = 'SELECT page, COUNT(*) AS stakers FROM unpaid_rewards WHERE era = ? AND validator = ? GROUP BY page';
 export const VALIDATOR_UNPAID_AMOUNTS_SQL = 'SELECT amount_planck AS amountPlanck FROM unpaid_rewards WHERE era = ? AND validator = ? AND page = ?';
 export const VALIDATOR_UNPAID_BOUNDS = Object.freeze({ maxEras: 85, maxEntries: 512, maxRows: 20_000 });
-// One page statement per era of [fromEra, toEra] (at most the last maxEras of it), oldest first. entries: the first
-// maxEntries (era, page) pairs with their staker counts; the amounts of those entries are read and summed in planck
+// One page statement per era of [fromEra, toEra] (at most the last maxEras of it), oldest first. entries: the (era, page)
+// pairs with their staker counts, whole eras only, oldest first, at most maxEntries: when the cut would fall inside an
+// era, that era and every later one are left out (truncated), so no era is listed with only some of its pages and the
+// modal never marks an era paid while pages of it remain. Only an oldest era alone over maxEntries is cut inside
+// itself. eras and pages always count the whole. The amounts of those entries are read and summed in planck
 // only when their rows number at most maxRows in total and nothing was cut, else every amount is null (summed false).
 export function getValidatorUnpaidPages(validator, fromEra, toEra, { maxEntries = VALIDATOR_UNPAID_BOUNDS.maxEntries, maxRows = VALIDATOR_UNPAID_BOUNDS.maxRows } = {}) {
     const v = String(validator);
@@ -2390,11 +2393,14 @@ export function getValidatorUnpaidPages(validator, fromEra, toEra, { maxEntries 
         const rows = pageStmt.all(era, v);
         if (!rows.length) continue;
         out.eras++;
-        for (const r of rows.map(x => ({ page: Number(x.page), stakers: Number(x.stakers) })).sort((a, b) => a.page - b.page)) {
-            out.pages++;
-            if (out.entries.length < maxEntries) out.entries.push({ era, page: r.page, stakers: r.stakers, amountPlanck: null });
-            else out.truncated = true;
+        const list = rows.map(x => ({ page: Number(x.page), stakers: Number(x.stakers) })).sort((a, b) => a.page - b.page);
+        out.pages += list.length;
+        if (out.truncated) continue;
+        if (out.entries.length + list.length > maxEntries) {
+            out.truncated = true;
+            if (out.entries.length) continue;
         }
+        for (const r of list.slice(0, maxEntries - out.entries.length)) out.entries.push({ era, page: r.page, stakers: r.stakers, amountPlanck: null });
     }
     const rowsToRead = out.entries.reduce((n, e) => n + e.stakers, 0);
     if (out.truncated || rowsToRead > maxRows) return out;
