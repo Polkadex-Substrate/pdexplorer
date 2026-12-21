@@ -119,6 +119,7 @@ import { mountValidatorSetup } from './lib/validator-setup-view.js';
 import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-manage-chain.js';
 import { validatorCallGuard, validatorCallNote, readWalletValidator, readProxyDefs } from './lib/validator-delegate-chain.js';
 import { mountManageLink } from './lib/validator-manage-link.js';
+import { createValidatorPayoutSlot, setPayoutModalMode, validatorPayoutHooks, validatorPayoutRowsHtml, validatorPayoutNote, validatorPayoutFeeText, validatorPayoutLabel, validatorPayoutParams, validatorPayoutFailText, validatorPayoutKey } from './lib/validator-payout.js';
 import { walletValidatorCard, proxyPrefill, proxyTypesOf } from './lib/validator-delegate.js';
 // The Validate area: on for everyone (FEATURE_FLAGS.validate). Its help topics follow the flag; an old per-browser key is removed.
 const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage });
@@ -6794,6 +6795,17 @@ function mountValidatorManageLink(data) {
     mount();
 }
 
+// Issue 206: Pay out this validator's unpaid rewards (lib/validator-payout.js): one read of its unpaid pages per page open, a
+// repaint (no read) when the connected account changes, and the payout modal in validator mode.
+function mountValidatorPayout(data) {
+    const name = data.identity && data.identity !== 'Unknown' ? data.identity : stakingShortAddress(data.address);
+    const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
+        esc: stakingEscapeHtml, pdex: stakingFormatPDEX, account: () => walletSession.getActiveAccount(),
+        read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view) });
+    pageScope.add(walletSession.onActiveAccountChange(() => slot.paint()));
+    slot.load();
+}
+
 // S12 C (design 2026-11-27, 2.5): "Add to my validators" or "Stake with this validator" (lib/validator-add-view.js); it never signs,
 // it hands a one-shot wallet intent to My Account.
 function mountValidatorAddControl(data) {
@@ -6911,6 +6923,7 @@ async function fetchValidatorDetails(address) {
             
             <div style="padding: 20px;">
                 ${payoutLineHtml(data.payouts, stakingEscapeHtml)}
+                <div id="validator-payout-action" class="validator-payout-action" aria-live="polite"></div>
                 <div style="margin-bottom: 15px;">
                     <strong>Validator:</strong> ${identityStr}
                 </div>
@@ -6955,6 +6968,7 @@ async function fetchValidatorDetails(address) {
             </div>
         `;
         mountValidatorManageLink(data);
+        mountValidatorPayout(data);
         mountValidatorAddControl(data);
 
         // Audit F-122: copy bound via listener + escaped data-address, not an
@@ -9438,6 +9452,7 @@ function payoutWeigher(api, address) {
 function openPayoutModal() {
     const data = currentWalletData;
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
+    setPayoutModalMode(document, 'own');   // Issue 206: the texts index.html has, after a validator's payout
     const m = payoutRefresh.model(data);   // known paid, held (Checking) and re-sent pairs are never listed to sign
     if (m.button !== 'enabled' && m.button !== 'none') return payoutRefresh.paint({ reason: 'render' });
     const entries = m.payable;
@@ -9502,26 +9517,77 @@ function openPayoutModal() {
     document.getElementById('payout-modal').style.display = 'flex';
 }
 
+// Issue 206: the same modal and sequence for a validator's unpaid pages (lib/validator-payout.js). view (from the page slot):
+// { validator, name, eras, total, entries, paid(part), nothingLeft() }. The signer is the connected account; it needs
+// no stake, it pays the fee only. The review (who is paid, who pays, the fee) is on screen before Sign is enabled.
+function openValidatorPayoutModal(view) {
+    const acct = walletSession.getActiveAccount();
+    if (!view || !view.entries || !view.entries.length || !acct || acct.status !== 'connected' || !acct.source) return;
+    const signer = acct.address, modal = document.getElementById('payout-modal');
+    const errEl = document.getElementById('payout-modal-error'), submitBtn = document.getElementById('submit-payout-tx-btn');
+    setPayoutModalMode(document, 'validator', { name: view.name, signer: payoutSignerName(signer), esc: stakingEscapeHtml });
+    document.getElementById('payout-count').textContent = stakingFormatNumber(view.eras);
+    document.getElementById('payout-total').textContent = view.total == null ? '--' : stakingFormatPDEX(view.total) + ' PDEX';
+    document.getElementById('payout-entries').innerHTML = validatorPayoutRowsHtml(view.entries, { esc: stakingEscapeHtml, pdex: stakingFormatPDEX });
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
+    if (submitBtn) submitBtn.disabled = true;
+    const feeEl = document.getElementById('payout-vp-fee');
+    // F2: only the rows the modal lists are ever signed.
+    const listed = () => { const keys = new Set(Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key'))); return view.entries.filter(e => keys.has(validatorPayoutKey(e))); };
+    const run = { mode: 'validator', address: signer, view, listed, signPart: null, sent: null, failText: null, reopen: () => openValidatorPayoutModal(view) };
+    run.hooks = validatorPayoutHooks({ api: () => globalApi, signer, listed, split: { unpaidNow, planPayoutPart, payoutLimits, payoutBonded }, batch: batchTx, max: PAYOUT_BATCH_MAX });
+    run.note = (text, state) => {
+        if (payoutRun !== run || !errEl) return;
+        errEl.setAttribute('data-state', state);
+        if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
+        errEl.style.display = text ? 'block' : 'none';
+    };
+    // What submitPayoutTx signs for this run: the page-aware calls, the label and the action record (3.7).
+    run.signing = (batch, v, stop) => ({ buildTx: (api) => run.hooks.build(api, batch), label: validatorPayoutLabel(v),
+        action: { key: 'staking.payout', params: validatorPayoutParams({ part: batch, left: run.hooks.left(), signer }) },
+        onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m); } });
+    const render = (v) => {
+        if (payoutRun !== run) return;
+        const n = validatorPayoutNote(v, { name: view.name, failText: run.failText });
+        if (!n) return;
+        if (n.close) { modal.style.display = 'none'; return; }
+        run.note(n.text, n.state);
+        if (feeEl && v.phase === 'review') feeEl.textContent = validatorPayoutFeeText(run.hooks.feeOf(v.part));
+        if (submitBtn && n.disable != null && submitBtn.getAttribute('aria-busy') !== 'true') submitBtn.disabled = n.disable;
+        if (n.nothingLeft && view.nothingLeft) view.nothingLeft();
+    };
+    run.seq = createPayoutSequence({ recompute: run.hooks.recompute, plan: run.hooks.plan, bonded: run.hooks.bonded, render,
+        // In a block: the page slot drops those pages at once and reads the route again (spec 1.6).
+        sign: (part, v) => { run.failText = null; return run.signPart(part, v).then(() => { if (view.paid) view.paid(part); }); } });
+    payoutRun = run;
+    run.ready = run.seq.start();
+    modal.style.display = 'flex';
+}
+const payoutSignerName = (a) => (multisigStore.find(a) || {}).name || stakingShortAddress(a);
+
 async function submitPayoutTx() {
     const errEl = document.getElementById('payout-modal-error');
     // A failure is data-state="error" with its icon (row I31); the stylesheet colours it, nothing is set from script.
     const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(m)); errEl.style.display = 'block'; } };
-    const data = currentWalletData;
+    const vrun = payoutRun && payoutRun.mode === 'validator' ? payoutRun : null;   // Issue 206: a validator's pages, from its run
+    const data = vrun ? { address: vrun.address } : currentWalletData;
     if (!data) return fail('Wallet data is not loaded.');
     // F2: never more than the modal lists (lib/payout-refresh.js payoutSignSet).
-    const entries = payoutSignSet(payoutRefresh.signable(data), Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key')));
+    const entries = vrun ? vrun.listed() : payoutSignSet(payoutRefresh.signable(data), Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key')));
     if (!entries.length) return fail('Nothing to claim right now.');
     // The part the modal reviews, once it is ready. A click with no part under review (the sequence stopped or
     // ended, or another account) checks the chain again and offers a part: it signs nothing.
     const run = payoutRun;
-    if (!run || run.address !== data.address) return openPayoutModal();
+    const reopen = () => (vrun ? vrun.reopen() : openPayoutModal());
+    if (!run || run.address !== data.address || (vrun && !isSameAddress(getStoredWallet(), vrun.address))) return reopen();
     if (run.seq.view().phase === 'signing') return;   // one signature at a time: the next part waits for this block
     const v = await run.ready;
     if (payoutRun !== run || v.phase === 'signing') return;
-    if (v.phase !== 'review') return openPayoutModal();
-    const listed = new Set(entries.map(e => `${e.era}:${e.validator}`));
-    const part = v.part.filter(e => listed.has(`${e.era}:${e.validator}`));   // a row the modal stopped listing is not signed (F2)
-    if (!part.length) return openPayoutModal();
+    if (v.phase !== 'review') return reopen();
+    const keyOf = vrun ? validatorPayoutKey : (e) => `${e.era}:${e.validator}`;
+    const listed = new Set(entries.map(keyOf));
+    const part = v.part.filter(e => listed.has(keyOf(e)));   // a row the modal stopped listing is not signed (F2)
+    if (!part.length) return reopen();
     const truncated = v.total > 1;   // more parts follow this one
     // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
     // and the wallet is not asked.
@@ -9547,7 +9613,8 @@ async function submitPayoutTx() {
             onSuccess: () => { if (!settled) { settled = true; resolve(); } },
             // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
             // opening Pay out again reads the chain, so a part that did land is not signed twice.
-            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); }
+            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
+            ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
         });
         handedOver();
     });
