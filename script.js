@@ -1,3 +1,4 @@
+import { applyCouncilMotionDefault, readCouncilAlertMembers } from './lib/council-alert-default.js';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
@@ -1668,6 +1669,10 @@ function openEmailSubscribeModal(source = 'unknown') {
     const inp = content.querySelector('#email-subscribe-input');
     if (inp) setTimeout(() => inp.focus(), 80);
     wireEmailSubscribeForm(source);
+    applyCouncilMotionDefault(content.querySelector('#email-subscribe-form'), {
+        getContext: () => ({ address: getStoredWallet(), revision: walletSession.revision(), api: globalApi }),
+        readMembers: readCouncilAlertMembers, isSame: isSameAddress
+    });
 }
 
 function closeEmailSubscribeModal() {
