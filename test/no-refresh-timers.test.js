@@ -100,6 +100,7 @@ export const ALLOW = [
     { file: 'lib/sign-wait.js', has: /reject\(late\(\)\)/, why: 'timeout: the chain read or the wallet asked before a signature request may never answer (money path)' },
     { file: 'lib/stake-picker-view.js', has: /setTimer = \(f, ms\) => setTimeout\(f, ms\)/, why: 'debounce: the validator search count line, written once 400 ms after typing (S12, design 2026-11-27, 2.7)' },
     { file: 'lib/input-actions.js', has: /requestAnimationFrame/, why: 'ui: next-frame fallback' },
+    { file: 'lib/unsigned-call.js', has: /timer = setTimeout\(\(\) => disconnect\('timeout'\), timeoutMs\)/, why: 'deadline: stop unsigned validation, confirmation or tracking if the request stalls' },
     { file: 'lib/reviewed-call-submit.js', has: /timer = setTimeout\(\(\) => reject\(new Error\('Request timed out/, why: 'deadline: cancels an unfinished review/signing request and prevents a late wallet reply from broadcasting; never refreshes or polls' },
     { file: 'lib/json-rpc-client.js', has: /timed out/, why: 'timeout: one JSON-RPC call' },
     { file: 'lib/metadata-hash.js', has: /no metadata from the node/, why: 'timeout: the metadata read' },

@@ -10,7 +10,7 @@
 // second bot stops unless the heartbeat is older than LOCK_STALE_MS. A bot checks the token is still its own before
 // it sends anything, and stops when it is not.
 
-import { readFileSync, writeFileSync, renameSync, chmodSync, unlinkSync, openSync, closeSync, writeSync, statSync, linkSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, chmodSync, unlinkSync, openSync, closeSync, writeSync, statSync, linkSync, ftruncateSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { BotExit } from './log.js';
 
@@ -64,6 +64,13 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const isMemo = (m) => m && typeof m === 'object' && !Array.isArray(m)
     && Object.values(m).every(v => v && typeof v === 'object' && nonNegInt(v.era) && typeof v.error === 'string');
+const isInFlight = (v, until) => v && typeof v === 'object'
+    && (v.txHash === null || /^0x[\da-f]{64}$/i.test(v.txHash))
+    && typeof v.feePlanck === 'string' && PLANCK.test(v.feePlanck)
+    && nonNegInt(v.pendingUntilBlock) && v.pendingUntilBlock > 0 && v.pendingUntilBlock === until
+    && Array.isArray(v.entries) && v.entries.length > 0 && v.entries.length <= 30
+    && v.entries.every(e => e && typeof e.validator === 'string' && e.validator.length > 0
+        && nonNegInt(e.era) && nonNegInt(e.page));
 
 /**
  * Reads the durable part of the status file into `status`.
@@ -80,12 +87,18 @@ export function restoreStatus(file, status) {
     if (!nonNegInt(s.lastEraDone) || !nonNegInt(s.pendingUntilBlock)) return 'invalid';
     if (s.failedCalls != null && !isMemo(s.failedCalls)) return 'invalid';
     if (s.skippedValidators != null && !isMemo(s.skippedValidators)) return 'invalid';
+    if (s.inFlight != null && !isInFlight(s.inFlight, s.pendingUntilBlock)) return 'invalid';
     status.feeDay = s.feeDay;
     status.feeSpentTodayPlanck = s.feeSpentTodayPlanck;
     status.lastEraDone = s.lastEraDone;
     status.pendingUntilBlock = s.pendingUntilBlock;
     status.failedCalls = { ...(s.failedCalls || {}) };
     status.skippedValidators = { ...(s.skippedValidators || {}) };
+    status.inFlight = s.inFlight == null ? null : {
+        txHash: s.inFlight.txHash, feePlanck: s.inFlight.feePlanck,
+        pendingUntilBlock: s.inFlight.pendingUntilBlock,
+        entries: s.inFlight.entries.map(({ validator, era, page }) => ({ validator, era, page }))
+    };
     return 'ok';
 }
 
@@ -94,10 +107,14 @@ export function failClosed(status, config, now) {
     status.feeSpentTodayPlanck = config.planck.maxFeePerDay.toString();
 }
 
-// A new UTC day starts the day's fee spend at zero.
+// Keep an unresolved part reserved on each day when it may still be included.
 export function rollFeeDay(status, now) {
     const today = utcDay(now);
-    if (status.feeDay !== today) { status.feeDay = today; status.feeSpentTodayPlanck = '0'; }
+    if (status.feeDay !== today) {
+        status.feeDay = today;
+        status.feeSpentTodayPlanck = status.pendingUntilBlock
+            ? (status.inFlight?.feePlanck ?? status.feeSpentTodayPlanck) : '0';
+    }
 }
 
 const replacer = (k, v) => (typeof v === 'bigint' ? v.toString() : v);
@@ -139,9 +156,18 @@ export function acquireLock(file, { now = () => new Date(), staleMs = LOCK_STALE
         // Refreshes the heartbeat while the lock is still ours; false when it is not.
         heartbeat(at = now()) {
             if (!handle.owned()) return false;
-            const tmp = `${file}.hb-${token}`;
-            try { writeFileSync(tmp, body(at), { mode: 0o600 }); renameSync(tmp, file); } catch (e) { try { unlinkSync(tmp); } catch (_) { /* none */ } return false; }
-            return handle.owned();
+            let fd;
+            try {
+                fd = openSync(file, 'r+');
+                if (JSON.parse(readFileSync(fd, 'utf8')).token !== token) return false;
+                // Write only this inode. A takeover can replace the pathname while we
+                // write, but this descriptor can never overwrite the new owner's file.
+                const text = body(at);
+                writeSync(fd, text, 0, 'utf8');
+                ftruncateSync(fd, Buffer.byteLength(text));
+                return handle.owned();
+            } catch (e) { return false; }
+            finally { if (fd !== undefined) closeSync(fd); }
         },
         release() { try { if (handle.owned()) unlinkSync(file); } catch (e) { /* gone already */ } }
     };

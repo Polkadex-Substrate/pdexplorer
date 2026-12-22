@@ -1,6 +1,7 @@
 import { TypeRegistry, Metadata } from '@polkadot/types';
 import fixture from '../test/fixtures/metadata-mainnet-394.json';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
+import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 import { confirmCallReview } from '../lib/call-review-view.js';
 
 const registry = new TypeRegistry();
@@ -8,10 +9,14 @@ registry.setMetadata(new Metadata(registry, fixture.metadata));
 let context = { registry, metadata: registry.metadata, genesisHash: fixture.genesisHash, specVersion: fixture.specVersion, transactionVersion: fixture.transactionVersion };
 let tick, abort, model;
 const copied = [];
-mountScaleCallWorkspace(document.getElementById('editor'), {
+const editor = mountScaleCallWorkspace(document.getElementById('editor'), {
     getContext: () => context,
     writeText: async text => { copied.push(text); },
     watch: fn => { tick = fn; return () => { tick = null; }; }
+});
+mountExtrinsicWorkspace(document.getElementById('submit'), {
+    editor, getContext: () => context, multisigs: () => [],
+    watch: () => () => {}, writeText: async text => { copied.push(text); }
 });
 document.getElementById('open-review').addEventListener('click', () => {
     abort?.abort(); abort = new AbortController();
@@ -29,3 +34,15 @@ window.parity = {
     decode: hex => { const call = registry.createType('Call', hex); return { section: call.section, method: call.method, argument: call.args[0].toHex() }; },
     copied
 };
+
+if (location.search === '?contacts') {
+    const { createContacts } = await import('../lib/private-contacts.js');
+    const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');
+    const { startInputActionsObserver } = await import('../lib/input-actions.js');
+    const book = createContacts(localStorage);
+    document.querySelector('main').innerHTML = `<h1>Watchlist</h1>
+        <div id="contacts" data-private-contacts></div>
+        <label class="scale-field">Recipient<input data-input-kind="address" id="send-to-input"></label>`;
+    mountContacts(document.getElementById('contacts'), { book, download: () => {} });
+    startInputActionsObserver(document, { pick: () => pickContact(document, book) });
+}

@@ -11,7 +11,7 @@ import { BotExit } from './log.js';
 import { ConfigError, SS58_PREFIX, DECIMALS, BOT_VERSION, formatPdex, endpointHost, scrubEndpoints } from './config.js';
 import { NOT_MORTAL_TEXT } from './chain.js';
 import { loadFeeKey, checkFeeAccount } from './keys.js';
-import { newStatus, restoreStatus, failClosed, rollFeeDay, writeStatus, acquireLock, emptyLastRun, LOCKED_TEXT, LOCK_HEARTBEAT_MS } from './status.js';
+import { newStatus, restoreStatus, failClosed, rollFeeDay, writeStatus, acquireLock, emptyLastRun, LOCKED_TEXT, LOCK_HEARTBEAT_MS, LOCK_STALE_MS } from './status.js';
 
 export const RUN_TEXT = Object.freeze({
     genesis: 'Refusing to run: the chain\'s genesis hash is not the configured one.',
@@ -29,6 +29,7 @@ export const RUN_TEXT = Object.freeze({
     balanceHigh: 'The fee account holds more than it needs.',
     readFailed: 'Could not read the chain. Nothing was planned or sent.',
     statusUnreadable: 'The status file could not be read. Today\'s fee spend is taken as maxFeePerDay until the next UTC day.',
+    statusUnwritable: 'Stopped: the status file could not be saved. Nothing more will be sent.',
     unconfirmed: 'The part was not finalized in time. Nothing more is sent until its mortality has passed.',
     done: 'Run finished.'
 });
@@ -207,7 +208,7 @@ export async function runOnce(ctx) {
         status.state = state;
         status.message = message;
         if (state === 'ok' || state === 'dry-run') status.lastOkAt = ctx.now().toISOString();
-        save();
+        if (!save()) return { code: 1, workLeft: true };
         return { code, workLeft };
     };
     const readFailed = (e) => {
@@ -410,6 +411,8 @@ export async function runOnce(ctx) {
             }
             return readFailed(e);
         }
+        if (stopping()) { workLeft = true; return end(0, 'ok', 'Stopped before sending the next part.'); }
+        if (ctx.lock && !ctx.lock.owned()) throw new BotExit(1, LOCKED_TEXT, 'error');
         lastRun.parts++;
         lastRun.submitted += part.length;
         // Review fix 1: the part is on disk before it is sent. The estimated fee counts toward today and nothing
@@ -418,7 +421,7 @@ export async function runOnce(ctx) {
         status.feeSpentTodayPlanck = (spent + fee).toString();
         status.pendingUntilBlock = signed.pendingUntilBlock;
         status.inFlight = { txHash: signed.txHash || null, entries: part.map(plain), feePlanck: fee.toString(), pendingUntilBlock: signed.pendingUntilBlock };
-        save();
+        if (!save()) throw new BotExit(1, RUN_TEXT.statusUnwritable, 'error');
         let res;
         try {
             res = await chain.send(signed, {
@@ -432,7 +435,8 @@ export async function runOnce(ctx) {
             res = { finalized: false, txHash: signed.txHash || null };
         }
         if (res.rejected) {
-            status.feeSpentTodayPlanck = spent.toString();
+            rollFeeDay(status, ctx.now());
+            status.feeSpentTodayPlanck = (big(status.feeSpentTodayPlanck) - fee).toString();
             status.pendingUntilBlock = 0;
             status.inFlight = null;
             log.warn('part_rejected', RUN_TEXT.rejected, { hash: res.txHash, error: scrubEndpoints(String(res.error || '')), entries: part.map(plain) });
@@ -447,7 +451,8 @@ export async function runOnce(ctx) {
         }
         const actual = feePaidOf(res.events) ?? fee;
         fees += actual;
-        status.feeSpentTodayPlanck = (spent + actual).toString();
+        rollFeeDay(status, ctx.now());
+        status.feeSpentTodayPlanck = (big(status.feeSpentTodayPlanck) - fee + actual).toString();
         status.pendingUntilBlock = 0;
         status.inFlight = null;
         log.info('part_finalized', `Part finalized in block ${res.blockNumber}.`, { block: res.blockNumber, blockHash: res.blockHash, hash: res.txHash, feePlanck: actual });
@@ -494,16 +499,28 @@ export async function runBot({ config, once = true, connect, env = process.env, 
     if (onStatus) onStatus(() => status);
     let saveOn = false;
     let crashed = false;
+    let persistenceFailed = false;
+    let lock, beat;
     const save = () => {
-        if (!saveOn) return;
+        if (!saveOn || !lock?.owned()) return false;
         if (crashed) { status.state = 'error'; status.message = RUN_TEXT.crash; }
-        try { writeStatus(config.statusFile, status, log.scrub); } catch (e) { log.error('error', 'Could not write the status file.', { error: errText(e) }); }
+        try { writeStatus(config.statusFile, status, log.scrub); return true; }
+        catch (e) {
+            persistenceFailed = true;
+            status.state = 'error';
+            status.message = RUN_TEXT.statusUnwritable;
+            log.error('error', RUN_TEXT.statusUnwritable, { error: errText(e) });
+            return false;
+        }
     };
-    const isStopping = () => crashed || stopping();
+    const isStopping = () => crashed || persistenceFailed || stopping();
     hooks.crash = (kind) => {
         crashed = true;
         log.error('error', RUN_TEXT.crash, { kind });
         save();
+        saveOn = false;
+        clearInterval(beat);
+        lock?.release();
     };
     const stop = (e) => {
         if (e instanceof BotExit) {
@@ -520,10 +537,20 @@ export async function runBot({ config, once = true, connect, env = process.env, 
         return 1;
     };
 
-    let lock;
-    try { lock = acquireLock(`${config.statusFile}.lock`, { now }); } catch (e) { return stop(e); }
+    // A killed process cannot release its lease. Loop mode waits out one stale
+    // window, interruptibly; a genuinely active owner still causes a bounded exit.
+    for (let attempt = 0; ; attempt++) {
+        try { lock = acquireLock(`${config.statusFile}.lock`, { now }); break; }
+        catch (e) {
+            if (once || e.message !== LOCKED_TEXT || attempt > LOCK_STALE_MS / LOCK_HEARTBEAT_MS) return stop(e);
+            if (isStopping()) return crashed ? 1 : 0;
+            if (attempt === 0) log.info('lock_wait', 'Waiting for the previous payout bot lock to expire.');
+            await sleep(LOCK_HEARTBEAT_MS);
+            if (isStopping()) return crashed ? 1 : 0;
+        }
+    }
     saveOn = true;
-    const beat = setInterval(() => { try { lock.heartbeat(now()); } catch (e) { /* checked before every send */ } }, heartbeatMs);
+    beat = setInterval(() => { try { lock.heartbeat(now()); } catch (e) { /* checked before every send */ } }, heartbeatMs);
     if (typeof beat.unref === 'function') beat.unref();
     let chain = null;
     try {
@@ -599,16 +626,17 @@ export async function runBot({ config, once = true, connect, env = process.env, 
                 }
             }
             if (active != null) {
-                failedChecks = 0;
                 if (first || active > status.lastEraDone || workLeft) {
                     log.info('era_check', `Active era ${active}: checking what is owed.`, { activeEra: active, lastEraDone: status.lastEraDone, action: 'run' });
                     const r = await guarded();
                     if (r.code === 2 || r.code === 3 || r.code === 4) return r.code;
                     // A lost lock (another bot holds the status file) or a crash ends the loop.
-                    if (r.code === 1 && (crashed || !lock.owned())) return 1;
+                    if (r.code === 1 && (crashed || persistenceFailed || !lock.owned())) return 1;
                     if (r.code === 1) failedChecks++;
+                    else failedChecks = 0;
                     workLeft = r.workLeft;
                 } else {
+                    failedChecks = 0;
                     status.lastCheckAt = now().toISOString();
                     status.activeEra = active;
                     log.info('era_check', `Active era ${active}: nothing new to pay.`, { activeEra: active, lastEraDone: status.lastEraDone, action: 'none' });
@@ -620,7 +648,7 @@ export async function runBot({ config, once = true, connect, env = process.env, 
             await sleep(config.checkEveryMinutes * 60 * 1000);
         }
         save();
-        return crashed ? 1 : 0;
+        return crashed || persistenceFailed || !lock.owned() ? 1 : 0;
     } catch (e) {
         return stop(e);
     } finally {

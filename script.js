@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
@@ -112,6 +113,8 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { createContacts } from './lib/private-contacts.js';
+import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
@@ -5864,7 +5867,7 @@ async function renderRuntimePage() {
     root.innerHTML = `
         <div class="cs-hero">
             <h1>Runtime &amp; RPC</h1>
-            <p class="cs-tagline">Runtime version, on-chain constants, and an allowlisted read-only RPC console.</p>
+            <p class="cs-tagline">Inspect the chain or <a href="#rt-call-editor">compose a call</a>.</p>
         </div>
 
         <div class="cs-panel glass">
@@ -5910,18 +5913,27 @@ async function renderRuntimePage() {
             </div>
             <div id="rpc-result" class="cs-result"></div>
         </div>
-        <div id="rt-call-editor" class="cs-panel glass"></div>
+        <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
-    const callWorkspace = mountScaleCallWorkspace(root.querySelector('#rt-call-editor'), {
-        watch: refresh => capabilitySession.subscribe(refresh),
-        getContext: () => globalApi ? {
-            registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
-            genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
-            transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
-        } : null
+    const getRuntime = () => globalApi ? {
+        registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
+        genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
+        transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
+    } : null;
+    const editor = mountScaleCallWorkspace(root.querySelector('#rt-fields'), { getContext: getRuntime });
+    const workspace = mountExtrinsicWorkspace(root.querySelector('#rt-submit'), {
+        editor, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
+            revision: walletSession.revision(), source: walletSession.source() }),
+        watch: refresh => {
+            const stopRuntime = capabilitySession.subscribe(() => { editor.refresh(); refresh(); });
+            const stopWallet = walletSession.onActiveAccountChange(refresh);
+            return () => { stopRuntime(); stopWallet(); };
+        },
+        multisigs: () => multisigStore.list(),
+        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
     });
-    pageScope.add(() => callWorkspace.destroy());
+    pageScope.add(() => { workspace.destroy(); editor.destroy(); });
 
     const $ = id => document.getElementById(id);
     const show = (el, obj) => { el.innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(obj, null, 2))}</pre>`; };
@@ -11383,7 +11395,12 @@ if (stakingAddressInput) {
     });
 }
 // Paste and Clear in every text box, including the ones rendered later (lib/input-actions.js).
-startInputActionsObserver(document);
+const privateContacts = createContacts({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key)
+});
+startInputActionsObserver(document, { pick: () => pickContact(document, privateContacts) });
 const connectWalletBtn = document.getElementById('connect-wallet-btn');
 // Connected: My Account opens a menu (view / switch / disconnect). Not connected: it connects.
 walletMenu = wireWalletMenu({ doc: document, button: connectWalletBtn, menu: document.getElementById('wallet-menu'),
@@ -13943,6 +13960,8 @@ function watchlistStarButton(kind, id, label) {
 // Render the dedicated /watchlist page — grouped sections by kind, each with
 // the addedAt timestamp and a quick-link to the underlying detail page.
 function renderWatchlistPage() {
+    const contacts = document.getElementById('private-contacts');
+    if (contacts) mountContacts(contacts, { book: privateContacts, download: downloadStakingBlob });
     const container = document.getElementById('watchlist-content');
     if (!container) return;
     const map = getWatchlist();

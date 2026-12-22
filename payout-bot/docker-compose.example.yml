@@ -7,8 +7,8 @@
 # can take up to 10 minutes; 11 minutes leaves room to write the status file. Should it be killed anyway, the part
 # is already recorded in the status file and the next start sends nothing until that transaction can no longer be
 # included.
-# restart: on-failure with a bound, so a config or key error (exit 2 or 3) is not retried forever. A stop by
-# SIGTERM exits 0 and is not restarted.
+# Restart after failures without exhausting a retry allowance. Validate config before starting; stop the
+# container and fix config/key errors instead of letting them restart. A normal exit is not restarted.
 services:
   payout-bot:
     build:
@@ -16,7 +16,7 @@ services:
       dockerfile: payout-bot/Dockerfile
     image: polkadex-payout-bot
     container_name: polkadex-payout-bot
-    restart: "on-failure:5"
+    restart: "on-failure"
     stop_grace_period: 11m
     command: ["--config", "/bot/payout-bot.config.json"]
     volumes:

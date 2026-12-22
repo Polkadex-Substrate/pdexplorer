@@ -4,9 +4,14 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 test('retained finalized capture links the exact mainnet metadata used by the editor tests', () => {
-    const url = new URL('../docs/runtime/mainnet-2026-12-02.json', import.meta.url);
+    const previous = JSON.parse(readFileSync(new URL('../docs/runtime/mainnet-2026-12-02.json', import.meta.url)));
+    const url = new URL('../docs/runtime/mainnet-2026-12-22.json', import.meta.url);
     const evidence = JSON.parse(readFileSync(url));
     const fixture = JSON.parse(readFileSync(new URL(evidence.metadataFile, url)));
+    assert.equal(evidence.blockNumber, 13727856);
+    assert.equal(evidence.blockHash, '0xd7fdc70eaca2ae63ca7d4b8134cce4306cad6a7cd71eeb719d09c8011a5eb997');
+    assert.ok(evidence.blockNumber > previous.blockNumber);
+    assert.equal(previous.metadataSha256, evidence.metadataSha256);
     assert.equal(evidence.network, 'mainnet');
     assert.equal(evidence.finalized, true);
     assert.equal(evidence.genesisHash, fixture.genesisHash);

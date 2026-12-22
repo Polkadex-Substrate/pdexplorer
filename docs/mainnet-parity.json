@@ -40,15 +40,18 @@
     },
     {
       "module": "addresses",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain address book; validate network addresses",
-      "evidence": "Watchlist and community labels exist; private contacts with import/export do not.",
+      "evidence": "Private contacts on Watchlist support groups, tags, notes, recipient selection and reviewed JSON imports and exports.",
       "issues": [
         124
       ],
       "code": [
         "script.js",
-        "lib/recipient-network.js"
+        "lib/recipient-network.js",
+        "lib/private-contacts.js",
+        "lib/private-contacts-view.js",
+        "lib/input-actions.js"
       ],
       "route": "addresses"
     },
@@ -239,7 +242,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC provides typed call arguments and read-only encoding. Shared exact-payload review/signing services are available; public submission UI, import/export and transaction queue remain.",
+      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Import/export and the transaction queue remain.",
       "issues": [
         117,
         118,
@@ -252,6 +255,9 @@
         "lib/scale-params.js",
         "lib/scale-params-view.js",
         "lib/scale-call-view.js",
+        "lib/composer-draft.js",
+        "lib/unsigned-call.js",
+        "lib/extrinsic-workspace.js",
         "lib/tx-submit.js",
         "lib/call-review.js",
         "lib/call-review-view.js",
@@ -737,15 +743,18 @@
     {
       "id": "address-book",
       "name": "Private address book",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain storage, SS58/genesis validation",
-      "evidence": "Watchlist is not a private contacts/import/export workspace.",
+      "evidence": "Private contacts on Watchlist support groups, tags, notes, recipient selection and reviewed JSON imports and exports.",
       "issues": [
         124
       ],
       "code": [
         "lib/recipient-network.js",
-        "script.js"
+        "script.js",
+        "lib/private-contacts.js",
+        "lib/private-contacts-view.js",
+        "lib/input-actions.js"
       ]
     },
     {
@@ -973,10 +982,10 @@
     157
   ],
   "liveVerification": {
-    "evidence": "docs/runtime/mainnet-2026-12-02.json",
-    "fetchedAt": "2026-12-02T20:13:24.458Z",
-    "blockHash": "0xafb41f3651cefe14fd5441435aacbb5809f78f1d77a0cb0bedef1e4b9dca8a93",
-    "blockNumber": 13585652,
+    "evidence": "docs/runtime/mainnet-2026-12-22.json",
+    "fetchedAt": "2026-12-22T16:12:06.916Z",
+    "blockHash": "0xd7fdc70eaca2ae63ca7d4b8134cce4306cad6a7cd71eeb719d09c8011a5eb997",
+    "blockNumber": 13727856,
     "metadataSha256": "5b8017cde655c4fcc64cd63f76ff4e3915e0ae1491327ed34deed467f32b860a"
   }
 }
