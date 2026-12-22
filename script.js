@@ -6866,8 +6866,10 @@ async function fetchValidatorDetails(address) {
         canonicalPath: `/validator/${address}`
     });
 
+    const generation = routeGeneration;   // an answer that lands after the user left mounts nothing and starts no clock
     try {
         const data = await fetchApiJson(`/api/validator/${address}`);
+        if (generation !== routeGeneration) return;
         const key = renderKey(data, address);
         if (stay && container.shownKey === key) return;   // what is drawn is what arrived: paint nothing
 
@@ -7026,6 +7028,7 @@ async function fetchValidatorDetails(address) {
         container.shownFor = address; container.shownKey = key;   // only a completed render is remembered
 
     } catch (e) {
+        if (generation !== routeGeneration) return;
         releaseChart(validatorChartSlot); container.shownFor = null;
         renderApiError(container, e, () => fetchValidatorDetails(address));
     }
