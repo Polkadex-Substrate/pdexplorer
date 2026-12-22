@@ -97,3 +97,21 @@ if (location.search==='?storage') {
         rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash},state:{getStorage:{raw:async()=>'0x1234'}}}};
     mountStorage(root,{storage:localStorage,getApi:()=>api,getSpec:()=>({at:''})});
 }
+
+if (location.search === '?voting') {
+    const {mountVoting} = await import('../lib/democracy-editor-view.js');
+    const root=document.querySelector('main');
+    root.replaceChildren();
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    const api={
+        query:{
+            democracy:{votingOf:async()=>({isDirect:true,asDirect:{votes:[],prior:[0,0]}}),
+                referendumInfoOf:async()=>({isSome:true,unwrap:()=>({isOngoing:true,asOngoing:{end:500}})})},
+            system:{number:async()=>300,account:async()=>({data:{free:'99999999999999999999',reserved:0,frozen:0}})}
+        },
+        consts:{balances:{existentialDeposit:'10000000000'}},
+        tx:{democracy:{vote:()=>({method:{args:[42,{isSplit:true}],toHex:()=>'0x00'},paymentInfo:async()=>({partialFee:123})})}}
+    };
+    const noWallet=()=>{throw new Error('No wallet in the fixture.');};
+    mountVoting(root,{getContext:()=>({api,address}),submitSplit:noWallet,submitDelegation:noWallet});
+}

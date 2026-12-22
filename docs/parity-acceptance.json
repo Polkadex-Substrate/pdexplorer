@@ -140,11 +140,12 @@
       "id": "route:democracy",
       "status": "partial",
       "issues": [
-        134,
-        135
+        134
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "democracy-voting"
+      ]
     },
     {
       "id": "route:explorer",
@@ -619,12 +620,12 @@
     },
     {
       "id": "account:democracy-delegation",
-      "status": "partial",
-      "issues": [
-        135
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "democracy-voting"
+      ]
     },
     {
       "id": "account:asset-balances",
@@ -783,6 +784,46 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "democracy-voting",
+      "delivery": "public",
+      "features": [
+        "route:democracy",
+        "account:democracy-delegation"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/democracy-editor.test.js",
+        "test/democracy-live.test.js",
+        "test/democracy-overlock.test.js",
+        "test/mainnet-394.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/call-review.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/democracy-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     },
     {
       "id": "storage-workspace",

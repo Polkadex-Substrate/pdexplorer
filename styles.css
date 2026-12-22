@@ -6433,3 +6433,8 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 #cs-workspace [data-pin] { min-width: 0; max-width: 100%; box-sizing: border-box; }
 #cs-workspace [data-pin] h3 { white-space: normal; overflow-wrap: anywhere; }
 #cs-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
+.voting-editor { min-width: 0; overflow-wrap: anywhere; padding: 12px 0; }
+.voting-editor summary { cursor: pointer; padding-block: 12px; }
+.voting-editor [data-controls] { max-width: 560px; }
+.voting-editor [data-current] .ui-action { white-space: normal; max-width: 100%; }
+.voting-editor [data-status]:not(:empty) { margin-block: 12px; }

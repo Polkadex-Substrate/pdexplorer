@@ -7,6 +7,7 @@ import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { mountPreimages } from './lib/preimage-directory-view.js';
 import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
+import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
@@ -11124,9 +11125,15 @@ function renderDemocracy() {
                 { key: 'overview', label: 'Overview' }, { key: 'referenda', label: 'Referenda' },
                 { key: 'proposals', label: 'Public Proposals' }, { key: 'statistics', label: 'Statistics' }
             ], democracyTab, 'data-demtab', { label: 'Democracy sections' })}
-            <div class="ui-page-body">${body}</div>
+            <div class="ui-page-body"><div data-voting-editor></div>${body}</div>
         </div>`;
     revealActiveTab(root);
+    mountVoting(root.querySelector('[data-voting-editor]'), {
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), revision: walletSession.revision(),
+            error: capabilitySession.error() || (readRouteFromLocation() !== 'democracy' ? 'Voting page closed.' : null) }),
+        submitSplit: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.splitVote', params } }),
+        submitDelegation: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.delegate', params } })
+    });
 
     // Mount the sortable tables for the active tab now that the placeholder
     // div is in the DOM.
@@ -12953,9 +12960,7 @@ async function submitReferendumVote() {
     const refIndex = pendingReferendumVote.refIndex;
 
     await submitSignedTx({
-        // democracy.vote takes a Compact<u32> referendum index and an
-        // AccountVote enum. We always emit the Standard variant — Split votes
-        // (separate aye/nay balances) are an advanced feature for v2.
+        // The standard vote dialog stays separate from the split vote editor.
         buildTx: api => api.tx.democracy.vote(refIndex, {
             Standard: {
                 vote: { aye, conviction },

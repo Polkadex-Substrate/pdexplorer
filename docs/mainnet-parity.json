@@ -207,15 +207,15 @@
       "module": "democracy",
       "status": "partial",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, voting and seconding exist; complete proposal/preimage, delegation and split-vote lifecycle remains.",
+      "evidence": "Referenda, proposals, seconding, split votes and delegation are available. The complete proposal and preimage lifecycle remains.",
       "issues": [
-        134,
-        135
+        134
       ],
       "code": [
         "lib/democracy-view.js",
         "lib/democracy-patch.js",
-        "lib/lock-actions.js"
+        "lib/lock-actions.js",
+        "lib/democracy-editor.js"
       ],
       "route": "democracy"
     },
@@ -941,15 +941,14 @@
     {
       "id": "democracy-delegation",
       "name": "Delegate/undelegate democracy votes",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy; signed voter/delegator and lock rules",
-      "evidence": "Lock release helpers exist; full delegation and split-vote UX remains.",
-      "issues": [
-        135
-      ],
+      "evidence": "Delegate or update votes and edit split amounts on Democracy. Manage existing votes, undelegate and unlock in My Account.",
+      "issues": [],
       "code": [
         "lib/lock-actions.js",
-        "lib/democracy-lock-projection.js"
+        "lib/democracy-lock-projection.js",
+        "lib/democracy-editor.js"
       ]
     },
     {
