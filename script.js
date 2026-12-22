@@ -113,6 +113,8 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { createContacts } from './lib/private-contacts.js';
+import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
@@ -11197,25 +11199,26 @@ function renderDemocracyOverview(d) {
 function democracyStatusBadge(s) {
     if (s === 'Ongoing') return '<span class="reward-badge claimed">Ongoing</span>';
     if (s === 'Passed') return '<span class="reward-badge claimed">Passed</span>';
+    if (s === 'Cancelled') return '<span class="reward-badge unclaimed">Cancelled</span>';
     return '<span class="reward-badge unclaimed">Not Passed</span>';
 }
 
 function renderDemocracyReferenda(d) {
     const refs = d.referenda || [];
     if (!refs.length) return stateLine('empty', 'No referenda indexed yet.');
-    // The indexer writes one of exactly three status values (server.js:
-    // democracy sync): 'Ongoing', 'Passed', 'NotPassed'. Pill keys MUST match
+    // The indexer writes one of exactly four status values (server.js:
+    // democracy sync): 'Ongoing', 'Passed', 'NotPassed', 'Cancelled'. Pill keys MUST match
     // those casing-and-spelling exactly — earlier versions used lowercase
     // 'rejected'/'cancelled' here, which silently zeroed every counter and
     // hid all finalised-and-failed referenda from the filter UI.
-    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0 };
+    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0, Cancelled: 0 };
     for (const r of refs) if (c.hasOwnProperty(r.status)) c[r.status]++;
     const pill = (key, label) =>
         `<button class="reward-filter-btn${democracyReferendaFilter === key ? ' active' : ''}" data-demreffilter="${key}">${label}${c[key] != null ? ` (${stakingFormatNumber(c[key])})` : ''}</button>`;
     return `
         <div class="staking-toolbar" style="margin-bottom:14px;">
             <div class="reward-filter">
-                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}
+                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}${pill('Cancelled', 'Cancelled')}
             </div>
         </div>
         <div id="dem-referenda-table"></div>`;
@@ -11233,7 +11236,8 @@ function mountDemocracyReferendaTable(refs) {
     const friendlyStatus = {
         Ongoing: 'ongoing',
         Passed: 'passed',
-        NotPassed: 'not-passed'
+        NotPassed: 'not-passed',
+        Cancelled: 'cancelled'
     };
     makeTable({
         container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
@@ -11258,7 +11262,8 @@ function mountDemocracyReferendaTable(refs) {
                 filter: { type: 'select', options: [
                     'Ongoing',
                     'Passed',
-                    { value: 'NotPassed', label: 'Not Passed' }
+                    { value: 'NotPassed', label: 'Not Passed' },
+                    'Cancelled'
                 ] },
                 format: row => democracyStatusBadge(row.status)
             },
@@ -11275,7 +11280,7 @@ function mountDemocracyReferendaTable(refs) {
             {
                 key: 'endBlock', label: 'End Block',
                 sort: (a, b) => (a.endBlock || 0) - (b.endBlock || 0),
-                format: row => stakingFormatNumber(row.endBlock)
+                format: row => row.endBlock ? stakingFormatNumber(row.endBlock) : '<span class="ui-quiet">-</span>'
             },
             {
                 // Voting actions, Ongoing rows only, with your own vote and the
@@ -11396,7 +11401,12 @@ if (stakingAddressInput) {
     });
 }
 // Paste and Clear in every text box, including the ones rendered later (lib/input-actions.js).
-startInputActionsObserver(document);
+const privateContacts = createContacts({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key)
+});
+startInputActionsObserver(document, { pick: () => pickContact(document, privateContacts) });
 const connectWalletBtn = document.getElementById('connect-wallet-btn');
 // Connected: My Account opens a menu (view / switch / disconnect). Not connected: it connects.
 walletMenu = wireWalletMenu({ doc: document, button: connectWalletBtn, menu: document.getElementById('wallet-menu'),
@@ -13946,6 +13956,8 @@ function watchlistStarButton(kind, id, label) {
 // Render the dedicated /watchlist page — grouped sections by kind, each with
 // the addedAt timestamp and a quick-link to the underlying detail page.
 function renderWatchlistPage() {
+    const contacts = document.getElementById('private-contacts');
+    if (contacts) mountContacts(contacts, { book: privateContacts, download: downloadStakingBlob });
     const container = document.getElementById('watchlist-content');
     if (!container) return;
     const map = getWatchlist();

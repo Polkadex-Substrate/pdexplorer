@@ -26,12 +26,14 @@
     },
     {
       "id": "route:addresses",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         124
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "private-contacts"
+      ]
     },
     {
       "id": "route:alliance",
@@ -489,12 +491,14 @@
     },
     {
       "id": "account:address-book",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         124
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "private-contacts"
+      ]
     },
     {
       "id": "account:multisig-discovery",
@@ -707,6 +711,23 @@
         "finality",
         "approval-not-execution"
       ]
+    },
+    {
+      "id": "private-contacts",
+      "delivery": "public",
+      "features": [
+        "route:addresses",
+        "account:address-book"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/private-contacts.test.js",
+        "test/private-contacts-view.test.js"
+      ],
+      "browserTests": [
+        "e2e/contacts.spec.js"
+      ],
+      "signing": false
     }
   ]
 }

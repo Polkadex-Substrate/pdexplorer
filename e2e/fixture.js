@@ -39,3 +39,15 @@ window.parity = {
     decode: hex => { const call = registry.createType('Call', hex); return { section: call.section, method: call.method, argument: call.args[0].toHex() }; },
     copied
 };
+
+if (location.search === '?contacts') {
+    const { createContacts } = await import('../lib/private-contacts.js');
+    const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');
+    const { startInputActionsObserver } = await import('../lib/input-actions.js');
+    const book = createContacts(localStorage);
+    document.querySelector('main').innerHTML = `<h1>Watchlist</h1>
+        <div id="contacts" data-private-contacts></div>
+        <label class="scale-field">Recipient<input data-input-kind="address" id="send-to-input"></label>`;
+    mountContacts(document.getElementById('contacts'), { book, download: () => {} });
+    startInputActionsObserver(document, { pick: () => pickContact(document, book) });
+}
