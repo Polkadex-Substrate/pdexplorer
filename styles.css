@@ -216,6 +216,7 @@ h1, h2, h3 { font-weight: 600; }
 .scale-workspace, .scale-fields, .scale-field, .scale-group { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .scale-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .scale-field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; overflow-wrap: anywhere; }
+.scale-field[hidden] { display: none; }
 .scale-field label, .scale-field > span { color: var(--text-secondary); font-size: .85rem; }
 .scale-field input, .scale-field select, .scale-field textarea {
     box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px;
