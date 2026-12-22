@@ -376,12 +376,12 @@
     },
     {
       "id": "route:storage",
-      "status": "partial",
-      "issues": [
-        138
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "storage-workspace"
+      ]
     },
     {
       "id": "route:sudo",
@@ -781,6 +781,21 @@
       ],
       "browserTests": [
         "e2e/assets.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "storage-workspace",
+      "delivery": "public",
+      "features": [
+        "route:storage"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/storage-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/storage-workspace.spec.js"
       ],
       "signing": false
     },

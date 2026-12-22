@@ -6427,3 +6427,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .preimage-page pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
 .preimage-page h3 { overflow-wrap: anywhere; white-space: normal; }
 .preimage-page [data-review]:not(:empty) { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+#cs-workspace { overflow-wrap: anywhere; min-width: 0; }
+#cs-workspace summary { cursor: pointer; padding-block: 14px; }
+#cs-workspace .scale-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#cs-workspace [data-pin] { min-width: 0; max-width: 100%; box-sizing: border-box; }
+#cs-workspace [data-pin] h3 { white-space: normal; overflow-wrap: anywhere; }
+#cs-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }

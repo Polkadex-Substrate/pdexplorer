@@ -88,3 +88,12 @@ if (location.search === '?preimages') {
         tx:{preimage:{notePreimage:hex=>({method:{args:[registry.createType('Bytes',hex)],toHex:()=>hex},paymentInfo:async()=>({partialFee:'123'})})}}};
     await mountPreimages(root,{getContext:()=>({api,address}),send:()=>{throw new Error('No wallet in the fixture.');}});
 }
+
+if (location.search==='?storage') {
+    const {mountStorage}=await import('../lib/storage-workspace-view.js');
+    const root=document.querySelector('main');
+    root.id='cs-workspace';
+    const api={isConnected:true,genesisHash:fixture.genesisHash,at:async()=>({registry}),
+        rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash},state:{getStorage:{raw:async()=>'0x1234'}}}};
+    mountStorage(root,{storage:localStorage,getApi:()=>api,getSpec:()=>({at:''})});
+}

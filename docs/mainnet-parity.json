@@ -574,15 +574,15 @@
     },
     {
       "module": "storage",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Metadata storage and constants, historical API",
-      "evidence": "Single queries and bounded first map page exist; persistent multi-query workspace, pagination and historical parity remain.",
-      "issues": [
-        138
-      ],
+      "evidence": "Pin labeled queries, decode raw keys, page through map prefixes at one block and poll current values on demand.",
+      "issues": [],
       "code": [
         "script.js",
-        "server.js"
+        "server.js",
+        "lib/storage-workspace.js",
+        "lib/storage-workspace-view.js"
       ],
       "route": "chainstate"
     },
