@@ -80,6 +80,30 @@ test('metadata editor validates input, encodes exact bytes and discards stale dr
     await expect(page.getByRole('button', { name: 'Encode call', exact: true })).toBeDisabled();
     await expect(page.locator('[data-scale-status]')).toContainText('changed');
 });
+test('restore editable arguments, switch origin and fail closed offline', async ({ page }) => {
+    await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');
+    await page.getByRole('combobox', { name: 'Call', exact: true }).selectOption('remark');
+    const field = page.locator('[data-scale-path="args.remark"]');
+    await field.fill('0x1234');
+    const encode = page.getByRole('button', { name: 'Encode call', exact: true });
+    await encode.click();
+    await page.getByText('Draft and sharing', { exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await field.fill('0xab');
+    await expect(page.getByRole('button', { name: 'Review transaction', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Load draft' }).click();
+    await expect(field).toHaveValue('0x1234');
+    await encode.click();
+    const origin = page.getByLabel('Send as');
+    await origin.selectOption('proxy');
+    await expect(page.getByLabel('Proxied account')).toBeVisible();
+    await fits(page);
+    await origin.selectOption('unsigned');
+    await page.getByRole('button', { name: 'Review unsigned call' }).press('Enter');
+    await expect(page.locator('[data-call-result]')).toContainText('Connect to mainnet');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await fits(page);
+});
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
     await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');

@@ -1,6 +1,10 @@
 # Generic transaction review and signing (PAR-03)
 
-Issue [#118](https://github.com/Polkadex-Substrate/pdexplorer/issues/118) supplies reusable review and submission components for the [PAR-05 workspace (#120)](https://github.com/Polkadex-Substrate/pdexplorer/issues/120). Runtime & RPC's existing encoding preview remains read-only. This change does not add a public arbitrary-transaction submission route.
+Issue [#118](https://github.com/Polkadex-Substrate/pdexplorer/issues/118) supplies reusable review and submission components for the [PAR-05 workspace (#120)](https://github.com/Polkadex-Substrate/pdexplorer/issues/120). In Runtime & RPC, choose a pallet and method, edit the arguments, then encode. Select a signing account and review the exact transaction before opening the wallet. A connected signer can act through a verified proxy or a saved multisig.
+
+Drafts use explicit tab storage. A shared fragment includes the call bytes, genesis, spec, transaction version and metadata fingerprint. All arguments are visible to recipients. Loading a draft restores editable inputs and requires fresh encoding and review. It never selects a wallet or approves a transaction.
+
+Unsigned mode checks the exact extrinsic with the live runtime’s external transaction validator before showing review and again before sending. Validation failure or an unavailable runtime API prevents submission. A successful check does not guarantee execution.
 
 ## Integration contract
 
