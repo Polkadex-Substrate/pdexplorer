@@ -4,7 +4,7 @@ test('split vote review accepts exact amounts from the keyboard and disappears o
     await context.routeWebSocket(/.*/, socket=>socket.close());
     await page.goto('/e2e/fixture.html?voting');
     await page.getByText('Delegate or split votes',{exact:true}).press('Enter');
-    await page.getByLabel('Action',{exact:true}).selectOption('split');
+    await page.getByRole('combobox',{name:'Action',exact:true}).selectOption('split');
     await page.getByLabel('Referendum number').fill('42');
     await page.getByLabel('Aye (PDEX)').fill('9007.199254740993');
     await page.getByLabel('Nay (PDEX)').fill('0.000000000002');
