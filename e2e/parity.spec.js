@@ -60,13 +60,13 @@ test('Escape, cancellation and invalidation remove actionable review controls', 
     }
 });
 test('metadata editor validates input, encodes exact bytes and discards stale drafts', async ({ page }) => {
-    await page.getByLabel('Pallet', { exact: true }).selectOption('Balances');
-    await page.getByLabel('Call', { exact: true }).selectOption('transfer_keep_alive');
+    await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('Balances');
+    await page.getByRole('combobox', { name: 'Call', exact: true }).selectOption('transfer_keep_alive');
     await page.getByRole('button', { name: 'Encode call', exact: true }).click();
     await expect(page.locator('[aria-invalid="true"]').first()).toBeVisible();
     await expect(page.getByLabel('Encoded call (hex)', { exact: true })).toHaveValue('');
-    await page.getByLabel('Pallet', { exact: true }).selectOption('System');
-    await page.getByLabel('Call', { exact: true }).selectOption('remark');
+    await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');
+    await page.getByRole('combobox', { name: 'Call', exact: true }).selectOption('remark');
     await page.locator('[data-scale-path="args.remark"]').fill('0x1234');
     await page.getByRole('button', { name: 'Encode call', exact: true }).click();
     const hex = await page.getByLabel('Encoded call (hex)', { exact: true }).inputValue();
@@ -82,8 +82,8 @@ test('metadata editor validates input, encodes exact bytes and discards stale dr
 });
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
-    await page.getByLabel('Pallet', { exact: true }).selectOption('System');
-    await page.getByLabel('Call', { exact: true }).selectOption('remark');
+    await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');
+    await page.getByRole('combobox', { name: 'Call', exact: true }).selectOption('remark');
     await page.addScriptTag({ content: axe.source });
     const result = await page.evaluate(() => window.axe.run(document, {
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] }
