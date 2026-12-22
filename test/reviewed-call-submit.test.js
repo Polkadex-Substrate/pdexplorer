@@ -167,3 +167,17 @@ test('a deadline after broadcast starts is unverified and never claims nothing w
         assert.equal(models.at(-1).stage, 'waiting'); assert.equal(models.at(-1).tone, 'neutral');
     } finally { w.api.query.system.account = undefined; w.drop(); t.mock.timers.reset(); }
 });
+test('revoked delayed authority while wallet is open blocks broadcast',async()=>{
+    const w=reviewWorld(chain);
+    w.state.proxies=[{delegate:w.pair.address,proxyType:'Any',delay:5}];
+    w.api.query.proxy.announcements=async()=>[[],0];
+    let asked=false;
+    const out=await run(w,{origin:{kind:'proxy',real:addr(5),type:'Any',mode:'announce'},
+        signer:{signPayload:async p=>{
+            asked=true;w.state.proxies=[];
+            return {id:0,signature:sign(w,p)};
+        }}});
+    assert.equal(asked,true);
+    assert.equal(out.reviews[0].proxy.action,'announce');
+    assert.equal(w.submitted.length,0);
+});

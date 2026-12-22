@@ -13,7 +13,6 @@
       "issues": [
         123,
         125,
-        126,
         129,
         143,
         130,
@@ -529,12 +528,12 @@
     },
     {
       "id": "account:proxy",
-      "status": "partial",
-      "issues": [
-        126
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "proxy-actions"
+      ]
     },
     {
       "id": "account:pure-proxy",
@@ -710,6 +709,44 @@
         "e2e/contacts.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "proxy-actions",
+      "delivery": "public",
+      "features": [
+        "account:proxy"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/proxy-review.test.js",
+        "test/extrinsic-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     },
     {
       "id": "recovery-config",
