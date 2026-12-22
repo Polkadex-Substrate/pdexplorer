@@ -2,7 +2,7 @@
 // byte; the library's default is the later [u8; 4], so every block holding a failed extrinsic was undecodable. The
 // bytes are real mainnet system.events values. Real ApiPromise and api.at, no network (helpers/mock-provider.js).
 
-import { test, describe, after } from 'node:test';
+import { test as nodeTest, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ApiPromise } from '@polkadot/api';
@@ -30,7 +30,11 @@ const FAILED = {
 const QUIET = '0x0400000000000000b011620900000000020000';   // 472224: the timestamp inherent only
 
 const apis = [];
-after(async () => { for (const a of apis) await a.disconnect(); });
+// Each test closes the apis it opened, without relying on a file-level after(): an open api keeps the process alive,
+// and with only that hook this file never ended in CI (Node 22.11), while it did on 22.24.
+const test = (name, fn) => nodeTest(name, async (t) => {
+    try { await fn(t); } finally { while (apis.length) await apis.pop().disconnect(); }
+});
 const BLOCK = '0x' + 'ab'.repeat(32), PARENT = '0x' + 'cd'.repeat(32);
 
 // An api at the head runtime (394) whose block BLOCK was made by `spec` with `metadata`, built as the server builds it.
