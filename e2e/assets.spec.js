@@ -43,8 +43,8 @@ test('asset cleanup resumes with counts and a bounded keyboard choice',async({pa
     await expect(panel).toContainText('2 approvals');
     await expect(panel).toContainText('1000 per transaction');
     await expect(panel.locator('option[value="finishDestroy"]')).toHaveCount(0);
-    await panel.getByLabel('Control',{exact:true}).selectOption('destroyApprovals');
+    await panel.getByRole('combobox',{name:'Control',exact:true}).selectOption('destroyApprovals');
     await panel.getByRole('button',{name:'Refresh'}).press('Enter');
-    await expect(panel.getByLabel('Control',{exact:true})).toHaveValue('destroyAccounts');
+    await expect(panel.getByRole('combobox',{name:'Control',exact:true})).toHaveValue('destroyAccounts');
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
