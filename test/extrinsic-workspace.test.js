@@ -171,3 +171,19 @@ test('remove all proxies needs an extra acknowledgement before the wallet opens'
         assert.equal(x.signatures(),0);
     } finally {await x.close();}
 });
+test('recovered origin shows signer and lost account with the exact wrapper',async()=>{
+    const x=setup();
+    try{
+        const lost=addr(9);
+        x.w.api.query.recovery={proxy:async()=>({isSome:true,unwrap:()=>lost})};
+        x.encode();x.field('[data-origin]','recovered');
+        x.field('[data-recovered]',lost,'input');
+        x.q('[data-review-call]').click();
+        const review=await x.wait('.call-review');
+        assert.ok(review.textContent.includes(lost));
+        assert.ok(review.textContent.includes(x.w.pair.address));
+        assert.equal(x.w.api.registry.createType('Call',x.q('[data-review-outer]').value).method,'asRecovered');
+        x.field('[data-recovered]',addr(8),'input');
+        assert.equal(x.q('.call-review'),null);assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});

@@ -62,6 +62,12 @@ const BOUNDED = { Legacy: { hash: HASH } };
 const CALLS = (call) => [
     ['recovery', 'createRecovery', ['friends','threshold','delayPeriod'], [[A,B],2,10], 'lib/recovery-config.js'],
     ['recovery', 'removeRecovery', [], [], 'lib/recovery-config.js'],
+    ['recovery','initiateRecovery',['account'],[A],'lib/recovery-attempt.js'],
+    ['recovery','vouchRecovery',['lost','rescuer'],[A,B],'lib/recovery-attempt.js'],
+    ['recovery','claimRecovery',['account'],[A],'lib/recovery-attempt.js'],
+    ['recovery','closeRecovery',['rescuer'],[B],'lib/recovery-attempt.js'],
+    ['recovery','cancelRecovered',['account'],[A],'lib/recovery-attempt.js'],
+    ['recovery','asRecovered',['account','call'],[A,call],'lib/recovery-attempt.js'],
     ['recovery', 'pokeDeposit', ['maybeAccount'], [null], 'lib/recovery-config.js'],
     ['staking', 'bond', ['value', 'payee'], [10n ** 12n, 'Staked'], 'script.js:9395, lib/validator-setup.js:186'],
     ['staking', 'bondExtra', ['maxAdditional'], [5n], 'script.js:9392, lib/validator-manage.js:321'],

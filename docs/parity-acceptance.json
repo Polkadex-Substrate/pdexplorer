@@ -574,12 +574,14 @@
     },
     {
       "id": "account:recovery-execution",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         128
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "recovery-attempts"
+      ]
     },
     {
       "id": "account:indices",
@@ -808,6 +810,46 @@
         "direct",
         "proxy",
         "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "recovery-attempts",
+      "delivery": "public",
+      "features": [
+        "account:recovery-execution"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/recovery-attempt.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/recovery-config.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig",
+        "recovered"
       ],
       "wallets": [
         "injected",
