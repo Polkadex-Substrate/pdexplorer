@@ -98,6 +98,15 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await origin.selectOption('proxy');
     await expect(page.getByLabel('Proxied account')).toBeVisible();
     await fits(page);
+    const action = page.getByLabel('Proxy action');
+    await action.selectOption('announce');
+    await expect(page.getByLabel('Proxy type')).toBeVisible();
+    await action.selectOption('reject');
+    const delegate = page.getByLabel('Delegate', { exact: true });
+    await delegate.focus();
+    await expect(delegate).toBeFocused();
+    await expect(page.getByLabel('Proxied account')).toBeHidden();
+    await fits(page);
     await origin.selectOption('unsigned');
     await page.getByRole('button', { name: 'Review unsigned call' }).press('Enter');
     await expect(page.locator('[data-call-result]')).toContainText('Connect to mainnet');

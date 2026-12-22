@@ -136,3 +136,38 @@ test('an encoded root-only call explains the restriction before wallet access', 
         assert.equal(x.q('[data-review-call]').disabled, true);
     } finally { await x.close(); }
 });
+test('delayed proxy review shows the hash, delay and reserve, and changing actions cancels review',async()=>{
+    const x=setup();
+    try{
+        x.encode(); x.field('[data-origin]','proxy');
+        x.w.state.proxies=[{delegate:x.w.pair.address,proxyType:'Any',delay:12}];
+        x.w.api.query.proxy.announcements=async()=>[[],0];
+        x.field('[data-real]',addr(5),'input'); x.field('[data-proxy-type]','Any');
+        x.field('[data-proxy-action]','announce');
+        x.q('[data-review-call]').click(); await x.wait('[data-review-inner]');
+        const review=x.q('.call-review').textContent;
+        assert.match(review,/12 blocks/); assert.match(review,/4\.59 PDEX/);
+        assert.match(review,/Call hash0x[0-9a-f]{64}/);
+        assert.doesNotMatch(review,/Multisig approval deposit/);
+        x.field('[data-proxy-action]','reject');
+        assert.equal(x.q('.call-review'),null);
+        assert.equal(x.q('[data-delegate]').closest('label').hidden,false);
+        assert.equal(x.signatures(),0);
+    } finally {await x.close();}
+});
+test('remove all proxies needs an extra acknowledgement before the wallet opens',async()=>{
+    const x=setup();
+    try{
+        x.w.state.proxies=[{delegate:addr(7),proxyType:'Any',delay:0}];
+        x.field('[data-scale-pallet]','Proxy');x.field('[data-scale-method]','remove_proxies');
+        x.q('[data-scale-encode]').click();
+        assert.equal(x.q('[data-review-call]').disabled,false);
+        x.q('[data-review-call]').click(); await x.wait('[data-review-inner]');
+        x.q('.call-review-ack input').click();
+        assert.equal(x.q('[data-review-confirm]').disabled,true);
+        x.q('[data-remove-proxies-ack]').click();
+        assert.equal(x.q('[data-review-confirm]').disabled,false);
+        x.q('[data-review-cancel]').click();
+        assert.equal(x.signatures(),0);
+    } finally {await x.close();}
+});
