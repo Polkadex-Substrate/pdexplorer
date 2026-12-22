@@ -11,6 +11,7 @@ import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountIdentityEditor } from './lib/identity-editor-view.js';
 import { bindWalletRecovery } from './lib/recovery-view.js';
+import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -5892,6 +5893,9 @@ async function renderRuntimePage() {
         </div>
 
         <div class="cs-panel glass" style="margin-top:18px;">
+            <div class="scale-workspace call-review" id="rt-query-browser"></div>
+        </div>
+        <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">RPC console <span class="cs-echo">read-only</span></h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Method</span><select id="rpc-method"><option>Loading…</option></select></label>
@@ -5909,6 +5913,7 @@ async function renderRuntimePage() {
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
+    pageScope.add(mountRuntimeApis(root.querySelector('#rt-query-browser'), { getApi:waitGlobalApi, watch:cb=>capabilitySession.subscribe(cb) }));
     const getRuntime = () => globalApi ? {
         registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
         genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),

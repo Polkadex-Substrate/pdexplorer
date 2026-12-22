@@ -135,3 +135,13 @@ if (location.search === '?voting') {
     const noWallet=()=>{throw new Error('No wallet in the fixture.');};
     mountVoting(root,{getContext:()=>({api,address}),submitSplit:noWallet,submitDelegation:noWallet});
 }
+
+if (location.search==='?apis') {
+    const {mountRuntimeApis}=await import('../lib/runtime-apis-view.js');
+    const root=document.querySelector('main');
+    const api={genesisHash:fixture.genesisHash,rpc:{
+        chain:{getFinalizedHead:async()=>fixture.genesisHash},
+        state:{getRuntimeVersion:async()=>({specVersion:394,apis:[]}),call:async()=> '0x00'}
+    }};
+    mountRuntimeApis(root,{getApi:()=>api});
+}

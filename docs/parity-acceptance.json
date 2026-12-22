@@ -290,12 +290,14 @@
     },
     {
       "id": "route:runtime",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         139
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "runtime-apis"
+      ]
     },
     {
       "id": "route:scheduler",
@@ -781,6 +783,22 @@
       ],
       "browserTests": [
         "e2e/assets.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "runtime-apis",
+      "delivery": "public",
+      "features": [
+        "route:runtime"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/runtime-apis.test.js",
+        "test/scale-workspace-wiring.test.js"
+      ],
+      "browserTests": [
+        "e2e/runtime-apis.spec.js"
       ],
       "signing": false
     },
