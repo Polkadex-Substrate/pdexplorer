@@ -9047,8 +9047,9 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
-    if (isOwnWallet && globalApi?.query?.indices && !multisigStore.find(data.address))
-        bindWalletIndices(document.getElementById('wallet-indices'), data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
+    const indexRoot = isOwnWallet && document.getElementById('wallet-indices');
+    if (indexRoot && globalApi?.query?.indices && !multisigStore.find(data.address))
+        bindWalletIndices(indexRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     const recoveryRoot = isOwnWallet && document.getElementById('wallet-recovery');
     if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
         bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
