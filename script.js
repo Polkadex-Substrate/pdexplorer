@@ -11590,6 +11590,7 @@ function renderCollectiveMotions(view, data = view.getData()) {
         ? `<div style="margin-bottom:14px;">${linePanelHtml('is-warn', 'bx-time-five', stakingEscapeHtml(`Recovering history: ${stakingFormatNumber(historyCount)} of ${stakingFormatNumber(Number(data.proposalCount))} motions indexed so far. Older motions appear as the indexer locates them.`))}</div>`
         : '';
     const summary = recoveringNote + `
+        <a class="item-link" href="/preimages?motion=${view.key}">Collective motions and membership</a>
         <div class="staking-summary-grid" style="margin-bottom:20px;">
             <div class="staking-summary-card"><div class="label">Active Motions</div><div class="value accent">${stakingFormatNumber(motions.length)}</div></div>
             <div class="staking-summary-card"><div class="label">${stakingEscapeHtml(view.seatLabel)}</div><div class="value">${stakingFormatNumber(members.length)}</div></div>
