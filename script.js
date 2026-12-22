@@ -112,6 +112,8 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { createContacts } from './lib/private-contacts.js';
+import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
 import { validateEnabled } from './lib/validate-gate.js';
 import { mountValidatePage, mountKeysPage, KEYS_PAGE_TITLE } from './lib/validator-status-view.js';
@@ -11392,7 +11394,12 @@ if (stakingAddressInput) {
     });
 }
 // Paste and Clear in every text box, including the ones rendered later (lib/input-actions.js).
-startInputActionsObserver(document);
+const privateContacts = createContacts({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key)
+});
+startInputActionsObserver(document, { pick: () => pickContact(document, privateContacts) });
 const connectWalletBtn = document.getElementById('connect-wallet-btn');
 // Connected: My Account opens a menu (view / switch / disconnect). Not connected: it connects.
 walletMenu = wireWalletMenu({ doc: document, button: connectWalletBtn, menu: document.getElementById('wallet-menu'),
@@ -13942,6 +13949,8 @@ function watchlistStarButton(kind, id, label) {
 // Render the dedicated /watchlist page — grouped sections by kind, each with
 // the addedAt timestamp and a quick-link to the underlying detail page.
 function renderWatchlistPage() {
+    const contacts = document.getElementById('private-contacts');
+    if (contacts) mountContacts(contacts, { book: privateContacts, download: downloadStakingBlob });
     const container = document.getElementById('watchlist-content');
     if (!container) return;
     const map = getWatchlist();

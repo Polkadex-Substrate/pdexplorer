@@ -1085,6 +1085,7 @@
                  No backend persistence in v1 — the data lives in the user's
                  browser only. Star icons across the explorer add/remove entries. -->
             <div class="watchlist-page page-section" data-page="watchlist" style="display: none;">
+                <div id="private-contacts" data-private-contacts></div>
                 <div id="watchlist-content"></div>
             </div>
 
@@ -1390,6 +1391,7 @@
                                     <tr><td style="padding: 10px 12px;"><code>wc@2:*</code></td><td style="padding: 10px 12px;">Written by the WalletConnect library, in IndexedDB or local storage, only after you choose the Phone wallet option: the encrypted pairing and session with your phone wallet and its keys for the relay. No private key of your account; that stays in your wallet.</td><td style="padding: 10px 12px;">So the connection to your phone wallet survives a reload. The library may keep some entries after the connection ends; clearing this site's data in your browser removes them ("Reset preferences" clears only the <code>pdex_</code> keys).</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_watchlist_v1</code></td><td style="padding: 10px 12px;">Addresses, validators, and governance items you've starred.</td><td style="padding: 10px 12px;">So your watchlist follows you across sessions.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex.activity.v1</code></td><td style="padding: 10px 12px;">Recent transaction references and statuses.</td><td style="padding: 10px 12px;">Resume activity checks. Saved call drafts use separate tab storage.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex.contacts.v1</code></td><td style="padding: 10px 12px;">Private names, addresses, groups, tags and notes.</td><td style="padding: 10px 12px;">Choose saved recipients on this device. Forget individual contacts on Watchlist.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_discuss_session</code></td><td style="padding: 10px 12px;">Signed bearer tokens for posting on the discussion board, one per wallet account you have posted with, each with its expiry (7 days, matching the server-side session TTL). <strong>These are credentials</strong> - anyone with one can post as that address until it expires. Disconnect or Reset clears them and signs them out on the server.</td><td style="padding: 10px 12px;">So you don't have to re-sign for every post, or after switching accounts.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_tour_seen_v1</code></td><td style="padding: 10px 12px;">A boolean flag once you've completed the onboarding tour.</td><td style="padding: 10px 12px;">So we don't pop the tour up again every visit.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_banner_dismissed</code></td><td style="padding: 10px 12px;">A flag set when you dismiss the storage notice banner.</td><td style="padding: 10px 12px;">So we don't show it again.</td></tr>

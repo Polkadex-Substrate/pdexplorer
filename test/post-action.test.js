@@ -165,11 +165,15 @@ describe('accounts', () => {
 
 describe('the hold deadline, without timers while hidden', () => {
     test('held rows arm one deadline at the hold bound; it reloads the subscriber with reason deadline', async () => {
-        const w = world();
+        // Keep the clock fixed while the store writes and the subscriber arms
+        // its timer. Runner scheduling can otherwise consume part of the hold.
+        let now = 10000;
+        const w = world({ now: () => now });
         await sendPayout(w, async (h) => { await h.emit(IN1, forceBatch(paidItem(PAIRS[0]), skippedItem(), paidItem(PAIRS[2]))); });
         const live = w.timers.filter(t => t.live);
         assert.equal(live.length, 1);
-        assert.ok(live[0].ms >= w.known.holdMs);
+        assert.equal(live[0].ms, w.known.holdMs + 1);
+        now += live[0].ms;
         live[0].f();
         assert.equal(w.reloads[w.reloads.length - 1].reason, 'deadline');
     });

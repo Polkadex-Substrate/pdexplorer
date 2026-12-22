@@ -5458,6 +5458,20 @@ a.ui-action { text-decoration: none; }
    discussion composer. Tokens only: never the brand fill (the submit button is the one
    primary action), never a success colour (a paste is not a success state). */
 .ia-wrap { position: relative; display: inline-block; }
+.ia-wrap.ia-with-contacts > input[data-ia="both"] { padding-right: 124px !important; }
+.ia-wrap.ia-with-contacts > input[data-ia="compact"],
+.ia-wrap.ia-with-contacts > input[data-ia="clear"] { padding-right: 86px !important; }
+.contact-panel { margin-bottom: 18px; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+.contact-panel summary { padding: 12px 0; cursor: pointer; }
+.contact-panel [hidden] { display: none; }
+.contact-row { padding: 12px 0; border-top: 1px solid var(--border-color); }
+.contact-row p, .contact-picker button { white-space: normal; overflow-wrap: anywhere; }
+.contact-picker { box-sizing: border-box; width: min(92vw, 500px); max-height: 85dvh; margin: auto; padding: 18px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.contact-picker::backdrop { background: rgba(0, 0, 0, .65); }
+.contact-picker [data-contact-choice] { display: block; text-align: left; padding: 12px; width: 100%; margin-bottom: 8px; }
+.contact-picker [data-contact-choice] span { display: block; color: var(--text-secondary); }
+.contact-panel input[type="file"] { overflow: hidden; }
+.contact-panel .scale-actions button { max-width: 100%; overflow-wrap: anywhere; }
 .ia-wrap-ta { display: block; }
 .ia-wrap[hidden] { display: none !important; }   /* a hidden field hides its buttons (beats the wrapper's inline display) */
 .ia-actions { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; z-index: 1; }
