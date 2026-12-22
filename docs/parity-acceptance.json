@@ -687,6 +687,7 @@
       "fixture": "test/fixtures/metadata-mainnet-394.json",
       "tests": [
         "test/call-review.test.js",
+        "test/utility-batches.test.js",
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
