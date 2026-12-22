@@ -6418,3 +6418,12 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .asset-directory summary span { display: block; margin-inline-start: 0; margin-top: 6px; }
 }
 .wallet-assets-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+.preimage-page { min-width: 0; overflow-wrap: anywhere; }
+.preimage-page summary { cursor: pointer; padding-block: 14px; }
+.preimage-page a { white-space: normal; overflow-wrap: anywhere; }
+.preimage-page article { padding-block: 16px; border-top: 1px solid var(--border-color); }
+.preimage-page [data-schedule] a { display: block; padding-block: 10px; }
+.preimage-page pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
+.preimage-page h3 { overflow-wrap: anywhere; white-space: normal; }
+.preimage-page [data-review]:not(:empty) { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }

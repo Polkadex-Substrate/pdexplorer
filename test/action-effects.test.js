@@ -141,6 +141,7 @@ const TABLE = [
     ['identity.clear', {}, ['identity', 'balance'], 'events', []],
     ['proxy.add', {}, ['proxies', 'balance'], 'events', []],
     ['proxy.remove', {}, ['proxies', 'balance', 'locks'], 'events', []],
+    ['preimage.manage', {}, ['balance', 'locks', 'tx.recent'], 'events', []],
     ['democracy.vote', {}, ['democracy', 'locks'], 'live', []],
     ['democracy.second', {}, ['democracy', 'locks'], 'live', []],
     ['democracy.unlock', {}, ['locks', 'democracy', 'balance'], 'events', []],
