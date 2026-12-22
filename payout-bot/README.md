@@ -52,10 +52,12 @@ With Docker, from a copy of this repository:
 git clone <repository> pdexplorer && cd pdexplorer
 docker build -f payout-bot/Dockerfile -t polkadex-payout-bot .
 sudo chown -R 1000:1000 "$HOME/payout-bot"
-docker run -d --name polkadex-payout-bot --restart on-failure:5 --stop-timeout 660 -v "$HOME/payout-bot:/bot" polkadex-payout-bot --config /bot/payout-bot.config.json
+docker run -d --name polkadex-payout-bot --restart on-failure --stop-timeout 660 -v "$HOME/payout-bot:/bot" polkadex-payout-bot --config /bot/payout-bot.config.json
 ```
 
-The image runs as the unprivileged user `node` (uid 1000), so the folder must belong to that uid. `--stop-timeout 660` gives the bot 11 minutes to finish a part it already sent when you stop it (see "Stopping the bot" below); Docker's default of 10 seconds would kill it during the wait. `--restart on-failure:5` restarts it after a crash or a lost connection, at most 5 times in a row, so a mistake in the config or the key (exit 2 or 3) does not restart it forever; a normal stop exits 0 and is not restarted. `docker-compose.example.yml` in this folder does the same with Docker Compose. The bot is not part of the explorer's own `docker-compose.yml`.
+The image runs as the unprivileged user `node` (uid 1000), so the folder must belong to that uid. `--stop-timeout 660` gives the bot 11 minutes to finish a part it already sent when you stop it; Docker's default of 10 seconds would kill it during the wait.
+
+[`--restart on-failure`](https://docs.docker.com/engine/containers/start-containers-automatically/) restarts after a nonzero exit without a retry limit. A normal stop exits 0 and is not restarted. This policy does not start the container after a Docker daemon restart. Validate the config first, monitor the logs and `/health`, and stop the container to fix a repeated config or key error. `docker-compose.example.yml` uses the same policy. The bot is separate from the explorer's Compose services.
 
 With Node 22:
 
@@ -108,7 +110,7 @@ Unknown keys, wrong types and values out of range are refused, so a typo never c
 
 The status file (mode 600) says what the bot last did: `state` (`ok`, `dry-run`, `stopped-balance`, `stopped-fee-cap`, `partial` or `error`), what is owed, what the last run paid, the fee account's balance and today's fees. The bot keeps today's fee total and the last era it finished in it, so the daily fee limit holds across restarts. If the file is damaged, the bot treats today's fees as already at `maxFeePerDay` and pays nothing until the next UTC day: delete the file after checking the log if you want it to start fresh.
 
-A lock file next to it (`payout-bot.status.json.lock`) stops a second bot from using the same status file. It holds a random token and a time the bot refreshes every minute (in containers every process is pid 1, so a pid would say nothing). A lock that has not been refreshed for 5 minutes is left by a bot that is gone and is taken over. A bot that finds another bot's token in the lock sends nothing more and exits 1.
+A lock file next to it (`payout-bot.status.json.lock`) stops a second bot from using the same status file. It holds a random token and a time the bot refreshes every minute. A lock older than 5 minutes can be taken over. Loop startup waits up to 6 minutes for a stale lock left by a killed process; `--once` refuses a fresh lock immediately. Crash handling saves pending intent and releases its lock. A bot that loses ownership stops sending and writing status, then exits 1.
 
 The status file also remembers payouts that failed for a reason other than "already paid": such a payout is not sent again in the same era, and is tried once more in the next era, after the new payouts, so it never holds up the others. A validator whose payout failed with `NotStash` is skipped for the rest of that era.
 
@@ -133,13 +135,13 @@ docker exec polkadex-payout-bot wget -qO- http://127.0.0.1:<port>/health
 | 6 | Partial: a payout failed (other than already paid), a part was not confirmed or was refused by the node, or a part could not be planned. |
 | 7 | Looping only: the chain did not answer for 3 checks in a row and 3 reconnects through the `rpc` list failed. The restart policy starts the bot fresh. |
 
-When looping, 2, 3, 4 and 7 end the bot, and so do a crash and a lost lock (exit 1). Everything else is logged, written to the status file and tried again at the next check. After every reconnect the bot checks the genesis hash again before it uses anything it reads.
+When looping, 2, 3, 4 and 7 end the bot, as do a crash, lost lock or failed status write (exit 1). Other outcomes are logged, written to the status file and retried at the next check. Repeated failed payout reads trigger a reconnect even if the era query works. After every reconnect the bot checks the genesis hash again.
 
 ## Stopping the bot
 
 On SIGTERM or SIGINT (`docker stop`, Ctrl+C) the bot stops starting new parts. A part it already sent is waited for until it is finalized (up to 10 minutes) or recorded as unconfirmed; then it writes the status file and exits 0. A dry run stops after the part it is planning.
 
-Before a part is sent, the status file already holds its estimated fee (counted in today's total) and the last block in which the transaction can still be included. So even when the bot is killed while waiting, a restart sends nothing until that block has passed, and the fee limit counts the part. When the part is finalized the real fee replaces the estimate; when the node refuses it outright the estimate is taken back out.
+Before a part is sent, the status file must save its hash, entries, estimated fee and last possible inclusion block. A failed write stops the bot before broadcast. Restart restores that pending record and sends nothing until its mortality passes. A pending fee stays reserved across UTC midnight; finalization counts the actual fee on the day it is observed, and definite rejection removes the reservation. A timed-out part remains conservatively charged because its inclusion is unknown.
 
 On an unexpected error the bot writes one fixed line (`The payout bot stopped after an unexpected error.`, without details that could carry a secret), sets the status to `error`, starts no new part and exits 1.
 
