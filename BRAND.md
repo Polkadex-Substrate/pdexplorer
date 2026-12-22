@@ -1,7 +1,9 @@
 # Polkadex Mainnet Explorer — Brand Kit
 
-Quick-reference cheatsheet. The single source of truth for tokens is the
-`:root` block in `styles.css`. The live, interactive version of this document
+Quick-reference cheatsheet. The [public media kit](https://polkadex.ee/mediaKit)
+is the source of truth for brand colour values across Polkadex apps. The explorer
+keeps its own values: its tokens in the `styles.css` `:root` block remain the
+source of truth for the explorer. The live, interactive version of this document
 is at [`explorer.polkadex.ee/brand`](https://explorer.polkadex.ee/brand).
 
 When the brand evolves, edit `styles.css` and this document together.
@@ -70,6 +72,27 @@ The full roles table (what each colour may appear as, and where it never appears
 Tokens live in the `:root` block of `styles.css` (`--accent-*`, with `-tint`, `-line` and `-wash` variants, and
 `--warning`); the shared parts are the `ui-*` classes (`ui-chip`, `ui-tile`, `ui-step`, `ui-dot`, `ui-panel`,
 `ui-trust`, `ui-hairline`). The explorer is dark only; light values are not shipped.
+
+### Six colour roles (every Polkadex app)
+
+Six hues, each with one meaning. Use each one wherever its meaning is present and nowhere else.
+
+| Hue | Means | Typical use | Never |
+|---|---|---|---|
+| Pink | Act: the one primary action, brand emphasis | Primary button fill, active navigation, focus ring | A second filled button; error; card fill |
+| Violet | Structure: steps, "you are here", sections, secondary actions | Step markers, 2 px edges, tile tint, progress fill, chart series | Raw violet as text; any state meaning |
+| Green | Good: done on chain, connected, in sync | State chip, done marker, positive figures | Any button or link; decoration |
+| Amber | Attention: waiting, pending, below a limit, a caution | Chip, panel edge and wash, spinner | Failures; buttons |
+| Blue | Guidance: how-to, timing notes, help, info | Info panel, info chip, guide icon | Actions; raw blue as text on its tint |
+| Red | Failure or loss: failed, blocked, invalid input | Alert panel, invalid field border | Calm exits; cautions |
+
+- One primary (pink) call to action per view. Greens are for positive states, never for primary actions. Keep each colour for its meaning; do not repaint a positive action red.
+- In every app, violet and disabled grey are never text, and blue is text only on a plain surface.
+- Explorer only: on its dark surfaces, text in a hue uses a lighter text token, not the raw value: pink `#FF5CAD` (18 px and up, or glyphs), violet `#A48FE4`, blue `#4FABEE`. Polkapool uses no tinted text tokens.
+- Tints for chips and tiles are alphas of the six values only (explorer values: violet 0.18, green 0.12, amber 0.12, blue 0.16, red 0.12; lines 0.35 to 0.55; panel washes 0.06 to 0.08). No new hue. Charts use the six hues as series colours.
+- Gradient: the pink-to-violet gradient (`linear-gradient(47.94deg, #E6007A 0%, #6745D2 98.88%)`) stays on the website and the explorer. Polkapool and the Orderbook use no brand gradient (CEO, 2026-12-12): flat pink for the primary action, the other hues by role.
+
+The explorer's existing colour values and tokens stay as they are.
 
 ## Typography
 
