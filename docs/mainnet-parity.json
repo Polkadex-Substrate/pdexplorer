@@ -446,15 +446,17 @@
     },
     {
       "module": "runtime",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Runtime APIs and metadata version-specific codecs",
-      "evidence": "Runtime details and a bounded transaction-payment query exist; arbitrary typed runtime API calls remain.",
+      "evidence": "Runtime & RPC discovers typed read-only calls from v15 or v16 metadata at a finalized or historical block. Links pin the block and schema.",
       "issues": [
         139
       ],
       "code": [
         "lib/rpc-methods.js",
-        "server.js"
+        "server.js",
+        "lib/runtime-apis.js",
+        "lib/runtime-apis-view.js"
       ],
       "route": "runtime"
     },
