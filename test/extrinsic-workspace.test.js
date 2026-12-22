@@ -171,3 +171,31 @@ test('remove all proxies needs an extra acknowledgement before the wallet opens'
         assert.equal(x.signatures(),0);
     } finally {await x.close();}
 });
+test('advanced options are private, editable and reset on account changes',async()=>{
+    const x=setup();
+    try {
+        x.encode();
+        const details=x.q('[data-signing-options]');
+        assert.ok(details); assert.equal(details.open,false);
+        details.open=true;
+        details.dispatchEvent(new x.win.Event('toggle'));
+        await tick();
+        assert.match(details.textContent,/Next nonce: 5/);
+        x.field('[data-sign-tip]','0.000000000007','input');
+        x.field('[data-sign-period]','128');
+        x.q('[data-review-call]').click();
+        const form=await x.wait('.call-review');
+        assert.match(form.textContent,/0.000000000007 PDEX/);
+        assert.match(form.textContent,/0.00000000013 PDEX/);
+        assert.match(form.textContent,/Valid before block384/);
+        x.field('[data-sign-tip]','0.0000000000001','input');
+        assert.equal(x.q('.call-review'),null);
+        x.q('[data-review-call]').click(); await tick();
+        assert.match(x.q('[data-call-result]').textContent,/12 decimal/);
+        x.change();
+        assert.equal(x.q('[data-sign-tip]').value,'');
+        x.field('[data-origin]','unsigned');
+        assert.ok(details.hidden);
+        assert.equal(x.signatures(),0);
+    } finally { await x.close(); }
+});

@@ -632,7 +632,7 @@
       "module": "transfer",
       "status": "partial",
       "runtime": "Balances present; Assets and PoolAssets present",
-      "evidence": "PDEX transfer and keep-alive handling exist; fungible-asset transfer, approvals and advanced transaction options remain.",
+      "evidence": "PDEX transfer and keep-alive handling exist; advanced signing is in Runtime & RPC. Asset transfers and approvals remain.",
       "issues": [
         131,
         132
@@ -713,9 +713,9 @@
     {
       "id": "signing-options",
       "name": "Nonce, era, tip and fee asset",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Transaction extensions depend on metadata and runtime version",
-      "evidence": "Automatic safe signing exists; explicit advanced signing options remain.",
+      "evidence": "Runtime & RPC offers optional nonce, lifetime, tip and quoted fee assets on signed calls.",
       "issues": [
         131
       ],
