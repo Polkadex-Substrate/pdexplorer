@@ -51,6 +51,7 @@ function world({ error = DECODE, strict = true, payout = null, proposal = undefi
         db, ...rpcErrors, ...stored, buildTxRowFromEventRow, eventTxId, attributeBatchRewards, isBatchDelimiter, isAttributableBatch,
         encodeAddress, decodeAddress, chainSS58: 88, EVENTS_STRICT: strict, BLOCKS_FETCH_CONCURRENCY: 4, SKIP_RECORD_MAX: 2000, SCAN_MAX_ATTEMPTS: CAP, TREASURY_ACCOUNT: at88(9), ACCOUNT_LINK_RULES: [],
         eventsAtCache: { get: () => undefined, set() {} }, isRpcReady: () => true,
+        blockHashCache: { evict() {} }, noteReorgedRewards() {},
         getBlockHashCached: async () => hex(HASH), getBlockTimestampAt: async () => null, getBlockTimestamp: () => 1,
         getBlockCached: async () => ({ block: { extrinsics: [{ method: {} }, { method: payout }] } }),
         warnNoHistoricalEvents() {}, noteIdentityEvents() {}, noteRewardEvents() {}, noteUnnamed() {}, attachAccounts() {}, govCallsOf: () => [],
@@ -66,7 +67,8 @@ function world({ error = DECODE, strict = true, payout = null, proposal = undefi
         bodyOf(SERVER, 'parseRewardedEvent'), bodyOf(SERVER, 'findPayoutInfo'), bodyOf(SERVER, 'extractPayoutInfo'),
         'async ' + bodyOf(SERVER, 'scanBlockForTransactions'), 'async ' + bodyOf(SERVER, 'scanBlockForGovernance'), 'async ' + bodyOf(SERVER, 'scanBlockForRewards'),
         'async ' + bodyOf(SERVER, 'scanSingleBlock'), 'async ' + bodyOf(SERVER, 'scanChainRange'), bodyOf(SERVER, 'deferTransientChainHeights'), bodyOf(SERVER, 'recordChainScanFailures'), bodyOf(SERVER, 'deriveTransactionsFromLocalEvents'),
-        'globalThis.__s = { transactions: scanBlockForTransactions, governance: (n) => scanBlockForGovernance(n, ["council"]), staking_rewards: scanBlockForRewards, chain: scanChainRange, record: recordChainScanFailures, derive: deriveTransactionsFromLocalEvents, getEventsAtBlock };'
+        'async ' + bodyOf(SERVER, 'repairReorgedBlock'),
+        'globalThis.__s = { repair: repairReorgedBlock, transactions: scanBlockForTransactions, governance: (n) => scanBlockForGovernance(n, ["council"]), staking_rewards: scanBlockForRewards, chain: scanChainRange, record: recordChainScanFailures, derive: deriveTransactionsFromLocalEvents, getEventsAtBlock };'
     ].join('\n'), ctx);
     const plain = (f) => async (...a) => JSON.parse(JSON.stringify(await f(...a)));
     return { logs, raw: ctx.__s, transactions: plain(ctx.__s.transactions), governance: plain(ctx.__s.governance), staking_rewards: plain(ctx.__s.staking_rewards) };
@@ -242,6 +244,16 @@ describe('transfer rows of a block the chain index has just repaired', () => {
         assert.equal(w.raw.derive(N, N, one.events), 2);
         const rows = db.getTransactionsByAddress(BOB, 10).sort((a, b) => a.eventIndex - b.eventIndex);
         assert.deepEqual(rows.map(t => [t.method, t.numericAmount, t.amount]), [['balances.Transfer', 1234.5678, '1,234.5678 PDEX'], ['treasury.Awarded', 15.437912345678, '15.4379 PDEX']]);
+    });
+    test('reorg repair also preserves the newly decoded amount when replacing a fork', async () => {
+        const orphan = '0x' + 'dd'.repeat(32);
+        store([ev(0, 'balances', 'Transfer', [ALICE, BOB, '2,000,000,000,000'], 1, { blockHash: orphan, hash: `${orphan}-0` })], { hash: orphan });
+        const w = world({ events: [record('balances', 'Transfer', [ALICE, BOB, '1234567800000000'], [ALICE, BOB, '1.2346 kPDEX'])] });
+        await w.raw.repair(N, HASH, orphan);
+        const rows = db.getTransactionsByAddress(BOB, 10);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].blockHash, HASH);
+        assert.equal(rows[0].numericAmount, 1234.5678, 'the canonical transfer kept its rounded display amount');
     });
     test('both repair passes hand the decoded events over', () => {
         const pass = bodyOf(SERVER, 'syncChainIndex');

@@ -9750,7 +9750,7 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
     try { db.notePayoutHealthReorg(n); }
     catch (err) { console.warn(`[reorg] block ${n}: payouts health not rewound:`, err && err.message ? err.message : err); }
 
-    deriveTransactionsFromLocalEvents(n, n);
+    deriveTransactionsFromLocalEvents(n, n, rescan?.events || []);
 
     // Same trap for rewards: they were deleted above, so a rescan that does
     // not complete MUST leave a queue entry or the rows are lost. A
