@@ -55,8 +55,11 @@ if (location.search === '?identity') {
     document.querySelector('main').replaceChildren(modal);
     modal.style.display='flex';
     const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
-    const api={registry,query:{identity:{identityOf:async()=>({isNone:true}),registrars:async()=>[]}},
-        consts:{identity:{basicDeposit:'15630000000000',byteDeposit:'60000000000'}},
+    const absent=async()=>({isNone:true,isSome:false});
+    const api={registry,query:{identity:{identityOf:absent,registrars:async()=>[],subsOf:async()=>[0,[]],superOf:absent,
+        usernameOf:absent,usernameInfoOf:absent,authorityOf:absent,unbindingUsernames:absent,
+        pendingUsernames:Object.assign(absent,{entriesPaged:async()=>[]})}},
+        consts:{identity:{maxUsernameLength:32,maxSuffixLength:8,basicDeposit:'15630000000000',byteDeposit:'60000000000'}},
         tx:{identity:{setIdentity:input=>({method:{args:[registry.createType('PalletIdentityLegacyIdentityInfo',input)]}})}}};
     await mountIdentityEditor(modal,{getContext:()=>({api,address})});
 }

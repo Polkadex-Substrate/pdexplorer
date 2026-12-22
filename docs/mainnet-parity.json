@@ -835,15 +835,14 @@
     {
       "id": "sub-identities",
       "name": "Sub-identities and usernames",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Identity present; parent ownership and metadata-gated username methods",
-      "evidence": "Parent/sub display exists; management and username lifecycle remain.",
-      "issues": [
-        142
-      ],
+      "evidence": "Manage sub-accounts, replace one linked key, leave a parent and manage supported names with ownership and grace checks.",
+      "issues": [],
       "code": [
-        "lib/identity.js",
-        "script.js"
+        "lib/identity-links.js",
+        "lib/identity-links-view.js",
+        "lib/identity-editor-view.js"
       ]
     },
     {
