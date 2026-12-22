@@ -4860,7 +4860,9 @@ function routeTo(target) {
             } else if (mainTarget === 'preimages') {
                 mountPreimages(document.getElementById('preimage-directory'), {
                     search: window.location.search, waitApi: waitGlobalApi,
-                    getContext: () => ({ api: globalApi, address: getStoredWallet(), revision: walletSession.revision(),
+                    getSigner: async () => (await resolveWalletSigner(message=>{throw new Error(message);})).signer,
+                    watch: reset=>{pageScope.add(walletSession.onActiveAccountChange(reset));pageScope.add(capabilitySession.subscribe(reset));pageScope.add(reset);},
+                    getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(),
                         error: capabilitySession.error() || (readRouteFromLocation() !== 'preimages' ? 'Page closed.' : null) }),
                     send: (options, params) => submitSignedTx({ ...options, action: { key: 'preimage.manage', params } })
                 });
@@ -11035,7 +11037,7 @@ function renderDemocracy() {
     const d = democracyView.data() || democracyData;
     let body;
     if (democracyTab === 'referenda') body = renderDemocracyReferenda(d);
-    else if (democracyTab === 'proposals') body = renderDemocracyProposals(d);
+    else if (democracyTab === 'proposals') body = '<a class="item-link" href="/preimages?propose=1">New proposal or metadata</a>' + renderDemocracyProposals(d);
     else if (democracyTab === 'statistics') body = renderDemocracyStatisticsBody(d);
     else body = renderDemocracyOverview(d);
 

@@ -203,17 +203,16 @@
     },
     {
       "module": "democracy",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, proposals, seconding, split votes and delegation are available. The complete proposal and preimage lifecycle remains.",
-      "issues": [
-        134
-      ],
+      "evidence": "Referenda, seconding, split votes, delegation and public proposals with owner-checked metadata are available.",
+      "issues": [],
       "code": [
         "lib/democracy-view.js",
         "lib/democracy-patch.js",
         "lib/lock-actions.js",
-        "lib/democracy-editor.js"
+        "lib/democracy-editor.js",
+        "lib/public-proposal.js"
       ],
       "route": "democracy"
     },
