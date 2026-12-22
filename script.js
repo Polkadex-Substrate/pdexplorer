@@ -3,6 +3,7 @@ import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
@@ -6011,7 +6012,7 @@ function renderUtilitiesPage() {
     root.innerHTML = `
         <div class="cs-hero">
             <h1>Utilities</h1>
-            <p class="cs-tagline">Address conversion, hashing and signature verification. Runs entirely in your browser — nothing is sent to the server.</p>
+            <p class="cs-tagline">Verify locally. Signing shares the message with your wallet.</p>
         </div>
 
         <div class="cs-panel glass">
@@ -6044,6 +6045,9 @@ function renderUtilitiesPage() {
         </div>
 
         <div class="cs-panel glass" style="margin-top:18px;">
+            <div id="ut-sign"></div>
+        </div>
+        <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">Verify signature</h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Signer address</span><input id="ut-vf-addr" data-input-kind="address" type="text" autocomplete="off"></label>
@@ -6057,6 +6061,13 @@ function renderUtilitiesPage() {
     `;
 
     const $ = id => document.getElementById(id);
+    pageScope.add(mountMessageSigning($('ut-sign'), {
+        getContext: () => ({address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),
+            origin:location.origin,genesis:globalApi?.genesisHash?.toHex()}),
+        watch: refresh => walletSession.onActiveAccountChange(refresh),
+        resolve: draft => findSigner(walletSources,{keys:[draft.source],address:draft.address,isSame:isSameAddress,needs:'signRaw'}),
+        save: result => downloadStakingBlob('message-signature.json',JSON.stringify(result,null,2),'application/json')
+    }));
     // Accept either a text string or 0x-prefixed raw bytes, matching what
     // wallets and runtime code actually hand you.
     const toBytes = v => (isHex(v) ? hexToU8a(v) : stringToU8a(v));
@@ -6111,12 +6122,17 @@ function renderUtilitiesPage() {
         const sig = $('ut-vf-sig').value.trim();
         try {
             const res = signatureVerify(toBytes(msg), sig, addr);
+            let encoding;
+            if (res.isValid) {
+                try { encoding = verifyMessage(u8aToHex(toBytes(msg)),sig,addr); }
+                catch { encoding = 'Unclassified signature format'; }
+            }
             $('ut-vf-status').textContent = '';
             $('ut-vf-result').innerHTML =
                 `<div class="cs-result-head">${res.isValid
                     ? '<span class="cs-count">Signature is VALID</span>'
                     : '<span class="cs-err">Signature is NOT valid</span>'}</div>
-                 <pre>${stakingEscapeHtml(JSON.stringify({ isValid: res.isValid, crypto: res.crypto }, null, 2))}</pre>`;
+                 <pre>${stakingEscapeHtml(JSON.stringify({ isValid: res.isValid, crypto: res.crypto, encoding }, null, 2))}</pre>`;
         } catch (e) {
             $('ut-vf-status').innerHTML = `<span class="cs-err">${stakingEscapeHtml(e.message)}</span>`;
             $('ut-vf-result').innerHTML = '';

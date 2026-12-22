@@ -66,3 +66,11 @@ if (location.search === '?assets') {
     const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate});
     await navigate('/assets?pool=1&id=7&account='+account);
 }
+if (location.search==='?message') {
+    const {mountMessageSigning}=await import('../lib/message-signing.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    mountMessageSigning(document.querySelector('main'),{
+        getContext:()=>({address,source:'polkadot-js',origin:location.origin,revision:0}),
+        watch:()=>()=>{},resolve:async()=>({}),save:()=>{}
+    });
+}

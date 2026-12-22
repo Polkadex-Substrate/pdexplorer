@@ -491,16 +491,17 @@
     },
     {
       "module": "signing",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet signRaw capability; independent of an on-chain dispatch origin",
-      "evidence": "Signature verification exists under Utilities; consent-based arbitrary message signing is missing.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "script.js",
         "lib/wallet-sources.js",
-        "lib/walletconnect-signer.js"
+        "lib/walletconnect-signer.js",
+        "lib/message-signing.js"
       ],
       "route": "signing"
     },
@@ -930,15 +931,16 @@
     {
       "id": "message-signing",
       "name": "Sign arbitrary messages",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Wallet signRaw permission, explicit bytes/account review",
-      "evidence": "Transaction signing and verification do not supply a standalone message-signing tool.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "lib/wallet-sources.js",
-        "script.js"
+        "script.js",
+        "lib/message-signing.js"
       ]
     },
     {
