@@ -60,10 +60,8 @@
     },
     {
       "id": "route:bounties",
-      "status": "partial",
-      "issues": [
-        147
-      ],
+      "status": "implemented",
+      "issues": [],
       "coverage": "public",
       "workflows": [
         "bounty-actions"
@@ -1319,7 +1317,8 @@
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
-        "test/walletconnect-signature.test.js"
+        "test/walletconnect-signature.test.js",
+        "test/child-bounty.test.js"
       ],
       "browserTests": [
         "e2e/bounties.spec.js",

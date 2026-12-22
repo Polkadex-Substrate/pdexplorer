@@ -183,3 +183,18 @@ if(location.search==='?treasury'){
     const {mountTreasuryMaintenance}=await import('../lib/treasury-maintenance-view.js');
     mountTreasuryMaintenance(document.querySelector('main'),{getContext:()=>({}),watch:()=>()=>{}});
 }
+
+if(location.search==='?children'){
+    const {mountChildren}=await import('../lib/child-bounty-view.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(7)).toString();
+    const some=value=>({isSome:true,unwrap:()=>value});
+    const child=some({parentBounty:7,value:'5000000000000',fee:'0',curatorDeposit:'0',status:{type:'Added',value:{}}});
+    const query={bounties:{bounties:async()=>some({status:{type:'Active',value:{curator:address,updateDue:1000}}})},
+        childBounties:{childBounties:{entriesPaged:async()=>[[{args:[7,2]},child]]},
+            parentChildBounties:async()=>1,childrenCuratorFees:async()=>0,parentTotalChildBounties:async()=>3,
+            childBountyDescriptionsV1:async()=>some({toHex:()=>'0x446f6373'})},
+        system:{number:async()=>100,account:async()=>({data:{free:'5000000000000'}})}};
+    const api={query,consts:{treasury:{palletId:{toU8a:()=>new Uint8Array(8)}},childBounties:{maxActiveChildBountyCount:5}},
+        rpc:{chain:{getFinalizedHead:async()=>'0x01'}},at:async()=>({query})};
+    mountChildren(document.querySelector('main'),7,{getContext:()=>({api,address})});
+}

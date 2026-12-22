@@ -94,15 +94,15 @@
     },
     {
       "module": "bounties",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Bounties and ChildBounties present; proposer/curator/governance roles",
-      "evidence": "Parent bounties have a finalized directory, direct role checks and Council motions. Child bounty management remains.",
-      "issues": [
-        147
-      ],
+      "evidence": "Parent details include child records, role checks, deposits, fee allocation and finalized payout verification.",
+      "issues": [],
       "code": [
         "lib/bounty.js",
-        "lib/bounty-view.js"
+        "lib/bounty-view.js",
+        "lib/child-bounty.js",
+        "lib/child-bounty-view.js"
       ],
       "route": "bounties"
     },
