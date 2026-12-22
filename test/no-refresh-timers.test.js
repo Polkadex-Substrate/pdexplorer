@@ -51,6 +51,9 @@ export function timerOffenders(sources, allow) {
 // core and the refresh views use for T1, T2 and backoff), catch-up (the live chain feed saw a change the server
 // snapshot has not got yet: the governance catch-up the R4 review allowed), server (server-side lib).
 export const ALLOW = [
+    { file: 'lib/playground-bridge.js', has: /setTimeout\(abort,20000\)/, why: 'timeout: stop a head sample if the node stops responding' },
+    { file: 'lib/playground-view.js', has: /revokeObjectURL/, why: 'cleanup: release a snippet download URL after the browser starts saving' },
+    { file: 'lib/playground-view.js', has: /Execution limit reached/, why: 'timeout: terminate an overlong playground worker' },
     { file: 'lib/node-diagnostics.js', has: /Snapshot unavailable/, why: 'poll: resample public node state while diagnostics is open' },
     { file: 'lib/rpc-direct.js', has: /Node timed out/, why: 'timeout: end a stalled direct connection or read' },
     // script.js
