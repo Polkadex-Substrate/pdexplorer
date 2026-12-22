@@ -1,6 +1,7 @@
 # Explorer status (for the Group CTO)
 
-Newest first, dated, under 40 lines. Older entries: git history of this file. Public file: see docs/cto/README.md.
+Historical record. Current instructions, decisions and status are in the [Explorer Project](https://github.com/orgs/Polkadex-Substrate/projects/49); see [coordination](README.md).
+Earlier entries are retained below; older revisions remain in git history. New handoffs are Project status updates.
 
 ## 2026-12-18 (Explorer) #196 unpaid rows dated by era end, amber Unpaid badge
 Unpaid rewards on the Staking Rewards table showed a dash for Date and a red badge. They now show when the era ended (from the block of the staking.EraPaid event, stored in a new small era_ends table filled by the indexer, with a bounded background backfill), and an amber Unpaid badge, since nothing has failed. Date sorting puts them in time order with claimed rows. Tax export stays claimed only.
