@@ -32,7 +32,9 @@ test('signing is closed until verified mainnet metadata is available', () => {
 test('route gates require both metadata and the callable read API; history and off-chain pages stay available', () => {
     const gate = session();
     for (const route of ['council', 'democracy/referendum/1', 'treasury', 'validators', 'validate/setup', 'stake', 'wallet']) assert.equal(gate.routeError(route), null, route);
-    assert.match(gate.routeError('assets'), /not yet implemented/i);
+    assert.equal(gate.routeError('assets'), null);
+    assert.equal(session(api({query:{...real.query,assets:null}})).routeError('assets?pool=1'),null);
+    assert.match(session(api({query:{...real.query,assets:null,poolAssets:null}})).routeError('assets'), /not available/i);
     assert.match(gate.routeError('sudo'), /not available/i);
     assert.match(gate.routeError('staking/pools'), /not available/i);
     assert.match(session(api({ query: { ...real.query, council: {} } })).routeError('council'), /not available/i);
