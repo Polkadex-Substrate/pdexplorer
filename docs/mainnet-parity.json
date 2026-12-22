@@ -22,7 +22,6 @@
       "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
       "issues": [
         123,
-        125,
         126,
         127,
         129,
@@ -760,14 +759,13 @@
     {
       "id": "multisig-discovery",
       "name": "Find or import multisig wallets",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Multisig present; bounded indexed signer participation",
-      "evidence": "Discovery, derivation and manual import exist. Older activity, unused multisigs and signers with no participation may need manual import; definition backups remain.",
-      "issues": [
-        125
-      ],
+      "evidence": "Bounded discovery, manual import and portable definitions cover saved wallets. Older or unused wallets may need manual import.",
+      "issues": [],
       "code": [
         "lib/multisig-discovery.js",
+        "lib/multisig-view.js",
         "docs/multisig-wallets.md"
       ]
     },
@@ -786,14 +784,14 @@
     {
       "id": "multisig-backup",
       "name": "Back up multisig definitions and drafts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain, scoped by mainnet genesis",
-      "evidence": "Browser definitions persist; portable validated backup/import/export remains.",
-      "issues": [
-        125
-      ],
+      "evidence": "Mainnet JSON backups, name conflict previews and runtime-checked drafts reuse the existing approval flow.",
+      "issues": [],
       "code": [
-        "lib/multisig.js"
+        "lib/multisig-backup.js",
+        "lib/multisig-draft.js",
+        "lib/multisig-backup-view.js"
       ]
     },
     {
