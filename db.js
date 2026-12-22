@@ -2631,7 +2631,7 @@ export function insertPrice(point) {
 const PRICE_SOURCE_RANK = { coingecko: 4, cmc: 3, ascendex: 2, 'ascendex-backfill': 1, 'defillama-backfill': 1 };
 const PRICE_MERGE_WINDOW_MS = 60 * 1000;
 
-export function getPriceHistory(sinceTs) {
+export function getPriceHistory(sinceTs, interval = 'raw') {
     const rows = db.prepare('SELECT timestamp, price, market_cap AS marketCap, volume_24h AS volume24h, pct_change_24h AS pctChange24h, source FROM price_history WHERE timestamp >= ? ORDER BY timestamp ASC').all(sinceTs ?? 0);
     const out = [];
     for (const row of rows) {
@@ -2643,6 +2643,13 @@ export function getPriceHistory(sinceTs) {
             continue;   // same poll window — one point, not two
         }
         out.push(row);
+    }
+    if (interval === 'day') {
+        // Keep the final merged-provider observation of each UTC day. Preserve its
+        // real timestamp and source; do not manufacture averages or missing dates.
+        const days = new Map();
+        for (const row of out) days.set(Math.floor(Number(row.timestamp) / 86400000), row);
+        return [...days.values()];
     }
     return out;
 }
