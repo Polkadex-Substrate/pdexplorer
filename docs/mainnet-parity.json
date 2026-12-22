@@ -473,13 +473,13 @@
       "module": "settings",
       "status": "partial",
       "runtime": "Wallet/network settings and verified runtime metadata",
-      "evidence": "Current wallet preferences exist; metadata management, type overrides and display/localization remain. Secret-key lifecycle stays in supported wallets by decision #158.",
+      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. Localization remains. Wallets retain secrets per #158.",
       "issues": [
-        155,
         156,
         158
       ],
       "code": [
+        "lib/explorer-settings.js",
         "lib/metadata-hash.js",
         "lib/wallet-session.js",
         "script.js"

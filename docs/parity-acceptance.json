@@ -305,7 +305,6 @@
       "id": "route:settings",
       "status": "partial",
       "issues": [
-        155,
         156,
         158
       ],
