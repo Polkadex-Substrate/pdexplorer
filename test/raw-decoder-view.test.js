@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { bodyOf } from './helpers/source.js';
 import { loadFixture, registryFromMetadata } from './helpers/extrinsic-builders.js';
-import { mountRawDecoder } from '../lib/raw-decoder-view.js';
+import { decoderPageHtml, mountRawDecoder } from '../lib/raw-decoder-view.js';
 const fixture = loadFixture('metadata-mainnet-394.json');
 const registry = registryFromMetadata(fixture.metadata);
 const api = { genesisHash:fixture.genesisHash,runtimeVersion:fixture,registry };
@@ -68,7 +68,7 @@ test('production Decode page keeps block controls and cleans up the raw panel',a
     win.document.body.innerHTML='<main id="decode-page-content"></main>';
     const clean=[];
     const context=vm.createContext({document:win.document,window:win,URLSearchParams,globalApi:api,
-        stakingEscapeHtml:s=>s,downloadStakingBlob:()=>{},mountRawDecoder,pageScope:{add:fn=>clean.push(fn)},
+        stakingEscapeHtml:s=>s,downloadStakingBlob:()=>{},decoderPageHtml,mountRawDecoder,pageScope:{add:fn=>clean.push(fn)},
         capabilitySession:{error:()=>null,subscribe:()=>()=>{}}});
     const script=readFileSync(new URL('../script.js',import.meta.url),'utf8');
     vm.runInContext('async '+bodyOf(script,'renderDecodePage'),context);

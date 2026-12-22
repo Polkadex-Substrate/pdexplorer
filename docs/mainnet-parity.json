@@ -40,15 +40,18 @@
     },
     {
       "module": "addresses",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain address book; validate network addresses",
-      "evidence": "Watchlist and community labels exist; private contacts with import/export do not.",
+      "evidence": "Private contacts on Watchlist support groups, tags, notes, recipient selection and reviewed JSON imports and exports.",
       "issues": [
         124
       ],
       "code": [
         "script.js",
-        "lib/recipient-network.js"
+        "lib/recipient-network.js",
+        "lib/private-contacts.js",
+        "lib/private-contacts-view.js",
+        "lib/input-actions.js"
       ],
       "route": "addresses"
     },
@@ -743,15 +746,18 @@
     {
       "id": "address-book",
       "name": "Private address book",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain storage, SS58/genesis validation",
-      "evidence": "Watchlist is not a private contacts/import/export workspace.",
+      "evidence": "Private contacts on Watchlist support groups, tags, notes, recipient selection and reviewed JSON imports and exports.",
       "issues": [
         124
       ],
       "code": [
         "lib/recipient-network.js",
-        "script.js"
+        "script.js",
+        "lib/private-contacts.js",
+        "lib/private-contacts-view.js",
+        "lib/input-actions.js"
       ]
     },
     {
