@@ -9,6 +9,7 @@ import { mountPreimages } from './lib/preimage-directory-view.js';
 import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
+import { mountIdentityEditor } from './lib/identity-editor-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -9958,27 +9959,7 @@ function decodeUnstakeError(rawErr, ctx, friendly) {
 }
 
 // --- Set / Clear on-chain identity -----------------------------------------
-// pallet_identity lets an account register a display name, email, twitter
-// handle, etc. Setting identity locks a refundable deposit (basicDeposit +
-// fieldDeposit * fields-set). Clearing identity returns the deposit.
-//
-// Each field is a `Data` enum on chain — { Raw: bytes } for filled, { None }
-// for empty. We coerce in `toIdData()` below. The 32-byte field-length cap
-// is enforced both client-side (maxlength on the input) and by the runtime.
-const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'riot'];
-const IDENTITY_FIELD_MAX_BYTES = 32;
-
-function toIdData(rawStr) {
-    const s = (rawStr == null ? '' : String(rawStr)).trim();
-    if (!s) return { None: null };
-    // Truncate at the byte-length the runtime accepts. UTF-8 bytes !== chars,
-    // so we use TextEncoder and truncate by byte count.
-    const encoded = new TextEncoder().encode(s);
-    if (encoded.length <= IDENTITY_FIELD_MAX_BYTES) return { Raw: s };
-    // Truncate to the byte limit and decode back, dropping any partial codepoint.
-    const truncated = encoded.slice(0, IDENTITY_FIELD_MAX_BYTES);
-    return { Raw: new TextDecoder().decode(truncated) };
-}
+const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'riot', 'image', 'pgpFingerprint'];
 
 function showIdentityError(msg) {
     const el = document.getElementById('identity-modal-error');
@@ -10016,102 +9997,52 @@ async function openIdentityModal() {
 
     modal.style.display = 'flex';
 
-    // Fetch current identity + deposit constants. Pre-fill if the address
-    // already has one set.
+    modal.identityEditor?.destroy();
+    modal.identityEditor = null;
+    const token = modal.identityLoad = {};
+    submitBtn.disabled = true;
     try {
-        const data = await fetchApiJson('/api/identity/' + encodeURIComponent(address));
-        // Cache for the deposit calculator
-        window._identityDeposit = {
-            basicDeposit: Number(data.basicDeposit) || 0,
-            fieldDeposit: Number(data.fieldDeposit) || 0,
-            existingDeposit: Number(data.deposit) || 0
-        };
-        // Status pill
+        const editor = await mountIdentityEditor(modal, {
+            getContext: () => ({api:globalApi,address:getStoredWallet(),revision:walletSession.revision(),
+                source:walletSession.source(),error:capabilitySession.error()}),
+            getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
+            valid: () => modal.identityLoad === token
+        });
+        if (modal.identityLoad !== token) { editor.destroy(); return; }
+        modal.identityEditor = editor;
+        submitBtn.disabled = false;
         if (pill) {
-            pill.className = data.hasIdentity ? 'ui-chip is-positive' : 'ui-chip is-neutral';
-            pill.innerHTML = data.hasIdentity ? '<i class="bx bx-check" aria-hidden="true"></i>Identity set' : 'Not set';
+            pill.className = editor.hasIdentity ? 'ui-chip is-positive' : 'ui-chip is-neutral';
+            pill.innerHTML = editor.hasIdentity ? '<i class="bx bx-check" aria-hidden="true"></i>Identity set' : 'Not set';
         }
-        // Pre-populate fields from existing identity.
-        if (data.hasIdentity && data.info) {
-            IDENTITY_FIELD_KEYS.forEach(k => {
-                const el = document.getElementById('identity-' + k);
-                if (el && data.info[k]) el.value = data.info[k];
-            });
+        if (editor.hasIdentity) {
             if (clearBtn) clearBtn.style.display = 'inline-block';
-            if (submitBtn) submitBtn.textContent = 'Update identity';
+            submitBtn.textContent = 'Update identity';
         }
-        // Sub-identity warning (rare but real).
-        if (data.hasParent && parentWarn) {
+        if (editor.hasParent && parentWarn) {
             parentWarn.style.display = 'flex';
-            parentWarn.innerHTML = '<i class="bx bx-error" aria-hidden="true"></i><span class="ui-panel-body"><b>This account is a sub-identity</b> of a parent. Setting a fresh identity here will overwrite the sub-link, and your address will no longer inherit the parent\'s display name.</span>';
+            parentWarn.innerHTML = '<i class="bx bx-error" aria-hidden="true"></i><span class="ui-panel-body"><b>This account is a sub-identity.</b> Setting an identity replaces the parent link.</span>';
         }
-        // Initial deposit estimate.
-        updateIdentityDepositEstimate();
     } catch (e) {
-        showIdentityError('Could not read current identity: ' + (e && e.message ? e.message : 'unknown error'));
+        if (modal.identityLoad !== token) return;
+        if (pill) pill.textContent = 'Unavailable';
+        showIdentityError(e.message || 'Could not load identity.');
     }
-}
-
-function updateIdentityDepositEstimate() {
-    const meta = window._identityDeposit;
-    const depositLine = document.getElementById('identity-modal-deposit');
-    if (!meta || !depositLine) return;
-    // Substrate's identity pallet calculates the deposit as:
-    //   basicDeposit + fieldDeposit * (additional-fields-count)
-    // Here "additional" specifically means fields beyond display. The pallet
-    // also treats each non-empty struct field as adding to the byte cost — we
-    // approximate by counting non-empty fields beyond display.
-    let extraFields = 0;
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        if (k === 'display') return;
-        const el = document.getElementById('identity-' + k);
-        if (el && el.value.trim()) extraFields++;
-    });
-    const estimate = meta.basicDeposit + meta.fieldDeposit * extraFields;
-    const verb = meta.existingDeposit > 0 ? 'Currently locked' : 'Deposit';
-    depositLine.textContent = `${verb}: ${stakingFormatPDEX(meta.existingDeposit || estimate)} PDEX (refundable on clear)`;
 }
 
 async function submitSetIdentity() {
     hideIdentityError();
     const data = currentWalletData;
-    if (!data) return showIdentityError('Wallet data is not loaded.');
-    if (!isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this wallet to set its identity.');
-
-    // Build the info object. The pallet rejects an all-None info object, so we
-    // require at least one filled field.
-    const info = {};
-    let anyFilled = false;
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        const el = document.getElementById('identity-' + k);
-        const val = el ? el.value : '';
-        const enc = toIdData(val);
-        if (enc.Raw !== undefined) anyFilled = true;
-        info[k] = enc;
-    });
-    // pallet_identity also requires `image` and `additional` (we always send None / []).
-    info.image = { None: null };
-    info.additional = [];
-    if (!anyFilled) return showIdentityError('Fill at least one field — a display name is the most useful.');
-
-    // Light client-side validation on the formats people most often get wrong.
-    const email = document.getElementById('identity-email')?.value?.trim();
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showIdentityError("That doesn't look like a valid email address.");
-    const web = document.getElementById('identity-web')?.value?.trim();
-    if (web && !/^https?:\/\//i.test(web)) return showIdentityError('Website should start with http:// or https://');
-
-    // Normalise the twitter handle: strip a leading "@" because the convention
-    // varies; chain consumers usually expect the handle without it.
-    const twitterEl = document.getElementById('identity-twitter');
-    if (twitterEl && twitterEl.value) {
-        const v = twitterEl.value.trim().replace(/^@+/, '');
-        info.twitter = toIdData(v);
-    }
-
+    if (!data || !isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this account to set its identity.');
+    const editor = document.getElementById('identity-modal')?.identityEditor;
+    if (!editor) return showIdentityError('Reopen the identity dialog and try again.');
+    let change;
+    try { change = editor.save(); }
+    catch (e) { return showIdentityError(e.message); }
     await submitSignedTx({
-        buildTx: (api) => api.tx.identity.setIdentity(info),
+        buildTx: change.buildTx, beforeBroadcast: change.beforeBroadcast, expectedRevision: change.revision,
         label: 'Set identity',
-        action: { key: 'identity.set', params: { display: info.display && info.display.Raw ? info.display.Raw : null } },   // the name signed: shown at inclusion (R3)
+        action: { key: 'identity.set', params: { display: change.display } },
         button: document.getElementById('submit-identity-tx-btn'),
         busyText: 'Signing…',
         idleText: data && data.identity && data.identity !== 'Unknown' ? 'Update identity' : 'Save identity',
@@ -10158,11 +10089,6 @@ function wireIdentityModalHandlers() {
     if (submitBtn) submitBtn.addEventListener('click', submitSetIdentity);
     const clearBtn = document.getElementById('clear-identity-tx-btn');
     if (clearBtn) clearBtn.addEventListener('click', submitClearIdentity);
-    // Recalc the deposit estimate as the user types.
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        const el = document.getElementById('identity-' + k);
-        if (el) el.addEventListener('input', updateIdentityDepositEstimate);
-    });
 }
 // Wire once at module load so the modal works even before the user opens it.
 if (document.readyState === 'loading') {

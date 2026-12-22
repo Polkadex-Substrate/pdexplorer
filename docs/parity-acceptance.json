@@ -13,7 +13,6 @@
       "issues": [
         123,
         127,
-        129,
         143,
         153,
         158
@@ -548,12 +547,12 @@
     },
     {
       "id": "account:identity",
-      "status": "partial",
-      "issues": [
-        129
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "identity-editor"
+      ]
     },
     {
       "id": "account:sub-identities",
@@ -784,6 +783,46 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "identity-editor",
+      "delivery": "public",
+      "features": [
+        "account:identity"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/identity-editor.test.js",
+        "test/mainnet-394.test.js",
+        "test/site-sweep-signing.test.js"
+      ],
+      "browserTests": [
+        "e2e/identity-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     },
     {
       "id": "democracy-voting",

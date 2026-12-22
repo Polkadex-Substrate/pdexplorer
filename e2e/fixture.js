@@ -49,6 +49,18 @@ if (location.search === '?multisig') {
     }});
 }
 
+if (location.search === '?identity') {
+    const {mountIdentityEditor} = await import('../lib/identity-editor-view.js');
+    const modal = document.getElementById('identity-fixture').content.querySelector('#identity-modal');
+    document.querySelector('main').replaceChildren(modal);
+    modal.style.display='flex';
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    const api={registry,query:{identity:{identityOf:async()=>({isNone:true}),registrars:async()=>[]}},
+        consts:{identity:{basicDeposit:'15630000000000',byteDeposit:'60000000000'}},
+        tx:{identity:{setIdentity:input=>({method:{args:[registry.createType('PalletIdentityLegacyIdentityInfo',input)]}})}}};
+    await mountIdentityEditor(modal,{getContext:()=>({api,address})});
+}
+
 if (location.search === '?contacts') {
     const { createContacts } = await import('../lib/private-contacts.js');
     const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');
