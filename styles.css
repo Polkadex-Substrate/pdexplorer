@@ -2972,6 +2972,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 }
 .stake-clear-btn:hover { color: var(--brand-primary); }
 
+/* The payout modal for a validator: the guidance panel and the two lines under the review (lib/validator-payout.js). */
+#payout-vp-guide { margin-bottom: 14px; }
+#payout-vp-signer { margin-top: 12px; }
 .payout-summary {
     display: flex;
     gap: 18px;

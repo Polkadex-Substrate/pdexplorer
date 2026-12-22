@@ -83,6 +83,7 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
+import { BONDED_READ_MS, SIGNER_WAIT_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, whileWanted, createSignWait, createModalNote } from './lib/sign-wait.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
@@ -9483,6 +9484,7 @@ function openPayoutModal() {
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const listEl = document.getElementById('payout-entries');
     const submitBtn = document.getElementById('submit-payout-tx-btn');
+    if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     payoutRun = null;
     if (!entries.length) {
         // #192: what the server lists may all be rewards the chain cannot pay (their validator stopped staking). Trying
@@ -9496,16 +9498,12 @@ function openPayoutModal() {
         // One part per signature (lib/payout-split.js). The review is drawn here, on open, before Sign: a note
         // (data-state="note"), or why nothing can be signed (data-state="error" with its icon); colours are the stylesheet's (row I31).
         const run = { address: data.address, signPart: null, sent: null };
-        run.note = (text, state) => {
-            if (payoutRun !== run || !errEl) return;
-            errEl.setAttribute('data-state', state);
-            if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
-            errEl.style.display = text ? 'block' : 'none';
-        };
+        run.note = createModalNote(errEl, () => payoutRun === run);
         // What this signature pays, and how many rewards were left out because their validator stopped staking (issue 192).
         const review = (v) => (v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(v.part) + (v.gone && v.gone.length ? ' ' + payoutNotBondedText(v.gone.length) : '');
         const render = (v) => {
             if (payoutRun !== run) return;
+            if (run.wait && v.phase !== 'signing') run.wait.end();   // before the phase sets the button
             const busy = !!submitBtn && submitBtn.getAttribute('aria-busy') === 'true';
             if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
             else if (v.phase === 'review') { run.note(review(v), 'note'); if (submitBtn) submitBtn.disabled = busy; }
@@ -9527,6 +9525,7 @@ function openPayoutModal() {
             },
             // #192: a validator with no Staking.Bonded entry cannot be paid (NotStash): read fresh for the review and just before signing.
             bonded: (list) => payoutBonded(globalApi, list),
+            recheck: (list) => withinTime(payoutBonded(globalApi, list), BONDED_READ_MS),
             sign: (part, v) => run.signPart(part, v),
             render
         });
@@ -9543,6 +9542,7 @@ function openPayoutModal() {
 function openValidatorPayoutModal(view) {
     const acct = walletSession.getActiveAccount();
     if (!view || !view.entries || !view.entries.length || !acct || acct.status !== 'connected' || !acct.source) return;
+    if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     const signer = acct.address, modal = document.getElementById('payout-modal');
     const errEl = document.getElementById('payout-modal-error'), submitBtn = document.getElementById('submit-payout-tx-btn');
     setPayoutModalMode(document, 'validator', { name: view.name, signer: payoutSignerName(signer), esc: stakingEscapeHtml });
@@ -9556,18 +9556,14 @@ function openValidatorPayoutModal(view) {
     const listed = () => { const keys = new Set(Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key'))); return view.entries.filter(e => keys.has(validatorPayoutKey(e))); };
     const run = { mode: 'validator', address: signer, view, listed, signPart: null, sent: null, failText: null, reopen: () => openValidatorPayoutModal(view) };
     run.hooks = validatorPayoutHooks({ api: () => globalApi, signer, listed, split: { unpaidNow, planPayoutPart, payoutLimits, payoutBonded }, batch: batchTx, max: PAYOUT_BATCH_MAX });
-    run.note = (text, state) => {
-        if (payoutRun !== run || !errEl) return;
-        errEl.setAttribute('data-state', state);
-        if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
-        errEl.style.display = text ? 'block' : 'none';
-    };
+    run.note = createModalNote(errEl, () => payoutRun === run);
     // What submitPayoutTx signs for this run: the page-aware calls, the label and the action record (3.7).
     run.signing = (batch, v, stop) => ({ buildTx: (api) => run.hooks.build(api, batch), label: validatorPayoutLabel(v),
         action: { key: 'staking.payout', params: validatorPayoutParams({ part: batch, left: run.hooks.left(), signer }) },
         onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m); } });
     const render = (v) => {
         if (payoutRun !== run) return;
+        if (run.wait && v.phase !== 'signing') run.wait.end();   // before the phase sets the button
         const n = validatorPayoutNote(v, { name: view.name, failText: run.failText, ...run.hooks.dropped() });
         if (!n) return;
         if (n.close) { modal.style.display = 'none'; return; }
@@ -9577,6 +9573,7 @@ function openValidatorPayoutModal(view) {
         if (n.nothingLeft && view.nothingLeft) view.nothingLeft();
     };
     run.seq = createPayoutSequence({ recompute: run.hooks.recompute, plan: run.hooks.plan, bonded: run.hooks.bonded, render,
+        recheck: (list) => withinTime(run.hooks.bonded(list), BONDED_READ_MS),
         // In a block: the page slot drops those pages at once and reads the route again (spec 1.6).
         sign: (part, v) => { run.failText = null; return run.signPart(part, v).then(() => { if (view.paid) view.paid(part); }); } });
     payoutRun = run;
@@ -9598,50 +9595,69 @@ async function submitPayoutTx() {
     // The part the modal reviews, once it is ready. A click with no part under review (the sequence stopped or
     // ended, or another account) checks the chain again and offers a part: it signs nothing.
     const run = payoutRun;
-    const reopen = () => (vrun ? vrun.reopen() : openPayoutModal());
-    if (!run || run.address !== data.address || (vrun && !isSameAddress(getStoredWallet(), vrun.address))) return reopen();
-    if (run.seq.view().phase === 'signing') return;   // one signature at a time: the next part waits for this block
-    const v = await run.ready;
-    if (payoutRun !== run || v.phase === 'signing') return;
-    if (v.phase !== 'review') return reopen();
-    const keyOf = vrun ? validatorPayoutKey : (e) => `${e.era}:${e.validator}`;
-    const listed = new Set(entries.map(keyOf));
-    const part = v.part.filter(e => listed.has(keyOf(e)));   // a row the modal stopped listing is not signed (F2)
-    if (!part.length) return reopen();
-    const truncated = v.total > 1;   // more parts follow this one
-    // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
-    // and the wallet is not asked.
-    let handedOver;
-    const handed = new Promise((r) => { handedOver = r; });
-    run.signPart = (batch, view) => new Promise((resolve, reject) => {
-        let settled = false;
-        // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
-        const stop = (m, unconfirmed) => {
-            if (settled) return; settled = true;
-            run.note(unconfirmed ? payoutUnconfirmedText(view) : payoutStoppedText(view, payoutErrorText(m)), 'error');
-            reject(Object.assign(new Error(m), { unconfirmed: !!unconfirmed }));
-        };
-        run.sent = submitSignedTx({
-            buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
-            label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
-            action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
-            button: document.getElementById('submit-payout-tx-btn'),
-            busyText: 'Signing…',
-            idleText: 'Sign and pay out',
-            onError: (m) => stop(m),
-            // In a block: the next part is checked against the chain and offered, never signed.
-            onSuccess: () => { if (!settled) { settled = true; resolve(); } },
-            // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
-            // opening Pay out again reads the chain, so a part that did land is not signed twice.
-            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
-            ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
+    const reopen = (why) => {
+        if (vrun) vrun.reopen(); else openPayoutModal();
+        if (!why) return;
+        if (payoutRun && payoutRun !== run) payoutRun.note.lead(why); else fail(why);   // nothing new could be opened: the reason alone
+    };
+    if (!run) return reopen();
+    if (run.address !== data.address || (vrun && !isSameAddress(getStoredWallet(), vrun.address))) return reopen(ACCOUNT_CHANGED_TEXT);
+    // One signature at a time: the next part waits for this block, and a second click for the first one's answer.
+    if (run.seq.view().phase === 'signing' || (run.wait && run.wait.holding())) return;
+    // From here the button says what is waited for (lib/sign-wait.js), until the tracker takes it or the attempt ends.
+    const modal = document.getElementById('payout-modal');
+    const wait = run.wait = createSignWait({ button: document.getElementById('submit-payout-tx-btn'), idleText: 'Sign and pay out',
+        wanted: () => payoutRun === run && modal.style.display !== 'none' });
+    const sameWallet = walletSession.signingCheck(getStoredWallet());   // the account of this click, away and back included
+    run.note.lead('');
+    try {
+        const v = await run.ready;
+        if (payoutRun !== run || v.phase === 'signing') return;
+        if (v.phase !== 'review') return reopen();
+        const keyOf = vrun ? validatorPayoutKey : (e) => `${e.era}:${e.validator}`;
+        const listed = new Set(entries.map(keyOf));
+        const part = v.part.filter(e => listed.has(keyOf(e)));   // a row the modal stopped listing is not signed (F2)
+        if (!part.length) return reopen();
+        const truncated = v.total > 1;   // more parts follow this one
+        // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
+        // and the wallet is not asked.
+        let handedOver;
+        const handed = new Promise((r) => { handedOver = r; });
+        run.signPart = (batch, view) => new Promise((resolve, reject) => {
+            let settled = false;
+            // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
+            const stop = (m, unconfirmed) => {
+                if (settled) return; settled = true;
+                const plain = isPlainStop(m);
+                run.note(unconfirmed ? payoutUnconfirmedText(view) : plain ? m : payoutStoppedText(view, payoutErrorText(m)), 'error');
+                reject(Object.assign(new Error(m), { unconfirmed: !!unconfirmed, plain }));
+            };
+            // The chain answered after the modal closed, or for another account: the wallet is not asked.
+            if (!wait.wanted()) return stop(SIGN_CLOSED_TEXT);
+            if (!sameWallet()) { reopen(ACCOUNT_CHANGED_TEXT); return stop(ACCOUNT_CHANGED_TEXT); }
+            run.sent = submitSignedTx({
+                wait,
+                buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
+                label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
+                action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
+                button: document.getElementById('submit-payout-tx-btn'),
+                busyText: 'Signing…',
+                idleText: 'Sign and pay out',
+                onError: (m) => stop(m),
+                // In a block: the next part is checked against the chain and offered, never signed.
+                onSuccess: () => { if (!settled) { settled = true; resolve(); } },
+                // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
+                // opening Pay out again reads the chain, so a part that did land is not signed twice.
+                onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
+                ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
+            }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); });   // closed while the wallet was waited for
+            handedOver();
         });
-        handedOver();
-    });
-    run.sent = null;
-    run.ready = run.seq.confirm(part);
-    await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
-    await run.sent;
+        run.sent = null;
+        run.ready = run.seq.confirm(part);
+        await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
+        await run.sent;
+    } finally { wait.end(); }
 }
 
 // --- Unstake modal ---
@@ -12425,7 +12441,9 @@ function requireWallet(actionPhrase) {
 
 // The connected wallet's injected account and signer, or null after telling
 // fail() why not. Split out of submitSignedTx so that function stays readable.
-async function resolveWalletSigner(fail, signingAccount = null) {
+// The wallet has SIGNER_WAIT_MS to answer; what it says later is dropped, and no further wallet is asked. wanted():
+// false when the caller's attempt is over (its modal closed); then nothing is said either.
+async function resolveWalletSigner(fail, signingAccount = null, wanted = () => true) {
     const address = signingAccount ? signingAccount.address : getStoredWallet();
     if (!address) return fail('Please connect your wallet first.');
     if (!globalApi) return fail('Blockchain connection is not ready yet. Please wait a moment and try again.');
@@ -12447,9 +12465,11 @@ async function resolveWalletSigner(fail, signingAccount = null) {
     // fallback (no wallet recorded at all) asks each installed one once, here only, and remembers the holder.
     const keys = signingAccount ? [signingAccount.source] : signingKeys({ stored: walletSession.source(), remembered: walletSession.lastSource(),
         enabled: walletSources.enabledKeys(), present: Object.keys(injected), legacy: true });
-    let found;
-    try { found = await findSigner(walletSources, { keys, address, isSame: isSameAddress }); }
-    catch (e) { return fail('Could not access your wallet extension.'); }
+    let found, open = true;
+    try { found = await withinTime(findSigner(whileWanted(walletSources, () => open && wanted()), { keys, address, isSame: isSameAddress }), SIGNER_WAIT_MS); }
+    catch (e) { return fail(e && e.timedOut ? WALLET_SILENT_TEXT : 'Could not access your wallet extension.'); }
+    finally { open = false; }
+    if (!wanted()) return;
     if (found.rejected) return fail('Wallet extension authorization was rejected.');
     if (!found.account) return fail("This account isn't available in your connected wallet. Switch to the right account in your wallet extension (or reconnect) and try again.");
     if (!signingAccount && !walletSession.lastSource()) walletSession.rememberSource(found.key);
@@ -12461,8 +12481,9 @@ async function resolveWalletSigner(fail, signingAccount = null) {
 // dropped link) is lib/tx-submit.js, tested in test/tx-submit.test.js.
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
+// wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
 // onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     const stage = (s, m) => { if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
@@ -12489,12 +12510,15 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
             const tx = await buildTx(globalApi);
             await assertCallableTransaction(globalApi, tx, expectedWallet);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
+            if (wait && !wait.start()) return;
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
         } catch (e) { return fail(e.message); }
     }
-    const w = await resolveWalletSigner(fail, signingAccount);
+    if (wait) wait.wallet();
+    const w = await resolveWalletSigner(fail, signingAccount, wait ? wait.wanted : undefined);
     if (!w) return;
     if (!stillValid()) return fail(WALLET_CHANGED_STALE);
+    if (wait && !wait.start()) return;
     // verify: the action's own chain check, used only if the status updates
     // stop (see lib/tx-submit.js); every action also gets the nonce check.
     const seen = postAction.observe(action);
