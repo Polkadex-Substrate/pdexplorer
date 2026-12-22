@@ -32,6 +32,7 @@ const END = HEAD + 50_000;              // the planned end, still about a week a
 const noop = () => {};
 const num = (n) => ({ toNumber: () => Number(n), toString: () => String(n) });
 const list = (a) => Object.assign(a.slice(), { toJSON: () => a.slice() });
+const FINAL_HASH = '0xf1na1';
 const NONE = { isNone: true, isSome: false };
 const ongoing = (end, ayes = 7, nays = 2) => ({ isNone: false, isSome: true, unwrap: () => ({ isOngoing: true, isFinished: false,
     asOngoing: { end: num(end), tally: { ayes, nays, turnout: ayes + nays }, proposal: null, threshold: { toString: () => 'SimpleMajority' } } }) });
@@ -50,13 +51,17 @@ function routeSource(p) {
 const EMAIL_FNS = ['emailSiteOrigin', 'canMintEmailUrls', 'emailDispatchBlocked', 'emailLayout', 'unsubscribeUrlFor', 'emailWatermark', 'setEmailWatermark'];
 const EMAIL_ASYNC = ['dispatchToSubscribers', 'dispatchWatermarked', 'dispatchResolvedReferenda', 'dispatchNewTreasuryProposals', 'dispatchNewCouncilMotions', 'dispatchGovernanceEmails'];
 
-// One explorer over one fresh database. chain = { count, head, info: { index: option } }.
+// One explorer over one fresh database. chain = { count, head, info: { index: option, or an Error the read throws } }.
+// chain.finalized overrides any of those three for the state at the finalized head (default: the same state), or is an
+// Error every read of the finalized head throws.
 function explorer(t, chain) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdex-cancelref-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     db.initDb(dir, true, { awaitMigrator: false });
-    const reads = [], mails = [], errors = [], handlers = {};
+    const reads = [], finalReads = [], mails = [], errors = [], handlers = {};
     const at = (v) => async () => v();
+    const answer = (v) => { if (v instanceof Error) throw v; return v || NONE; };
+    const finalized = () => { const f = chain.finalized; if (f instanceof Error) throw f; return { ...chain, ...f }; };
     const ctx = {
         console: { log: noop, warn: noop, error: (...a) => errors.push(a.join(' ')) },
         setTimeout, clearTimeout, process: { env: { SITE_URL: 'https://explorer.test' } },
@@ -69,13 +74,19 @@ function explorer(t, chain) {
         htmlEscape: escapeHtml, sendEmail: async (m) => { mails.push(m); return { providerId: 'x' }; },
         EMAIL_EVENT_MAX_AGE_MS: 1e9, EMAIL_EVENT_BATCH_MAX: 10,
         globalApi: {
-            rpc: { chain: { getHeader: async () => ({ number: num(chain.head) }) } },
+            rpc: { chain: { getHeader: async () => ({ number: num(chain.head) }), getFinalizedHead: async () => { finalized(); return FINAL_HASH; } } },
+            at: async (hash) => {
+                assert.equal(hash, FINAL_HASH);
+                const state = finalized();   // one state behind every read at this hash
+                return { query: { system: { number: async () => num(state.head) }, democracy: {
+                    referendumCount: async () => num(state.count), referendumInfoOf: async (i) => { finalReads.push(i); return answer(state.info[i]); } } } };
+            },
             consts: { democracy: { launchPeriod: num(50) } },
             query: { system: { number: at(() => num(chain.head)) }, balances: { totalIssuance: at(() => 1000) },
                 democracy: {
                     referendumCount: at(() => num(chain.count)), publicPropCount: at(() => num(0)), publicProps: at(() => list([])),
                     nextExternal: at(() => NONE), lowestUnbaked: at(() => num(chain.count)),
-                    referendumInfoOf: async (i) => { reads.push(i); return chain.info[i] || NONE; }
+                    referendumInfoOf: async (i) => { reads.push(i); return answer(chain.info[i]); }
                 } }
         }
     };
@@ -88,10 +99,10 @@ function explorer(t, chain) {
         'globalThis.sending = null; { const real = dispatchGovernanceEmails; dispatchGovernanceEmails = (a) => (globalThis.sending = real(a)); }',
         routeSource('/api/democracy'), routeSource('/api/governance/latest'), routeSource('/api/governance/calendar')].join('\n'), ctx);
     return {
-        chain, reads, mails,
+        chain, reads, finalReads, mails,
         row: (i) => { const r = db.getDemocracyReferendum(i); return r ? { ...r } : null; },
         async sync() {
-            reads.length = 0;
+            reads.length = finalReads.length = 0;
             await ctx.syncDemocracyPass();
             await ctx.sending;
             assert.deepEqual(errors, []);
@@ -190,6 +201,102 @@ describe('the democracy sync stores a cancellation', () => {
     });
     test('guard: a democracy.Cancelled event starts the sync at once', () => {
         assert.ok(govSyncsForEvents([{ section: 'democracy', method: 'Cancelled' }]).includes('democracy'));
+    });
+});
+
+// Each referendumInfoOf is its own read: a reconnect to a lagging node, or a reorg, between two of them can answer None
+// for a live vote. Cancelled is final and is mailed, so it needs the finalized chain to say the same.
+describe('Cancelled is written only when the finalized chain confirms it', () => {
+    const mailed = (w) => { db.setKv('email:seen:gov.ref-result', { ids: [0, 1] }); subscribe('result', { referendumResult: true }); return w; };
+    const live = async (w) => {
+        assert.deepEqual(w.row(2), STUCK);
+        assert.deepEqual(w.mails, []);
+        assert.equal((await w.get('/api/governance/latest')).latestReferendum?.refIndex, 2, 'the vote is still shown as open');
+    };
+    const repaired = async (w) => {
+        await w.sync();
+        assert.equal(w.row(2).status, 'Cancelled');
+        assert.equal(db.getKv('democracy_meta').activeReferenda, 0);
+        assert.equal(w.mails.length, 1);
+    };
+    test('None then Ongoing: one wrong answer leaves the vote, its thread and the subscribers alone', async (t) => {
+        const w = mailed(stuck(t, { finalized: { info: { 2: ongoing(END) } } }));
+        db.reopenThread('referendum-2');
+        await w.sync();
+        assert.deepEqual([w.reads, w.finalReads], [[2], [2]]);
+        await live(w);
+        assert.equal(db.getThread('referendum-2').status, 'open');
+        w.chain.info[2] = ongoing(END, 1300, 40);
+        await w.sync();
+        assert.deepEqual([w.row(2).status, w.row(2).ayes, w.mails.length], ['Ongoing', 1300, 0]);
+        assert.deepEqual(w.finalReads, [], 'nothing to confirm');
+    });
+    test('the finalized head cannot be read: nothing is written, the next sync tries again', async (t) => {
+        const w = mailed(stuck(t, { finalized: new Error('disconnected') }));
+        await w.sync();
+        await live(w);
+        w.chain.finalized = null;
+        await repaired(w);
+    });
+    test('the finalized referendum read fails: nothing is written, the next sync tries again', async (t) => {
+        const w = mailed(stuck(t, { finalized: { info: { 2: new Error('timeout') } } }));
+        await w.sync();
+        await live(w);
+        w.chain.finalized = null;
+        await repaired(w);
+    });
+    test('a finalized head below the high-water block confirms nothing; at that block it does', async (t) => {
+        const w = mailed(stuck(t, { finalized: { head: HEAD - 1 } }));
+        db.setKv('discussion:reconcile-block', { external: HEAD });
+        await w.sync();
+        await live(w);
+        w.chain.head = HEAD + 3;
+        w.chain.finalized = { head: HEAD };
+        await repaired(w);
+    });
+    test('a finalized state that does not count the referendum yet confirms nothing', async (t) => {
+        const w = mailed(stuck(t, { finalized: { count: 2 } }));
+        await w.sync();
+        await live(w);
+    });
+    test('an index never stored gets no row either until it is confirmed', async (t) => {
+        const w = stuck(t, { count: 4, finalized: { info: { 3: ongoing(END) } } });
+        await w.sync();
+        assert.equal(w.row(3), null);
+        assert.equal(w.row(2).status, 'Cancelled', 'each index is confirmed on its own');
+        w.chain.finalized = null;
+        await w.sync();
+        assert.equal(w.row(3).status, 'Cancelled');
+    });
+    test('guard: row 40 of production repairs itself in one sync', async (t) => {
+        const w = explorer(t, { count: 41, head: HEAD, info: {}, finalized: { head: HEAD - 3 } });
+        for (let i = 0; i < 40; i++) db.upsertDemocracyReferendum({ refIndex: i, status: 'Passed', endBlock: 1000 + i, ayes: 5, nays: 1, turnout: 6, tallyKnown: 1 });
+        db.upsertDemocracyReferendum({ ...STUCK, refIndex: 40 });
+        db.setKv('discussion:reconcile-block', { referendum: HEAD - 300 });
+        await w.sync();
+        assert.deepEqual(w.row(40), { ...STUCK, refIndex: 40, status: 'Cancelled' });
+        assert.deepEqual([w.reads, w.finalReads], [[40], [40]]);
+        assert.equal((await w.get('/api/governance/latest')).latestReferendum, null);
+    });
+});
+
+describe('the active count when a referendum could not be read', () => {
+    test('the only open vote stays counted and on the banner', async (t) => {
+        const w = stuck(t, { info: { 2: new Error('timeout') } });
+        await w.sync();
+        assert.equal(db.getKv('democracy_meta').activeReferenda, 1);
+        assert.equal((await w.get('/api/governance/latest')).latestReferendum?.refIndex, 2);
+    });
+    test('one read and one unread open vote are two', async (t) => {
+        const w = stuck(t, { count: 4, info: { 2: new Error('timeout'), 3: ongoing(END) } });
+        await w.sync();
+        assert.equal(db.getKv('democracy_meta').activeReferenda, 2);
+    });
+    test('guard: a failed read of a decided referendum adds nothing', async (t) => {
+        const w = stuck(t, { info: { 2: new Error('timeout') } });
+        db.upsertDemocracyReferendum({ ...STUCK, status: 'Passed', tallyKnown: 0 });
+        await w.sync();
+        assert.equal(db.getKv('democracy_meta').activeReferenda, 0);
     });
 });
 
