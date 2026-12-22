@@ -26,7 +26,6 @@
         127,
         129,
         143,
-        130,
         153,
         158
       ],
@@ -82,18 +81,17 @@
     },
     {
       "module": "assets",
-      "status": "missing",
+      "status": "partial",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Some asset information appears in account data; directory, portfolio, transfers and administration remain.",
+      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
       "issues": [
-        130,
         132,
         144,
         145
       ],
       "code": [
-        "server.js",
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/asset-directory.js",
+        "lib/asset-directory-view.js"
       ],
       "route": "assets"
     },
@@ -964,16 +962,15 @@
       "name": "Asset balances and management",
       "status": "partial",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Account data exposes selected assets; portfolio, transfer/approval and administration remain.",
+      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
       "issues": [
-        130,
         132,
         144,
         145
       ],
       "code": [
-        "server.js",
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/asset-directory.js",
+        "lib/asset-directory-view.js"
       ]
     }
   ],
