@@ -1,6 +1,7 @@
 # Decisions that bind the Explorer workstream
 
-Newest first, dated, one or two lines each. Copied from the CTO's master log; to change one, comment on issue #171. This file is public.
+Historical record. Current instructions, decisions and status are in the [Explorer Project](https://github.com/orgs/Polkadex-Substrate/projects/49); see [coordination](README.md).
+Earlier decisions are retained below for context. New decision requests and answers belong on Project items. This file is public.
 
 - 2026-12-03 (CEO): deploys follow main automatically once CI is green; merges to main stay with the CEO.
 - 2026-12-01 (CEO): every backlog item goes into the workstream's GitHub Project with a priority, when it is found. Explorer = https://github.com/orgs/Polkadex-Substrate/projects/49.
