@@ -3,6 +3,7 @@ import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { mountCodecs } from './lib/offline-codecs.js';
 import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
 import { mountAgenda } from './lib/scheduler-agenda-view.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
@@ -6099,6 +6100,7 @@ function renderUtilitiesPage() {
 
         <div class="cs-panel glass" style="margin-top:18px;">
             <div id="ut-sign"></div>
+            <div id="ut-codecs"></div>
         </div>
         <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">Verify signature</h2>
@@ -6114,6 +6116,7 @@ function renderUtilitiesPage() {
     `;
 
     const $ = id => document.getElementById(id);
+    pageScope.add(mountCodecs($('ut-codecs')));
     pageScope.add(mountMessageSigning($('ut-sign'), {
         getContext: () => ({address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),
             origin:location.origin,genesis:globalApi?.genesisHash?.toHex()}),

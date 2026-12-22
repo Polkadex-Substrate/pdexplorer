@@ -656,14 +656,13 @@
     },
     {
       "module": "utilities",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Off-chain codecs; XCM tool does not imply mainnet XCM dispatch support",
-      "evidence": "Address conversion, hashes and signature verification exist; general SCALE and XCM encoding tools remain.",
-      "issues": [
-        154
-      ],
+      "evidence": "Utilities adds spec 394 type lookups and offline versioned XCM message and location codecs with exact round trips. There is no send or teleport action.",
+      "issues": [],
       "code": [
-        "script.js"
+        "script.js",
+        "lib/offline-codecs.js"
       ],
       "route": "utilities"
     },

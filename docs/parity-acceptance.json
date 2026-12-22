@@ -425,12 +425,12 @@
     },
     {
       "id": "route:utilities",
-      "status": "partial",
-      "issues": [
-        154
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "utilities"
+      ]
     },
     {
       "id": "route:whitelist",
@@ -1687,6 +1687,23 @@
         "unsupported",
         "no-broadcast"
       ]
+    },
+    {
+      "id": "utilities",
+      "delivery": "public",
+      "features": [
+        "route:utilities"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/offline-codecs.test.js",
+        "test/scale-params.test.js",
+        "test/raw-decoder.test.js"
+      ],
+      "browserTests": [
+        "e2e/offline-codecs.spec.js"
+      ],
+      "signing": false
     }
   ]
 }
