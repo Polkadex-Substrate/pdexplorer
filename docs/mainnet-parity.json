@@ -78,17 +78,17 @@
     },
     {
       "module": "assets",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Manage ordinary asset creation, metadata, teams, ownership, minting and burning alongside transfers and approvals. Lifecycle controls remain.",
-      "issues": [
-        145
-      ],
+      "evidence": "Search assets, manage transfers and roles, freeze or thaw, set minimums and resume bounded destruction with finalized counters.",
+      "issues": [],
       "code": [
         "lib/asset-directory.js",
         "lib/asset-directory-view.js",
         "lib/asset-admin.js",
-        "lib/asset-admin-view.js"
+        "lib/asset-admin-view.js",
+        "lib/asset-lifecycle.js",
+        "lib/asset-lifecycle-view.js"
       ],
       "route": "assets"
     },
@@ -949,17 +949,17 @@
     {
       "id": "asset-balances",
       "name": "Asset balances and management",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Manage ordinary asset creation, metadata, teams, ownership, minting and burning alongside transfers and approvals. Lifecycle controls remain.",
-      "issues": [
-        145
-      ],
+      "evidence": "Search assets, manage transfers and roles, freeze or thaw, set minimums and resume bounded destruction with finalized counters.",
+      "issues": [],
       "code": [
         "lib/asset-directory.js",
         "lib/asset-directory-view.js",
         "lib/asset-admin.js",
-        "lib/asset-admin-view.js"
+        "lib/asset-admin-view.js",
+        "lib/asset-lifecycle.js",
+        "lib/asset-lifecycle-view.js"
       ]
     }
   ],

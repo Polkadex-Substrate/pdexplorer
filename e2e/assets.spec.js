@@ -32,3 +32,19 @@ test('ordinary creation opens by keyboard and does not sign without a wallet',as
     await expect(panel.locator('[name="target"]')).toBeHidden();
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
+
+test('asset cleanup resumes with counts and a bounded keyboard choice',async({page,context})=>{
+    await context.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4179'?route.continue():route.abort());
+    await context.routeWebSocket(/.*/,socket=>socket.close());
+    await page.goto('/e2e/fixture.html?asset-controls');
+    const panel=page.locator('[data-asset-lifecycle]');
+    await panel.locator('summary').press('Enter');
+    await expect(panel).toContainText('1500 accounts');
+    await expect(panel).toContainText('2 approvals');
+    await expect(panel).toContainText('1000 per transaction');
+    await expect(panel.locator('option[value="finishDestroy"]')).toHaveCount(0);
+    await panel.getByLabel('Control',{exact:true}).selectOption('destroyApprovals');
+    await panel.getByRole('button',{name:'Refresh'}).press('Enter');
+    await expect(panel.getByLabel('Control',{exact:true})).toHaveValue('destroyAccounts');
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});

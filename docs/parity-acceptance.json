@@ -50,10 +50,8 @@
     },
     {
       "id": "route:assets",
-      "status": "partial",
-      "issues": [
-        145
-      ],
+      "status": "implemented",
+      "issues": [],
       "coverage": "public",
       "workflows": [
         "assets-directory",
@@ -637,10 +635,8 @@
     },
     {
       "id": "account:asset-balances",
-      "status": "partial",
-      "issues": [
-        145
-      ],
+      "status": "implemented",
+      "issues": [],
       "coverage": "public",
       "workflows": [
         "assets-directory",
@@ -886,7 +882,8 @@
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
         "test/walletconnect-signature.test.js",
-        "test/asset-admin.test.js"
+        "test/asset-admin.test.js",
+        "test/asset-lifecycle.test.js"
       ],
       "browserTests": [
         "e2e/assets.spec.js",
