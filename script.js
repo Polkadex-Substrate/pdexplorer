@@ -9653,7 +9653,7 @@ async function submitPayoutTx() {
                 // opening Pay out again reads the chain, so a part that did land is not signed twice.
                 onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
                 ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
-            }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); });   // closed while the wallet was waited for
+            }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); }).catch((e) => wait.threw(e, stop));   // closed while the wallet was waited for; or a throw nothing else caught
             handedOver();
         });
         run.sent = null; run.ready = run.seq.confirm(part);
