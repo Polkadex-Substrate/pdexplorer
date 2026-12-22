@@ -5,7 +5,7 @@ test('Council controls keep local IDs separate and show required authority',asyn
     await page.goto('/e2e/fixture.html?treasury');
     await page.locator('main summary').press('Enter');
     await page.getByLabel('Spend ID').fill('8');
-    const choice=page.getByLabel('Motion',{exact:true});
+    const choice=page.getByRole('combobox',{name:'Motion',exact:true});
     await choice.selectOption('removeApproval');
     await expect(page.getByLabel('Local proposal ID')).toHaveValue('');
     await choice.selectOption('spendLocal');
