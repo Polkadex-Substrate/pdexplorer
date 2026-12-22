@@ -3,6 +3,7 @@ import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
@@ -3636,6 +3637,7 @@ const ROUTE_SEO = {
                             description: 'Read any Polkadex Mainnet runtime storage item at the current head or any historical block. Pallet and storage dropdowns from live runtime metadata, typed keys, and Human/JSON/Hex output for reproducible on-chain verification.' },
     'decode':             { title: 'Extrinsic Decoder — Decode Any Polkadex Block',
                             description: 'Decode every extrinsic in a Polkadex Mainnet block argument by argument: names, declared SCALE types, decoded values and raw hex, plus the full encoded call. Read-only chain forensics.' },
+    'assets':             { title: 'Assets - Polkadex Mainnet Explorer', description: 'Browse fungible assets, LP tokens and account balances on Polkadex.' },
     'runtime':            { title: 'Runtime & RPC — Polkadex Mainnet Explorer',
                             description: 'Polkadex runtime spec version at any block, on-chain constants browser, and an allowlisted read-only RPC console.' },
     'utilities':          { title: 'Developer Utilities — SS58, Hashing & Signature Verification',
@@ -4424,7 +4426,7 @@ function navigateTo(target, { replace = false } = {}) {
     if (!target || target === 'home') target = '';
     // Don't push duplicate history entries for the same URL.
     const newPath = '/' + target.replace(/^\/+/, '');
-    const currentPath = window.location.pathname + window.location.hash;
+    const currentPath = window.location.pathname + (window.location.search || '') + window.location.hash;
     if (newPath !== currentPath || window.location.hash) {
         const fn = replace ? 'replaceState' : 'pushState';
         const state = scrollMemory.beforeNavigate({ replace });
@@ -4843,10 +4845,10 @@ function routeTo(target) {
                 // wherever the user came from via the close (X) button.
                 renderPricePage();
             } else if (mainTarget === 'developers') {
-                // /developers — API reference for external apps (mobile,
-                // server-side proxies, third-party web apps). Static content,
-                // SEO-indexable, no data fetch.
                 renderDevelopersPage();
+            } else if (mainTarget === 'assets') {
+                mountAssetDirectory(document.getElementById('asset-directory'), { getApi: waitGlobalApi,
+                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
@@ -4854,14 +4856,10 @@ function routeTo(target) {
                 // /runtime — runtime version, constants, read-only RPC console.
                 renderRuntimePage();
             } else if (mainTarget === 'utilities') {
-                // /utilities — offline helpers; no chain calls, so these keep
-                // working even when the RPC is down.
+                // Offline utilities.
                 renderUtilitiesPage();
             } else if (mainTarget === 'chain-state') {
-                // /chain-state — generic runtime storage inspector
-                // (polkadot.js "Chain state" parity). Loads metadata once,
-                // then queries on demand; supports ?pallet=&item=&args=&at=
-                // deep links so a finding can be shared and re-verified.
+                // Storage inspector supports ?pallet=&item=&args=&at= deep links.
                 renderChainStatePage();
             } else if (mainTarget === 'email-preferences') {
                 // /email/preferences?token=<t> — audit F-066. Reads its token
