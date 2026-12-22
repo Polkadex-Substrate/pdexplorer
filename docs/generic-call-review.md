@@ -15,10 +15,14 @@ Supported origin descriptors:
 | Kind | Descriptor | Live checks |
 | --- | --- | --- |
 | Direct | `{ kind: 'direct' }` | Mainnet identity, metadata/callable API and reviewed signed-origin policy; utility children checked recursively |
-| Proxy | `{ kind: 'proxy', real, type }` | Matching delegate, forced proxy type, zero delay and the existing runtime proxy filters, including nested utility children |
+| Proxy | `{ kind: 'proxy', real, type }` | Matching delegate, forced proxy type, immediate or announced execution and the runtime proxy filters, including nested utility children |
 | Multisig | `{ kind: 'multisig', multisig, mode: 'initiate' \| 'approve' }` | Existing `prepareMultisig`: derived account/signers, threshold, live pending state, timepoint, approvals, deposit and weight |
 
-Raw proxy/multisig wrappers, hash-only proposals, delayed proxies, privileged/unverified calls and collective proposal/close execution require their dedicated workflows. Encoding remains available for those calls. Generic review does not infer authorization from metadata. It refuses calls whose argument display would be truncated.
+For a delayed proxy, encode the call in Runtime & RPC, select Proxy, then Announce call. Check the hash and the delegate's reserve. Reuse the same call with Execute announced call after the delay. The delegate can withdraw it. The proxied account can reject it by entering the delegate. Both actions verify the hash even after revocation. An announcement or cancellation never proves execution. Execution requires a successful ProxyExecuted event.
+
+For direct maintenance, select Proxy as the pallet and encode remove_proxies or poke_deposit. Removal requires a second acknowledgement. Review rechecks the current reserves and delegations before sending.
+
+Raw proxy/multisig wrappers, hash-only proposals, privileged/unverified calls and collective proposal/close execution require their dedicated workflows. Encoding remains available for those calls. Generic review does not infer authorization from metadata. It refuses calls whose argument display would be truncated.
 
 `submitReviewedCall({ getContext, callHex, origin, signer, confirm, show, onOutcome, button?, signal?, timeoutMs? })` reuses `trackSignedTx`. Provide the existing resolved injected/WalletConnect signer; do not open another wallet session. `getContext()` must return:
 
