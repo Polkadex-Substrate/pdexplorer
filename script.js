@@ -11191,25 +11191,26 @@ function renderDemocracyOverview(d) {
 function democracyStatusBadge(s) {
     if (s === 'Ongoing') return '<span class="reward-badge claimed">Ongoing</span>';
     if (s === 'Passed') return '<span class="reward-badge claimed">Passed</span>';
+    if (s === 'Cancelled') return '<span class="reward-badge unclaimed">Cancelled</span>';
     return '<span class="reward-badge unclaimed">Not Passed</span>';
 }
 
 function renderDemocracyReferenda(d) {
     const refs = d.referenda || [];
     if (!refs.length) return stateLine('empty', 'No referenda indexed yet.');
-    // The indexer writes one of exactly three status values (server.js:
-    // democracy sync): 'Ongoing', 'Passed', 'NotPassed'. Pill keys MUST match
+    // The indexer writes one of exactly four status values (server.js:
+    // democracy sync): 'Ongoing', 'Passed', 'NotPassed', 'Cancelled'. Pill keys MUST match
     // those casing-and-spelling exactly — earlier versions used lowercase
     // 'rejected'/'cancelled' here, which silently zeroed every counter and
     // hid all finalised-and-failed referenda from the filter UI.
-    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0 };
+    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0, Cancelled: 0 };
     for (const r of refs) if (c.hasOwnProperty(r.status)) c[r.status]++;
     const pill = (key, label) =>
         `<button class="reward-filter-btn${democracyReferendaFilter === key ? ' active' : ''}" data-demreffilter="${key}">${label}${c[key] != null ? ` (${stakingFormatNumber(c[key])})` : ''}</button>`;
     return `
         <div class="staking-toolbar" style="margin-bottom:14px;">
             <div class="reward-filter">
-                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}
+                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}${pill('Cancelled', 'Cancelled')}
             </div>
         </div>
         <div id="dem-referenda-table"></div>`;
@@ -11227,7 +11228,8 @@ function mountDemocracyReferendaTable(refs) {
     const friendlyStatus = {
         Ongoing: 'ongoing',
         Passed: 'passed',
-        NotPassed: 'not-passed'
+        NotPassed: 'not-passed',
+        Cancelled: 'cancelled'
     };
     makeTable({
         container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
@@ -11252,7 +11254,8 @@ function mountDemocracyReferendaTable(refs) {
                 filter: { type: 'select', options: [
                     'Ongoing',
                     'Passed',
-                    { value: 'NotPassed', label: 'Not Passed' }
+                    { value: 'NotPassed', label: 'Not Passed' },
+                    'Cancelled'
                 ] },
                 format: row => democracyStatusBadge(row.status)
             },
@@ -11269,7 +11272,7 @@ function mountDemocracyReferendaTable(refs) {
             {
                 key: 'endBlock', label: 'End Block',
                 sort: (a, b) => (a.endBlock || 0) - (b.endBlock || 0),
-                format: row => stakingFormatNumber(row.endBlock)
+                format: row => row.endBlock ? stakingFormatNumber(row.endBlock) : '<span class="ui-quiet">-</span>'
             },
             {
                 // Voting actions, Ongoing rows only, with your own vote and the
