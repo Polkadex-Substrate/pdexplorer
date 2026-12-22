@@ -145,3 +145,12 @@ if (location.search==='?apis') {
     }};
     mountRuntimeApis(root,{getApi:()=>api});
 }
+
+if (location.search==='?message') {
+    const {mountMessageSigning}=await import('../lib/message-signing.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    mountMessageSigning(document.querySelector('main'),{
+        getContext:()=>({address,source:'polkadot-js',origin:location.origin,revision:0}),
+        watch:()=>()=>{},resolve:async()=>({}),save:()=>{}
+    });
+}

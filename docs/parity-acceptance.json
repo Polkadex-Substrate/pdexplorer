@@ -321,12 +321,14 @@
     },
     {
       "id": "route:signing",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         140
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "message-signing"
+      ]
     },
     {
       "id": "route:society",
@@ -612,12 +614,14 @@
     },
     {
       "id": "account:message-signing",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         140
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "message-signing"
+      ]
     },
     {
       "id": "account:democracy-delegation",
@@ -785,6 +789,51 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "message-signing",
+      "delivery": "public",
+      "features": [
+        "route:signing",
+        "account:message-signing"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/message-signing.test.js",
+        "test/wallet-sources.test.js",
+        "test/call-review.test.js",
+        "test/utility-batches.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/messages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution",
+        "raw",
+        "wrapped",
+        "unsupported",
+        "no-broadcast"
+      ]
     },
     {
       "id": "runtime-apis",
