@@ -40,6 +40,35 @@ window.parity = {
     copied
 };
 
+if (location.search === '?multisig') {
+    const { mountWalletBackup } = await import('../lib/multisig-backup-view.js');
+    const root = document.querySelector('main');
+    root.innerHTML = '<h1>Multisig wallets</h1>';
+    mountWalletBackup(root,{storage:localStorage,download:()=>{},current:()=>true,reload:()=>{
+        root.textContent='Wallets saved';
+    }});
+}
+
+if (location.search === '?identity') {
+    const {mountIdentityEditor} = await import('../lib/identity-editor-view.js');
+    const modal = document.getElementById('identity-fixture').content.querySelector('#identity-modal');
+    document.querySelector('main').replaceChildren(modal);
+    modal.style.display='flex';
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    const api={registry,query:{identity:{identityOf:async()=>({isNone:true}),registrars:async()=>[]}},
+        consts:{identity:{basicDeposit:'15630000000000',byteDeposit:'60000000000'}},
+        tx:{identity:{setIdentity:input=>({method:{args:[registry.createType('PalletIdentityLegacyIdentityInfo',input)]}})}}};
+    await mountIdentityEditor(modal,{getContext:()=>({api,address})});
+}
+
+if (location.search === '?recovery') {
+    const { mountRecovery } = await import('../lib/recovery-view.js');
+    const root = document.querySelector('main');
+    const api = {genesisHash:fixture.genesisHash, consts:{recovery:{maxFriends:9,configDepositBase:'5000000000000',friendDepositFactor:'500000000000'}},
+        query:{recovery:{recoverable:async()=>({isNone:true}),activeRecoveries:{entries:async()=>[]}}}};
+    mountRecovery(root,{getContext:()=>({api}),watch:()=>()=>{}});
+}
+
 if (location.search === '?contacts') {
     const { createContacts } = await import('../lib/private-contacts.js');
     const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');
@@ -78,4 +107,31 @@ if (location.search === '?preimages') {
         consts:{balances:{existentialDeposit:'1000000'}},
         tx:{preimage:{notePreimage:hex=>({method:{args:[registry.createType('Bytes',hex)],toHex:()=>hex},paymentInfo:async()=>({partialFee:'123'})})}}};
     await mountPreimages(root,{getContext:()=>({api,address}),send:()=>{throw new Error('No wallet in the fixture.');}});
+}
+
+if (location.search==='?storage') {
+    const {mountStorage}=await import('../lib/storage-workspace-view.js');
+    const root=document.querySelector('main');
+    root.id='cs-workspace';
+    const api={isConnected:true,genesisHash:fixture.genesisHash,at:async()=>({registry}),
+        rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash},state:{getStorage:{raw:async()=>'0x1234'}}}};
+    mountStorage(root,{storage:localStorage,getApi:()=>api,getSpec:()=>({at:''})});
+}
+
+if (location.search === '?voting') {
+    const {mountVoting} = await import('../lib/democracy-editor-view.js');
+    const root=document.querySelector('main');
+    root.replaceChildren();
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    const api={
+        query:{
+            democracy:{votingOf:async()=>({isDirect:true,asDirect:{votes:[],prior:[0,0]}}),
+                referendumInfoOf:async()=>({isSome:true,unwrap:()=>({isOngoing:true,asOngoing:{end:500}})})},
+            system:{number:async()=>300,account:async()=>({data:{free:'99999999999999999999',reserved:0,frozen:0}})}
+        },
+        consts:{balances:{existentialDeposit:'10000000000'}},
+        tx:{democracy:{vote:()=>({method:{args:[42,{isSplit:true}],toHex:()=>'0x00'},paymentInfo:async()=>({partialFee:123})})}}
+    };
+    const noWallet=()=>{throw new Error('No wallet in the fixture.');};
+    mountVoting(root,{getContext:()=>({api,address}),submitSplit:noWallet,submitDelegation:noWallet});
 }

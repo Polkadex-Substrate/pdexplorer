@@ -22,9 +22,6 @@
       "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
       "issues": [
         123,
-        125,
-        127,
-        129,
         143,
         153,
         158
@@ -208,15 +205,15 @@
       "module": "democracy",
       "status": "partial",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, voting and seconding exist; complete proposal/preimage, delegation and split-vote lifecycle remains.",
+      "evidence": "Referenda, proposals, seconding, split votes and delegation are available. The complete proposal and preimage lifecycle remains.",
       "issues": [
-        134,
-        135
+        134
       ],
       "code": [
         "lib/democracy-view.js",
         "lib/democracy-patch.js",
-        "lib/lock-actions.js"
+        "lib/lock-actions.js",
+        "lib/democracy-editor.js"
       ],
       "route": "democracy"
     },
@@ -575,15 +572,15 @@
     },
     {
       "module": "storage",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Metadata storage and constants, historical API",
-      "evidence": "Single queries and bounded first map page exist; persistent multi-query workspace, pagination and historical parity remain.",
-      "issues": [
-        138
-      ],
+      "evidence": "Pin labeled queries, decode raw keys, page through map prefixes at one block and poll current values on demand.",
+      "issues": [],
       "code": [
         "script.js",
-        "server.js"
+        "server.js",
+        "lib/storage-workspace.js",
+        "lib/storage-workspace-view.js"
       ],
       "route": "chainstate"
     },
@@ -759,14 +756,13 @@
     {
       "id": "multisig-discovery",
       "name": "Find or import multisig wallets",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Multisig present; bounded indexed signer participation",
-      "evidence": "Discovery, derivation and manual import exist. Older activity, unused multisigs and signers with no participation may need manual import; definition backups remain.",
-      "issues": [
-        125
-      ],
+      "evidence": "Bounded discovery, manual import and portable definitions cover saved wallets. Older or unused wallets may need manual import.",
+      "issues": [],
       "code": [
         "lib/multisig-discovery.js",
+        "lib/multisig-view.js",
         "docs/multisig-wallets.md"
       ]
     },
@@ -785,14 +781,14 @@
     {
       "id": "multisig-backup",
       "name": "Back up multisig definitions and drafts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain, scoped by mainnet genesis",
-      "evidence": "Browser definitions persist; portable validated backup/import/export remains.",
-      "issues": [
-        125
-      ],
+      "evidence": "Mainnet JSON backups, name conflict previews and runtime-checked drafts reuse the existing approval flow.",
+      "issues": [],
       "code": [
-        "lib/multisig.js"
+        "lib/multisig-backup.js",
+        "lib/multisig-draft.js",
+        "lib/multisig-backup-view.js"
       ]
     },
     {
@@ -826,15 +822,14 @@
     {
       "id": "identity",
       "name": "Identity fields and registrar judgements",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Identity present; account/registrar roles and deposits",
-      "evidence": "Basic set/clear and display exist; full fields and judgement lifecycle remain.",
-      "issues": [
-        129
-      ],
+      "evidence": "The identity editor preserves untouched bytes, calculates the encoded reserve and checks registrar roles, fees and judgement targets.",
+      "issues": [],
       "code": [
-        "lib/identity.js",
-        "script.js"
+        "lib/identity-editor.js",
+        "lib/identity-editor-view.js",
+        "lib/call-review.js"
       ]
     },
     {
@@ -854,15 +849,14 @@
     {
       "id": "recovery-setup",
       "name": "Configure recoverable accounts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; owner/friends/threshold/delay/deposits",
-      "evidence": "No recovery configuration UI.",
-      "issues": [
-        127
-      ],
+      "evidence": "My Account reviews guardians, threshold, delay, active attempts and deposits, then checks finalized settings.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/recovery-config.js",
+        "lib/recovery-view.js",
+        "lib/call-review.js"
       ]
     },
     {
@@ -943,15 +937,14 @@
     {
       "id": "democracy-delegation",
       "name": "Delegate/undelegate democracy votes",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy; signed voter/delegator and lock rules",
-      "evidence": "Lock release helpers exist; full delegation and split-vote UX remains.",
-      "issues": [
-        135
-      ],
+      "evidence": "Delegate or update votes and edit split amounts on Democracy. Manage existing votes, undelegate and unlock in My Account.",
+      "issues": [],
       "code": [
         "lib/lock-actions.js",
-        "lib/democracy-lock-projection.js"
+        "lib/democracy-lock-projection.js",
+        "lib/democracy-editor.js"
       ]
     },
     {

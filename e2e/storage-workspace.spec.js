@@ -1,0 +1,20 @@
+import {test,expect} from '@playwright/test';
+test('storage pins survive reload without resuming polling or saving results',async({page,context})=>{
+    await context.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4179'?route.continue():route.abort());
+    await context.routeWebSocket(/.*/, socket=>socket.close());
+    await page.goto('/e2e/fixture.html?storage');
+    await page.getByText('Raw key and workspace',{exact:true}).press('Enter');
+    await page.getByLabel('Storage key (hex)').fill('0x'+'aa'.repeat(64));
+    await page.getByRole('button',{name:'Pin raw key'}).press('Enter');
+    await expect(page.locator('[data-pin] pre').first()).toHaveText('0x1234');
+    await page.getByLabel('Label',{exact:true}).fill('Snapshot');
+    await page.getByRole('button',{name:'Poll every 30s'}).press('Enter');
+    await expect(page.getByRole('button',{name:'Stop polling'})).toBeVisible();
+    expect(await page.locator('[data-pin]').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await page.reload();
+    await expect(page.locator('[data-label]')).toHaveValue('Snapshot');
+    await expect(page.getByRole('button',{name:'Poll every 30s'})).toBeVisible();
+    await expect(page.locator('[data-pin] pre')).toHaveCount(0);
+    await page.getByRole('button',{name:'Remove'}).press('Enter');
+    await expect(page.locator('[data-pin]')).toHaveCount(0);
+});
