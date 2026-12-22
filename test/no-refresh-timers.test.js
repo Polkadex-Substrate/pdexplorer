@@ -64,7 +64,7 @@ export const ALLOW = [
     { file: 'script.js', has: /eventsFetched = false; fetchEvents\(\)/, why: 'retry: the events list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /inputEl\.focus\(\)/, why: 'ui: the search box takes focus after layout' },
     { file: 'script.js', has: /helpSearchTimer = setTimeout/, why: 'debounce: help search while typing' },
-    { file: 'script.js', has: /brand-swatch-hex/, why: 'ui: "copied!" on a brand swatch fades' },
+    { file: 'lib/brand-page.js', has: /brand-swatch-hex/, why: 'ui: "copied!" on a brand swatch fades' },
     { file: 'script.js', has: /councilCatchup\[key\] = setTimeout/, why: 'catch-up: the live council feed saw a change the server snapshot lacks (8 s, allowed by the R4 review)' },
     { file: 'script.js', has: /\$\('cs-status'\)\.textContent = ''/, n: 2, why: 'ui: the call-search status line clears' },
     { file: 'script.js', has: /\$\('dec-status'\)\.textContent = ''/, n: 2, why: 'ui: the decoder status line clears' },
