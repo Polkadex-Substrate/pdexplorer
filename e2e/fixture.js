@@ -1,0 +1,31 @@
+import { TypeRegistry, Metadata } from '@polkadot/types';
+import fixture from '../test/fixtures/metadata-mainnet-394.json';
+import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
+import { confirmCallReview } from '../lib/call-review-view.js';
+
+const registry = new TypeRegistry();
+registry.setMetadata(new Metadata(registry, fixture.metadata));
+let context = { registry, metadata: registry.metadata, genesisHash: fixture.genesisHash, specVersion: fixture.specVersion, transactionVersion: fixture.transactionVersion };
+let tick, abort, model;
+const copied = [];
+mountScaleCallWorkspace(document.getElementById('editor'), {
+    getContext: () => context,
+    writeText: async text => { copied.push(text); },
+    watch: fn => { tick = fn; return () => { tick = null; }; }
+});
+document.getElementById('open-review').addEventListener('click', () => {
+    abort?.abort(); abort = new AbortController();
+    document.getElementById('decision').textContent = '';
+    confirmCallReview(document.getElementById('review'), model, { signal: abort.signal }).then(answer => {
+        document.getElementById('decision').textContent = answer ? 'approved' : 'declined';
+    });
+});
+window.parity = {
+    // The runner supplies models from the real submission service backed by
+    // an in-memory RPC fixture. This page has no wallet, key or RPC connection.
+    setReview: value => { model = value; },
+    invalidateReview: () => abort?.abort(),
+    changeRuntime: () => { context = { ...context, specVersion: context.specVersion + 1 }; tick?.(); },
+    decode: hex => { const call = registry.createType('Call', hex); return { section: call.section, method: call.method, argument: call.args[0].toHex() }; },
+    copied
+};

@@ -52,10 +52,39 @@ behavior it must prove. Report any broader checks blocked by the environment as
 blocked. A passing subset or JavaScript bundle check does not establish that the
 full suite or production build passes.
 
-## CTO coordination (read first each working day)
+## Project coordination and iteration loop
 
-Priorities, standing instructions, decisions and status for this repository live in `docs/cto/`. Read `docs/cto/README.md` once, then each day read `docs/cto/FROM-CTO.md`, `docs/cto/DECISIONS.md`, and new comments on issue #171 ("CTO notes").
-The backlog is the GitHub Project https://github.com/orgs/Polkadex-Substrate/projects/49: file every item there with a priority.
-At the end of each working block update `docs/cto/STATUS.md` in the same pull request as the work.
-This repository is public: write only what is safe to publish (no credentials, server details, people's names or money figures).
-Nothing is merged, deployed or posted without the CEO.
+The [Explorer Project](https://github.com/orgs/Polkadex-Substrate/projects/49) is
+the source for priorities, standing instructions, decisions and handoffs. Read
+its README, prioritized backlog and new comments on the items being worked.
+`docs/cto/README.md` explains the process. Issue #171 and the old handoff files
+are historical records, not daily inboxes.
+
+For each iteration:
+1. Select the highest-priority ready issues and verify their dependencies against
+   current code. Move selected items to In progress in the current iteration.
+2. Read BRAND.md before UI work. Write and review a short design before building.
+   Keep the main task obvious, use one primary action, and put optional detail
+   behind disclosure. Use short labels and concise, actionable errors. Preserve
+   necessary fee, authority and transaction-outcome information.
+3. Follow the strict TDD cycle above, run required checks and review the final diff
+   for correctness, regressions, accessibility and concise UX.
+4. Open a PR with issue links, validation evidence and the self-review findings.
+   Keep its Project items In review until the change is merged and acceptance is met.
+5. Merge only with the CEO's authorization and passing required checks. Existing
+   authorization for a backlog run applies to its iterations; do not request it
+   again for each PR. Never bypass required checks or reviewer requirements.
+6. Close only completed issues, mark their Project items Done, and select the next
+   ready work. Record genuine external blockers on the affected item.
+
+At each handoff, post a Project status update: shipped, in progress, blockers and
+owners, decisions needed, and deadlines in the next 14 days. New decision requests
+are Project items titled "[Decision] ...", closed with the CEO's answer recorded.
+The CTO reads the Project, not a status file.
+
+Production follows CI-green main automatically; authorization to merge must account
+for that. Commands that change a server or sign real transactions still need their
+own authorization. Never submit real transactions from automated tests.
+
+This repository is public. Publish no credentials, server details, unfixed security
+findings, personnel information or private financial details. Plain hyphens only.

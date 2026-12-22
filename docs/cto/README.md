@@ -1,43 +1,48 @@
-# CTO coordination (Explorer)
+# Explorer coordination
 
-This folder is how the Group CTO and the Explorer workstream stay in step. It is written for an agent or person of any vendor who has only this repository and GitHub.
+The [Explorer Project](https://github.com/orgs/Polkadex-Substrate/projects/49) is
+the only handoff channel. Its README contains standing instructions. Its issues,
+comments and status updates contain the work and decisions. This replaces the
+file-based handoff under issue #182 and the closed CTO notes issue #171.
 
-## Who is who
-- The Group CTO is a coordinating role for the CEO across the group's projects. It sets priorities, reviews work and records decisions. It does not build in this repository.
-- The CEO decides. Only the CEO approves a merge, a release, a deploy, or anything posted or sent outside the team.
-- You are the Explorer workstream: you build and fix in this repository, in small pull requests.
+## Start a working block
 
-## Where things are
-| What | Where |
-|---|---|
-| Backlog (every item has a priority) | https://github.com/orgs/Polkadex-Substrate/projects/49 |
-| Standing instructions and notes from the CTO | docs/cto/FROM-CTO.md |
-| Decisions that bind this workstream | docs/cto/DECISIONS.md |
-| Your status | docs/cto/STATUS.md |
-| Day-to-day notes and urgent questions | pinned issue #171, "CTO notes" |
+1. Read AGENTS.md, the Project README, the prioritized backlog and new comments on
+   the items you hold. Follow dependencies before starting an issue.
+2. Check current main and open PRs. Verify claimed fixes against code and tests.
+3. Move the selected issues into the current iteration and set In progress.
+4. For UI work, read BRAND.md and review a written design first. Keep pages easy
+   to scan: one main action, short labels, and optional detail behind disclosure.
+   Keep fees, warnings and transaction outcomes clear when the user needs them.
 
-Every backlog item goes into the Project, with a priority, when you find it. Status files hold state; the Project holds the backlog.
+## Deliver an iteration
 
-## Start of each working day, in this order
-1. docs/cto/FROM-CTO.md (standing instructions first, then new dated entries).
-2. docs/cto/DECISIONS.md.
-3. New comments on issue #171 since your last STATUS.md entry.
-4. Then pick work from the Project, highest priority first.
+Use strict TDD, then focused tests, the full suite and production build. Include
+browser and accessibility checks appropriate to the change. Review the final diff,
+submit the PR and move items to In review. Record the review and validation results.
+With the CEO's authorization and all required checks passing, merge, close completed
+issues and move their items to Done. Then select the next ready issue.
 
-## End of each working block
-Update docs/cto/STATUS.md: newest entry first, dated, the file under 40 lines (fold old entries into one line each; git history keeps the rest). Each entry says what shipped, what is in progress, what is blocked and on whom, what decisions the CEO must make, and deadlines in the next 14 days.
-Make the update in the same pull request as the work, or in a docs-only pull request. Do not leave it for later.
+Authorization for a backlog run remains valid for that run's iterations. Do not
+bypass check or review requirements. Production follows green main automatically.
+Commands that change a server and live signing require separate authorization.
 
-## Urgent or blocked
-Comment on issue #171: what you need, from whom, by when. Do not wait for the end of the block.
+## Report and ask
 
-## This repository is public
-Everything in docs/cto/, and every issue, comment and pull request here, is visible to everyone. Write only what you would publish. Never write: people's names or handles (say the CEO, the reviewer, the chain team), personnel, contract, partner or investor matters, server addresses or internal hostnames, server weaknesses or unfixed security findings, where credentials are kept, money amounts, token figures or wallet addresses. If you find something like that, do not file it here: tell the CEO directly through the private channel you were given. The GitHub Project has no private draft option, so the same rule covers its items.
+- Keep item statuses accurate: Backlog, Ready, In progress, In review, Done.
+- Comment on the affected item for a question or blocker. File new work in the
+  Project with a priority.
+- Open product or scope decisions as "[Decision] ..." items with options and a
+  recommendation. Record the CEO's answer in a comment before closing them.
+- At each working-block handoff, post a Project status update: shipped, in progress,
+  blockers and owners, decisions needed, deadlines in the next 14 days.
 
-## Hard rules
-1. Nothing goes live, is merged, posted or sent without the CEO.
-2. No credentials, keys, tokens, seed phrases or connection strings in any file, issue, comment or pull request. Say where a secret lives, never what it is.
-3. Tests first: red, then green, for every behaviour change, as AGENTS.md requires (Node 22, `npm test`, `npm run build`). Never submit real transactions from tests. Documentation-only changes need no artificial test.
-4. Plain hyphens only. No em or en dashes.
-5. Commands that change a server are run by the CEO, not by an agent.
-6. Everything in AGENTS.md stays in force, including the evidence you record in the pull request description.
+FROM-CTO.md is a pointer only. STATUS.md and DECISIONS.md retain historical context;
+they are not required daily reads or destinations for new CTO instructions.
+
+## Publication rules
+
+The repository and its comments are public even though the Project is private.
+Never publish credentials, server details, unfixed security findings, personnel
+information or private financial details. Raise sensitive matters directly with
+the CEO. Use plain hyphens. Never submit real transactions from automated tests.

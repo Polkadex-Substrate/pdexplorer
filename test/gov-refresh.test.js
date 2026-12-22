@@ -298,6 +298,6 @@ describe('R4: signed governance calls start the syncs too', () => {
     });
     test('scanSingleBlock hands back its block\'s calls from the extrinsics it already decoded', () => {
         const body = serverSrc.slice(serverSrc.indexOf('async function scanSingleBlock('), serverSrc.indexOf('async function getBlockTolerant('));
-        assert.match(body, /return \{ block, events, eventsIncomplete, calls: govCallsOf\(extrinsics\) \};/);
+        assert.match(body, /return \{ block, events, eventsIncomplete, eventsError, calls: govCallsOf\(extrinsics\) \};/);
     });
 });

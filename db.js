@@ -1885,6 +1885,15 @@ export function insertEventAccounts(list) {
         return list.reduce((added, e) => added + (e && e.hash ? linkEvent(link, e, e.rowId) : 0), 0);
     });
 }
+// One block as the chain index holds it, for lib/stored-events.js to judge: the block row, whether the chain index has an
+// open failure for the height, and every event row stored at it, whatever block hash it carries.
+export function getStoredBlockEvents(number) {
+    return {
+        block: db.prepare('SELECT hash, events_count AS eventsCount, timestamp FROM blocks WHERE number = ?').get(number) || null,
+        failed: !!db.prepare("SELECT 1 FROM scan_failures WHERE indexer = 'chain_index' AND block = ?").get(number),
+        rows: db.prepare(`SELECT ${EVENT_COLS} FROM events WHERE block = ? ORDER BY event_index`).all(number)
+    };
+}
 // Every stored event in a block range, with its rowid, for the account-links backfill.
 export function getEventRowsRange(fromBlock, toBlock) {
     return db.prepare(`SELECT ${EVENT_COLS}, rowid AS rowId FROM events WHERE block >= ? AND block <= ?`).all(fromBlock, toBlock);
@@ -2631,7 +2640,7 @@ export function insertPrice(point) {
 const PRICE_SOURCE_RANK = { coingecko: 4, cmc: 3, ascendex: 2, 'ascendex-backfill': 1, 'defillama-backfill': 1 };
 const PRICE_MERGE_WINDOW_MS = 60 * 1000;
 
-export function getPriceHistory(sinceTs) {
+export function getPriceHistory(sinceTs, interval = 'raw') {
     const rows = db.prepare('SELECT timestamp, price, market_cap AS marketCap, volume_24h AS volume24h, pct_change_24h AS pctChange24h, source FROM price_history WHERE timestamp >= ? ORDER BY timestamp ASC').all(sinceTs ?? 0);
     const out = [];
     for (const row of rows) {
@@ -2643,6 +2652,13 @@ export function getPriceHistory(sinceTs) {
             continue;   // same poll window — one point, not two
         }
         out.push(row);
+    }
+    if (interval === 'day') {
+        // Keep the final merged-provider observation of each UTC day. Preserve its
+        // real timestamp and source; do not manufacture averages or missing dates.
+        const days = new Map();
+        for (const row of out) days.set(Math.floor(Number(row.timestamp) / 86400000), row);
+        return [...days.values()];
     }
     return out;
 }
@@ -3400,6 +3416,12 @@ export function recordScanFailure(indexer, block, errMessage) {
 // identical statement.
 export function queueScanFailureIfAbsent(indexer, block, errMessage) {
     return queueOneIfAbsent(db, indexer, block, errMessage);
+}
+// The node was away again for a height that is already queued: move it behind the others, so that a block whose read
+// always times out does not hold the head of the queue. Its attempts and its error stay. A row past the cap is not
+// touched: it is not in the queue, and its last_at says when the amnesty takes it.
+export function rotateDeferredScanFailure(indexer, block, maxAttempts = 10) {
+    db.prepare('UPDATE scan_failures SET last_at = ? WHERE indexer = ? AND block = ? AND attempts < ?').run(Date.now(), indexer, block, maxAttempts);
 }
 // For heights backed by independent evidence (the motion locator): queue, or
 // give a retired row its attempts back. See lib/scan-queue.js.

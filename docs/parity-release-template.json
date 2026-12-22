@@ -1,0 +1,117 @@
+{
+  "commit": "REPLACE_WITH_40_CHARACTER_CANDIDATE_COMMIT_SHA",
+  "checks": {
+    "tests": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "build": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "mutation": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "desktop-chromium": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "desktop-firefox": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "mobile-webkit": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "keyboard": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "screen-reader": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "phone": {
+      "status": "pending",
+      "evidence": ""
+    },
+    "nova": {
+      "status": "pending",
+      "evidence": ""
+    }
+  },
+  "workflows": [
+    "scale-editor",
+    "reviewed-call"
+  ],
+  "unresolved": [
+    "route:accounts",
+    "route:addresses",
+    "route:alliance",
+    "route:ambassador",
+    "route:assets",
+    "route:bounties",
+    "route:broker",
+    "route:calendar",
+    "route:claims",
+    "route:collator",
+    "route:contracts",
+    "route:coretime",
+    "route:council",
+    "route:democracy",
+    "route:explorer",
+    "route:extrinsics",
+    "route:fellowship",
+    "route:files",
+    "route:gilt",
+    "route:js",
+    "route:membership",
+    "route:nfts",
+    "route:nis",
+    "route:parachains",
+    "route:poll",
+    "route:preimages",
+    "route:ranked",
+    "route:referenda",
+    "route:rpc",
+    "route:runtime",
+    "route:scheduler",
+    "route:settings",
+    "route:signing",
+    "route:society",
+    "route:staking",
+    "route:staking-async",
+    "route:staking2",
+    "route:stakingLegacy",
+    "route:storage",
+    "route:sudo",
+    "route:techcomm",
+    "route:teleport",
+    "route:transfer",
+    "route:treasury",
+    "route:utilities",
+    "route:whitelist",
+    "account:wallet-connection",
+    "account:native-transfer",
+    "account:signing-options",
+    "account:transaction-history",
+    "account:address-book",
+    "account:multisig-discovery",
+    "account:multisig-execution",
+    "account:multisig-backup",
+    "account:proxy",
+    "account:pure-proxy",
+    "account:identity",
+    "account:sub-identities",
+    "account:recovery-setup",
+    "account:recovery-execution",
+    "account:indices",
+    "account:local-keyring",
+    "account:offline-hardware",
+    "account:message-signing",
+    "account:democracy-delegation",
+    "account:asset-balances"
+  ]
+}

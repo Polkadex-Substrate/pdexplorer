@@ -2,6 +2,10 @@
 
 A self-hosted block explorer and lightweight wallet UI for the [Polkadex](https://polkadex.ee) Mainnet. Browses blocks, transactions, events, validators, staking rewards and governance in real time, with a non-custodial wallet that delegates all signing to your existing Substrate wallet (Polkadot.js / Talisman / SubWallet on desktop, Nova Wallet / SubWallet on mobile via their in-app browsers).
 
+Account creation, secret import, derivation and backups remain in supported wallets;
+the explorer does not store account secrets. External IPFS/Crust file hosting is
+outside explorer scope. These are [accepted parity exceptions](docs/mainnet-parity.md#accepted-parity-exceptions).
+
 Live: **https://explorer.polkadex.ee/**
 
 Multisig wallets can be imported into My Account and used to initiate, approve,
@@ -756,7 +760,8 @@ copy taken before a payout would list the paid reward again),
 ### Price feed (multi-provider)
 
 - `GET /api/price-latest` — current price, last-sync, plus a **`bySource`** map with one entry per active provider (`coingecko` by default, `cmc` if enabled; historical tags `ascendex`, `ascendex-backfill` and `defillama-backfill` also appear where those rows exist). Each entry: `{ label, configured, lastSync, status, error, latest, count }`.
-- `GET /api/price-history?days=N` — daily series for the last N days (capped at 4000). Each row carries a `source` tag identifying which provider supplied it. Response also includes the same `bySource` rollup.
+- With no stored rows, `GET /api/price-latest` returns HTTP 200 with `price: null`; `bySource` entries have `latest: null` and `count: 0`. `configured` describes provider setup, not quote availability. With no sync state, `lastSync` is `0` and `status` is `Initializing`. A stored row whose `price` field is null remains an object with its timestamp and source; neither case means a zero price. Empty history returns `history: []` and `latest: null`.
+- `GET /api/price-history?days=N` - raw merged-provider samples for the last N days (capped at 4000). Add `&interval=day` for the last available sample in each UTC day, retaining its original timestamp, fields and source. Missing days are omitted. The response identifies `interval` as `raw` or `day` and includes the same `latest` and `bySource` rollup. Unsupported interval values return HTTP 400. Daily sampling reduces chart response size; it does not change collection frequency or create daily averages.
 
 Providers are pluggable via `PRICE_PROVIDERS` env (csv; **default `coingecko`**). CoinGecko is keyless — set `COINGECKO_API_KEY` to a free demo key only if you want higher rate limits — and aggregates PDEX across its real markets rather than a single venue. Add `cmc` (with `CMC_API_KEY`) to poll CoinMarketCap alongside it.
 
