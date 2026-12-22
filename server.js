@@ -11,7 +11,7 @@ import { liveRuntimeStatus, describeLiveRuntime } from './lib/live-runtime.js';
 import { canonicalRpc, RUNTIME_API_CONSOLE } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeExtrinsicsTolerant, timestampFromExtrinsics, recoverBlockDecode } from './lib/extrinsic-decode.js';
-import { isOpenGovStatus, latestOpenReferendum } from './lib/gov-status.js';
+import { isOpenGovStatus, latestOpenReferendum, finalizedCancelled } from './lib/gov-status.js';
 import { FEATURE_FLAGS } from './lib/wallet-links.js';
 import { HELP_TOPICS } from './lib/help-topics.js';
 import { validateSitemapRoutes } from './lib/validate-gate.js';
@@ -8356,11 +8356,10 @@ async function syncDemocracyPass() {
         // Referenda — index new/ongoing ones; finalised ones with a known tally are skipped.
         const existing = {};
         for (const r of db.getDemocracyReferenda()) existing[r.refIndex] = r;
-        let activeReferenda = 0;
         // What this read saw per referendum, for the discussion threads. An
         // index with an open thread is read again even when its row says it
         // finished, so a close that an untrusted read had to skip still lands.
-        const refReads = [];
+        let refReads = [];
         const openRefThreads = new Set(db.getOpenThreadIds('referendum').map(id => Number(String(id).slice('referendum-'.length))));
         for (let i = 0; i < referendumCount; i++) {
             const prev = existing[i];
@@ -8374,7 +8373,6 @@ async function syncDemocracyPass() {
             if (!info || info.isNone) { if (info && info.isNone) refReads.push({ index: i, state: 'cancelled' }); continue; }
             const r = info.unwrap();
             if (r.isOngoing) {
-                activeReferenda++;
                 const s = r.asOngoing;
                 refReads.push({ index: i, state: 'ongoing', bounded: s.proposal || null, proposalHash: proposalHashOf(s.proposal || s.proposalHash, blake2AsHex) });
                 db.upsertDemocracyReferendum({
@@ -8419,16 +8417,21 @@ async function syncDemocracyPass() {
         // reconcile below moves its own mark).
         const demHighWater = Math.max(threadHighWater('proposal'), threadHighWater('external'), threadHighWater('referendum'));
         const refTrust = referendumReadTrusted({ referendumCount, currentBlock, highWater: demHighWater, knownRefKeys: db.getThreadRefKeys('referendum') });
-        // Below referendumCount and gone from storage: cancelled. Same trust rule
-        // as closing a thread. The stored proposal, threshold, last tally and
-        // planned end stay; a decided row keeps its result. An index never stored
-        // gets a row with only what the chain proves (its number, and that it was
-        // cancelled), so the list has no hole.
-        if (refTrust.trusted) for (const { index, state } of refReads) {
-            const row = existing[index];
-            if (state !== 'cancelled' || (row && row.status !== 'Ongoing')) continue;
-            db.upsertDemocracyReferendum({ ...row, refIndex: index, status: 'Cancelled' });
-        }
+        // Below referendumCount and gone from storage: cancelled, once the
+        // finalized chain says so too (lib/gov-status.js). Until then neither the
+        // row nor its thread is touched and the next sync asks again. The stored
+        // proposal, threshold, last tally and planned end stay; a decided row
+        // keeps its result. An index never stored gets a row with only what the
+        // chain proves (its number, and that it was cancelled), so the list has
+        // no hole.
+        const newlyGone = ({ index, state }) => state === 'cancelled' && (!existing[index] || existing[index].status === 'Ongoing');
+        const gone = refTrust.trusted ? refReads.filter(newlyGone).map(r => r.index) : [];
+        const confirmed = await finalizedCancelled(globalApi, gone, demHighWater);
+        for (const index of confirmed) db.upsertDemocracyReferendum({ ...existing[index], refIndex: index, status: 'Cancelled' });
+        refReads = refReads.filter(r => !newlyGone(r) || confirmed.has(r.index));
+        // Counted from the rows, so an open referendum this pass could not read
+        // (or could not confirm as gone) still counts as open.
+        const activeReferenda = db.getDemocracyReferenda().filter(r => isOpenGovStatus(r.status)).length;
         const extTrust = refTrust.trusted ? externalReadTrusted({ currentBlock, highWater: demHighWater }) : refTrust;
         reconcileGovThreads('proposal', publicProposals.map(p => ({ id: `proposal-${p.index}`, refKey: String(p.index), title: `Public Proposal #${p.index}`, proposalHash: propHashes[Number(p.index)] || null })),
             proposalReadTrusted({ publicPropCount: propCountRaw ? publicPropCount : null, currentBlock,
