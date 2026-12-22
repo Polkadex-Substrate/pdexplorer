@@ -92,6 +92,12 @@ describe('the validator page row (acceptance 1 to 6)', () => {
             assert.ok(a.querySelector('.bx.bx-info-circle'));
         }
     });
+    test('an on time validator with an unpaid era offers Pay out, not Nothing waiting', async () => {
+        const answer = route({ eras: 1, pages: 1, total: 10, oldestEra: 1273, expiresInEras: 83, entries: [{ era: 1273, page: 0, stakers: 20, amount: 10 }] });
+        const p = await page({ answer, payouts: health(1, 1, 1273) });
+        assert.equal(norm(p.rowEl && p.rowEl.textContent), 'Payouts Pays within 1 era 10.0000 PDEX waiting Pay out');
+        assert.equal(p.sub, null);
+    });
     test('the whole row is in the slot: the #198 call adds nothing above it', async () => {
         const p = await page();
         assert.equal(!!p.doc.querySelector('.payouts-line'), false, 'the old #198 line is still drawn');
@@ -115,6 +121,13 @@ describe('the row on the page: script.js and styles.css', () => {
         assert.equal(rule('.payouts-line'), null, 'the .payouts-line rule is still there');
         const block = STYLES.slice(STYLES.indexOf('.payouts-row'), STYLES.indexOf('.ui-tile {'));
         assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(block), 'a hex colour in the row rules');
+    });
+    test('the help icon link has a tap target of at least 24 px', () => {
+        const m = STYLES.match(/\n\.payouts-row \.item-link, \.payouts-row-sub \.item-link \{([^}]*)\}/);
+        assert.ok(m, 'no tap target rule for the help link');
+        assert.match(m[1], /display: inline-flex/);
+        assert.match(m[1], /min-width: (2[4-9]|[3-9]\d)px/);
+        assert.match(m[1], /min-height: (2[4-9]|[3-9]\d)px/);
     });
     test('at 640 px and below the action drops under the chip and amount', () => {
         assert.match(STYLES, /@media \(max-width: 640px\) \{[^@]*\.payouts-row \.validator-payout-actions \{[^}]*flex-basis: 100%/);

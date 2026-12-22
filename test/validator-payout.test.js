@@ -111,6 +111,10 @@ describe('the compact Payouts row: states, first match wins', () => {
         for (let era = 1211; era <= 1283; era++) for (let p = 0; p < 7; p++) entries.push({ era, page: p, stakers: 3, amount: 1 });
         const cut = html(view({ data: routeData({ eras: 84, pages: 588, total: 588, oldestEra: 1211, expiresInEras: 9, truncated: true, entries }) }));
         assert.equal(norm(line1(cut).textContent), 'Payouts 84 eras unpaid Pay out');
+        assert.equal(norm(line2(cut).textContent), 'Oldest era 1211, lost in 9 eras · Pay out lists the oldest 73 eras first');
+        const first = view({ data: routeData({ eras: 3, pages: 600, oldestEra: 1291, expiresInEras: 3, truncated: true, entries: routeData().entries.slice(0, 2) }) });
+        assert.equal(norm(line2(html(first)).textContent), '3 eras unpaid · Pay out lists the oldest era first');
+        assert.equal(norm(line2(html(first, { health: HEALTH.prompt })).textContent), '3 eras unpaid · Pay out lists the oldest era first');
     });
     test('2: expiring: the chip says when the oldest is lost; line 2 counts the eras', () => {
         const m = html(view({ data: routeData({ expiresInEras: 7 }) }));
@@ -140,12 +144,21 @@ describe('the compact Payouts row: states, first match wins', () => {
         assert.equal(norm(line1(steady).textContent), 'Payouts Pays in about 4 eras Nothing waiting');
         assert.ok(chipsOf(steady)[0].classList.contains('is-neutral'));
     });
-    test('3: healthy with one era waiting (below UNPAID_SHOW): Nothing waiting, no button; unless it expires soon', () => {
-        const one = (x) => view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: x, entries: [routeData().entries[4]] }) });
-        const m = html(one(84), { health: HEALTH.prompt });
-        assert.equal(norm(line1(m).textContent), 'Payouts Pays within 1 era Nothing waiting');
-        assert.equal(!!shown(m).querySelector('#validator-payout-btn'), false);
-        assert.ok(shown(html(one(5), { health: HEALTH.prompt })).querySelector('#validator-payout-btn'), 'an era about to be lost is hidden');
+    test('3: on time with eras waiting and none expiring: the lag chip, the amount, Pay out, no line 2, never Nothing waiting', () => {
+        const one = (over = {}, o = {}) => view({ data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: 84, entries: [routeData().entries[4]], ...over }), ...o });
+        const m = html(one(), { health: health(1, 1, 1294) });
+        assert.equal(norm(line1(m).textContent), 'Payouts Pays within 1 era 298.5491 PDEX waiting Pay out');
+        const c = chipsOf(m);
+        assert.equal(c.length, 1);
+        assert.ok(c[0].classList.contains('is-positive') && c[0].querySelector('.bx.bx-check'));
+        assert.ok(line1(m).querySelector('#validator-payout-btn'));
+        assert.ok(helpOf(line1(m)), 'no info icon');
+        assert.equal(line2(m), null, 'a second line');
+        assert.equal(norm(line1(html(one({ total: null }), { health: HEALTH.prompt })).textContent), 'Payouts Pays within 1 era Pay out');
+        const two = view({ data: routeData({ eras: 2, pages: 2, total: 588.5491, oldestEra: 1293, expiresInEras: 83, entries: routeData().entries.slice(3) }) });
+        assert.equal(norm(line1(html(two, { health: health(4, 2, 1293) })).textContent), 'Payouts Pays in about 4 eras 588.5491 PDEX waiting Pay out');
+        const soon = html(one({ expiresInEras: 5 }), { health: HEALTH.prompt });
+        assert.equal(norm(line1(soon).textContent), 'Payouts 1 era unpaid 298.5491 PDEX waiting Pay out', 'an era about to be lost is state 1');
     });
     test('4: a slow payer with nothing waiting keeps the #198 chip; with one era waiting it is state 1', () => {
         const empty = view({ data: routeData({ entries: [], eras: 0, pages: 0, total: 0 }) });
@@ -180,7 +193,7 @@ describe('the compact Payouts row: states, first match wins', () => {
         const one = view({ data: routeData({ bonded: false, eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, entries: [routeData().entries[4]] }) });
         assert.equal(words(html(one)), 'This validator stopped staking, so its 1 unpaid era can\'t be paid. Why');
     });
-    test('7: no wallet: Connect a wallet in the button slot; watch only: the quiet sentence there', () => {
+    test('7: no wallet: Connect a wallet in the button slot; watch only: the quiet sentence on line 2', () => {
         const connect = view({ account: none });
         assert.equal(connect.state, 'connect');
         const r = line1(html(connect));
@@ -192,7 +205,13 @@ describe('the compact Payouts row: states, first match wins', () => {
         assert.equal(!!r.querySelector('button'), false);
         const watch = view({ account: connected(BOB, '') });
         assert.equal(watch.state, 'watch');
-        assert.equal(norm(line1(html(watch)).textContent), 'Payouts 4 eras unpaid 1,240.5512 PDEX waiting This account is watch only. Connect a signing wallet to pay out.');
+        assert.equal(norm(line1(html(watch)).textContent), 'Payouts 4 eras unpaid 1,240.5512 PDEX waiting');
+        assert.equal(norm(line2(html(watch)).textContent), 'Oldest era 1291, lost in 81 eras · Anyone can pay; you pay only the fee · This account is watch only. Connect a signing wallet to pay out.');
+        const onTime = view({ account: connected(BOB, ''), data: routeData({ eras: 1, pages: 1, total: 298.5491, oldestEra: 1294, expiresInEras: 84, entries: [routeData().entries[4]] }) });
+        const t = html(onTime, { health: HEALTH.prompt });
+        assert.equal(norm(line1(t).textContent), 'Payouts Pays within 1 era 298.5491 PDEX waiting');
+        assert.equal(norm(line2(t).textContent), 'This account is watch only. Connect a signing wallet to pay out.');
+        assert.equal(shown(t).querySelectorAll('a[aria-label="How payouts work"]').length, 1);
         assert.equal(!!shown(html(watch)).querySelector('button'), false);
         assert.equal(view({ account: { address: '', source: '', status: 'restoring' } }).state, 'connect');
         assert.equal(view({ data: routeData({ bonded: null }) }).state, 'pay');
@@ -230,6 +249,9 @@ describe('the compact Payouts row: states, first match wins', () => {
         const m = html(view({ data: routeData({ fresh: false, reason: 'behind' }) }));
         assert.equal(chipsOf(m).length, 1);
         assert.ok(shown(m).querySelector('#validator-payout-btn'));
+        assert.equal(norm(line2(m).textContent), 'Oldest era 1291, lost in 81 eras · Anyone can pay; you pay only the fee · May be behind');
+        const soon = html(view({ data: routeData({ fresh: false, reason: 'behind', expiresInEras: 3 }) }));
+        assert.equal(norm(line2(soon).textContent), '4 eras unpaid · Anyone can pay; you pay only the fee · May be behind');
     });
     test('the validator\'s own stash sees exactly the same row', () => {
         assert.equal(html(view({ account: connected(ALICE) })), html(view({ account: connected(BOB) })));
@@ -694,7 +716,7 @@ describe('review round 2 (#206): the slot is tied to its page, singular, no lost
         const btn = body.querySelector('#validator-payout-btn');
         assert.equal(norm(btn.textContent), 'Pay out');
         assert.equal(norm(body.querySelector('.ui-chip').textContent), 'Oldest lost in 1 era');
-        assert.equal(norm(body.querySelector('.payouts-row-sub').textContent), '84 eras unpaid · Anyone can pay; you pay only the fee', 'the whole count is not on the row');
+        assert.equal(norm(body.querySelector('.payouts-row-sub').textContent), '84 eras unpaid · Pay out lists the oldest 73 eras first', 'the whole count is not on the row');
         assert.equal(btn.getAttribute('title'), 'Pay out lists the oldest 73 eras first; open it again for the rest.');
         assert.ok(!html(view()).includes('open it again for the rest'), 'the note shows on a list that was not cut');
         const doc = page();
