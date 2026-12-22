@@ -563,12 +563,12 @@
     },
     {
       "id": "account:sub-identities",
-      "status": "partial",
-      "issues": [
-        142
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "sub-identities"
+      ]
     },
     {
       "id": "account:recovery-setup",
@@ -1369,6 +1369,46 @@
         "test/walletconnect-signature.test.js"
       ],
       "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "sub-identities",
+      "delivery": "public",
+      "features": [
+        "account:sub-identities"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/identity-links.test.js",
+        "test/identity-editor.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/identity-editor.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,

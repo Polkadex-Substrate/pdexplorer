@@ -15,5 +15,10 @@ test('identity reserve follows typed bytes and additional fields fit at narrow w
     await page.getByLabel('Key',{exact:true}).fill('Public');
     await page.getByLabel('Value',{exact:true}).fill('Example');
     await expect(reserve).toContainText('PDEX');
+    await page.getByText('Sub-accounts and usernames',{exact:true}).press('Enter');
+    await page.getByLabel('Username',{exact:true}).fill('bad name');
+    await page.getByRole('button',{name:'Check username'}).press('Enter');
+    await expect(page.locator('[data-links-status]')).toContainText('Check the username');
+    await expect(page.getByLabel('Display name',{exact:true})).toHaveValue('Alice');
     expect(await page.locator('#identity-modal .ui-modal-card').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
