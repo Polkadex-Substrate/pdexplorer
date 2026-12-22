@@ -629,16 +629,15 @@
     },
     {
       "module": "transfer",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Balances present; Assets and PoolAssets present",
-      "evidence": "PDEX, Assets and LP tokens support transfers. Asset details include allowances and account deposits.",
-      "issues": [
-        131,
-        132
-      ],
+      "evidence": "PDEX, Assets and LP tokens support transfers. Asset details include allowances and account deposits. Advanced signing is available in Runtime & RPC.",
+      "issues": [],
       "code": [
         "lib/wallet-safety.js",
-        "script.js"
+        "script.js",
+        "lib/asset-actions.js",
+        "lib/signing-options.js"
       ],
       "route": "transfer"
     },
@@ -712,9 +711,9 @@
     {
       "id": "signing-options",
       "name": "Nonce, era, tip and fee asset",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Transaction extensions depend on metadata and runtime version",
-      "evidence": "Automatic safe signing exists; explicit advanced signing options remain.",
+      "evidence": "Runtime & RPC offers optional nonce, lifetime, tip and quoted fee assets on signed calls.",
       "issues": [
         131
       ],

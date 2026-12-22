@@ -24,6 +24,7 @@ async function submit(change) {
             return true;
         },
         signer:{signPayload:async p=>({id:1,signature:w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(w.pair).signature})}};
+    if(change==='conflict')args.getContext=()=>({...w.context(),signing:{nonce:'6',tip:'7',asset:'1'}});
     if(change==='different')tx.method=w.api.tx.system.remark('0x12').method;
     if(change==='wrong identity')row.callHash='0x'+'77'.repeat(32);
     if(change==='reserve')args.reserve=()=>{throw new Error('Nonce reserved.');};
@@ -57,4 +58,10 @@ for(const reason of ['evicted','nonce','reserve','different','wrong identity','l
     assert.equal(sent.length,0);
     assert.equal(refs.length,0);
     assert.ok(result.error);
+});
+
+test('manual signing options cannot silently override or be ignored by a replacement',async()=>{
+    const {result,seen,sent,refs}=await submit('conflict');
+    assert.match(result.error || '',/replacement/i);
+    assert.deepEqual([seen.length,sent.length,refs.length],[0,0,0]);
 });

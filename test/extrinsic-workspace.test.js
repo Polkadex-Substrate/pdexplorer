@@ -215,6 +215,7 @@ test('the pending transaction can enter explicit replacement review while its wa
         field.value='100';
         x.q('[data-activity-replace]').click();
         assert.equal(x.q('[data-review-call]').textContent,'Review replacement',x.q('[data-activity-message]').textContent);
+        assert.ok(x.q('[data-signing-options]').hidden,'Replacement uses the pending nonce and its own tip');
         assert.equal(x.signatures(),1);assert.equal(x.w.submitted.length,1);
     }finally{await x.close();}
 });
@@ -268,4 +269,33 @@ test('recovered origin shows signer and lost account with the exact wrapper',asy
         x.field('[data-recovered]',addr(8),'input');
         assert.equal(x.q('.call-review'),null);assert.equal(x.signatures(),0);
     }finally{await x.close();}
+});
+
+test('advanced options are private, editable and reset on account changes',async()=>{
+    const x=setup();
+    try {
+        x.encode();
+        const details=x.q('[data-signing-options]');
+        assert.ok(details); assert.equal(details.open,false);
+        details.open=true;
+        details.dispatchEvent(new x.win.Event('toggle'));
+        await tick();
+        assert.match(details.textContent,/Next nonce: 5/);
+        x.field('[data-sign-tip]','0.000000000007','input');
+        x.field('[data-sign-period]','128');
+        x.q('[data-review-call]').click();
+        const form=await x.wait('.call-review');
+        assert.match(form.textContent,/0.000000000007 PDEX/);
+        assert.match(form.textContent,/0.00000000013 PDEX/);
+        assert.match(form.textContent,/Valid before block384/);
+        x.field('[data-sign-tip]','0.0000000000001','input');
+        assert.equal(x.q('.call-review'),null);
+        x.q('[data-review-call]').click(); await tick();
+        assert.match(x.q('[data-call-result]').textContent,/12 decimal/);
+        x.change();
+        assert.equal(x.q('[data-sign-tip]').value,'');
+        x.field('[data-origin]','unsigned');
+        assert.ok(details.hidden);
+        assert.equal(x.signatures(),0);
+    } finally { await x.close(); }
 });

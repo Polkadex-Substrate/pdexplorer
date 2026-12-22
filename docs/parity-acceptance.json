@@ -415,11 +415,8 @@
     },
     {
       "id": "route:transfer",
-      "status": "partial",
-      "issues": [
-        131,
-        132
-      ],
+      "status": "implemented",
+      "issues": [],
       "coverage": "public",
       "workflows": [
         "asset-actions"
@@ -476,12 +473,14 @@
     },
     {
       "id": "account:signing-options",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         131
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "signing-options"
+      ]
     },
     {
       "id": "account:transaction-history",
@@ -654,45 +653,6 @@
   ],
   "workflows": [
     {
-      "id": "transaction-activity",
-      "delivery": "public",
-      "features": [
-        "account:transaction-history"
-      ],
-      "fixture": "test/fixtures/metadata-mainnet-394.json",
-      "tests": [
-        "test/call-review.test.js",
-        "test/call-review-view.test.js",
-        "test/reviewed-call-submit.test.js",
-        "test/reviewed-call-outcome.test.js",
-        "test/walletconnect-signature.test.js",
-        "test/transaction-activity.test.js",
-        "test/activity-submission.test.js",
-        "test/extrinsic-workspace.test.js"
-      ],
-      "browserTests": [
-        "e2e/parity.spec.js"
-      ],
-      "signing": true,
-      "origins": [
-        "direct",
-        "proxy",
-        "multisig"
-      ],
-      "wallets": [
-        "injected",
-        "walletconnect"
-      ],
-      "scenarios": [
-        "account-change",
-        "runtime-change",
-        "rejection",
-        "failure",
-        "finality",
-        "approval-not-execution"
-      ]
-    },
-    {
       "id": "scale-editor",
       "delivery": "foundation",
       "features": [
@@ -834,6 +794,83 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "signing-options",
+      "delivery": "public",
+      "features": [
+        "account:signing-options"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/signing-options.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "transaction-activity",
+      "delivery": "public",
+      "features": [
+        "account:transaction-history"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/transaction-activity.test.js",
+        "test/activity-submission.test.js",
+        "test/extrinsic-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     },
     {
       "id": "asset-actions",

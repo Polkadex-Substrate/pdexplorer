@@ -107,7 +107,15 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await expect(delegate).toBeFocused();
     await expect(page.getByLabel('Proxied account')).toBeHidden();
     await fits(page);
+    await page.getByText('Signing options', { exact:true }).press('Enter');
+    await page.getByLabel('Nonce', {exact:true}).fill('4294967295');
+    await page.getByRole('combobox', {name:'Lifetime'}).selectOption('128');
+    await page.getByLabel('Tip (PDEX)').fill('0.000000000001');
+    await expect(page.getByRole('combobox',{name:'Pay fees in'})).toHaveValue('');
+    await expect(page.locator('[data-next]')).toHaveText('Connect a signing account.');
+    await fits(page);
     await origin.selectOption('unsigned');
+    await expect(page.getByLabel('Tip (PDEX)')).toBeHidden();
     await page.getByRole('button', { name: 'Review unsigned call' }).press('Enter');
     await expect(page.locator('[data-call-result]')).toContainText('Connect to mainnet');
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });

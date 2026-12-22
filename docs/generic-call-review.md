@@ -37,7 +37,15 @@ Raw proxy/multisig wrappers, hash-only proposals, privileged/unverified calls an
 }
 ```
 
-`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. The default is native PDEX with zero tip. An explicit replacement requires a higher reviewed tip. Alternative fee assets are refused and changing the fee asset invalidates approval.
+`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. The built-in WalletConnect adapter provides its metadata hash to review and checks it again before requesting a signature.
+
+## Signing options
+
+Open Signing options after encoding. Automatic settings use the pool-aware next nonce, a mortal transaction, zero tip and PDEX fees. A higher nonce waits for earlier transactions. Review shows the expiry block. Options reset on account or runtime changes and stay out of shared links and saved calls.
+
+Set `signing` on the review context with decimal strings for `nonce`, `period` (blocks), `tip` (base units) and `asset` (asset ID). Empty fields use defaults. The UI takes tips in PDEX with up to 12 decimals. On spec 394, ChargeAssetTxPayment uses Option<NativeOrWithId<u128>>. Discover pairs with Native via AssetConversion.Pools. The runtime exact-output quote includes the swap fee and covers the outer transaction fee plus tip. Review identifies the asset by ID and reports raw units. Insufficient transferable funds or an unavailable quote prevent submission. The conversion price is checked again through broadcast but can change before inclusion. The extension signs the currency, not a maximum price.
+
+A replacement uses the pending nonce, a higher reviewed tip and PDEX fees. Changing the fee asset invalidates approval.
 
 Approval occurs inside the real `signPayload` boundary, after the API chooses nonce and mortality and before the wallet is asked. `confirm(review, { signal })` must return exactly `true` for approval. The ready-made inline panel is:
 
@@ -67,7 +75,7 @@ npm test
 npm run build
 ```
 
-Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166. The public transaction workspace is not enabled by this foundation change.
+Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166.
 
 ## Utility batches
 
