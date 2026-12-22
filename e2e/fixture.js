@@ -63,6 +63,7 @@ if (location.search === '?assets') {
     const metadata = Object.assign(async()=>({symbol:new TextEncoder().encode('ABC'),decimals:4}),{size:async()=>1});
     const query = {poolAssets:{asset,metadata,account:async()=>some({balance:'9007199254740993123456789',status:'Liquid'})}};
     const api = {rpc:{chain:{getFinalizedHead:async()=>'0x01'}}, at:async()=>({query})};
-    const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate});
+    const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate,
+        signing:{getContext:()=>({api}),multisigs:()=>[]}});
     await navigate('/assets?pool=1&id=7&account='+account);
 }

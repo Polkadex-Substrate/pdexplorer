@@ -6401,7 +6401,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 
 .asset-directory { padding: 0 var(--page-gutter) 20px; overflow-wrap: anywhere; min-width: 0; }
 .asset-directory .ui-page-head { padding-inline: 0; }
-.asset-directory form { display: grid; grid-template-columns: 1fr 1.4fr 2fr auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.asset-directory [data-action-fields] { display: grid; gap: 12px; padding-block: 12px; grid-template-columns: minmax(0,1fr); }
+.asset-directory [data-action-fields] [hidden] { display: none; }
+.asset-directory form:not(.call-review) { display: grid; grid-template-columns: 1fr 1.4fr 2fr auto; gap: 12px; align-items: end; margin-bottom: 16px; }
 .asset-directory .scale-field { margin: 0; }
 .asset-directory summary { padding-block: 14px; cursor: pointer; }
 .asset-directory summary span { display: inline-block; margin-inline-start: 12px; font-variant-numeric: tabular-nums; }
@@ -6412,7 +6414,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .asset-directory a { display: inline-block; max-width: 100%; white-space: normal; padding-block: 6px; }
 .asset-directory .asset-pager { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 @media (max-width: 840px) {
-    .asset-directory form, .asset-directory dl { grid-template-columns: minmax(0, 1fr); }
+    .asset-directory form:not(.call-review), .asset-directory dl { grid-template-columns: minmax(0, 1fr); }
     .asset-directory dl { gap: 4px; }
     .asset-directory dd { margin-bottom: 10px; }
     .asset-directory summary span { display: block; margin-inline-start: 0; margin-top: 6px; }

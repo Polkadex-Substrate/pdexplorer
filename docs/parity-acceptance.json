@@ -61,7 +61,8 @@
       ],
       "coverage": "public",
       "workflows": [
-        "assets-directory"
+        "assets-directory",
+        "asset-actions"
       ]
     },
     {
@@ -418,8 +419,10 @@
         131,
         132
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "asset-actions"
+      ]
     },
     {
       "id": "route:treasury",
@@ -637,7 +640,8 @@
       ],
       "coverage": "public",
       "workflows": [
-        "assets-directory"
+        "assets-directory",
+        "asset-actions"
       ]
     }
   ],
@@ -783,6 +787,47 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "asset-actions",
+      "delivery": "public",
+      "features": [
+        "route:assets",
+        "route:transfer",
+        "account:asset-balances"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/asset-actions.test.js",
+        "test/mainnet-394.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/assets.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     }
   ]
 }

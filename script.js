@@ -4847,6 +4847,12 @@ function routeTo(target) {
                 renderDevelopersPage();
             } else if (mainTarget === 'assets') {
                 mountAssetDirectory(document.getElementById('asset-directory'), { getApi: waitGlobalApi,
+                    signing: {
+                        getContext: () => ({api:globalApi,address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),error:capabilitySession.error()}),
+                        multisigs: () => multisigStore.list(),
+                        watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
+                        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
+                    },
                     error: capabilitySession.error, navigate: navigateTo, search: window.location.search });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
