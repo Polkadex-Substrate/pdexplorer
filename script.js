@@ -5,6 +5,7 @@ import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, descr
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
+import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeAddress, encodeAddress, createKeyMulti, sortAddresses,
          blake2AsHex, xxhashAsHex, keccakAsHex, signatureVerify } from '@polkadot/util-crypto';
 import { u8aToHex, hexToU8a, stringToU8a, isHex } from '@polkadot/util';
@@ -1032,7 +1033,7 @@ async function init() {
         // extrinsic v4, which spec 392 accepts (it lists versions 4 and 5).
         // rpc: subscribeNewBlocks uses the canonical chain_subscribeNewHeads,
         // not the library's chain_subscribeNewHead alias (lib/rpc-methods.js).
-        const apiPromise = ApiPromise.create({ provider: wsProvider, rpc: canonicalRpc() });
+        const apiPromise = ApiPromise.create({ provider: wsProvider, rpc: canonicalRpc(), typesBundle: oldRuntimeTypes() });
 
         // Adopt the connection whenever it lands — this tick or in five
         // minutes. Idempotent: adoptChainApi guards against running twice.

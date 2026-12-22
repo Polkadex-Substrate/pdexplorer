@@ -1885,6 +1885,15 @@ export function insertEventAccounts(list) {
         return list.reduce((added, e) => added + (e && e.hash ? linkEvent(link, e, e.rowId) : 0), 0);
     });
 }
+// One block as the chain index holds it, for lib/stored-events.js to judge: the block row, whether the chain index has an
+// open failure for the height, and every event row stored at it, whatever block hash it carries.
+export function getStoredBlockEvents(number) {
+    return {
+        block: db.prepare('SELECT hash, events_count AS eventsCount, timestamp FROM blocks WHERE number = ?').get(number) || null,
+        failed: !!db.prepare("SELECT 1 FROM scan_failures WHERE indexer = 'chain_index' AND block = ?").get(number),
+        rows: db.prepare(`SELECT ${EVENT_COLS} FROM events WHERE block = ? ORDER BY event_index`).all(number)
+    };
+}
 // Every stored event in a block range, with its rowid, for the account-links backfill.
 export function getEventRowsRange(fromBlock, toBlock) {
     return db.prepare(`SELECT ${EVENT_COLS}, rowid AS rowId FROM events WHERE block >= ? AND block <= ?`).all(fromBlock, toBlock);
