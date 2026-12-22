@@ -419,3 +419,139 @@ describe('script.js glue', () => {
         assert.ok(!/setInterval/.test(lines[0]), 'a fixed interval: the clock is a chain of timeouts so it can back off');
     });
 });
+
+describe('review fixes: the late page answer, the skipped health read, focus, and the health cadence', () => {
+    const PAGE_A = 'espAliceValidatorStash1111111111111111111111111111';
+    const PAGE_B = 'espBobValidatorStash333333333333333333333333333333';
+    const pageData = (address) => ({ address, controller: BOB, identity: 'Unknown', triggers: [], scorecard: null, history: [], payouts: health(1) });
+
+    // fetchValidatorDetails and the mount of the row, lifted into a vm: the real slot and clock on a fake timer.
+    function page() {
+        const win = new Window({ url: 'https://explorer.test/validator/' + PAGE_A });
+        const doc = win.document;
+        doc.body.innerHTML = '<div id="validator-details-container"></div>';
+        Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => 'visible' });
+        const listeners = [];
+        const add = doc.addEventListener.bind(doc);
+        doc.addEventListener = (type, cb, ...rest) => { if (type === 'visibilitychange') listeners.push(cb); return add(type, cb, ...rest); };
+        const c = clock();
+        const answers = new Map();
+        const errors = [], mounted = [];
+        const ctx = vm.createContext({ console, Promise, Math, encodeURIComponent, Error, document: doc,
+            fetchApiJson: (url) => {
+                if (url.endsWith('/unpaid-payouts')) return Promise.resolve(route([]));
+                return new Promise((resolve, reject) => answers.set(url.split('/').pop(), { resolve, reject }));
+            },
+            releaseChart() {}, validatorChartSlot: {}, updateSeoMeta() {}, renderKey: (d) => JSON.stringify(d), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: pdex,
+            stakingShortAddress: (a) => a.slice(0, 8), payoutLineHtml: PH.payoutLineHtml, formatNominatorApy: () => null, watchlistStarButton: () => '', renderValidatorScorecard: () => '',
+            mountValidatorManageLink: (d) => mounted.push(d.address), stateLine: () => '', mountValidatorAddControl() {}, renderValidatorChart() {}, copyToClipboard() {},
+            renderApiError: (el, e) => { errors.push(e.message); el.textContent = 'ERR ' + e.message; },
+            walletSession: { getActiveAccount: () => null, onActiveAccountChange: () => () => {} }, isSameAddress: (a, b) => a === b, openValidatorPayoutModal() {}, payoutRun: null,
+            pageScope: { add() {} }, createValidatorPayoutSlot: VP.createValidatorPayoutSlot,
+            createValidatorPayoutRefresh: (o) => VP.createValidatorPayoutRefresh({ ...o, setTimer: c.setTimer, clearTimer: c.clearTimer, now: c.now }),
+            VALIDATOR_PAYOUT_REFRESH_MS: PH.VALIDATOR_PAYOUT_REFRESH_MS, VALIDATOR_PAYOUT_HEALTH_REFRESH_MS: PH.VALIDATOR_PAYOUT_HEALTH_REFRESH_MS, VALIDATOR_PAYOUT_BACKOFF_MAX_MS: PH.VALIDATOR_PAYOUT_BACKOFF_MAX_MS });
+        vm.runInContext(['let routeGeneration = 0;', 'let validatorPayoutSlot = null;', 'async ' + bodyOf(SCRIPT, 'fetchValidatorDetails'),
+            bodyOf(SCRIPT, 'mountValidatorPayout'), bodyOf(SCRIPT, 'startValidatorPayoutLive'), bodyOf(SCRIPT, 'validatorPayoutBusy'),
+            'globalThis.__open = fetchValidatorDetails; globalThis.__navigate = () => { routeGeneration++; };'].join('\n'), ctx);
+        const open = (a) => { ctx.__navigate(); return ctx.__open(a); };
+        return { doc, open, navigate: () => ctx.__navigate(), answers, errors, mounted, listeners, c, container: () => doc.getElementById('validator-details-container') };
+    }
+
+    test('an answer in time mounts the row and starts the clock (the harness)', async () => {
+        const p = page();
+        const a = p.open(PAGE_A);
+        p.answers.get(PAGE_A).resolve(pageData(PAGE_A));
+        await a;
+        await flush();
+        assert.deepEqual(p.mounted, [PAGE_A]);
+        assert.equal(p.c.pending().length, 1);
+        assert.equal(p.listeners.length, 1);
+    });
+    test('a slow answer for A after navigation to B mounts nothing and starts no timer', async () => {
+        const p = page();
+        const a = p.open(PAGE_A);
+        const b = p.open(PAGE_B);
+        p.answers.get(PAGE_A).resolve(pageData(PAGE_A));
+        await a;
+        await flush();
+        assert.deepEqual(p.mounted, []);
+        assert.equal(p.c.pending().length, 0, 'a live timer was started for a page that is gone');
+        assert.equal(p.listeners.length, 0, 'a visibility listener was added for a page that is gone');
+        assert.equal(p.doc.getElementById('validator-payout-action'), null);
+        p.answers.get(PAGE_B).resolve(pageData(PAGE_B));
+        await b;
+        await flush();
+        assert.deepEqual(p.mounted, [PAGE_B]);
+        assert.equal(p.c.pending().length, 1);
+    });
+    test('a slow answer after leaving the validator pages mounts nothing, and a late failure draws no error', async () => {
+        const p = page();
+        const a = p.open(PAGE_A);
+        p.navigate();
+        p.answers.get(PAGE_A).resolve(pageData(PAGE_A));
+        await a;
+        await flush();
+        assert.deepEqual(p.mounted, []);
+        assert.equal(p.c.pending().length, 0);
+        const b = p.open(PAGE_B);
+        p.navigate();
+        p.answers.get(PAGE_B).reject(new Error('down'));
+        await b;
+        assert.deepEqual(p.errors, []);
+    });
+
+    test('a tick skipped (modal open or signing) keeps the #198 read due', async () => {
+        const healthEvery = constant('VALIDATOR_PAYOUT_HEALTH_REFRESH_MS');
+        let skipped = 0;
+        let sched;
+        sched = scheduler({ results: (n) => {
+            if (sched.calls[n - 1].health && skipped < 2) { skipped++; return { ok: true, painted: false, skipped: true }; }
+            return { ok: true };
+        } });
+        const { c, s, calls } = sched;
+        s.start();
+        while (c.now() < healthEvery) await c.next();
+        await c.next();
+        await c.next();
+        await c.next();
+        const first = calls.findIndex(x => x.health);
+        assert.deepEqual(calls.slice(first, first + 4).map(x => x.health), [true, true, true, false]);
+    });
+    test('slot.refresh() says it skipped while busy', async () => {
+        let busy = false;
+        const w = world({ busy: () => busy });
+        w.slot.load();
+        await flush();
+        busy = true;
+        assert.equal((await w.refresh({ health: true })).skipped, true);
+    });
+
+    test('a repaint keeps keyboard focus on the Pay out button', async () => {
+        const w = world({ h: health(3, 4, 1291) });
+        w.slot.load();
+        await flush();
+        const before = w.doc.getElementById('validator-payout-btn');
+        before.focus();
+        assert.ok(w.doc.activeElement === before);
+        w.set(route([1293, 1294]));
+        assert.equal((await w.refresh()).painted, true);
+        const after = w.doc.getElementById('validator-payout-btn');
+        assert.ok(after !== before);
+        assert.ok(w.doc.activeElement === after, 'focus was lost by the repaint');
+    });
+    test('a repaint does not take focus the button did not have', async () => {
+        const w = world({ h: health(3, 4, 1291) });
+        w.slot.load();
+        await flush();
+        const other = w.doc.createElement('input');
+        w.doc.body.appendChild(other);
+        other.focus();
+        w.set(route([1293, 1294]));
+        await w.refresh();
+        assert.ok(w.doc.activeElement === other);
+    });
+
+    test('the #198 field (a chain reading route) is re-read at most every five minutes', () => {
+        assert.ok(constant('VALIDATOR_PAYOUT_HEALTH_REFRESH_MS') >= 300_000);
+    });
+});
