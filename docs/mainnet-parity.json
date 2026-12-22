@@ -80,7 +80,7 @@
       "module": "assets",
       "status": "partial",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
+      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
       "issues": [
         132,
         144,
@@ -203,17 +203,16 @@
     },
     {
       "module": "democracy",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, proposals, seconding, split votes and delegation are available. The complete proposal and preimage lifecycle remains.",
-      "issues": [
-        134
-      ],
+      "evidence": "Referenda, seconding, split votes, delegation and public proposals with owner-checked metadata are available.",
+      "issues": [],
       "code": [
         "lib/democracy-view.js",
         "lib/democracy-patch.js",
         "lib/lock-actions.js",
-        "lib/democracy-editor.js"
+        "lib/democracy-editor.js",
+        "lib/public-proposal.js"
       ],
       "route": "democracy"
     },
@@ -236,7 +235,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. The transaction queue remains.",
+      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. Transaction activity tracks pending references and finalized results. Advanced fee options remain.",
       "issues": [
         117,
         118,
@@ -442,15 +441,17 @@
     },
     {
       "module": "runtime",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Runtime APIs and metadata version-specific codecs",
-      "evidence": "Runtime details and a bounded transaction-payment query exist; arbitrary typed runtime API calls remain.",
+      "evidence": "Runtime & RPC discovers typed read-only calls from v15 or v16 metadata at a finalized or historical block. Links pin the block and schema.",
       "issues": [
         139
       ],
       "code": [
         "lib/rpc-methods.js",
-        "server.js"
+        "server.js",
+        "lib/runtime-apis.js",
+        "lib/runtime-apis-view.js"
       ],
       "route": "runtime"
     },
@@ -487,16 +488,17 @@
     },
     {
       "module": "signing",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet signRaw capability; independent of an on-chain dispatch origin",
-      "evidence": "Signature verification exists under Utilities; consent-based arbitrary message signing is missing.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "script.js",
         "lib/wallet-sources.js",
-        "lib/walletconnect-signer.js"
+        "lib/walletconnect-signer.js",
+        "lib/message-signing.js"
       ],
       "route": "signing"
     },
@@ -627,16 +629,15 @@
     },
     {
       "module": "transfer",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Balances present; Assets and PoolAssets present",
-      "evidence": "PDEX transfer and keep-alive handling exist; fungible-asset transfer, approvals and advanced transaction options remain.",
-      "issues": [
-        131,
-        132
-      ],
+      "evidence": "PDEX, Assets and LP tokens support transfers. Asset details include allowances and account deposits. Advanced signing is available in Runtime & RPC.",
+      "issues": [],
       "code": [
         "lib/wallet-safety.js",
-        "script.js"
+        "script.js",
+        "lib/asset-actions.js",
+        "lib/signing-options.js"
       ],
       "route": "transfer"
     },
@@ -710,9 +711,9 @@
     {
       "id": "signing-options",
       "name": "Nonce, era, tip and fee asset",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Transaction extensions depend on metadata and runtime version",
-      "evidence": "Automatic safe signing exists; explicit advanced signing options remain.",
+      "evidence": "Runtime & RPC offers optional nonce, lifetime, tip and quoted fee assets on signed calls.",
       "issues": [
         131
       ],
@@ -724,16 +725,18 @@
     {
       "id": "transaction-history",
       "name": "Transaction history and persistent queue",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Indexed history plus signed transaction lifecycle",
-      "evidence": "History and current status cards exist; durable queue/recovery across reloads remains.",
+      "evidence": "Runtime & RPC shows composer drafts, pending and completed transactions with read-only recovery, retry and reviewed nonce replacement.",
       "issues": [
         123
       ],
       "code": [
         "lib/tx-submit.js",
         "lib/known-results.js",
-        "lib/wallet-recent-tx.js"
+        "lib/wallet-recent-tx.js",
+        "lib/transaction-activity.js",
+        "lib/transaction-activity-view.js"
       ]
     },
     {
@@ -862,15 +865,16 @@
     {
       "id": "recovery-execution",
       "name": "Initiate and complete account recovery",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; recovery roles, delay and deposits",
-      "evidence": "No initiation, vouch, claim, recovered-call or closure workflow.",
+      "evidence": "My Account checks recovery attempts and access. Runtime & RPC reviews calls from the recovered account.",
       "issues": [
         128
       ],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "lib/tx-submit.js"
+        "lib/recovery-attempt.js",
+        "lib/recovery-attempt-view.js",
+        "lib/call-review.js"
       ]
     },
     {
@@ -923,15 +927,16 @@
     {
       "id": "message-signing",
       "name": "Sign arbitrary messages",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Wallet signRaw permission, explicit bytes/account review",
-      "evidence": "Transaction signing and verification do not supply a standalone message-signing tool.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "lib/wallet-sources.js",
-        "script.js"
+        "script.js",
+        "lib/message-signing.js"
       ]
     },
     {
@@ -952,7 +957,7 @@
       "name": "Asset balances and management",
       "status": "partial",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
+      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
       "issues": [
         132,
         144,

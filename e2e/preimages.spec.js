@@ -13,4 +13,11 @@ test('keyboard review checks raw preimage bytes and cannot sign an edited payloa
     expect(await page.locator('.preimage-page').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     await page.getByLabel('Raw hex',{exact:true}).fill('0x01');
     await expect(review).toBeEmpty();
+    await page.getByText('Public proposals',{exact:true}).press('Enter');
+    await page.getByLabel('Proposed call (hex)').fill('0x0');
+    await page.getByRole('button',{name:'Review',exact:true}).press('Enter');
+    await expect(page.locator('[data-proposal-result]')).toContainText('complete call bytes');
+    await page.getByRole('combobox',{name:'Call source'}).selectOption('lookup');
+    await expect(page.locator('[data-proposal-result]')).toBeEmpty();
+    expect(await page.locator('.preimage-page').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });

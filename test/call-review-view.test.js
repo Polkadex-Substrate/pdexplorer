@@ -59,3 +59,16 @@ test('opening another review in the same panel cancels the older decision', asyn
         next.abort(); assert.equal(await decision, false);
     } finally { next.abort(); await w.close(); }
 });
+
+test('direct payment review avoids irrelevant multisig deposits and retains the deposit warning',async()=>{
+    const w=await world();
+    try {
+        w.abort.abort();
+        const stop=new AbortController();
+        confirmCallReview(w.root,{...review,kind:'direct',intent:'execute',deposit:'0',
+            depositNote:'The shown deposit is the signer’s multisig approval deposit.'},{signal:stop.signal});
+        assert.doesNotMatch(w.root.textContent,/multisig approval deposit/i);
+        assert.match(w.root.textContent,/additional call deposits/i);
+        stop.abort();
+    } finally {await w.close();}
+});

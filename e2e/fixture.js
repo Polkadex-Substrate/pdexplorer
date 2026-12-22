@@ -92,7 +92,8 @@ if (location.search === '?assets') {
     const metadata = Object.assign(async()=>({symbol:new TextEncoder().encode('ABC'),decimals:4}),{size:async()=>1});
     const query = {poolAssets:{asset,metadata,account:async()=>some({balance:'9007199254740993123456789',status:'Liquid'})}};
     const api = {rpc:{chain:{getFinalizedHead:async()=>'0x01'}}, at:async()=>({query})};
-    const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate});
+    const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate,
+        signing:{getContext:()=>({api}),multisigs:()=>[]}});
     await navigate('/assets?pool=1&id=7&account='+account);
 }
 
@@ -134,4 +135,23 @@ if (location.search === '?voting') {
     };
     const noWallet=()=>{throw new Error('No wallet in the fixture.');};
     mountVoting(root,{getContext:()=>({api,address}),submitSplit:noWallet,submitDelegation:noWallet});
+}
+
+if (location.search==='?apis') {
+    const {mountRuntimeApis}=await import('../lib/runtime-apis-view.js');
+    const root=document.querySelector('main');
+    const api={genesisHash:fixture.genesisHash,rpc:{
+        chain:{getFinalizedHead:async()=>fixture.genesisHash},
+        state:{getRuntimeVersion:async()=>({specVersion:394,apis:[]}),call:async()=> '0x00'}
+    }};
+    mountRuntimeApis(root,{getApi:()=>api});
+}
+
+if (location.search==='?message') {
+    const {mountMessageSigning}=await import('../lib/message-signing.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(8)).toString();
+    mountMessageSigning(document.querySelector('main'),{
+        getContext:()=>({address,source:'polkadot-js',origin:location.origin,revision:0}),
+        watch:()=>()=>{},resolve:async()=>({}),save:()=>{}
+    });
 }

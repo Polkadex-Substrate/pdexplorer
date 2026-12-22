@@ -7,6 +7,12 @@ test('asset details and raw balances remain keyboard accessible at narrow widths
     await expect(panel).toContainText('LP token ABC');
     await page.getByText('Raw units',{exact:true}).press('Enter');
     await expect(panel.getByText('9007199254740993123456789',{exact:true})).toBeVisible();
+    await page.getByText('Transfer and approvals',{exact:true}).press('Enter');
+    await page.getByRole('combobox',{name:'Action',exact:true}).selectOption('approveTransfer');
+    await page.getByLabel('Amount',{exact:true}).fill('9007199254.7409');
+    await page.getByRole('button',{name:'Review',exact:true}).press('Enter');
+    await expect(page.locator('[data-action-result]')).toHaveText('Connect a signing account.');
+    await expect(page.getByRole('button',{name:'Check allowance'})).toBeVisible();
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     await page.getByLabel('ID, name or symbol').fill('88');
     await page.getByLabel('ID, name or symbol').press('Enter');

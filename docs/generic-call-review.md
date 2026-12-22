@@ -15,6 +15,7 @@ Supported origin descriptors:
 | Kind | Descriptor | Live checks |
 | --- | --- | --- |
 | Direct | `{ kind: 'direct' }` | Mainnet identity, metadata/callable API and reviewed signed-origin policy; utility children checked recursively |
+| Recovered | `{ kind: 'recovered', lost }` | Recovery.Proxy maps the fee payer to this recovered account through broadcast. The inner call must pass the normal signed-origin policy. |
 | Proxy | `{ kind: 'proxy', real, type }` | Matching delegate, forced proxy type, immediate or announced execution and the runtime proxy filters, including nested utility children |
 | Multisig | `{ kind: 'multisig', multisig, mode: 'initiate' \| 'approve' }` | Existing `prepareMultisig`: derived account/signers, threshold, live pending state, timepoint, approvals, deposit and weight |
 
@@ -36,7 +37,15 @@ Raw proxy/multisig wrappers, hash-only proposals, privileged/unverified calls an
 }
 ```
 
-`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. This service supports native PDEX fees and zero tip; alternative fee assets are refused, and a change of fee asset invalidates the approval.
+`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. The built-in WalletConnect adapter provides its metadata hash to review and checks it again before requesting a signature.
+
+## Signing options
+
+Open Signing options after encoding. Automatic settings use the pool-aware next nonce, a mortal transaction, zero tip and PDEX fees. A higher nonce waits for earlier transactions. Review shows the expiry block. Options reset on account or runtime changes and stay out of shared links and saved calls.
+
+Set `signing` on the review context with decimal strings for `nonce`, `period` (blocks), `tip` (base units) and `asset` (asset ID). Empty fields use defaults. The UI takes tips in PDEX with up to 12 decimals. On spec 394, ChargeAssetTxPayment uses Option<NativeOrWithId<u128>>. Discover pairs with Native via AssetConversion.Pools. The runtime exact-output quote includes the swap fee and covers the outer transaction fee plus tip. Review identifies the asset by ID and reports raw units. Insufficient transferable funds or an unavailable quote prevent submission. The conversion price is checked again through broadcast but can change before inclusion. The extension signs the currency, not a maximum price.
+
+A replacement uses the pending nonce, a higher reviewed tip and PDEX fees. Changing the fee asset invalidates approval.
 
 Approval occurs inside the real `signPayload` boundary, after the API chooses nonce and mortality and before the wallet is asked. `confirm(review, { signal })` must return exactly `true` for approval. The ready-made inline panel is:
 
@@ -66,7 +75,7 @@ npm test
 npm run build
 ```
 
-Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166. The public transaction workspace is not enabled by this foundation change.
+Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166.
 
 ## Utility batches
 
@@ -79,3 +88,11 @@ Choose Utility and select a batch method. Add typed calls or import call-only he
 The review shows the fee and weight for the submitted transaction, including any wrapper, and separate standalone estimates for comparison. The signer pays the wrapper fee. A multisig approval may defer execution until another approval.
 
 Item paths start at 1. For example, 2.1 is the first call inside the second group. Results come from the ordered utility events of this extrinsic. Partial, interrupted and failed batches never gain a success label from outer dispatch alone. Missing or ambiguous evidence leaves individual results unverified.
+
+## Transaction activity
+
+In Runtime & RPC, expand **Transaction activity**. The list covers the generic composer. The browser keeps up to 50 references with public hashes, an account, the mainnet genesis, nonce, tip and outcome information. The history excludes signatures, wallet responses and raw call arguments. **Save draft** separately keeps the editable call in this tab.
+
+On return, the page checks up to five recent unresolved hashes against the chain and follows up to 200 new finalized blocks for pending references. Check status retries a read. A missing hash or nonce change cannot prove execution. Multisig approval is distinct from dispatch. Forgetting a reference does not cancel a transaction.
+
+To retry a failed transaction, encode the same call, select the original origin and request a new review. Replacement of a pending signed transaction requires its exact wrapper and nonce, the same signer, a higher tip in planck and a fresh fee check. A node that cannot confirm the pending transaction cannot authorize replacement. Neither action signs or sends automatically.

@@ -107,7 +107,15 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await expect(delegate).toBeFocused();
     await expect(page.getByLabel('Proxied account')).toBeHidden();
     await fits(page);
+    await page.getByText('Signing options', { exact:true }).press('Enter');
+    await page.getByLabel('Nonce', {exact:true}).fill('4294967295');
+    await page.getByRole('combobox', {name:'Lifetime'}).selectOption('128');
+    await page.getByLabel('Tip (PDEX)').fill('0.000000000001');
+    await expect(page.getByRole('combobox',{name:'Pay fees in'})).toHaveValue('');
+    await expect(page.locator('[data-next]')).toHaveText('Connect a signing account.');
+    await fits(page);
     await origin.selectOption('unsigned');
+    await expect(page.getByLabel('Tip (PDEX)')).toBeHidden();
     await page.getByRole('button', { name: 'Review unsigned call' }).press('Enter');
     await expect(page.locator('[data-call-result]')).toContainText('Connect to mainnet');
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -157,6 +165,24 @@ test('raw decoder accepts a file, keeps only call bytes in the editor link and c
     await fits(page);
     await input.fill('0x0000');
     await expect(page.locator('[data-raw-output]')).toBeEmpty();
+});
+test('activity restores tab drafts without signing and forgets references', async ({ page }) => {
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('System');
+    await page.getByRole('combobox',{name:'Call',exact:true}).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x1234');
+    await page.getByRole('button',{name:'Encode call',exact:true}).click();
+    await page.getByText('Draft and sharing',{exact:true}).press('Enter');
+    await page.getByRole('button',{name:'Save draft'}).click();
+    await page.reload();
+    await page.getByText('Transaction activity',{exact:true}).press('Enter');
+    const list = page.locator('[data-activity-list]');
+    await expect(list).toContainText('Polkadex mainnet');
+    await list.getByRole('button',{name:'Load draft'}).press('Enter');
+    await expect(page.locator('[data-scale-path="args.remark"]')).toHaveValue('0x1234');
+    await expect(page.locator('[data-scale-output]')).toHaveValue('');
+    await fits(page);
+    await list.getByRole('button',{name:'Forget'}).press('Enter');
+    await expect(list).toContainText('No activity');
 });
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
