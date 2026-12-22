@@ -179,6 +179,7 @@ describe('the payout glue in script.js, executed', () => {
         p.ctx.renderWalletDashboard(dashboard(walletWith(entries)), { history: [], configured: false }, null);
         p.q('#wallet-act-payout').click();
         assert.deepEqual(p.rows(), entries.slice(0, 2).map(keyOf));
+        await flush();   // the review is drawn before the time passes (its check has 15 s)
         mock.timers.tick(p.glue.knownResults.holdMs + 1);   // silent expiry: the bound passes, nothing repaints the modal
         assert.equal(p.glue.payoutRefresh.signable(p.glue.data()).length, 3, 'the scenario needs a signable set larger than the list');
         await p.ctx.submitPayoutTx();
