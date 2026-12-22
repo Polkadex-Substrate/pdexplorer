@@ -66,3 +66,16 @@ if (location.search === '?assets') {
     const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate});
     await navigate('/assets?pool=1&id=7&account='+account);
 }
+
+if (location.search === '?preimages') {
+    const {mountPreimages}=await import('../lib/preimage-directory-view.js');
+    const root=document.querySelector('main');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(5)).toString();
+    const query={preimage:{requestStatusFor:Object.assign(async()=>({isSome:false}),{entriesPaged:async()=>[]})},
+        system:{account:async()=>({data:{free:'99999999999999999',reserved:0,frozen:0}})}};
+    const api={query,registry,runtimeMetadata:registry.metadata,genesisHash:fixture.genesisHash,runtimeVersion:fixture,
+        at:async()=>({query,registry}),rpc:{chain:{getFinalizedHead:async()=>'0x01'}},
+        consts:{balances:{existentialDeposit:'1000000'}},
+        tx:{preimage:{notePreimage:hex=>({method:{args:[registry.createType('Bytes',hex)],toHex:()=>hex},paymentInfo:async()=>({partialFee:'123'})})}}};
+    await mountPreimages(root,{getContext:()=>({api,address}),send:()=>{throw new Error('No wallet in the fixture.');}});
+}

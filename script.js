@@ -5,6 +5,7 @@ import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } f
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountPreimages } from './lib/preimage-directory-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
@@ -3637,6 +3638,7 @@ const ROUTE_SEO = {
     'decode':             { title: 'Extrinsic Decoder — Decode Any Polkadex Block',
                             description: 'Decode every extrinsic in a Polkadex Mainnet block argument by argument: names, declared SCALE types, decoded values and raw hex, plus the full encoded call. Read-only chain forensics.' },
     'assets':             { title: 'Assets - Polkadex Mainnet Explorer', description: 'Browse fungible assets, LP tokens and account balances on Polkadex.' },
+    'preimages':          { title: 'Preimages - Polkadex Mainnet Explorer', description: 'Find governance call data by hash and manage preimages.' },
     'runtime':            { title: 'Runtime & RPC — Polkadex Mainnet Explorer',
                             description: 'Polkadex runtime spec version at any block, on-chain constants browser, and an allowlisted read-only RPC console.' },
     'utilities':          { title: 'Developer Utilities — SS58, Hashing & Signature Verification',
@@ -4851,6 +4853,13 @@ function routeTo(target) {
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
+            } else if (mainTarget === 'preimages') {
+                mountPreimages(document.getElementById('preimage-directory'), {
+                    search: window.location.search, waitApi: waitGlobalApi,
+                    getContext: () => ({ api: globalApi, address: getStoredWallet(), revision: walletSession.revision(),
+                        error: capabilitySession.error() || (readRouteFromLocation() !== 'preimages' ? 'Page closed.' : null) }),
+                    send: (options, params) => submitSignedTx({ ...options, action: { key: 'preimage.manage', params } })
+                });
             } else if (mainTarget === 'runtime') {
                 // /runtime — runtime version, constants, read-only RPC console.
                 renderRuntimePage();
@@ -12465,7 +12474,7 @@ async function resolveWalletSigner(fail, signingAccount = null) {
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
 // onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     const stage = (s, m) => { if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
@@ -12511,7 +12520,7 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
         await assertCallableTransaction(globalApi, tx, w.account.address);
         if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
         // stillValid: asked again after the fee check and after the wallet signs, so every caller gets it.
-        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason });   // never throws
+        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason, beforeBroadcast });   // never throws
     } catch (e) {
         // Only buildTx gets here: the explorer's own guard (the keep-alive
         // refusal, "treasury pallet not available"), shown as written.

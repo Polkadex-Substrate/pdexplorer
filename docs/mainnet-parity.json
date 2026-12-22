@@ -391,15 +391,14 @@
     },
     {
       "module": "preimages",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Preimage present",
-      "evidence": "Preimages can be read by governance internals; standalone list, note/unnote and deposit lifecycle UI remain.",
-      "issues": [
-        133
-      ],
+      "evidence": "Finalized current and legacy records, proposal and scheduler links, raw or composed note, owner removal and legacy updates. Manager actions require root.",
+      "issues": [],
       "code": [
-        "lib/gov-chain-read.js",
-        "lib/gov-detail-api.js"
+        "lib/preimage-directory.js",
+        "lib/preimage-directory-view.js",
+        "lib/gov-detail-view.js"
       ],
       "route": "preimages"
     },
