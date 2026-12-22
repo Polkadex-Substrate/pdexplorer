@@ -15,6 +15,7 @@ Supported origin descriptors:
 | Kind | Descriptor | Live checks |
 | --- | --- | --- |
 | Direct | `{ kind: 'direct' }` | Mainnet identity, metadata/callable API and reviewed signed-origin policy; utility children checked recursively |
+| Recovered | `{ kind: 'recovered', lost }` | Recovery.Proxy maps the fee payer to this recovered account through broadcast. The inner call must pass the normal signed-origin policy. |
 | Proxy | `{ kind: 'proxy', real, type }` | Matching delegate, forced proxy type, immediate or announced execution and the runtime proxy filters, including nested utility children |
 | Multisig | `{ kind: 'multisig', multisig, mode: 'initiate' \| 'approve' }` | Existing `prepareMultisig`: derived account/signers, threshold, live pending state, timepoint, approvals, deposit and weight |
 

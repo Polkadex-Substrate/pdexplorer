@@ -11,5 +11,10 @@ test('keyboard recovery setup fits the viewport and focuses each new guardian',a
     await expect(page.getByLabel('Delay in blocks')).toBeVisible();
     await page.getByRole('button',{name:'Remove guardian'}).last().press('Enter');
     await expect(page.getByRole('button',{name:'Add guardian'})).toBeFocused();
+    await page.getByText('Recovery attempts and access',{exact:true}).press('Enter');
+    await page.getByLabel('Account to recover').fill('invalid');
+    await page.getByRole('button',{name:'Check attempt'}).press('Enter');
+    await expect(page.locator('[data-attempt-panel] [role=status]')).toContainText('Connect a signing account');
+    await expect(page.locator('[data-attempt-action]')).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });

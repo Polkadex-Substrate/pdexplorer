@@ -862,15 +862,16 @@
     {
       "id": "recovery-execution",
       "name": "Initiate and complete account recovery",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; recovery roles, delay and deposits",
-      "evidence": "No initiation, vouch, claim, recovered-call or closure workflow.",
+      "evidence": "My Account checks recovery attempts and access. Runtime & RPC reviews calls from the recovered account.",
       "issues": [
         128
       ],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "lib/tx-submit.js"
+        "lib/recovery-attempt.js",
+        "lib/recovery-attempt-view.js",
+        "lib/call-review.js"
       ]
     },
     {
