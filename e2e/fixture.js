@@ -178,3 +178,8 @@ if(location.search==='?indices'){
         consts:{indices:{deposit:'1000000000000'}}};
     mountIndices(document.querySelector('main'),{getContext:()=>({api,address}),watch:()=>()=>{}});
 }
+
+if(location.search==='?treasury'){
+    const {mountTreasuryMaintenance}=await import('../lib/treasury-maintenance-view.js');
+    mountTreasuryMaintenance(document.querySelector('main'),{getContext:()=>({}),watch:()=>()=>{}});
+}
