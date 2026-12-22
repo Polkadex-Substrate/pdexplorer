@@ -11,7 +11,7 @@ import { liveRuntimeStatus, describeLiveRuntime } from './lib/live-runtime.js';
 import { canonicalRpc, RUNTIME_API_CONSOLE } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeExtrinsicsTolerant, timestampFromExtrinsics, recoverBlockDecode } from './lib/extrinsic-decode.js';
-import { isOpenGovStatus } from './lib/gov-status.js';
+import { isOpenGovStatus, latestOpenReferendum, finalizedCancelled } from './lib/gov-status.js';
 import { FEATURE_FLAGS } from './lib/wallet-links.js';
 import { HELP_TOPICS } from './lib/help-topics.js';
 import { validateSitemapRoutes } from './lib/validate-gate.js';
@@ -87,7 +87,7 @@ import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READ
 import { developersBodies } from './lib/developers-bodies.js';
 import { OG_CARDS } from './lib/og-images.js';
 import {
-    selectDispatchable, selectNewlyResolved, isTerminalRefStatus, describeRefOutcome
+    selectDispatchable, selectNewlyResolved, isAnnounceableRefResult, refResultCopy
 } from './lib/email-events.js';
 import path from 'path';
 import * as db from './db.js';
@@ -5312,15 +5312,14 @@ app.get('/api/governance/latest', (req, res) => {
 
         // Only surface OPEN referenda in the notification stream. Closed ones
         // (passed/cancelled/notpassed) shouldn't pop a banner — the user
-        // can't do anything actionable about them.
-        const openReferenda = referenda.filter(r => r && isOpenGovStatus(r.status));
-        // Of those, surface the highest-indexed one (most recently tabled).
-        let topOpenRef = null;
-        for (const r of openReferenda) {
-            if (!topOpenRef || (Number(r.refIndex) || 0) > (Number(topOpenRef.refIndex) || 0)) {
-                topOpenRef = r;
-            }
-        }
+        // can't do anything actionable about them. The stored status alone is
+        // not enough: the sync's active count and the end block must agree
+        // (lib/gov-status.js). The block index may be ahead of the last
+        // democracy sync, so the higher of the two heads decides.
+        const topOpenRef = latestOpenReferendum(referenda, {
+            activeReferenda: meta.activeReferenda,
+            headBlock: Math.max(Number(meta.currentBlock) || 0, readHeadSeen(db.getSyncState('chain_index')))
+        });
         const latestReferendum = topOpenRef ? {
             refIndex: Number(topOpenRef.refIndex) || 0,
             status: topOpenRef.status || null,
@@ -5398,6 +5397,9 @@ app.get('/api/governance/calendar', async (req, res) => {
         // end_block in the past.
         for (const r of referenda) {
             const isActive = isOpenGovStatus(r.status);
+            // A cancelled referendum never reaches its planned end block, and
+            // the block it was cancelled in is not stored: no end date.
+            const endBlock = r.status === 'Cancelled' ? null : (r.endBlock || null);
             events.push({
                 id: 'ref-' + r.refIndex,
                 kind: 'referendum',
@@ -5409,8 +5411,8 @@ app.get('/api/governance/calendar', async (req, res) => {
                 turnout: r.turnout || null,
                 startBlock: null, // we don't store the tabled block
                 startTime: null,
-                endBlock: r.endBlock || null,
-                endTime: blockToTime(r.endBlock),
+                endBlock,
+                endTime: blockToTime(endBlock),
                 isActive,
                 link: '/democracy/referendum/' + r.refIndex
             });
@@ -8354,21 +8356,23 @@ async function syncDemocracyPass() {
         // Referenda — index new/ongoing ones; finalised ones with a known tally are skipped.
         const existing = {};
         for (const r of db.getDemocracyReferenda()) existing[r.refIndex] = r;
-        let activeReferenda = 0;
         // What this read saw per referendum, for the discussion threads. An
         // index with an open thread is read again even when its row says it
         // finished, so a close that an untrusted read had to skip still lands.
-        const refReads = [];
+        let refReads = [];
         const openRefThreads = new Set(db.getOpenThreadIds('referendum').map(id => Number(String(id).slice('referendum-'.length))));
         for (let i = 0; i < referendumCount; i++) {
             const prev = existing[i];
-            if (prev && prev.status !== 'Ongoing' && prev.tallyKnown && !openRefThreads.has(i)) continue;
+            // Cancelled is final with or without a tally: there is nothing left on chain to read.
+            const cancelled = !!prev && prev.status === 'Cancelled';
+            if (prev && prev.status !== 'Ongoing' && (prev.tallyKnown || cancelled) && !openRefThreads.has(i)) continue;
             let info;
             try { info = await dem.referendumInfoOf(i); } catch (e) { continue; }
+            // Read again only for its open thread: a node that still has it is behind.
+            if (cancelled && info && !info.isNone) continue;
             if (!info || info.isNone) { if (info && info.isNone) refReads.push({ index: i, state: 'cancelled' }); continue; }
             const r = info.unwrap();
             if (r.isOngoing) {
-                activeReferenda++;
                 const s = r.asOngoing;
                 refReads.push({ index: i, state: 'ongoing', bounded: s.proposal || null, proposalHash: proposalHashOf(s.proposal || s.proposalHash, blake2AsHex) });
                 db.upsertDemocracyReferendum({
@@ -8413,6 +8417,21 @@ async function syncDemocracyPass() {
         // reconcile below moves its own mark).
         const demHighWater = Math.max(threadHighWater('proposal'), threadHighWater('external'), threadHighWater('referendum'));
         const refTrust = referendumReadTrusted({ referendumCount, currentBlock, highWater: demHighWater, knownRefKeys: db.getThreadRefKeys('referendum') });
+        // Below referendumCount and gone from storage: cancelled, once the
+        // finalized chain says so too (lib/gov-status.js). Until then neither the
+        // row nor its thread is touched and the next sync asks again. The stored
+        // proposal, threshold, last tally and planned end stay; a decided row
+        // keeps its result. An index never stored gets a row with only what the
+        // chain proves (its number, and that it was cancelled), so the list has
+        // no hole.
+        const newlyGone = ({ index, state }) => state === 'cancelled' && (!existing[index] || existing[index].status === 'Ongoing');
+        const gone = refTrust.trusted ? refReads.filter(newlyGone).map(r => r.index) : [];
+        const confirmed = await finalizedCancelled(globalApi, gone, demHighWater);
+        for (const index of confirmed) db.upsertDemocracyReferendum({ ...existing[index], refIndex: index, status: 'Cancelled' });
+        refReads = refReads.filter(r => !newlyGone(r) || confirmed.has(r.index));
+        // Counted from the rows, so an open referendum this pass could not read
+        // (or could not confirm as gone) still counts as open.
+        const activeReferenda = db.getDemocracyReferenda().filter(r => isOpenGovStatus(r.status)).length;
         const extTrust = refTrust.trusted ? externalReadTrusted({ currentBlock, highWater: demHighWater }) : refTrust;
         reconcileGovThreads('proposal', publicProposals.map(p => ({ id: `proposal-${p.index}`, refKey: String(p.index), title: `Public Proposal #${p.index}`, proposalHash: propHashes[Number(p.index)] || null })),
             proposalReadTrusted({ publicPropCount: propCountRaw ? publicPropCount : null, currentBlock,
@@ -8748,7 +8767,7 @@ async function dispatchResolvedReferenda(referenda) {
     const { dispatch, nextSeen, firstRun } = selectNewlyResolved({
         items: referenda || [],
         idOf: r => r.refIndex,
-        isResolved: r => isTerminalRefStatus(r.status),
+        isResolved: isAnnounceableRefResult,
         seen: stored && Array.isArray(stored.ids) ? stored.ids : null,
         limit: EMAIL_EVENT_BATCH_MAX
     });
@@ -8762,7 +8781,6 @@ async function dispatchResolvedReferenda(referenda) {
     // the same failing row on every tick and never announces anything again.
     try {
     for (const r of dispatch) {
-        const outcome = describeRefOutcome(r.status);
         try {
         await dispatchToSubscribers({
             eventKind: kind,
@@ -8771,18 +8789,9 @@ async function dispatchResolvedReferenda(referenda) {
             makeEmail: ({ subscriber }) => {
                 const unsub = unsubscribeUrlFor(subscriber);
                 const href = `${emailSiteOrigin()}/democracy/referendum/${r.refIndex}`;
-                const tally = (r.ayes != null && r.nays != null && r.tallyKnown)
-                    ? `Final tally: ${Number(r.ayes).toLocaleString('en-US')} aye / ${Number(r.nays).toLocaleString('en-US')} nay.`
-                    : null;
-                const tmpl = emailLayout({
-                    title:   `Referendum #${r.refIndex} ${outcome}`,
-                    intro:   `Voting on referendum #${r.refIndex} has closed. It ${outcome}.`,
-                    details: tally,
-                    ctaText: 'See the result',
-                    ctaHref: href,
-                    unsubscribeUrl: unsub
-                });
-                return { subject: `[Polkadex] Referendum #${r.refIndex} ${outcome}`, ...tmpl, unsubscribeUrl: unsub };
+                const copy = refResultCopy(r);
+                const tmpl = emailLayout({ ...copy, ctaHref: href, unsubscribeUrl: unsub });
+                return { subject: `[Polkadex] ${copy.title}`, ...tmpl, unsubscribeUrl: unsub };
             }
         });
         } catch (err) {
