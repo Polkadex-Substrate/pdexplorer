@@ -5011,6 +5011,8 @@ app.get('/api/price-latest', (req, res) => {
 });
 app.get('/api/price-history', (req, res) => {
     try {
+        const interval = req.query.interval === undefined ? 'raw' : req.query.interval;
+        if (interval !== 'raw' && interval !== 'day') return res.status(400).json({ error: 'interval must be raw or day' });
         // Cap raised from 365 → 4000 days so the /price page's "All-time"
         // view can serve the full backfilled history (PDEX has been trading
         // since March 2022 ≈ 1500 days as of June 2026). 4000 days = ~11
@@ -5020,7 +5022,8 @@ app.get('/api/price-history', (req, res) => {
         const configured = PRICE_PROVIDERS.some(p => isPriceProviderConfigured(p));
         cacheLong(res);
         res.json({
-            history: db.getPriceHistory(since),
+            history: db.getPriceHistory(since, interval),
+            interval,
             latest: db.getLatestPrice(),
             configured,
             providers: PRICE_PROVIDERS,
