@@ -174,7 +174,8 @@ describe('F-083 — the documented tiers match the handlers', () => {
         // 12 s indexer, so it is Short. Without a header the CDN kept it for an hour.
         // The locks breakdown is the same kind of data (live public balances and locks), so it joins them.
         // The proxied stashes (Sprint 7) are public chain data too: the proxy events and Proxy.Proxies, the same for every visitor.
-        const PUBLIC_ACCOUNT = ['/api/account/:address', '/api/account/:address/history', '/api/account/:address/locks', '/api/account/:address/staking-status', '/api/validator/:address/status', '/api/proxied-stashes/:address'];
+        // The validator page is public too: era history, scorecard and payouts health, the same for every visitor.
+        const PUBLIC_ACCOUNT = ['/api/validator/:address', '/api/account/:address', '/api/account/:address/history', '/api/account/:address/locks', '/api/account/:address/staking-status', '/api/validator/:address/status', '/api/proxied-stashes/:address'];
         const shareable = CACHE_TIERS.filter(t => t.header.startsWith('public'));
         for (const t of shareable) {
             for (const r of t.routes.filter(r => !PUBLIC_ACCOUNT.includes(r))) {

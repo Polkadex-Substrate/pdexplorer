@@ -3,7 +3,7 @@
 // its value. The node's best block is read BEFORE the route's state queries, so chainHead is a lower bound of
 // the state in the response. The unpaid list is "pending" while the stash's unclaimed cache is not fresh (it
 // is being recomputed, or the forward pass marked it stale), so a client never takes it as caught up.
-// Caches: /api/wallet stays no-store; ?fresh=1 is no-store on locks and staking-rewards and normal traffic
+// Caches: /api/wallet and /api/staking-rewards are no-store; ?fresh=1 is no-store on locks and normal traffic
 // keeps its tier; /api/proxies and /api/multisigs become no-store (design section 5).
 //
 // The handlers are the real ones, lifted from server.js and run over a seeded temp database; only the chain
@@ -153,14 +153,16 @@ describe('/api/wallet carries freshness (real handler, seeded database)', () => 
     });
 });
 
-describe('/api/staking-rewards/:address carries freshness; ?fresh=1 is no-store, normal traffic unchanged', () => {
+describe('/api/staking-rewards/:address carries freshness and is always no-store', () => {
     test('the field, and the cache headers', async () => {
         const w = world();
         const plain = await w.call('/api/staking-rewards/:address', { address: ME });
         assert.equal(plain.statusCode, 200, JSON.stringify(plain.body));
         assert.equal(plain.body.freshness.indexed.rewards, 960);
         assert.equal(plain.body.freshness.chainHead, 1000);
-        assert.equal(plain.headers['cache-control'], undefined, 'normal traffic changed its cache header');
+        // No edge copy at all: the page reads this route without ?fresh=1, and a copy taken before a payout would
+        // list the paid reward as unpaid again (production, 2026-12-22).
+        assert.equal(plain.headers['cache-control'], 'no-store');
         const fresh = await w.call('/api/staking-rewards/:address', { address: ME }, { fresh: '1' });
         assert.equal(fresh.headers['cache-control'], 'no-store');
         assert.ok(Array.isArray(fresh.body.claimed) && Array.isArray(fresh.body.unclaimed), 'an older field is gone');
