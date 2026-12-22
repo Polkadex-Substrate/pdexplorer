@@ -24,7 +24,6 @@
         123,
         125,
         126,
-        127,
         129,
         143,
         130,
@@ -855,15 +854,14 @@
     {
       "id": "recovery-setup",
       "name": "Configure recoverable accounts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; owner/friends/threshold/delay/deposits",
-      "evidence": "No recovery configuration UI.",
-      "issues": [
-        127
-      ],
+      "evidence": "My Account reviews guardians, threshold, delay, active attempts and deposits, then checks finalized settings.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/recovery-config.js",
+        "lib/recovery-view.js",
+        "lib/call-review.js"
       ]
     },
     {

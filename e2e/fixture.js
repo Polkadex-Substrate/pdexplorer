@@ -35,6 +35,14 @@ window.parity = {
     copied
 };
 
+if (location.search === '?recovery') {
+    const { mountRecovery } = await import('../lib/recovery-view.js');
+    const root = document.querySelector('main');
+    const api = {genesisHash:fixture.genesisHash, consts:{recovery:{maxFriends:9,configDepositBase:'5000000000000',friendDepositFactor:'500000000000'}},
+        query:{recovery:{recoverable:async()=>({isNone:true}),activeRecoveries:{entries:async()=>[]}}}};
+    mountRecovery(root,{getContext:()=>({api}),watch:()=>()=>{}});
+}
+
 if (location.search === '?contacts') {
     const { createContacts } = await import('../lib/private-contacts.js');
     const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');

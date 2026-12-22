@@ -14,7 +14,6 @@
         123,
         125,
         126,
-        127,
         129,
         143,
         130,
@@ -566,12 +565,12 @@
     },
     {
       "id": "account:recovery-setup",
-      "status": "missing",
-      "issues": [
-        127
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "recovery-config"
+      ]
     },
     {
       "id": "account:recovery-execution",
@@ -711,6 +710,45 @@
         "e2e/contacts.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "recovery-config",
+      "delivery": "public",
+      "features": [
+        "account:recovery-setup"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/recovery-config.test.js",
+        "test/mainnet-394.test.js"
+      ],
+      "browserTests": [
+        "e2e/recovery-config.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     }
   ]
 }
