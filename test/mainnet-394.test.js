@@ -150,6 +150,8 @@ const CALLS = (call) => [
     ['balances', 'transferKeepAlive', ['dest', 'value'], [A, 5n], 'lib/wallet-safety.js:132'],
     ['balances', 'transferAllowDeath', ['dest', 'value'], [A, 5n], 'lib/wallet-safety.js:136'],
     ['balances', 'transferAll', ['dest', 'keepAlive'], [A, true], 'not built today; listed because the task names it'],
+    ...['claim','free','freeze','pokeDeposit'].map(method=>['indices',method,['index'],[42],'lib/account-indices.js']),
+    ['indices','transfer',['new','index'],[A,42],'lib/account-indices.js'],
     ['identity','setSubs',['subs'],[[[A,{Raw:'0x01'}]]],'lib/identity-links.js'],
     ...['addSub','renameSub'].map(method=>['identity',method,['sub','data'],[A,{Raw:'0x01'}],'lib/identity-links.js']),
     ['identity','removeSub',['sub'],[A],'lib/identity-links.js'],

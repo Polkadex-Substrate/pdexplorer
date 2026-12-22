@@ -876,15 +876,13 @@
     {
       "id": "indices",
       "name": "Account indices",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Indices present; owner/reservation rules",
-      "evidence": "No claim, transfer, free or freeze index workflow.",
-      "issues": [
-        143
-      ],
+      "evidence": "Look up owners, claim, transfer, release, adjust deposits or permanently freeze an index. Force transfer requires Root.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/account-indices.js",
+        "lib/account-indices-view.js"
       ]
     },
     {
