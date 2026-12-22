@@ -143,4 +143,19 @@ test('reload follows finalized heads without any signing or author request and r
         assert.ok(win.document.querySelector('a').href.endsWith('/tx/124/'+submitted.txHash));
     }finally{view.destroy();await win.happyDOM.close();}
     assert.equal(releases,1);
+});test('finalized proxy announcements and withdrawals survive reload without claiming call execution', async()=>{
+    const win=new Window({url:'https://example.org'});
+    const store=createActivity(win.localStorage);
+    for(const [i,execution] of ['announced','cancelled'].entries()){
+        const id=store.start({...identity,kind:'proxy'});
+        store.update(id,{stage:'finalized',txHash:hash(String(i+2)),execution});
+    }
+    const view=mountActivity(win.document.body,{getContext:()=>({api:{},genesisHash,address:signer}),locate:async()=>null});
+    try{
+        assert.deepEqual(view.store.list().map(x=>x.execution).sort(),['announced','cancelled']);
+        view.reload();
+        assert.match(win.document.body.textContent,/Call announced/);
+        assert.match(win.document.body.textContent,/Announcement cancelled/);
+        assert.doesNotMatch(win.document.body.textContent,/Call executed/);
+    }finally{view.destroy();await win.happyDOM.close();}
 });

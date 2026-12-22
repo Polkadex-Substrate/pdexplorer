@@ -23,7 +23,6 @@
       "issues": [
         123,
         125,
-        126,
         127,
         129,
         143,
@@ -804,14 +803,14 @@
     {
       "id": "proxy",
       "name": "Proxy relationships and delayed execution",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Proxy present; delegate/type/delay restrictions",
-      "evidence": "Add/remove and selected staking delegation exist; generic proxy execution and announcement lifecycle remain.",
-      "issues": [
-        126
-      ],
+      "evidence": "Proxy add/remove, immediate and delayed execution, withdrawal, veto and deposit maintenance are available.",
+      "issues": [],
       "code": [
         "lib/validator-delegate.js",
+        "lib/proxy-review.js",
+        "lib/extrinsic-workspace.js",
         "script.js"
       ]
     },
