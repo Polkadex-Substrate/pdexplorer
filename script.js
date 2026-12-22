@@ -9515,7 +9515,7 @@ function openPayoutModal() {
             if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
             else if (v.phase === 'review') { run.note(review(v), 'note'); if (submitBtn) submitBtn.disabled = busy; }
             else if (v.phase === 'signing') run.note(review(v), 'note');   // the part as signed, after the last checks
-            else if (v.phase === 'stopped' || v.phase === 'refused') { run.note(v.message, 'error'); if (submitBtn && !busy && v.phase === 'stopped') submitBtn.disabled = false; }   // stopped: a click checks again
+            else if (v.phase === 'stopped' || v.phase === 'refused') { run.note(v.message, 'error'); if (submitBtn && v.phase === 'stopped') submitBtn.disabled = busy; }   // stopped: a click checks again
             else if (v.phase === 'finished' && v.paid) document.getElementById('payout-modal').style.display = 'none';   // every listed reward paid, as before parts
             else if (v.phase === 'finished') { run.note(PAYOUT_SPLIT_TEXT.finished, 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
         };
@@ -12468,7 +12468,7 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
     const keys = signingAccount ? [signingAccount.source] : signingKeys({ stored: walletSession.source(), remembered: walletSession.lastSource(),
         enabled: walletSources.enabledKeys(), present: Object.keys(injected), legacy: true });
     let found;
-    try { found = await askInTime(findSigner, walletSources, { keys, address, isSame: isSameAddress }, wanted); }
+    try { found = await askInTime((asked) => findSigner(asked, { keys, address, isSame: isSameAddress }), walletSources, wanted); }
     catch (e) { return fail(e && e.timedOut ? WALLET_SILENT_TEXT : 'Could not access your wallet extension.'); }
     if (!wanted()) return;
     if (found.rejected) return fail('Wallet extension authorization was rejected.');
