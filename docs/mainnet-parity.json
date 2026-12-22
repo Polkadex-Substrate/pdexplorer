@@ -25,7 +25,6 @@
         125,
         126,
         127,
-        129,
         143,
         130,
         153,
@@ -827,15 +826,14 @@
     {
       "id": "identity",
       "name": "Identity fields and registrar judgements",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Identity present; account/registrar roles and deposits",
-      "evidence": "Basic set/clear and display exist; full fields and judgement lifecycle remain.",
-      "issues": [
-        129
-      ],
+      "evidence": "The identity editor preserves untouched bytes, calculates the encoded reserve and checks registrar roles, fees and judgement targets.",
+      "issues": [],
       "code": [
-        "lib/identity.js",
-        "script.js"
+        "lib/identity-editor.js",
+        "lib/identity-editor-view.js",
+        "lib/call-review.js"
       ]
     },
     {

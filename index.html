@@ -1019,7 +1019,25 @@
 
                     <div class="ui-field"><label class="ui-field-label" for="identity-riot">Matrix / Element</label><input type="text" id="identity-riot" data-input-kind="text" maxlength="32" placeholder="@you:matrix.org" autocomplete="off" aria-describedby="identity-riot-hint" class="ui-input"><p class="ui-field-hint" id="identity-riot-hint">For example @you:matrix.org.</p></div>
 
-                    <p class="ui-field-hint">Each field is limited to 32 bytes by the runtime. Leave any field blank to omit it; you must fill at least one.</p>
+                    <details class="validate-disclosure">
+                        <summary>Image, PGP and additional fields</summary>
+                        <label class="scale-field">Image<input id="identity-image" data-input-kind="text" autocomplete="off"></label>
+                        <label class="scale-field">PGP fingerprint<input id="identity-pgpFingerprint" data-input-kind="hex" autocomplete="off"></label>
+                        <div data-identity-extra></div><button type="button" class="ui-action" data-add-extra>Add field</button>
+                    </details>
+                    <p class="ui-field-hint">Up to 32 bytes per text field. Unedited binary data stays unchanged.</p>
+                    <details class="validate-disclosure" data-judgements>
+                        <summary>Registrar judgements</summary>
+                        <label class="scale-field">Registrar<select data-registrar></select></label>
+                        <p data-registrar-info class="multisig-address"></p>
+                        <label class="scale-field">Action<select data-judgement-action></select></label>
+                        <label class="scale-field" hidden>New fee in planck<input data-registrar-fee data-input-kind="integer" inputmode="numeric"></label>
+                        <label class="scale-field" hidden>Field mask<input data-registrar-fields data-input-kind="integer" inputmode="numeric"></label>
+                        <label class="scale-field" hidden>Target account<input data-registrar-address data-input-kind="address" autocomplete="off"></label>
+                        <label class="scale-field" hidden>Judgement<select data-decision></select></label>
+                        <button type="button" data-judgement-review class="ui-action">Review action</button>
+                        <p role="status" data-judgement-status></p><div data-judgement-confirm></div>
+                    </details>
                     </div>
 
                     <div id="identity-modal-error" class="staking-error" style="display: none; margin-bottom: 12px;"></div>

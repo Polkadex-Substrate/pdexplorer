@@ -114,6 +114,11 @@ function walletPage({ realBlock = false } = {}) {
     };
     win.scrollBy = (x, y) => { log.scrolled.push([x, y]); };
     const fmtPdex = (v) => Number(v || 0).toFixed(4);
+    // This dashboard fixture supplies the identity editor's reviewed change.
+    doc.getElementById('identity-modal').identityEditor={save(){
+        const display=doc.getElementById('identity-display').value;
+        return {display,buildTx:api=>api.tx.identity.setIdentity({display:{Raw:display}})};
+    }};
     const ctx = {
         console: { log() {}, warn() {}, error() {} }, Promise, Object, JSON, Array, Map, Set, WeakMap, WeakSet, String, Number, Math, Date, Error, encodeURIComponent, parseInt, parseFloat,
         TextEncoder, TextDecoder, queueMicrotask,
@@ -155,12 +160,12 @@ function walletPage({ realBlock = false } = {}) {
     const src = [
         'let currentWalletData = null, stakeCard = null, cachedProxyTypes = null, unstakeFullUnbondIntent = false, unstakeMaxPlanck = null, withdrawControllerAddress = null, sendLastFeePDEX = null;',
         'const walletRecentStore = { address: null, rows: [], next: null };',
-        line('const IDENTITY_FIELD_KEYS = '), line('const IDENTITY_FIELD_MAX_BYTES = '), line('const SEND_FEE_BUFFER = '),
+        line('const IDENTITY_FIELD_KEYS = '), line('const SEND_FEE_BUFFER = '),
         line('const knownResults = createKnownResults('), line('const postAction = createPostAction('), line('const payoutRefresh = createPayoutRefresh('),
         line('const stakeRefresh = createStakeRefresh('), line('const walletSections = createWalletSections('),
         ...['renderWalletDashboard', 'bindWalletActionHandlers', 'buildWalletActionBarMarkup', 'mountWalletNominations', 'mountWalletRewardsTable', 'mountWalletTxTable',
             'walletRefreshFailed', 'refreshWalletDashboardFor', 'fetchWalletDashboard', 'isWalletRoute', 'submitSignedTx', 'submitSendTx', 'submitUnstakeTx', 'submitWithdrawUnbonded',
-            'submitSetIdentity', 'submitClearIdentity', 'toIdData', 'showIdentityError', 'hideIdentityError', 'renderWalletAdvancedSection', 'renderProxyList', 'renderAddProxyForm'].map(lift),
+            'submitSetIdentity', 'submitClearIdentity', 'showIdentityError', 'hideIdentityError', 'renderWalletAdvancedSection', 'renderProxyList', 'renderAddProxyForm'].map(lift),
         ...(realBlock ? ['let walletActionsBlockedReason = null;', between('const WALLET_ACTION_IDS = [', '];'), line('const WALLET_STALE_BANNER_ID = '),
             ...['describeAge', 'showWalletStaleBanner', 'clearWalletStaleBanner', 'disableWalletActions', 'clearWalletActionBlock', 'applyWalletActionBlock'].map(lift)] : []),
         `globalThis.__glue = { known: knownResults, data: () => currentWalletData, setData: (d) => { currentWalletData = d; },
