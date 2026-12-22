@@ -10,6 +10,7 @@ import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountIdentityEditor } from './lib/identity-editor-view.js';
+import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -9004,14 +9005,13 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
         scheduleWalletSigningRechecks(data);
     }
     renderWalletPriceChart((price && price.history) || []);
-    // Mount the Advanced section (proxies + multisig). Fires regardless of
-    // ownership — proxies that delegate FROM this address are public chain
-    // state, and the multisig calculator works without an active session.
-    // Add/Remove proxy buttons are gated on isOwnWallet inside the renderer.
     mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', touch: () => countdownTick.touch(),
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
+    const recoveryRoot = isOwnWallet && document.getElementById('wallet-recovery');
+    if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
+        bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     // Design 5.1: a Validator card only for an account that validates or has session keys.
     if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); });
     refreshWalletMultisigs();

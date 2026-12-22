@@ -60,6 +60,9 @@ const snake = (s) => s.replace(/([A-Z]|\d+)/g, '_$1').toLowerCase();
 // (its count is the count the explorer passes), and where it is built.
 const BOUNDED = { Legacy: { hash: HASH } };
 const CALLS = (call) => [
+    ['recovery', 'createRecovery', ['friends','threshold','delayPeriod'], [[A,B],2,10], 'lib/recovery-config.js'],
+    ['recovery', 'removeRecovery', [], [], 'lib/recovery-config.js'],
+    ['recovery', 'pokeDeposit', ['maybeAccount'], [null], 'lib/recovery-config.js'],
     ['staking', 'bond', ['value', 'payee'], [10n ** 12n, 'Staked'], 'script.js:9395, lib/validator-setup.js:186'],
     ['staking', 'bondExtra', ['maxAdditional'], [5n], 'script.js:9392, lib/validator-manage.js:321'],
     ['staking', 'unbond', ['value'], [5n], 'script.js:9904, lib/validator-manage-chain.js:163'],
