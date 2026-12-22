@@ -342,7 +342,8 @@ backoff — it is not a permanent error. `RPC_NOT_READY` is currently the only
 
 - Short — high-velocity feeds (/api/blocks, /api/transactions, /api/events,
   /api/council, /api/technical-committee, /api/governance/latest, /api/state/* at the current head,
-  /api/staking/validator-choice, /api/validator/:address/status,
+  /api/staking/validator-choice, /api/account/:address, /api/account/:address/history,
+  /api/validator/:address, /api/validator/:address/status, /api/block/:id, /api/extrinsic/:block/:txHash,
   /api/validator/statuses, /api/proxied-stashes/:address, /api/telemetry/node):
   public, max-age=5, s-maxage=10, stale-while-revalidate=30
 - Medium — /api/validators, /api/validator/params, /api/network-info, /api/holders, /api/price-latest,
@@ -357,20 +358,15 @@ backoff — it is not a permanent error. `RPC_NOT_READY` is currently the only
 
 /sitemap.xml sends its own public, max-age=300, s-maxage=300.
 
-Some routes send an explicit no-store: /api/wallet/:address,
-/api/identity/:address, /api/version, /api/health, POST /api/rpc/call,
-everything under /api/email/*, and GET /api/labels/:address when the caller
-presents a session (that response contains the caller's own vote).
-
-Everything else sends NO Cache-Control header at all. That is an omission, not
-a permission — treat it as "do not reuse this response". Notably
-/api/account/:address, /api/account/:address/history,
-/api/staking-rewards/:address, /api/search/:query,
-/api/block/:id, /api/extrinsic/*, /api/extrinsic-by-hash/:txHash (NOT matched
-by /api/extrinsic/* — it is a separate route), /api/validator/:address,
-/api/transactions/older, /api/proxies/:address, /api/multisigs/:address,
-/api/discussions/:id, anonymous /api/labels/*, and everything under
-/api/auth/* and /api/diag/*.
+Every other /api response sends no-store: do not reuse it. That covers
+/api/wallet/:address, /api/staking-rewards/:address, /api/identity/:address,
+/api/search/:query, /api/extrinsic-by-hash/:txHash (a separate route, not a
+child of /api/extrinsic/), /api/transactions/older, /api/proxies/:address,
+/api/multisigs/:address, /api/discussions/:id, /api/version, /api/health,
+POST /api/rpc/call, everything under /api/auth/*, /api/email/* and /api/diag/*,
+GET /api/labels/:address when the caller presents a session (that response
+contains the caller's own vote), and errors. A route that names no caching is
+no-store by default.
 
 ## Addresses
 
