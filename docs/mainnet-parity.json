@@ -188,13 +188,12 @@
     },
     {
       "module": "council",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Council and Elections present; election actions signed, motions require membership",
-      "evidence": "Council reads, votes, closes, submit/withdraw candidacy exist; arbitrary motions and membership workflows remain.",
-      "issues": [
-        136
-      ],
+      "evidence": "Election actions, motion proposal, member execution, votes, closing, proposal hold release and majority proposals for Technical Membership.",
+      "issues": [],
       "code": [
+        "lib/collective-proposal.js",
         "lib/council-candidacy.js",
         "lib/collective-motions.js",
         "script.js"
@@ -601,13 +600,12 @@
     },
     {
       "module": "techcomm",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "TechnicalCommittee and TechnicalMembership present; member/privileged origins",
-      "evidence": "Technical committee is displayed within Council with voting/closing; arbitrary motions and authority-aware membership management remain.",
-      "issues": [
-        136
-      ],
+      "evidence": "Technical Committee motions, voting, closing and direct key changes. Other membership and prime actions require a strict Council majority or Root.",
+      "issues": [],
       "code": [
+        "lib/collective-proposal.js",
         "lib/collective-motions.js",
         "lib/gov-actions.js",
         "script.js"

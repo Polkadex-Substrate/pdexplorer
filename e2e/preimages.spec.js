@@ -19,5 +19,14 @@ test('keyboard review checks raw preimage bytes and cannot sign an edited payloa
     await expect(page.locator('[data-proposal-result]')).toContainText('complete call bytes');
     await page.getByRole('combobox',{name:'Call source'}).selectOption('lookup');
     await expect(page.locator('[data-proposal-result]')).toBeEmpty();
+    await page.getByText('Collective motions',{exact:true}).press('Enter');
+    await page.locator('[data-motion-body]').selectOption('technicalCommittee');
+    await page.locator('[data-motion-action]').selectOption('changeKey');
+    await expect(page.getByLabel('New key',{exact:true})).toBeVisible();
+    await expect(page.locator('[data-motion-threshold]')).toBeHidden();
+    await page.locator('[data-motion-body]').selectOption('council');
+    await page.locator('[data-motion-action]').selectOption('resetMembers');
+    await expect(page.getByLabel('New roster (one address per line)')).toBeVisible();
+    await expect(page.locator('[data-motion-threshold]')).toBeVisible();
     expect(await page.locator('.preimage-page').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
