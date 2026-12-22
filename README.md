@@ -2,6 +2,10 @@
 
 A self-hosted block explorer and lightweight wallet UI for the [Polkadex](https://polkadex.ee) Mainnet. Browses blocks, transactions, events, validators, staking rewards and governance in real time, with a non-custodial wallet that delegates all signing to your existing Substrate wallet (Polkadot.js / Talisman / SubWallet on desktop, Nova Wallet / SubWallet on mobile via their in-app browsers).
 
+Account creation, secret import, derivation and backups remain in supported wallets;
+the explorer does not store account secrets. External IPFS/Crust file hosting is
+outside explorer scope. These are [accepted parity exceptions](docs/mainnet-parity.md#accepted-parity-exceptions).
+
 Live: **https://explorer.polkadex.ee/**
 
 Multisig wallets can be imported into My Account and used to initiate, approve,
