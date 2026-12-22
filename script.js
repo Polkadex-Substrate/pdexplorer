@@ -11225,12 +11225,7 @@ function mountDemocracyReferendaTable(refs) {
         : refs.filter(r => r.status === democracyReferendaFilter);
     // Map the raw backend status to a human-friendly label for empty-state
     // messaging ("No not-passed referenda" reads wrong).
-    const friendlyStatus = {
-        Ongoing: 'ongoing',
-        Passed: 'passed',
-        NotPassed: 'not-passed',
-        Cancelled: 'cancelled'
-    };
+    const friendlyStatus = { Ongoing: 'ongoing', Passed: 'passed', NotPassed: 'not-passed', Cancelled: 'cancelled' };
     makeTable({
         container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
         defaultSort: { key: 'refIndex', dir: 'desc' },
@@ -11251,12 +11246,7 @@ function mountDemocracyReferendaTable(refs) {
                 // Option values match the raw `r.status` stored by the indexer.
                 // The label/value form (supported by makeTable) lets the
                 // dropdown display "Not Passed" while filtering on 'NotPassed'.
-                filter: { type: 'select', options: [
-                    'Ongoing',
-                    'Passed',
-                    { value: 'NotPassed', label: 'Not Passed' },
-                    'Cancelled'
-                ] },
+                filter: { type: 'select', options: ['Ongoing', 'Passed', { value: 'NotPassed', label: 'Not Passed' }, 'Cancelled'] },
                 format: row => democracyStatusBadge(row.status)
             },
             {
