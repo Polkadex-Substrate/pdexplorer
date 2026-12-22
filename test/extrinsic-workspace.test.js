@@ -366,3 +366,16 @@ test('offline signing uses its own account for nonce hints, disconnect removes e
         assert.equal(x.w.submitted.length,0);
     }finally{await x.close();}
 });
+test('Spanish labels survive send-as changes without changing the origin or signing',async()=>{
+    const x=setup();
+    try{
+        x.win.localStorage.setItem('pdex_display_v1','{"language":"es"}');
+        x.remount();x.encode();
+        for(const [kind,label] of [['unsigned','Revisar llamada sin firma'],['direct','Revisar transacción']]){
+            x.field('[data-origin]',kind);
+            assert.equal(x.q('[data-origin]').value,kind);
+            assert.equal(x.q('[data-review-call]').textContent,label);
+        }
+        assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});
