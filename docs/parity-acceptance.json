@@ -171,6 +171,7 @@
       "coverage": "foundation",
       "workflows": [
         "scale-editor",
+        "raw-decoder",
         "reviewed-call"
       ]
     },
@@ -701,6 +702,22 @@
       "signing": false
     },
     {
+      "id": "raw-decoder",
+      "delivery": "public",
+      "features": [
+        "route:extrinsics"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/raw-decoder.test.js",
+        "test/raw-decoder-view.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": false
+    },
+    {
       "id": "reviewed-call",
       "delivery": "foundation",
       "features": [
@@ -709,6 +726,7 @@
       "fixture": "test/fixtures/metadata-mainnet-394.json",
       "tests": [
         "test/call-review.test.js",
+        "test/utility-batches.test.js",
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",

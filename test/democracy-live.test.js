@@ -223,8 +223,7 @@ describe('subscriptions', () => {
         f.emit('referendumCount', codec(5));
         f.emit('lowestUnbaked', codec(5));
         f.emitInfo([NONE]);
-        assert.equal(feed.state.refs[4].status, 'NotPassed');
-        assert.equal(feed.state.refs[4].cancelled, true);
+        assert.equal(feed.state.refs[4].status, 'Cancelled', 'it did not fail a vote');
         feed.stop();
     });
 

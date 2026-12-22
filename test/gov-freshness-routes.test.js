@@ -18,6 +18,7 @@ import vm from 'node:vm';
 import * as db from '../db.js';
 import { buildFreshness, kvMark, caughtUp } from '../lib/freshness.js';
 import { isFreshRequest } from '../lib/gov-refresh.js';
+import * as govStatus from '../lib/gov-status.js';
 import { readHeadSeen } from '../lib/watermark.js';
 import { readRepo, bodyOf } from './helpers/source.js';
 
@@ -72,7 +73,7 @@ function world({ head = 1000 } = {}) {
     const ctx = {
         console: { warn: noop, log: noop, error: noop }, Number, String, Array, Set, Map, Math, Date, JSON, Promise, Object, Error, setTimeout, clearTimeout, process: { env: {} },
         app: { get: (p, fn) => { handlers[p] = fn; } },
-        globalApi: api, db, buildFreshness, kvMark, isFreshRequest, readHeadSeen,
+        ...govStatus, globalApi: api, db, buildFreshness, kvMark, isFreshRequest, readHeadSeen,
         cacheShort: (res) => res.set('Cache-Control', 'short'), isRpcReady: () => true,
         withReferendumThreads: (rows) => rows, getIdentity: async () => 'Unknown', balanceToPDEX: (v) => Number(String(v)) / 1e12,
         logSyncError: (label, err) => { ctx.syncErrors.push(`${label}: ${err && err.message}`); }, syncErrors: [],
