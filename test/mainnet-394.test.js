@@ -69,6 +69,16 @@ const CALLS = (call) => [
     ['recovery','cancelRecovered',['account'],[A],'lib/recovery-attempt.js'],
     ['recovery','asRecovered',['account','call'],[A,call],'lib/recovery-attempt.js'],
     ['recovery', 'pokeDeposit', ['maybeAccount'], [null], 'lib/recovery-config.js'],
+    ...['assets','poolAssets'].flatMap(p => [
+        ['transfer',['id','target','amount'],[7,A,5n]],
+        ['transferKeepAlive',['id','target','amount'],[7,A,5n]],
+        ['transferAll',['id','dest','keepAlive'],[7,A,true]],
+        ['approveTransfer',['id','delegate','amount'],[7,A,5n]],
+        ['cancelApproval',['id','delegate'],[7,A]],
+        ['transferApproved',['id','owner','destination','amount'],[7,A,A,5n]],
+        ['touch',['id'],[7]], ['touchOther',['id','who'],[7,A]],
+        ['refund',['id','allowBurn'],[7,false]], ['refundOther',['id','who'],[7,A]]
+    ].map(args=>[p,...args,'lib/asset-actions.js'])),
     ['staking', 'bond', ['value', 'payee'], [10n ** 12n, 'Staked'], 'script.js:9395, lib/validator-setup.js:186'],
     ['staking', 'bondExtra', ['maxAdditional'], [5n], 'script.js:9392, lib/validator-manage.js:321'],
     ['staking', 'unbond', ['value'], [5n], 'script.js:9904, lib/validator-manage-chain.js:163'],
@@ -234,7 +244,7 @@ function staticTxNames(sources = sourceFiles().map(f => [f, readRepo(f, import.m
 //   tools/link-motion-threads.mjs const d = api.tx.democracy; d[method] (same three external calls)
 // If you add a call by one of these forms, add the calls to CALLS. If a NEW file
 // uses one of these forms, add the calls to CALLS and then the file to this list.
-const KNOWN_DYNAMIC_FILES = new Set(['script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
+const KNOWN_DYNAMIC_FILES = new Set(['lib/asset-actions.js', 'script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
     'lib/treasury-payout.js', 'lib/validator-manage.js', 'lib/wallet-safety.js', 'server.js', 'tools/link-motion-threads.mjs']);
 const DYNAMIC_ACCESS = /[aA]pi\.tx\[|[aA]pi\.tx\.[a-zA-Z]+\[|=[^=;\n]*[aA]pi\.tx\.[a-zA-Z]+\s*;/;
 function unknownDynamicFiles(sources, known = KNOWN_DYNAMIC_FILES) {

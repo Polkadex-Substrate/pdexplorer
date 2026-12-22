@@ -80,7 +80,7 @@
       "module": "assets",
       "status": "partial",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
+      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
       "issues": [
         132,
         144,
@@ -631,7 +631,7 @@
       "module": "transfer",
       "status": "partial",
       "runtime": "Balances present; Assets and PoolAssets present",
-      "evidence": "PDEX transfer and keep-alive handling exist; fungible-asset transfer, approvals and advanced transaction options remain.",
+      "evidence": "PDEX, Assets and LP tokens support transfers. Asset details include allowances and account deposits.",
       "issues": [
         131,
         132
@@ -956,7 +956,7 @@
       "name": "Asset balances and management",
       "status": "partial",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Assets and LP tokens have finalized pages, search, exact balances and account restrictions. Transfers, approvals and administration remain.",
+      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
       "issues": [
         132,
         144,
