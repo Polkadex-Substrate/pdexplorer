@@ -2328,7 +2328,7 @@ export function noteUnpaidReorg(height, canonicalHash, { normalize = null, forkO
     });
 }
 // --- payouts health (#198, lib/payout-health.js runPayoutHealthCycle) ---
-// Written by the indexer only. kv HEALTH_WATERMARK_KEY = { appliedBlock, caughtUp, unpaidSig }; kv HEALTH_KEY is the
+// Written by the indexer only. kv HEALTH_WATERMARK_KEY = { appliedBlock, caughtUp, unpaidSig, countedAt, recountPending }; kv HEALTH_KEY is the
 // one row a request reads. The evidence read is the events block index over (from, to], at most 5,000 blocks a cycle.
 export const PAYOUT_HEALTH_EVENTS_SQL = "SELECT block, event_index, method, data FROM events INDEXED BY idx_events_block WHERE block > ? AND block <= ? AND section = 'staking' AND method IN ('PayoutStarted', 'EraPaid') ORDER BY block, event_index";
 export function getPayoutHealthWatermark() { return getKv(HEALTH_WATERMARK_KEY); }
@@ -2348,7 +2348,8 @@ export function setPayoutHealth(row) { setKv(HEALTH_KEY, row); }
 export function applyPayoutHealthEvents(fromExclusive, toInclusive, { normalize = null } = {}) {
     const from = Number(fromExclusive), to = Number(toInclusive);
     return runTx(() => {
-        const out = { payouts: 0, eraEnds: 0, unreadable: 0 };
+        // paidBy: each validator with a PayoutStarted in the range and its highest block (the targeted recount of the cycle).
+        const out = { payouts: 0, eraEnds: 0, unreadable: 0, paidBy: {} };
         const bound = db.prepare('INSERT OR REPLACE INTO era_bounds(era, end_block) VALUES(?, ?)');
         const eraAt = db.prepare('SELECT MAX(era) AS era FROM era_bounds WHERE end_block <= ?');
         const lag = db.prepare(`INSERT INTO payout_lag(validator, era, paid_block, paid_era) VALUES(?, ?, ?, ?)
@@ -2370,6 +2371,7 @@ export function applyPayoutHealthEvents(fromExclusive, toInclusive, { normalize 
             const paidEra = ended && ended.era != null ? Number(ended.era) + 1 : null;
             lag.run(p.validator, p.era, Number(ev.block), paidEra);
             out.payouts++;
+            if (!(out.paidBy[p.validator] >= Number(ev.block))) out.paidBy[p.validator] = Number(ev.block);
         }
         setKv(HEALTH_WATERMARK_KEY, { ...(getKv(HEALTH_WATERMARK_KEY) || {}), appliedBlock: to });
         return out;
@@ -2407,6 +2409,25 @@ export function getEraBounds() {
 export function countUnpaidByValidator() {
     return db.prepare('SELECT validator, COUNT(DISTINCT era) AS u, MIN(era) AS o FROM unpaid_rewards GROUP BY validator').all()
         .map(r => ({ validator: r.validator, u: Number(r.u), o: Number(r.o) }));
+}
+// The targeted recount of the health cycle (lib/payout-health.js): the unpaid eras of one validator after its payout.
+// One equality seek on idx_unpaid_rewards_evp (era = ? AND validator = ?) per era of [fromEra, toEra], at most the last
+// VALIDATOR_UNPAID_BOUNDS.maxEras of it, answered from the index alone. Never a range over era with a validator filter.
+export const VALIDATOR_UNPAID_ERA_SQL = 'SELECT 1 AS hit FROM unpaid_rewards WHERE era = ? AND validator = ? LIMIT 1';
+export function countValidatorUnpaid(validator, fromEra, toEra) {
+    const v = String(validator);
+    const to = Math.floor(Number(toEra));
+    let from = Math.floor(Number(fromEra));
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return { u: 0, o: null };
+    from = Math.max(from, to - VALIDATOR_UNPAID_BOUNDS.maxEras + 1);
+    const stmt = db.prepare(VALIDATOR_UNPAID_ERA_SQL);
+    let u = 0, o = null;
+    for (let era = from; era <= to; era++) {
+        if (!stmt.get(era, v)) continue;
+        u++;
+        if (o == null) o = era;
+    }
+    return { u, o };
 }
 // #206 the unpaid pages of one validator (lib/validator-payout-api.js, GET /api/validator/:address/unpaid-payouts). Both
 // statements are equality seeks on idx_unpaid_rewards_evp (era, validator, page); the page counts are answered from
