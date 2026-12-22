@@ -16,7 +16,6 @@
         127,
         129,
         143,
-        130,
         153,
         158
       ],
@@ -54,15 +53,16 @@
     },
     {
       "id": "route:assets",
-      "status": "missing",
+      "status": "partial",
       "issues": [
-        130,
         132,
         144,
         145
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "assets-directory"
+      ]
     },
     {
       "id": "route:bounties",
@@ -631,13 +631,14 @@
       "id": "account:asset-balances",
       "status": "partial",
       "issues": [
-        130,
         132,
         144,
         145
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "assets-directory"
+      ]
     }
   ],
   "workflows": [
@@ -765,6 +766,23 @@
         "finality",
         "approval-not-execution"
       ]
+    },
+    {
+      "id": "assets-directory",
+      "delivery": "public",
+      "features": [
+        "route:assets",
+        "account:asset-balances"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/asset-directory.test.js",
+        "test/runtime-capabilities.test.js"
+      ],
+      "browserTests": [
+        "e2e/assets.spec.js"
+      ],
+      "signing": false
     },
     {
       "id": "storage-workspace",
