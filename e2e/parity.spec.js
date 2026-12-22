@@ -104,6 +104,29 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await fits(page);
 });
+test('raw decoder accepts a file, keeps only call bytes in the editor link and clears stale output', async ({ page }) => {
+    await page.getByText('Decode raw data', { exact: true }).press('Enter');
+    await page.getByLabel('Data type', { exact: true }).selectOption('call');
+    const input = page.getByLabel('Hex or exported JSON', { exact: true });
+    const run = page.getByRole('button', { name: 'Decode data', exact: true });
+    await input.fill('0x00');
+    await run.press('Enter');
+    await expect(page.locator('[data-raw-status]')).not.toBeEmpty();
+    await page.getByText('Load a file', { exact: true }).press('Enter');
+    await page.getByLabel('Transaction file').setInputFiles({
+        name: 'remark.hex', mimeType: 'text/plain', buffer: Buffer.from('0x0000081234')
+    });
+    await expect(input).toHaveValue('0x0000081234');
+    await run.press('Enter');
+    await expect(page.getByRole('heading', { name: 'System.remark' })).toBeFocused();
+    await expect(page.getByRole('link', { name: 'Edit call only' })).toHaveAttribute('href', /#call=v1.*0x0000081234$/);
+    await page.getByText('Runtime and bytes', { exact: true }).press('Enter');
+    await fits(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await fits(page);
+    await input.fill('0x0000');
+    await expect(page.locator('[data-raw-output]')).toBeEmpty();
+});
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
     await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');

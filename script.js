@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -5716,35 +5717,13 @@ async function renderDecodePage() {
     const qBlock = params.get('block') || '';
     const qMethod = params.get('method') || '';
 
-    root.innerHTML = `
-        <div class="cs-hero">
-            <h1>Extrinsic decoder</h1>
-            <p class="cs-tagline">Decode every extrinsic in a block, argument by argument, with raw hex alongside the decoded value. Read-only.</p>
-        </div>
-        <div class="cs-panel glass">
-            <div class="cs-controls">
-                <label class="cs-field">
-                    <span>Block <em>number or hash</em></span>
-                    <input id="dec-block" data-input-kind="ref" type="text" placeholder="e.g. 12250870 or 0x…" value="${stakingEscapeHtml(qBlock)}" autocomplete="off">
-                </label>
-                <label class="cs-field">
-                    <span>Filter by method <em>optional</em></span>
-                    <input id="dec-method" data-input-kind="search" type="text" placeholder="e.g. submit_snapshot" value="${stakingEscapeHtml(qMethod)}" autocomplete="off">
-                </label>
-            </div>
-            <div class="cs-actions">
-                <button id="dec-run" class="ui-action" type="button">Decode</button>
-                <button id="dec-copy" class="wallet-action-btn" type="button">Copy link</button>
-                <span class="cs-export" id="dec-export" hidden>
-                    <span class="cs-export-label">Export</span>
-                    <button id="dec-dl-json" class="validate-secondary" type="button"><i class='bx bx-download' aria-hidden="true"></i>JSON</button>
-                </span>
-                <span id="dec-status" class="cs-status"></span>
-            </div>
-            <div class="cs-docs"><i class='bx bx-info-circle'></i> Method matching ignores case and underscores — <code>submit_snapshot</code> and <code>submitSnapshot</code> both work.</div>
-        </div>
-        <div id="dec-result" class="cs-result"></div>
-    `;
+    root.innerHTML = decoderPageHtml(qBlock, qMethod);
+    const rawDecoder = mountRawDecoder(root.querySelector('#dec-raw'), {
+        getApi: () => capabilitySession.error() ? null : globalApi,
+        watch: refresh => capabilitySession.subscribe(refresh),
+        download: downloadStakingBlob
+    });
+    pageScope.add(() => rawDecoder.destroy());
 
     const $ = id => document.getElementById(id);
 
@@ -11191,25 +11170,26 @@ function renderDemocracyOverview(d) {
 function democracyStatusBadge(s) {
     if (s === 'Ongoing') return '<span class="reward-badge claimed">Ongoing</span>';
     if (s === 'Passed') return '<span class="reward-badge claimed">Passed</span>';
+    if (s === 'Cancelled') return '<span class="reward-badge unclaimed">Cancelled</span>';
     return '<span class="reward-badge unclaimed">Not Passed</span>';
 }
 
 function renderDemocracyReferenda(d) {
     const refs = d.referenda || [];
     if (!refs.length) return stateLine('empty', 'No referenda indexed yet.');
-    // The indexer writes one of exactly three status values (server.js:
-    // democracy sync): 'Ongoing', 'Passed', 'NotPassed'. Pill keys MUST match
+    // The indexer writes one of exactly four status values (server.js:
+    // democracy sync): 'Ongoing', 'Passed', 'NotPassed', 'Cancelled'. Pill keys MUST match
     // those casing-and-spelling exactly — earlier versions used lowercase
     // 'rejected'/'cancelled' here, which silently zeroed every counter and
     // hid all finalised-and-failed referenda from the filter UI.
-    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0 };
+    const c = { all: refs.length, Ongoing: 0, Passed: 0, NotPassed: 0, Cancelled: 0 };
     for (const r of refs) if (c.hasOwnProperty(r.status)) c[r.status]++;
     const pill = (key, label) =>
         `<button class="reward-filter-btn${democracyReferendaFilter === key ? ' active' : ''}" data-demreffilter="${key}">${label}${c[key] != null ? ` (${stakingFormatNumber(c[key])})` : ''}</button>`;
     return `
         <div class="staking-toolbar" style="margin-bottom:14px;">
             <div class="reward-filter">
-                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}
+                ${pill('all', 'All')}${pill('Ongoing', 'Ongoing')}${pill('Passed', 'Passed')}${pill('NotPassed', 'Not passed')}${pill('Cancelled', 'Cancelled')}
             </div>
         </div>
         <div id="dem-referenda-table"></div>`;
@@ -11227,7 +11207,8 @@ function mountDemocracyReferendaTable(refs) {
     const friendlyStatus = {
         Ongoing: 'ongoing',
         Passed: 'passed',
-        NotPassed: 'not-passed'
+        NotPassed: 'not-passed',
+        Cancelled: 'cancelled'
     };
     makeTable({
         container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
@@ -11252,7 +11233,8 @@ function mountDemocracyReferendaTable(refs) {
                 filter: { type: 'select', options: [
                     'Ongoing',
                     'Passed',
-                    { value: 'NotPassed', label: 'Not Passed' }
+                    { value: 'NotPassed', label: 'Not Passed' },
+                    'Cancelled'
                 ] },
                 format: row => democracyStatusBadge(row.status)
             },
@@ -11269,7 +11251,7 @@ function mountDemocracyReferendaTable(refs) {
             {
                 key: 'endBlock', label: 'End Block',
                 sort: (a, b) => (a.endBlock || 0) - (b.endBlock || 0),
-                format: row => stakingFormatNumber(row.endBlock)
+                format: row => row.endBlock ? stakingFormatNumber(row.endBlock) : '<span class="ui-quiet">-</span>'
             },
             {
                 // Voting actions, Ongoing rows only, with your own vote and the

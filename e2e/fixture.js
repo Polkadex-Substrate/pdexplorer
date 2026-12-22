@@ -1,6 +1,7 @@
 import { TypeRegistry, Metadata } from '@polkadot/types';
 import fixture from '../test/fixtures/metadata-mainnet-394.json';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
+import { mountRawDecoder } from '../lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 import { confirmCallReview } from '../lib/call-review-view.js';
 
@@ -9,6 +10,10 @@ registry.setMetadata(new Metadata(registry, fixture.metadata));
 let context = { registry, metadata: registry.metadata, genesisHash: fixture.genesisHash, specVersion: fixture.specVersion, transactionVersion: fixture.transactionVersion };
 let tick, abort, model;
 const copied = [];
+mountRawDecoder(document.getElementById('raw'), {
+    getApi: () => ({ registry, runtimeVersion: context, genesisHash: context.genesisHash }),
+    watch: () => () => {}, download: () => {}
+});
 const editor = mountScaleCallWorkspace(document.getElementById('editor'), {
     getContext: () => context,
     writeText: async text => { copied.push(text); },
