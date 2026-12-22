@@ -109,7 +109,8 @@ describe('F-121 — the home page escapes chain data like the full-list pages do
         // both wrong-looking and, worse, can reopen the hole if a later edit
         // moves the slice. Escape the slice of the RAW string instead.
         const body = functionBody('renderTransactions');
-        assert.match(body, /stakingEscapeHtml\(String\(tx\.hash\)\.substring/);
+        // Amended (transactions page fixes): the hash cell is drawn by lib/tx-list.js, whose escaping is tested by
+        // running it (test/transactions-page.test.js).
         assert.match(body, /stakingEscapeHtml\(String\(tx\.from\)\.substring/);
     });
 });
