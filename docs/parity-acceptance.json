@@ -142,12 +142,12 @@
     },
     {
       "id": "route:explorer",
-      "status": "partial",
-      "issues": [
-        151
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "explorer"
+      ]
     },
     {
       "id": "route:extrinsics",
@@ -1534,6 +1534,47 @@
         "test/rpc-direct-view.test.js",
         "test/rpc-methods.test.js",
         "test/validator-node.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/rpc-direct.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "explorer",
+      "delivery": "public",
+      "features": [
+        "route:explorer"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/node-diagnostics.test.js",
+        "test/rpc-direct-view.test.js",
+        "test/rpc-direct.test.js",
         "test/tx-status.test.js",
         "test/call-review.test.js",
         "test/call-review-view.test.js",

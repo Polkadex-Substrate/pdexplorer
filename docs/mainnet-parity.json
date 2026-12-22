@@ -217,16 +217,16 @@
     },
     {
       "module": "explorer",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "System, chain RPC and historical metadata",
-      "evidence": "Blocks, transactions and events exist; forks, finality, latency, node and API statistics remain.",
-      "issues": [
-        151
-      ],
+      "evidence": "Runtime & RPC exposes endpoint-only best and finalized heads, recent competing headers, node properties, sync status, latency and diagnostic traffic. Missing public calls are explicit and subscriptions end on disconnect.",
+      "issues": [],
       "code": [
         "script.js",
         "server.js",
-        "lib/index-status.js"
+        "lib/index-status.js",
+        "lib/node-diagnostics.js",
+        "lib/rpc-direct-view.js"
       ],
       "route": "explorer"
     },
