@@ -103,6 +103,8 @@ const CALLS = (call) => [
     ['proxy', 'announce', ['real', 'callHash'], [A, HASH], 'lib/proxy-review.js'],
     ['proxy', 'removeAnnouncement', ['real', 'callHash'], [A, HASH], 'lib/proxy-review.js'],
     ['proxy', 'rejectAnnouncement', ['delegate', 'callHash'], [B, HASH], 'lib/proxy-review.js'],
+    ['proxy','createPure',['proxyType','delay','index'],['Any',0,4],'lib/pure-proxy.js'],
+    ['proxy','killPure',['spawner','proxyType','index','height','extIndex'],[A,'Any',4,13727856,3],'lib/pure-proxy.js'],
     ['proxy', 'pokeDeposit', [], [], 'lib/proxy-review.js'],
     ['proxy', 'removeProxies', [], [], 'lib/proxy-review.js'],
     ['multisig', 'asMulti', ['threshold', 'otherSignatories', 'maybeTimepoint', 'call', 'maxWeight'], [2, [B], null, call, WEIGHT], 'lib/multisig.js:153'],

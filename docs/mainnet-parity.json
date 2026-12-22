@@ -809,15 +809,14 @@
     {
       "id": "pure-proxy",
       "name": "Pure proxy accounts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Proxy createPure/killPure and derivation parameters",
-      "evidence": "No dedicated pure-proxy creation, import and removal lifecycle.",
-      "issues": [
-        141
-      ],
+      "evidence": "Create an immediate Any proxy, import or copy a public definition, use the proxy composer and verify empty-account retirement.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/pure-proxy.js",
+        "lib/pure-proxy-view.js",
+        "lib/extrinsic-workspace.js"
       ]
     },
     {

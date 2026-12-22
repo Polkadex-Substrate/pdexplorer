@@ -299,3 +299,19 @@ test('advanced options are private, editable and reset on account changes',async
         assert.equal(x.signatures(),0);
     } finally { await x.close(); }
 });
+
+test('pure proxy creation opens a separate direct review and cancels on wallet change',async()=>{
+    const x=setup();
+    try{
+        const panel=x.q('[data-pure-panel]');
+        assert.ok(panel);
+        panel.open=true;
+        x.q('[data-pure-review]').click();
+        const form=await x.wait('.call-review');
+        assert.match(form.textContent,/Create pure proxy/);
+        assert.match(form.textContent,/2.61 PDEX/);
+        x.change();
+        assert.equal(x.q('.call-review'),null);
+        assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});

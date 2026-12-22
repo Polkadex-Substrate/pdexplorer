@@ -194,3 +194,13 @@ test('shared review and editor expose accessible names and pass automated WCAG c
     }));
     expect(result.violations).toEqual([]);
 });
+
+test('pure proxy import rejects invalid JSON by keyboard without contacting a wallet', async ({page})=>{
+    await page.getByText('Pure proxies',{exact:true}).press('Enter');
+    await page.getByText('Import public definition',{exact:true}).press('Enter');
+    await page.getByLabel('Definition (JSON)',{exact:true}).fill('{');
+    await page.getByRole('button',{name:'Import',exact:true}).press('Enter');
+    await expect(page.locator('[data-pure-status]')).toContainText('Check the definition JSON');
+    await expect(page.locator('[data-pure-saved]')).toBeHidden();
+    await fits(page);
+});
