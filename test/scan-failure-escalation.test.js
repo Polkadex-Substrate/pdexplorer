@@ -190,11 +190,12 @@ describe('F-202 — governance records on every exit path', () => {
             .filter(l => !l.trim().startsWith('//'))
             .join(' ').replace(/\s+/g, ' ').trim();
         assert.equal(code,
-            "if (!events) { if (!EVENTS_STRICT) return { treasury: [], motions: [], ok: true }; " +
+            "if (!events) { if (isRpcUnavailableError(why)) throw why; " +
+            "if (!EVENTS_STRICT) return { treasury: [], motions: [], ok: true }; " +
             "db.recordScanFailure('governance', blockNumber, " +
-            "'events could not be decoded at this height (F-006)'); " +
+            "'events could not be decoded at this height (F-006)' + eventsReason(why)); " +
             "return { treasury: [], motions: [], ok: false };",
-            'the !events branch is not exactly: strict escape hatch, record, return ok:false');
+            'the !events branch is not exactly: node away, strict escape hatch, record with the reason, return ok:false');
     });
 
     test('EVENTS_STRICT=0 keeps the pruned-node escape hatch', () => {
