@@ -204,3 +204,21 @@ test('pure proxy import rejects invalid JSON by keyboard without contacting a wa
     await expect(page.locator('[data-pure-saved]')).toBeHidden();
     await fits(page);
 });
+
+test('offline signer selection stays separate from the wallet and unsigned paths',async({page})=>{
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('System');
+    await page.getByRole('combobox',{name:'Call',exact:true}).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x12');
+    await page.getByRole('button',{name:'Encode call',exact:true}).press('Enter');
+    const device=page.getByRole('combobox',{name:'Sign with',exact:true});
+    await device.selectOption('offline');
+    const account=page.getByLabel('Offline signer address');
+    await account.fill('invalid');await account.focus();
+    await expect(account).toBeFocused();await fits(page);
+    await device.selectOption('hardware');
+    await expect(account).toBeHidden();
+    await expect(page.locator('[data-device-note]')).toContainText('device account');
+    await page.getByLabel('Send as').selectOption('unsigned');
+    await expect(device).toBeHidden();
+    await fits(page);
+});
