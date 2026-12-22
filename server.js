@@ -1638,12 +1638,13 @@ function mergeFinancialTransactions(existingTransactions, incomingTransactions) 
 // rewards and transfers sat in the same window.
 //
 // So: queue it at attempts = 0, and only if absent (an existing row keeps its
-// real count and error). The message keeps the original error text on
+// real count and error, and goes to the back of the retry queue). The message keeps the original error text on
 // purpose — it contains the transport words requeueTransientScanFailures
 // matches, which is correct for a row that really was transient.
 function deferTransientScan(indexer, blockNumber, short) {
     try {
-        db.queueScanFailureIfAbsent(indexer, blockNumber, `node unavailable, deferred (attempt not counted): ${short}`);
+        const added = db.queueScanFailureIfAbsent(indexer, blockNumber, `node unavailable, deferred (attempt not counted): ${short}`);
+        if (!added) db.rotateDeferredScanFailure(indexer, blockNumber, SCAN_MAX_ATTEMPTS);
     } catch (e) {
         console.warn(`[${indexer}] could not queue transient block ${blockNumber} for retry: ${e && e.message}`);
     }
@@ -9315,7 +9316,11 @@ async function scanSingleBlock(blockNumber) {
             if (!signerId.known) noteUnnamed(db, signerAddress, blockNumber);
             signerName = signerId.known ? signerId.name : null;
         }
+        // The amount of a transfer or a treasury payout as the codec holds it: before metadata v14 toHuman() rounds it.
+        // Not stored; deriveTransactionsFromLocalEvents takes it when a repair pass hands these events over.
+        const amount = record.event.data[{ 'balances.Transfer': 2, 'treasury.Awarded': 1 }[`${record.event.section}.${record.event.method}`]];
         events.push({
+            exactAmount: amount == null ? null : String(amount),
             hash: eventId, txHash, blockHash, block: blockNumber, eventIndex, extrinsicIndex,
             section: record.event.section, method: record.event.method,
             data: record.event.data.toHuman(), signerAddress, signerName, timestamp, status
@@ -9477,7 +9482,10 @@ function deferTransientChainHeights(numbers) {
     const list = [...new Set((numbers || []).map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
     if (!list.length) return 0;
     const cap = Math.min(list.length, SKIP_RECORD_MAX);
-    for (let i = 0; i < cap; i++) db.queueScanFailureIfAbsent('chain_index', list[i], 'node unavailable, deferred (attempt not counted)');
+    for (let i = 0; i < cap; i++) {
+        const added = db.queueScanFailureIfAbsent('chain_index', list[i], 'node unavailable, deferred (attempt not counted)');
+        if (!added) db.rotateDeferredScanFailure('chain_index', list[i], SCAN_MAX_ATTEMPTS);
+    }
     if (list.length > cap) {
         const key = 'skip:tail:chain_index';
         const before = (db.getKv(key) || {}).ranges || [];
@@ -9651,11 +9659,14 @@ const REORG_TAIL_MAX = readPositiveInteger(process.env.REORG_TAIL_MAX, 64);
 // the reorg repair, and the chain_index gap-fill/failure-queue (which insert
 // events for repaired heights that the backfill cursor has long passed, so
 // someone has to re-derive or those transfers never reach the tx table).
-function deriveTransactionsFromLocalEvents(lo, hi) {
+// `scanned`: the events scanChainRange has just decoded for the range, if any; their exact amounts are used.
+function deriveTransactionsFromLocalEvents(lo, hi, scanned = []) {
+    const exact = new Map(scanned.filter(e => e.exactAmount).map(e => [e.hash, e.exactAmount]));
     // F-080: pass the normaliser so backfilled rows carry the SAME SS58
     // spelling as live-indexed ones. A review caught that only the live writer
     // normalised, while this path produces the bulk of the table.
     const rows = db.getTransferEventRowsRange(lo, hi)
+        .map(ev => ({ ...ev, exactAmount: exact.get(`${ev.blockHash}-${ev.eventIndex}`) }))
         .map(ev => buildTxRowFromEventRow(ev, normalizeAddress, TREASURY_ACCOUNT))
         .filter(Boolean);
     if (rows.length) db.insertTransactions(rows);
@@ -10188,7 +10199,7 @@ async function syncChainIndex() {
                 // Late events (F-008): the tx backfill cursor is monotonic and
                 // has usually passed these heights, so derive their transfers
                 // here or they never reach the transactions table.
-                if (fill.events.length) deriveTransactionsFromLocalEvents(chunkStart, chunkEnd);
+                if (fill.events.length) deriveTransactionsFromLocalEvents(chunkStart, chunkEnd, fill.events);
                 // F-046: any progress clears this gap's failure count; none
                 // increments it. Keyed on gapStart, which is stable while the
                 // fill works downward — keying on size would reset the count
@@ -10231,7 +10242,7 @@ async function syncChainIndex() {
                     && (one.failedNumbers || []).length === 0;
                 if (clean) { db.clearScanFailure('chain_index', n); repaired++; }
                 else recordChainScanFailures(one, 'failure-queue retry');
-                if (one.events.length) deriveTransactionsFromLocalEvents(n, n);
+                if (one.events.length) deriveTransactionsFromLocalEvents(n, n, one.events);
             }
             console.log(`[chain-index] failure-queue: ${repaired}/${queued.length} height(s) repaired`);
         }

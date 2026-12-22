@@ -3410,6 +3410,12 @@ export function recordScanFailure(indexer, block, errMessage) {
 export function queueScanFailureIfAbsent(indexer, block, errMessage) {
     return queueOneIfAbsent(db, indexer, block, errMessage);
 }
+// The node was away again for a height that is already queued: move it behind the others, so that a block whose read
+// always times out does not hold the head of the queue. Its attempts and its error stay. A row past the cap is not
+// touched: it is not in the queue, and its last_at says when the amnesty takes it.
+export function rotateDeferredScanFailure(indexer, block, maxAttempts = 10) {
+    db.prepare('UPDATE scan_failures SET last_at = ? WHERE indexer = ? AND block = ? AND attempts < ?').run(Date.now(), indexer, block, maxAttempts);
+}
 // For heights backed by independent evidence (the motion locator): queue, or
 // give a retired row its attempts back. See lib/scan-queue.js.
 export function queueOrRearmScanFailure(indexer, block, reason) {
