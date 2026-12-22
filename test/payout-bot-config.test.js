@@ -248,16 +248,16 @@ describe('payout bot deployment files (review fixes 2, 5, 16)', () => {
         assert.ok(m, 'no stop_grace_period in minutes');
         assert.ok(Number(m[1]) >= 11, `stop_grace_period ${m[1]}m is shorter than the 10 minute finality wait`);
     });
-    test('the README docker run line sets --stop-timeout of at least 660 seconds and an on-failure restart with a retry bound', () => {
+    test('the README docker run line allows recovery beyond five failures and keeps the finality grace period', () => {
         const run = readme().split('\n').find(l => l.startsWith('docker run '));
         assert.ok(run, 'no docker run line');
         const t = run.match(/--stop-timeout (\d+)/);
         assert.ok(t && Number(t[1]) >= 660, run);
-        assert.match(run, /--restart on-failure:\d+/);
+        assert.match(run, /--restart on-failure\s/);
         assert.doesNotMatch(run, /unless-stopped/);
     });
-    test('compose restarts on failure with a retry bound, so a config error does not loop forever', () => {
-        assert.match(compose(), /^\s*restart:\s*"?on-failure:\d+"?\s*$/m);
+    test('compose permits recovery after repeated failures without a lifetime retry cap', () => {
+        assert.match(compose(), /^\s*restart:\s*"?on-failure"?\s*$/m);
         assert.doesNotMatch(compose(), /unless-stopped/);
     });
     test('the README says what a stop does and how to reach /health inside the container, and documents exit code 7', () => {
