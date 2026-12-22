@@ -65,6 +65,7 @@ import { runUnpaidIndexCycle } from './lib/unpaid-index.js';
 import { runPayoutHealthCycle, withPayoutHealth, payoutsForAddress, payoutObservation, isHealthFresh } from './lib/payout-health.js';
 import { retryTransient, isTransientSqliteError } from './lib/sqlite-errors.js';
 import { contiguousWatermark, isCaughtUp, readHeadSeen } from './lib/watermark.js';
+import { startScanAmnesty, SCAN_AMNESTY_KEY } from './lib/scan-amnesty.js';
 import { addTail, takeFromTail, tailSize, normalizeTail } from './lib/skip-tail.js';
 import { escapeHtml as sharedEscapeHtml } from './lib/html-escape.js';
 import { hasSeriesData } from './lib/series-shape.js';
@@ -1447,6 +1448,11 @@ function getExtrinsicAmountSummary(ex) {
 // How long an exhausted scan_failures row waits before its retry budget is
 // returned. Matches the F-046 in-memory gap amnesty so the two do not drift.
 const SCAN_AMNESTY_MS = readPositiveInteger(process.env.SCAN_AMNESTY_MS, 6 * 60 * 60 * 1000);
+// Rows given their retries back per sweep, all indexers together. Kept at 25 on purpose: a revived row keeps its old
+// last_at, so it goes ahead of a block that failed just now in the retry queue (oldest first, SCAN_GAP_FILL_BATCH a
+// tick), and that block holds the freshness mark (indexed.chain) until its own retry. 25 delays it by one or two
+// ticks, 100 by five (test/scan-amnesty.test.js).
+const SCAN_AMNESTY_BATCH = 25;
 
 const EVENTS_STRICT = String(process.env.EVENTS_STRICT ?? '1') !== '0';
 
@@ -3950,7 +3956,7 @@ app.get('/api/transactions', (req, res) => {
         cacheShort(res);
         res.json({
             transactions: db.getRecentTransactions(1000),
-            totalCount: db.countTransactions(),
+            totalCount: db.countRecentTransactions(),   // counts what the list holds: no treasury payouts
             lastSync: state.lastSync || 0,
             status: state.status || 'Initializing',
             latestScannedBlock: state.latestScannedBlock || 0,
@@ -4009,7 +4015,7 @@ app.get('/api/transactions/older', async (req, res) => {
         });
 
         res.json({
-            transactions: scan.transactions,
+            transactions: db.withEventExtrinsic(scan.transactions),
             nextBeforeBlock: scan.nextBeforeBlock,
             // F-078: when a single block holds more transfers than one page,
             // `nextBeforeBlock` alone cannot express "resume in the middle of
@@ -11803,15 +11809,18 @@ function startIndexerLoops() {
         console.warn('[migration] commission-trigger rebuild skipped (F-198):', err && err.message ? err.message : err);
     }
 
-    const sweepExhaustedFailures = () => {
-        try {
-            const revived = db.requeueExhaustedScanFailures(SCAN_MAX_ATTEMPTS, SCAN_AMNESTY_MS);
+    // The period counts from the stored time of the last sweep, so a deploy neither postpones it nor adds one.
+    startScanAmnesty({
+        read: () => db.getKv(SCAN_AMNESTY_KEY),
+        write: (at) => db.setKv(SCAN_AMNESTY_KEY, at),
+        ready: isRpcReady,
+        periodMs: SCAN_AMNESTY_MS,
+        setTimer: (f, ms) => setTimeout(f, ms).unref(),
+        sweep: () => {
+            const revived = db.requeueExhaustedScanFailures(SCAN_MAX_ATTEMPTS, SCAN_AMNESTY_MS, SCAN_AMNESTY_BATCH);
             if (revived) console.log(`[indexer] amnesty: ${revived} exhausted block(s) returned to the retry queue`);
-        } catch (err) {
-            console.warn('[indexer] scan-failure amnesty skipped:', err && err.message ? err.message : err);
         }
-    };
-    setInterval(sweepExhaustedFailures, SCAN_AMNESTY_MS).unref();
+    });
 
     // Stagger initial kicks so the RPC node isn't slammed by every sync in the
     // same second of startup — that pile-up alone can spike load. The first

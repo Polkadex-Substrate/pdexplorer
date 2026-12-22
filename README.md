@@ -720,7 +720,7 @@ edge accordingly.
 - `GET /api/blocks` — most recent blocks
 - `GET /api/block/:number` — single-block detail with extrinsics + events
 - `GET /api/events` — most recent on-chain events
-- `GET /api/transactions` — most recent transactions. **Balance transfers only** — see the note below.
+- `GET /api/transactions` — most recent transactions, each with the `txHash` and `extrinsicIndex` it happened in; `totalCount` counts every indexed transfer. **Balance transfers only** — see the note below.
 - `GET /api/transactions/older?before=<n>` — pagination further back
 - `GET /api/extrinsic/:block/:txHash` — single-extrinsic detail
 - `GET /api/extrinsic-by-hash/:txHash` — locate an extrinsic when you don't know its block, by scanning **recent blocks backwards from the head** (`?recent=` blocks, default 200 ≈ 40 min, max 2000 ≈ 6 h). Returns `{ found, block, txHash, scanned }` — a block number to feed to `/api/extrinsic/:block/:txHash`, not the extrinsic itself. `found: false` means "not in the scanned window", not "does not exist".

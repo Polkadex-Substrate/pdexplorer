@@ -87,6 +87,7 @@ import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequ
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
+import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
 import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf, planckToPdexText, stakeCopy, STAKE_FEE_RESERVE_PLANCK, stakeResultParams, planFullUnbond,
@@ -308,6 +309,7 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //               sort:       (a, b) => a.block - b.block,   // optional. enables click-to-sort
 //               format:     row => `<a href="...">${row.block}</a>`,  // cell HTML
 //               searchable: true,                          // included in the global search box
+//               search:     row => '...',                  // optional. the text it searches, when not row[key]
 //               filter:     { type: 'text' } | { type: 'select', options: [...] }
 //           },
 //           ...
@@ -402,7 +404,7 @@ function makeTable(config) {
             const q = globalSearch.trim().toLowerCase();
             out = out.filter(row => columns.some(col => {
                 if (!col.searchable) return false;
-                const raw = row[col.key];
+                const raw = col.search ? col.search(row) : row[col.key];
                 return raw != null && String(raw).toLowerCase().includes(q);
             }));
         }
@@ -2109,17 +2111,11 @@ function renderTransactions() {
         // — and were interpolated RAW, while the /blocks and /transactions
         // pages showing the same data escape them. One unescaped sink is all an
         // XSS needs, and this one is on the home page.
-        const shortHash = stakingEscapeHtml(String(tx.hash).substring(0, 10)) + '...';
         const shortFrom = stakingEscapeHtml(String(tx.from).substring(0, 8)) + '...';
         let shortTo = String(tx.to);
         if (shortTo.length > 10) shortTo = shortTo.substring(0, 8) + '...';
         shortTo = stakingEscapeHtml(shortTo);
-        // Belt-and-braces: link to /block/ if the row is event-derived OR the
-        // hash isn't a real tx hash (defensive against any new sources that
-        // forget to set eventDerived).
-        const titleHtml = (tx.eventDerived || !looksLikeTxHash(tx.hash))
-            ? `<a href="/block/${encodeURIComponent(tx.block)}" class="item-title">${shortHash}</a>`
-            : `<a href="/tx/${encodeURIComponent(tx.block)}/${encodeURIComponent(tx.hash)}" class="item-title">${shortHash}</a>`;
+        const titleHtml = transferHashLink(tx, 'item-title');
 
         el.innerHTML = `
             <div class="item-main">
@@ -2430,7 +2426,8 @@ async function fetchTransactions(force = false) {
             latestScannedBlock: data.latestScannedBlock,
             oldestScannedBlock: data.oldestScannedBlock,
             scannedBlocks: data.scannedBlocks,
-            backfillComplete: !!data.backfillComplete
+            backfillComplete: !!data.backfillComplete,
+            totalCount: data.totalCount ?? transactionCacheMeta.totalCount
         };
         txFetched = true;
         sortTransactions();
@@ -2462,15 +2459,9 @@ function renderFullTransactions() {
             columns: [
                 {
                     key: 'hash', label: 'Txn Hash', searchable: true,
-                    sort: (a, b) => String(a.hash || '').localeCompare(String(b.hash || '')),
-                    format: row => {
-                        const short = (row.hash || '').substring(0, 10) + '…';
-                        // Same belt-and-braces: send event-id rows to the
-                        // block, where the event actually lives.
-                        return (row.eventDerived || !looksLikeTxHash(row.hash))
-                            ? `<a href="/block/${row.block}" class="item-link">${stakingEscapeHtml(short)}</a>`
-                            : `<a href="/tx/${row.block}/${row.hash}" class="item-link">${stakingEscapeHtml(short)}</a>`;
-                    }
+                    sort: (a, b) => transferTxHash(a).localeCompare(transferTxHash(b)),
+                    search: row => `${transferTxHash(row)} ${row.hash || ''}`,
+                    format: row => transferHashLink(row)
                 },
                 {
                     key: 'from', label: 'From', searchable: true,
@@ -2545,7 +2536,7 @@ function renderFullTransactions() {
             : (meta.oldestScannedBlock
                 ? ` · history before block ${Number(meta.oldestScannedBlock).toLocaleString('en-US')} still indexing`
                 : '');
-        txCountEl.innerText = `${rows.length} Records${coverage}`;
+        txCountEl.innerText = transferCountText(rows.length, meta.totalCount) + coverage;
     }
     updateOlderFinancialTxButton(rows.length === 0);
     // makeTable's filter bar replaces the need for client-side "Show More" —
@@ -2830,7 +2821,9 @@ async function refreshDashboardLists() {
                 transactionCacheMeta = {
                     latestScannedBlock: txData.latestScannedBlock,
                     oldestScannedBlock: txData.oldestScannedBlock,
-                    scannedBlocks: txData.scannedBlocks
+                    scannedBlocks: txData.scannedBlocks,
+                    backfillComplete: !!txData.backfillComplete,
+                    totalCount: txData.totalCount ?? transactionCacheMeta.totalCount
                 };
                 renderTransactions();
             }
@@ -6474,19 +6467,6 @@ async function fetchBlockDetails(id) {
     } catch (e) {
         renderApiError(blockDetailsContainer, e, () => fetchBlockDetails(id));
     }
-}
-
-// True iff the string looks like a valid 32-byte extrinsic hash. We accept
-// hex with either case and an optional 0x prefix; the server's own normalizer
-// canonicalises before storing. Anything else (event IDs like
-// 'event-12220204-2', empty strings, short prefixes, garbage from a
-// hand-edited URL) returns false so we can render the recovery card without
-// ever round-tripping to the server for a guaranteed 400.
-function looksLikeTxHash(s) {
-    if (typeof s !== 'string') return false;
-    const trimmed = s.trim();
-    const withoutPrefix = trimmed.toLowerCase().startsWith('0x') ? trimmed.slice(2) : trimmed;
-    return /^[0-9a-f]{64}$/i.test(withoutPrefix);
 }
 
 async function fetchTxDetails(block, hash) {

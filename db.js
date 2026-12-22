@@ -1302,12 +1302,17 @@ export function seedTableCounter(name, attempts = 5) {
 const COUNTER_FALLBACK_TTL_MS = 5 * 60 * 1000;
 const counterFallbackCache = new Map(); // table -> { value, at }
 function countRowsCached(name) {
-    const hit = counterFallbackCache.get(name);
+    return cachedCount(name, () => {
+        console.warn(`[db] table_counts has no '${name}' row — falling back to a full COUNT(*) ` +
+            `(cached for ${COUNTER_FALLBACK_TTL_MS / 1000}s; audit F-140).`);
+        return db.prepare(`SELECT COUNT(*) AS c FROM ${name}`).get().c;
+    });
+}
+function cachedCount(key, scan) {
+    const hit = counterFallbackCache.get(key);
     if (hit && (Date.now() - hit.at) < COUNTER_FALLBACK_TTL_MS) return hit.value;
-    console.warn(`[db] table_counts has no '${name}' row — falling back to a full COUNT(*) ` +
-        `(cached for ${COUNTER_FALLBACK_TTL_MS / 1000}s; audit F-140).`);
-    const value = db.prepare(`SELECT COUNT(*) AS c FROM ${name}`).get().c;
-    counterFallbackCache.set(name, { value, at: Date.now() });
+    const value = scan();
+    counterFallbackCache.set(key, { value, at: Date.now() });
     return value;
 }
 
@@ -1541,8 +1546,19 @@ export function insertTransactions(list) {
 }
 // Treasury payouts are rows here for the account pages; the chain-wide list and charts stay balances.Transfer.
 const TRANSFERS_ONLY = "method IS NOT 'treasury.Awarded'";
+// Each row also carries its event's extrinsicIndex and txHash (events.hash = block_hash-event_index), one primary key
+// seek per row, joined after the list is cut. hash stays the row id.
+export const RECENT_TRANSACTIONS_SQL = `SELECT p.*, e.extrinsic_index AS extrinsicIndex, e.tx_hash AS txHash
+        FROM (SELECT ${TX_COLS} FROM transactions WHERE ${TRANSFERS_ONLY} ORDER BY block DESC, timestamp DESC LIMIT ?) p
+        LEFT JOIN events e ON e.hash = p.blockHash || '-' || p.eventIndex
+        ORDER BY p.block DESC, p.timestamp DESC`;
 export function getRecentTransactions(limit) {
-    return db.prepare(`SELECT ${TX_COLS} FROM transactions WHERE ${TRANSFERS_ONLY} ORDER BY block DESC, timestamp DESC LIMIT ?`).all(limit);
+    return db.prepare(RECENT_TRANSACTIONS_SQL).all(limit);
+}
+// The same two fields for transfer rows read from the chain (/api/transactions/older): null when the event is not stored.
+export function withEventExtrinsic(rows) {
+    const stmt = db.prepare('SELECT extrinsic_index AS extrinsicIndex, tx_hash AS txHash FROM events WHERE hash = ?');
+    return rows.map(r => ({ ...r, ...(stmt.get(`${r.blockHash}-${r.eventIndex}`) || { extrinsicIndex: null, txHash: null }) }));
 }
 // Keyset paging, newest first: before = { block, rowId } resumes strictly below that row; rowid breaks ties in a block.
 // Phrased as a block range, so an index with block right after its equality columns seeks straight to the cursor.
@@ -1579,6 +1595,12 @@ export function countTransactions() {
     // not a bare COUNT(*) per call — see countRowsCached (audit F-140).
     const row = db.prepare("SELECT n FROM table_counts WHERE name = 'transactions'").get();
     return row && row.n != null ? row.n : countRowsCached('transactions');
+}
+// How many rows getRecentTransactions could list: the counter less the treasury payouts, whose number is one scan
+// cached for COUNTER_FALLBACK_TTL_MS (a payout is rare, so the total is at most that long out by the newest ones).
+export function countRecentTransactions() {
+    const others = cachedCount('transactions:not-listed', () => db.prepare(`SELECT COUNT(*) AS c FROM transactions WHERE NOT (${TRANSFERS_ONLY})`).get().c);
+    return Math.max(0, countTransactions() - others);
 }
 
 // --- blocks ---
