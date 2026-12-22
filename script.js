@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -5717,7 +5718,7 @@ async function renderDecodePage() {
     root.innerHTML = `
         <div class="cs-hero">
             <h1>Extrinsic decoder</h1>
-            <p class="cs-tagline">Decode every extrinsic in a block, argument by argument, with raw hex alongside the decoded value. Read-only.</p>
+            <p class="cs-tagline">Inspect a block or decode raw data.</p>
         </div>
         <div class="cs-panel glass">
             <div class="cs-controls">
@@ -5741,8 +5742,15 @@ async function renderDecodePage() {
             </div>
             <div class="cs-docs"><i class='bx bx-info-circle'></i> Method matching ignores case and underscores — <code>submit_snapshot</code> and <code>submitSnapshot</code> both work.</div>
         </div>
+        <div id="dec-raw" class="cs-panel glass"></div>
         <div id="dec-result" class="cs-result"></div>
     `;
+    const rawDecoder = mountRawDecoder(root.querySelector('#dec-raw'), {
+        getApi: () => capabilitySession.error() ? null : globalApi,
+        watch: refresh => capabilitySession.subscribe(refresh),
+        download: downloadStakingBlob
+    });
+    pageScope.add(() => rawDecoder.destroy());
 
     const $ = id => document.getElementById(id);
 
