@@ -276,7 +276,7 @@
       "module": "files",
       "status": "product-decision",
       "runtime": "Upstream files workflow uses external IPFS/Crust services",
-      "evidence": "External service/product scope decision, not a missing Polkadex mainnet pallet.",
+      "evidence": "Decision 2026-12-22 (#160): external IPFS/Crust file hosting is excluded from explorer scope. This is an accepted parity exception, not an implemented Polkadex feature.",
       "issues": [
         160
       ],
@@ -284,7 +284,12 @@
         "index.html",
         "README.md"
       ],
-      "route": "files"
+      "route": "files",
+      "decision": {
+        "date": "2026-12-22",
+        "resolution": "excluded",
+        "issue": 160
+      }
     },
     {
       "module": "gilt",
@@ -465,7 +470,7 @@
       "module": "settings",
       "status": "partial",
       "runtime": "Wallet/network settings and verified runtime metadata",
-      "evidence": "Current wallet preferences exist; metadata management, type overrides, display/localization and local-key decisions remain.",
+      "evidence": "Current wallet preferences exist; metadata management, type overrides and display/localization remain. Secret-key lifecycle stays in supported wallets by decision #158.",
       "issues": [
         155,
         156,
@@ -885,14 +890,19 @@
       "name": "Create/derive/import/export local keys, change password, forget keys",
       "status": "product-decision",
       "runtime": "Browser key custody is independent of runtime support",
-      "evidence": "Current model delegates keys to external wallets. Decide local secret storage explicitly before implementing keyring parity.",
+      "evidence": "Decision 2026-12-22 (#158): account creation, derivation, secret import/export, password changes and locking remain in supported wallets. Native local-keyring parity is explicitly excluded; the explorer never asks for account secrets.",
       "issues": [
         158
       ],
       "code": [
         "README.md",
         "lib/wallet-picker.js"
-      ]
+      ],
+      "decision": {
+        "date": "2026-12-22",
+        "resolution": "external-wallets",
+        "issue": 158
+      }
     },
     {
       "id": "offline-hardware",
