@@ -22,6 +22,8 @@ function ogSectionShells() {
 }
 
 export default defineConfig({
+    // The sandbox worker must start without a dynamic script or network fetch.
+    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [ogSectionShells()],
   server: {
     port: 3000,

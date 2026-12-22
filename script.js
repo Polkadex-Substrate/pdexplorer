@@ -18,6 +18,7 @@ import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
+import { mountPlayground } from './lib/playground-view.js';
 import { mountDirectRpc } from './lib/rpc-direct-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
@@ -5929,6 +5930,7 @@ async function renderRuntimePage() {
             <div id="rpc-result" class="cs-result"></div>
             <div id="rt-direct"></div>
         </div>
+        <div id="rt-playground" class="cs-panel glass"></div>
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
@@ -5956,6 +5958,11 @@ async function renderRuntimePage() {
         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
     });
     pageScope.add(() => { workspace.destroy(); editor.destroy(); });
+    pageScope.add(mountPlayground(root.querySelector('#rt-playground'), {
+        getApi: () => capabilitySession.error() ? null : globalApi, getRuntime,
+        watch: fn => { const a=capabilitySession.subscribe(fn), b=walletSession.onActiveAccountChange(fn); return ()=>{a();b();}; },
+        openDraft: fragment => { workspace.restore(fragment); root.querySelector('#rt-call-editor').scrollIntoView(); }
+    }));
 
     const $ = id => document.getElementById(id);
     const show = (el, obj) => { el.innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(obj, null, 2))}</pre>`; };
