@@ -159,7 +159,8 @@ describe('migrations: the bespoke copies are gone', () => {
     test('script.js starts the shared component once, and the modal Tab trap skips tabindex=-1 buttons', () => {
         const code = stripComments(readRepo('script.js', import.meta.url));
         assert.match(code, /import \{[^}]*startInputActionsObserver[^}]*\} from '\.\/lib\/input-actions\.js';/);
-        assert.equal(code.match(/startInputActionsObserver\(document\)/g).length, 1);
+        assert.equal(code.match(/startInputActionsObserver\(/g).length, 1);
+        assert.match(code, /startInputActionsObserver\(document, \{ pick: \(\) => pickContact\(document, privateContacts\) \}\)/);
         const sel = code.match(/const FOCUSABLE_SELECTOR = \[([\s\S]*?)\]\.join/);
         assert.ok(sel, 'FOCUSABLE_SELECTOR not found');
         for (const part of ["'button:not([disabled])", "'input:not([disabled])", "'textarea:not([disabled])"]) {
