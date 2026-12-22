@@ -84,7 +84,7 @@ if (location.search === '?contacts') {
     startInputActionsObserver(document, { pick: () => pickContact(document, book) });
 }
 
-if (location.search === '?assets') {
+if (location.search === '?assets' || location.search === '?asset-admin') {
     const {mountAssetDirectory} = await import('../lib/asset-directory-view.js');
     const root = document.querySelector('main');
     const account = registry.createType('AccountId', new Uint8Array(32).fill(8)).toString();
@@ -93,11 +93,11 @@ if (location.search === '?assets') {
         ? some({owner:account,issuer:account,admin:account,freezer:account,status:'Live',supply:'9999999999999999999999999',minBalance:'10'})
         : {isNone:true}, {entriesPaged:async()=>[]});
     const metadata = Object.assign(async()=>({symbol:new TextEncoder().encode('ABC'),decimals:4}),{size:async()=>1});
-    const query = {poolAssets:{asset,metadata,account:async()=>some({balance:'9007199254740993123456789',status:'Liquid'})}};
+    const query = {assets:{asset,metadata,account:async()=>null},poolAssets:{asset,metadata,account:async()=>some({balance:'9007199254740993123456789',status:'Liquid'})}};
     const api = {rpc:{chain:{getFinalizedHead:async()=>'0x01'}}, at:async()=>({query})};
     const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate,
         signing:{getContext:()=>({api}),multisigs:()=>[]}});
-    await navigate('/assets?pool=1&id=7&account='+account);
+    await navigate(location.search==='?asset-admin'?'/assets':'/assets?pool=1&id=7&account='+account);
 }
 
 if (location.search === '?preimages') {

@@ -52,8 +52,6 @@
       "id": "route:assets",
       "status": "partial",
       "issues": [
-        132,
-        144,
         145
       ],
       "coverage": "public",
@@ -641,8 +639,6 @@
       "id": "account:asset-balances",
       "status": "partial",
       "issues": [
-        132,
-        144,
         145
       ],
       "coverage": "public",
@@ -889,7 +885,8 @@
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
-        "test/walletconnect-signature.test.js"
+        "test/walletconnect-signature.test.js",
+        "test/asset-admin.test.js"
       ],
       "browserTests": [
         "e2e/assets.spec.js",

@@ -18,3 +18,17 @@ test('asset details and raw balances remain keyboard accessible at narrow widths
     await page.getByLabel('ID, name or symbol').press('Enter');
     await expect(panel).toContainText('Asset not found.');
 });
+
+test('ordinary creation opens by keyboard and does not sign without a wallet',async({page,context})=>{
+    await context.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4179'?route.continue():route.abort());
+    await context.routeWebSocket(/.*/,socket=>socket.close());
+    await page.goto('/e2e/fixture.html?asset-admin');
+    const panel=page.locator('[data-asset-admin]');
+    await panel.locator('summary').press('Enter');
+    await panel.getByLabel('Asset ID').fill('9007199254740993');
+    await panel.getByLabel('Minimum balance (raw units)').fill('1');
+    await panel.getByRole('button',{name:'Review'}).press('Enter');
+    await expect(panel.getByRole('status')).toHaveText('Connect a signing account.');
+    await expect(panel.locator('[name="target"]')).toBeHidden();
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});
