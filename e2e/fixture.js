@@ -166,3 +166,14 @@ if (location.search==='?bounties') {
     await mountBounties(document.querySelector('main'),{search:'?new=1',getContext:()=>({api,address}),
         getSigner:()=>{throw new Error('No wallet in the fixture.');}});
 }
+
+if(location.search==='?indices'){
+    const {mountIndices}=await import('../lib/account-indices-view.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(7)).toString();
+    const row={isSome:true,unwrap:()=>[address,'1000000000000',false]};
+    const accounts=Object.assign(async n=>n===42?row:{isSome:false},{entriesPaged:async()=>[[{args:[42]},row]]});
+    const query={indices:{accounts}};
+    const api={registry,query,at:async()=>({query}),rpc:{chain:{getFinalizedHead:async()=>'0x'+'ab'.repeat(32)}},
+        consts:{indices:{deposit:'1000000000000'}}};
+    mountIndices(document.querySelector('main'),{getContext:()=>({api,address}),watch:()=>()=>{}});
+}

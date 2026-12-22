@@ -12,6 +12,7 @@ import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountIdentityEditor } from './lib/identity-editor-view.js';
+import { bindWalletIndices } from './lib/account-indices-view.js';
 import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
@@ -9046,6 +9047,8 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
+    if (isOwnWallet && globalApi?.query?.indices && !multisigStore.find(data.address))
+        bindWalletIndices(document.getElementById('wallet-indices'), data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     const recoveryRoot = isOwnWallet && document.getElementById('wallet-recovery');
     if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
         bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);

@@ -592,12 +592,12 @@
     },
     {
       "id": "account:indices",
-      "status": "missing",
-      "issues": [
-        143
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "indices"
+      ]
     },
     {
       "id": "account:local-keyring",
@@ -1409,6 +1409,45 @@
       ],
       "browserTests": [
         "e2e/identity-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "indices",
+      "delivery": "public",
+      "features": [
+        "account:indices"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/account-indices.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/indices.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,
