@@ -43,7 +43,7 @@ import { callToTree } from './lib/call-tree.js';
 import { fanStage, refreshCollectiveForSubmit } from './lib/gov-actions.js';
 import { MAX_APY_BASE, estimatedApy } from './lib/apy.js';
 import { NOMINATOR_APY_FIELD, compareNominatorApy, formatNominatorApy, nominatorApyCaption } from './lib/nominator-apy.js';
-import { PAYOUTS_LABEL, PAYOUTS_HEADER_TITLE, PAYOUT_FILTER_OPTIONS, comparePayouts, payoutFilterTag, payoutCellHtml, payoutLineHtml } from './lib/payout-health.js';
+import { PAYOUTS_LABEL, PAYOUTS_HEADER_TITLE, PAYOUT_FILTER_OPTIONS, comparePayouts, payoutFilterTag, payoutCellHtml, payoutLineHtml, VALIDATOR_PAYOUT_REFRESH_MS, VALIDATOR_PAYOUT_HEALTH_REFRESH_MS, VALIDATOR_PAYOUT_BACKOFF_MAX_MS } from './lib/payout-health.js';
 import { validatorsWithStakeState } from './lib/stake-display.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { ogCardFor, ogImageUrl } from './lib/og-route.js';
@@ -121,7 +121,7 @@ import { mountValidatorSetup } from './lib/validator-setup-view.js';
 import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-manage-chain.js';
 import { validatorCallGuard, validatorCallNote, readWalletValidator, readProxyDefs } from './lib/validator-delegate-chain.js';
 import { mountManageLink } from './lib/validator-manage-link.js';
-import { createValidatorPayoutSlot, setPayoutModalMode, validatorPayoutHooks, validatorPayoutRowsHtml, validatorPayoutNote, validatorPayoutFeeText, validatorPayoutLabel, validatorPayoutParams, validatorPayoutFailText, validatorPayoutKey } from './lib/validator-payout.js';
+import { createValidatorPayoutSlot, createValidatorPayoutRefresh, setPayoutModalMode, validatorPayoutHooks, validatorPayoutRowsHtml, validatorPayoutNote, validatorPayoutFeeText, validatorPayoutLabel, validatorPayoutParams, validatorPayoutFailText, validatorPayoutKey } from './lib/validator-payout.js';
 import { walletValidatorCard, proxyPrefill, proxyTypesOf } from './lib/validator-delegate.js';
 // The Validate area: on for everyone (FEATURE_FLAGS.validate). Its help topics follow the flag; an old per-browser key is removed.
 const VALIDATE_ON = validateEnabled({ flag: FEATURE_FLAGS.validate, storage: localStorage });
@@ -3443,6 +3443,9 @@ async function fetchApiJson(url, options) {
         const err = new Error((data && data.error) || `HTTP ${res.status}`);
         err.status = res.status;
         if (data && data.code) err.code = data.code;
+        // A refused request's Retry-After (seconds), for a live refresh that backs off (createValidatorPayoutRefresh).
+        const retryAfter = res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : null;
+        if (retryAfter != null) err.retryAfter = retryAfter;
         throw err;
     }
     return data;
@@ -6800,18 +6803,38 @@ function mountValidatorManageLink(data) {
 // Issue 206: Pay out this validator's unpaid rewards (lib/validator-payout.js), drawn as the page's one compact Payouts row
 // with the #198 field (payouts-row-compact-spec): one read of its unpaid pages per page open, a repaint (no read) when the
 // connected account changes, and the payout modal in validator mode. The slot is disposed when the page is left or drawn
-// again, and it drops an answer for another validator (A to B before A's read returned).
+// again, and it drops an answer for another validator (A to B before A's read returned). While the page is open and the
+// tab visible the row refreshes itself (startValidatorPayoutLive): the unpaid route, and now and then the page's #198
+// field, repainted only when the row changed and never while the payout modal is open or a payout is in flight.
 let validatorPayoutSlot = null;
 function mountValidatorPayout(data) {
     if (validatorPayoutSlot) validatorPayoutSlot.dispose();
     const name = data.identity && data.identity !== 'Unknown' ? data.identity : stakingShortAddress(data.address);
     const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
         esc: stakingEscapeHtml, pdex: stakingFormatPDEX, health: data.payouts, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
-        read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view) });
+        read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view),
+        readHealth: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}`).then(r => (r ? r.payouts : null)), busy: () => validatorPayoutBusy() });
     validatorPayoutSlot = slot;
     pageScope.add(() => slot.dispose());
     pageScope.add(walletSession.onActiveAccountChange(() => slot.paint()));
     slot.load();
+    startValidatorPayoutLive(slot);
+}
+// The row's live refresh: the cadences of lib/payout-health.js, the clock of lib/validator-payout.js, paused while the tab is
+// hidden; leaving the page stops it (and a disposed slot stops it at its next tick).
+function startValidatorPayoutLive(slot) {
+    const live = createValidatorPayoutRefresh({ refresh: (o) => slot.refresh(o), every: VALIDATOR_PAYOUT_REFRESH_MS, healthEvery: VALIDATOR_PAYOUT_HEALTH_REFRESH_MS,
+        maxBackoff: VALIDATOR_PAYOUT_BACKOFF_MAX_MS, visible: () => document.visibilityState === 'visible',
+        watchVisibility: (cb) => { document.addEventListener('visibilitychange', cb); return () => document.removeEventListener('visibilitychange', cb); } });
+    pageScope.add(() => live.stop());
+    live.start();
+    return live;
+}
+// The payout modal is open, or a payout signature is in flight (its sequence is signing): the row is not re-read or repainted.
+function validatorPayoutBusy() {
+    const modal = document.getElementById('payout-modal');
+    if (modal && modal.style.display && modal.style.display !== 'none') return true;
+    return !!(payoutRun && payoutRun.seq && typeof payoutRun.seq.view === 'function' && payoutRun.seq.view().phase === 'signing');
 }
 
 // S12 C (design 2026-11-27, 2.5): "Add to my validators" or "Stake with this validator" (lib/validator-add-view.js); it never signs,
@@ -6843,8 +6866,10 @@ async function fetchValidatorDetails(address) {
         canonicalPath: `/validator/${address}`
     });
 
+    const generation = routeGeneration;   // an answer that lands after the user left mounts nothing and starts no clock
     try {
         const data = await fetchApiJson(`/api/validator/${address}`);
+        if (generation !== routeGeneration) return;
         const key = renderKey(data, address);
         if (stay && container.shownKey === key) return;   // what is drawn is what arrived: paint nothing
 
@@ -7003,6 +7028,7 @@ async function fetchValidatorDetails(address) {
         container.shownFor = address; container.shownKey = key;   // only a completed render is remembered
 
     } catch (e) {
+        if (generation !== routeGeneration) return;
         releaseChart(validatorChartSlot); container.shownFor = null;
         renderApiError(container, e, () => fetchValidatorDetails(address));
     }

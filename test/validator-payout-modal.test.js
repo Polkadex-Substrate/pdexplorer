@@ -318,7 +318,7 @@ describe('the page (spec 1.1, 5.6, 5.15)', () => {
             fetchApiJson: async (u) => { fetched.push(u); return { validator: ALICE, bonded: true, fresh: true, reason: null, eras: 1, pages: 1, total: 1, totalPlanck: '1000000000000', oldestEra: 1294, expiresInEras: 85, truncated: false, entries: [{ era: 1294, page: 0, stakers: 3, amount: 1 }] }; },
             walletSession: { getActiveAccount: () => account, onActiveAccountChange: (cb) => { listeners.push(cb); return () => {}; } }, pageScope: { add: (f) => scoped.push(f) },
             isSameAddress: (a, b) => String(a) === String(b), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n).toFixed(4), stakingShortAddress: (a) => String(a).slice(0, 8) + '…',
-            openValidatorPayoutModal: (v) => opened.push(v), ...VP });
+            openValidatorPayoutModal: (v) => opened.push(v), startValidatorPayoutLive: () => {}, ...VP });
         vm.runInContext(['let validatorPayoutSlot = null;', lift('mountValidatorPayout'), 'globalThis.__m = mountValidatorPayout;'].join('\n'), ctx);
         ctx.__m({ address: ALICE, identity: 'Alice', payouts: undefined });
         await flush();
@@ -350,7 +350,7 @@ describe('the page (spec 1.1, 5.6, 5.15)', () => {
             fetchApiJson: (u) => new Promise((r) => pending.set(decodeURIComponent(u.split('/')[3]), r)),
             walletSession: { getActiveAccount: () => ({ address: BOB, source: 'polkadot-js', status: 'connected' }), onActiveAccountChange: () => () => {} }, pageScope: { add: (f) => scoped.push(f) },
             isSameAddress: (a, b) => String(a) === String(b), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n).toFixed(4), stakingShortAddress: (a) => String(a).slice(0, 8) + '…',
-            openValidatorPayoutModal: () => {}, ...VP });
+            openValidatorPayoutModal: () => {}, startValidatorPayoutLive: () => {}, ...VP });
         vm.runInContext(['let validatorPayoutSlot = null;', lift('mountValidatorPayout'), 'globalThis.__m = mountValidatorPayout;'].join('\n'), ctx);
         slotFor(ALICE);
         ctx.__m({ address: ALICE, identity: 'Alice' });
