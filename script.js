@@ -6797,15 +6797,16 @@ function mountValidatorManageLink(data) {
     mount();
 }
 
-// Issue 206: Pay out this validator's unpaid rewards (lib/validator-payout.js): one read of its unpaid pages per page open, a
-// repaint (no read) when the connected account changes, and the payout modal in validator mode. The slot is disposed when
-// the page is left or drawn again, and it drops an answer for another validator (A to B before A's read returned).
+// Issue 206: Pay out this validator's unpaid rewards (lib/validator-payout.js), drawn as the page's one compact Payouts row
+// with the #198 field (payouts-row-compact-spec): one read of its unpaid pages per page open, a repaint (no read) when the
+// connected account changes, and the payout modal in validator mode. The slot is disposed when the page is left or drawn
+// again, and it drops an answer for another validator (A to B before A's read returned).
 let validatorPayoutSlot = null;
 function mountValidatorPayout(data) {
     if (validatorPayoutSlot) validatorPayoutSlot.dispose();
     const name = data.identity && data.identity !== 'Unknown' ? data.identity : stakingShortAddress(data.address);
     const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
-        esc: stakingEscapeHtml, pdex: stakingFormatPDEX, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
+        esc: stakingEscapeHtml, pdex: stakingFormatPDEX, health: data.payouts, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
         read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view) });
     validatorPayoutSlot = slot;
     pageScope.add(() => slot.dispose());

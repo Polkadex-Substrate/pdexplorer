@@ -4956,17 +4956,21 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .ui-chip.is-step { background: var(--accent-violet-tint); color: var(--accent-violet-text); border: 1px solid var(--accent-violet-line); }
 .ui-chip.is-error { background: var(--accent-red-tint); color: var(--accent-red); }
 .ui-chip.is-neutral { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
-/* Payouts health (issue 198): the validator page line; the table cell's second line is hidden on a phone (the chip stays). */
-.payouts-line { margin: 0 0 15px; }
-/* Issue 206: Pay out this validator's unpaid rewards, under the payouts line (lib/validator-payout.js). */
+/* Payouts health (issue 198): the table cell's second line is hidden on a phone (the chip stays). */
+/* The validator page's one compact Payouts row (issues 198 and 206, payouts-row-compact-spec; lib/validator-payout.js):
+   line 1 the label, one chip, the amount and the action at the end; line 2 quiet facts and the help icon. */
 .validator-payout-action { margin: 0 0 15px; }
 .validator-payout-action:empty { display: none; }
-.validator-payout-action p { margin: 0 0 6px; }
-.validator-payout-action .ui-chip { margin-right: 6px; }
-.validator-payout-actions { margin-top: 8px; }
+.payouts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.payouts-row .validator-payout-actions { margin-left: auto; }
+.payouts-row-sub { margin: 4px 0 0; }
+.payouts-row .item-link, .payouts-row-sub .item-link { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; vertical-align: middle; }
 .validator-payout-actions a.validate-secondary { text-decoration: none; }
 @media (max-width: 640px) {
     .payouts-detail { display: none; }
+}
+@media (max-width: 640px) {
+    .payouts-row .validator-payout-actions { flex-basis: 100%; margin-left: 0; }
 }
 .ui-tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: 8px; font-size: 20px; line-height: 1; }
 .ui-tile.is-sm { width: 28px; height: 28px; font-size: 16px; }
