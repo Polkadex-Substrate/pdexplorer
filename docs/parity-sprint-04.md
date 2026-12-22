@@ -1,8 +1,9 @@
-# PAR-04 sprint record — 2026-12-02
+# PAR-04 sprint record - updated 2026-12-22
 
 Issue: [#119](https://github.com/Polkadex-Substrate/pdexplorer/issues/119).
 Branch: `test/par04-parity-acceptance`.
-Base: merged PAR-03 / #168, `d5f1ec2966cdf220baff9314835f462fbc8e853e`.
+Original base: merged PAR-03 / #168, `d5f1ec2966cdf220baff9314835f462fbc8e853e`.
+Rebased December 22 onto main, including the Project workflow in #218.
 
 ## Delivered locally
 
@@ -34,42 +35,39 @@ The prior failure log was inspected, then the tests were rerun on Node 22.23.4:
    focused/integration command below passed **149 tests**, including existing
    origin, signature, runtime/account-change and finality regressions.
 
+6. The refreshed full run found four UX-guard failures caused by generated
+   Playwright report assets being scanned as product source. Reports/traces now
+   live under the existing test-artifact boundary. The guard code and ceilings
+   are unchanged; all 189 affected guard tests passed after the path change.
+
 No explorer production behavior was changed. Browser specs exercise existing
-components; no browser Red/Green result is claimed in this environment.
+components; no browser pass is claimed from the local environment.
 
-## Validation
+## Current validation - December 22
 
-Node used: standalone **22.23.4**. The Homebrew Node 22 installation could not start
-because its simdjson dylib is missing. CI and Docker retain the existing **22.11**
-pin. Browser dependencies use Playwright 1.65.2 and axe-core 4.14.1 directly; the
-axe Playwright adapter was removed because its engine requires Node >=22.12.
-Lockfile dependencies were already installed; the dependency adjustment succeeded
-with `npm install --offline --ignore-scripts --no-audit --no-fund`.
+Node 22.23.4, lockfile installed with `npm ci`. CI retains the production Node
+22.11 pin. Playwright 1.65.2 and axe-core 4.14.1 are pinned; the fixture and its
+browser dependencies stay outside the production bundle.
 
 | Check | Result |
 | --- | --- |
-| `node --experimental-sqlite --test test/parity-*.test.js test/call-review*.test.js test/reviewed-call*.test.js test/scale-*.test.js test/walletconnect-signature.test.js test/node-version-contract.test.js` | **149 passed**, 0 failures |
-| `npm run check:parity` | Passed; explicitly does not certify a release |
-| `npm run check:parity -- --release docs/parity-release-template.json` | Correctly refused the placeholder commit and every pending check |
-| `npm run build` | Passed; existing bundle-size warning |
-| `npm run test:parity:build` | Passed; test fixture bundles separately from the app |
-| `npm run test:parity:browser -- --list` | 24 tests discovered; discovery is not execution |
-| `npm test` | **9,524 passed, 39 failed, 130 cancelled, 1 skipped** (9,694 tests). No full-suite pass claimed. Failures are localhost-listener permission errors and resulting null-port/parent setup failures. |
-| `npm run test:parity:browser -- --project=desktop-chromium` | Blocked before browser tests: `listen EPERM` at `127.0.0.1:4179` |
-| Installed Chromium launch probe | Blocked: macOS denied Mach-port registration; prior browser download was also blocked |
-| Mutation suite | Not run against the blocked full-suite baseline; existing CI gates retained |
+| Focused acceptance, review, SCALE, WalletConnect and Node contract tests | 149 passed, zero failures |
+| `npm run check:parity` | Passed; does not certify release results |
+| Production and separate fixture builds | Passed; existing bundle-size warning |
+| Full local suite | Initial fresh run: 10,491 passed, 49 failed, 1 skipped. Four report-path failures fixed; final rerun recorded in the PR. Linux CI remains required |
+| Browser matrix after installing all browsers | Blocked before test execution by macOS browser process permissions; no browser pass claimed |
+| Mutation suite | Run in Linux CI, where deployment-tool prerequisites are available |
 | Physical phone, screen reader, Nova | Pending; #165/#166 remain open |
 | `git diff --check` | Passed |
 
-## Remaining delivery steps
+The local full-suite environment has 45 reproducible failures in unchanged main
+files: Linux deployment tooling requires commands absent on macOS, and a process
+output test observes an injected Node proxy warning. The same 45 failures were
+reproduced on the unchanged source baseline; they are not treated as passes.
 
-Run the full suite, all browser projects and mutation checks on a host that permits
-local listeners and browser execution. Resolve any genuine failures found there.
-Publish the branch/PR, update Project 49, and keep #119 in progress until required
-checks pass. Complete device/operator evidence separately; do not mark #165/#166
-Done based on the automated fixture.
+## Delivery gate
 
-GitHub reads worked through the connector. The attempted #119 progress update was
-rejected because writes require approval while this session's policy is `never`.
-Command-line GitHub access also failed DNS resolution. No ticket/project update,
-PR creation, merge or release is claimed by this record.
+The PR must pass the full Linux suite, build, mutation gate and all four browser
+projects before merge. Fix genuine browser failures there before claiming this
+acceptance foundation complete. A passing foundation does not mark the remaining
+parity features, physical-device checks or product decisions implemented.

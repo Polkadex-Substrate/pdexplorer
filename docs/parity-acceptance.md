@@ -62,6 +62,8 @@ Projects: `desktop-chromium`, `desktop-firefox`, `mobile-webkit-375` and
 passing check. `--list` only discovers tests. CI retains HTML reports, failure
 screenshots and traces for 14 days, named with the project and commit. Copy evidence
 needed for a later release to durable issue/PR attachments before artifacts expire.
+Reports and traces stay under `test/browser-artifacts/report` and `test/browser-artifacts/results`,
+so generated third-party report assets do not enter the source UX guards.
 Axe checks cannot replace a screen reader or a physical-device pass.
 
 For each future parity delivery:

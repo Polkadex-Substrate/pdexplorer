@@ -39,6 +39,5 @@ pdexscan/
 CLAUDE.md
 polkadex-explorer-user-guide.pdf
 
-# Browser acceptance reports
-playwright-report/
-test-results/
+# Generated browser acceptance reports and traces
+/test/browser-artifacts/

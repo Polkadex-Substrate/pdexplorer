@@ -1,9 +1,9 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
-    testDir: './e2e', testMatch: '**/*.spec.js',
+    testDir: './e2e', outputDir: 'test/browser-artifacts/results', testMatch: '**/*.spec.js',
     forbidOnly: !!process.env.CI, retries: 0, workers: 1,
     timeout: 45000,
-    reporter: [['list'], ['html', { open: 'never' }]],
+    reporter: [['list'], ['html', { open: 'never', outputFolder: 'test/browser-artifacts/report' }]],
     use: { baseURL: 'http://127.0.0.1:4179', trace: 'retain-on-failure', screenshot: 'only-on-failure', serviceWorkers: 'block' },
     projects: [
         { name: 'desktop-chromium', use: { browserName: 'chromium', viewport: { width: 1280, height: 900 } } },

@@ -201,6 +201,6 @@ jobs:
         with:
           name: parity-${{ matrix.project }}-${{ github.sha }}
           path: |
-            playwright-report/
-            test-results/
+            test/browser-artifacts/report/
+            test/browser-artifacts/results/
           retention-days: 14
