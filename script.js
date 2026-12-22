@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
@@ -5375,10 +5376,13 @@ async function renderChainStatePage() {
             <div id="cs-docs" class="cs-docs"></div>
         </div>
         <div id="cs-result" class="cs-result"></div>
+        <div id="cs-workspace" class="cs-panel glass"></div>
     `;
 
     const $ = id => document.getElementById(id);
     const palletSel = $('cs-pallet'), itemSel = $('cs-item');
+    const storageWorkspace = mountStorage($('cs-workspace'), storageBindings(root, () => globalApi, capabilitySession));
+    pageScope.add(() => storageWorkspace.destroy());
 
     // ---- load metadata (cached across visits) ----
     try {

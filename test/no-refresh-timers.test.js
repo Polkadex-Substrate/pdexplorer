@@ -119,6 +119,7 @@ export const ALLOW = [
     { file: 'lib/tx-submit.js', has: /SIGNING_CAP_MS/, why: 'timeout: the signing cap (money path, not touched)' },
     { file: 'lib/validator-manage-view.js', has: /setTimeout\(look, 25\)/, why: 'retry: waits for the node connection before the manage panel reads (bounded by apiWaitMs)' },
     { file: 'lib/validator-payout.js', has: /setTimer = o\.setTimer \|\| \(\(f, ms\) => setTimeout\(f, ms\)\)/, why: 'scheduler: the validator page Payouts row\'s live clock, injected; one quiet re-read every VALIDATOR_PAYOUT_REFRESH_MS while the page is open and the tab visible (a page feed like the council poll, not after an action), with backoff on 429 and errors' },
+    { file: 'lib/storage-workspace-view.js', has: /mountStorage\(root,.*schedule=setTimeout,cancel=clearTimeout/, why: 'Explicit 30-second read-only polling per pin. Stopped on disconnect, pause, removal or navigation.' },
     { file: 'lib/validator-node-guide.js', has: /clip\.writeText/, why: 'ui: "Copied" feedback fades' },
     { file: 'lib/validator-setup-view.js', has: /setTimeout\(look, 25\)/, why: 'retry: waits for the node connection before the setup reads (bounded by apiWaitMs)' },
     { file: 'lib/validator-status-api.js', has: /getHeader\(\)/, why: 'timeout: the server\'s head read' },

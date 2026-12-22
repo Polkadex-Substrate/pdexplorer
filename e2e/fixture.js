@@ -51,3 +51,12 @@ if (location.search === '?contacts') {
     mountContacts(document.getElementById('contacts'), { book, download: () => {} });
     startInputActionsObserver(document, { pick: () => pickContact(document, book) });
 }
+
+if (location.search==='?storage') {
+    const {mountStorage}=await import('../lib/storage-workspace-view.js');
+    const root=document.querySelector('main');
+    root.id='cs-workspace';
+    const api={isConnected:true,genesisHash:fixture.genesisHash,at:async()=>({registry}),
+        rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash},state:{getStorage:{raw:async()=>'0x1234'}}}};
+    mountStorage(root,{storage:localStorage,getApi:()=>api,getSpec:()=>({at:''})});
+}
