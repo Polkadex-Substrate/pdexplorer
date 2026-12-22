@@ -8104,7 +8104,7 @@ const multisigStore = createMultisigStore(localStorage);
 const multisigUI = createMultisigUI(multisigUIDeps());
 // The review's wiring; revision() is the live wallet-session revision the review takes when it opens (#70).
 function multisigUIDeps() { return {
-    store: multisigStore, storage: localStorage, api: () => globalApi,
+    store: multisigStore, storage: localStorage, download: (...args) => downloadStakingBlob(...args), api: () => globalApi,
     accounts: getInjectedAccounts, selected: getStoredWallet, select: selectWallet,
     canAskWallets: canAskWalletsForSigners, askWallets: askWalletsForSigners,
     submit: submitSignedTx, fetchJson: fetchApiJson,

@@ -12,7 +12,6 @@
       "status": "partial",
       "issues": [
         123,
-        125,
         127,
         129,
         143,
@@ -501,12 +500,12 @@
     },
     {
       "id": "account:multisig-discovery",
-      "status": "partial",
-      "issues": [
-        125
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "multisig-portability"
+      ]
     },
     {
       "id": "account:multisig-execution",
@@ -521,12 +520,12 @@
     },
     {
       "id": "account:multisig-backup",
-      "status": "missing",
-      "issues": [
-        125
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "multisig-portability"
+      ]
     },
     {
       "id": "account:proxy",
@@ -784,6 +783,48 @@
         "e2e/assets.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "multisig-portability",
+      "delivery": "public",
+      "features": [
+        "account:multisig-discovery",
+        "account:multisig-backup"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/multisig-backup.test.js",
+        "test/multisig-backup-view.test.js",
+        "test/multisig-draft.test.js",
+        "test/multisig-wallet.test.js"
+      ],
+      "browserTests": [
+        "e2e/multisig-backup.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     },
     {
       "id": "preimage-directory",

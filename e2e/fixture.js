@@ -40,6 +40,15 @@ window.parity = {
     copied
 };
 
+if (location.search === '?multisig') {
+    const { mountWalletBackup } = await import('../lib/multisig-backup-view.js');
+    const root = document.querySelector('main');
+    root.innerHTML = '<h1>Multisig wallets</h1>';
+    mountWalletBackup(root,{storage:localStorage,download:()=>{},current:()=>true,reload:()=>{
+        root.textContent='Wallets saved';
+    }});
+}
+
 if (location.search === '?contacts') {
     const { createContacts } = await import('../lib/private-contacts.js');
     const { mountContacts, pickContact } = await import('../lib/private-contacts-view.js');
