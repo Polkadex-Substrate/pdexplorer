@@ -6,15 +6,18 @@ import { Window } from 'happy-dom';
 import { bodyOf } from './helpers/source.js';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { loadFixture, registryFromMetadata } from './helpers/extrinsic-builders.js';
+import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 const script = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const fixture = loadFixture('metadata-mainnet-394.json');
-test('Runtime & RPC mounts the real read-only editor with live identity and cleans up on route leave', async () => {
+test('Runtime & RPC mounts the real composer with live identity and cleans up on route leave', async () => {
     const win = new Window(); win.document.body.innerHTML = '<div id="runtime-page-content"></div>';
     const registry = registryFromMetadata(fixture.metadata), cleanup = []; let context, notify, watches = 0;
     const api = { registry, runtimeMetadata: registry.metadata, genesisHash: { toHex: () => fixture.genesisHash },
         runtimeVersion: { specVersion: 394, transactionVersion: 3 } };
     const sandbox = vm.createContext({
-        document: win.document, globalApi: api, capabilitySession: { error: () => null, subscribe: fn => { notify = fn; watches++; return () => { watches--; }; } },
+        document: win.document, globalApi: api, mountExtrinsicWorkspace,
+        walletSession: { revision: () => 1, source: () => null, onActiveAccountChange: () => () => {} },
+        getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { notify = fn; watches++; return () => { watches--; }; } },
         pageScope: { add: fn => cleanup.push(fn) }, chainStateMeta: { pallets: [] },
         stakingEscapeHtml: x => String(x), fetch: async () => ({ ok: true, json: async () => ({}) }),
         mountScaleCallWorkspace: (root, options) => {
@@ -26,6 +29,8 @@ test('Runtime & RPC mounts the real read-only editor with live identity and clea
     try {
         await sandbox.renderRuntimePage();
         assert.ok(win.document.querySelector('[data-scale-pallet]'), 'the actual page must mount the editor');
+        assert.ok(win.document.querySelector('[data-review-call]'), 'submission workspace is mounted');
+        assert.equal(win.document.querySelector('[data-execution]').hidden, true, 'no action before encoding');
         assert.equal(context.registry, registry);
         assert.equal(context.genesisHash, fixture.genesisHash);
         assert.equal(Number(context.specVersion), 394);
@@ -35,5 +40,6 @@ test('Runtime & RPC mounts the real read-only editor with live identity and clea
         for (const fn of cleanup) fn();
         assert.equal(watches, 0);
         assert.equal(win.document.querySelector('[data-scale-pallet]'), null);
+        assert.equal(win.document.querySelector('[data-review-call]'), null);
     } finally { for (const fn of cleanup) fn(); await win.happyDOM.close(); }
 });

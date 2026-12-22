@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
@@ -5862,7 +5863,7 @@ async function renderRuntimePage() {
     root.innerHTML = `
         <div class="cs-hero">
             <h1>Runtime &amp; RPC</h1>
-            <p class="cs-tagline">Runtime version, on-chain constants, and an allowlisted read-only RPC console.</p>
+            <p class="cs-tagline">Inspect the chain or <a href="#rt-call-editor">compose a call</a>.</p>
         </div>
 
         <div class="cs-panel glass">
@@ -5908,18 +5909,27 @@ async function renderRuntimePage() {
             </div>
             <div id="rpc-result" class="cs-result"></div>
         </div>
-        <div id="rt-call-editor" class="cs-panel glass"></div>
+        <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
-    const callWorkspace = mountScaleCallWorkspace(root.querySelector('#rt-call-editor'), {
-        watch: refresh => capabilitySession.subscribe(refresh),
-        getContext: () => globalApi ? {
-            registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
-            genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
-            transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
-        } : null
+    const getRuntime = () => globalApi ? {
+        registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
+        genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
+        transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
+    } : null;
+    const editor = mountScaleCallWorkspace(root.querySelector('#rt-fields'), { getContext: getRuntime });
+    const workspace = mountExtrinsicWorkspace(root.querySelector('#rt-submit'), {
+        editor, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
+            revision: walletSession.revision(), source: walletSession.source() }),
+        watch: refresh => {
+            const stopRuntime = capabilitySession.subscribe(() => { editor.refresh(); refresh(); });
+            const stopWallet = walletSession.onActiveAccountChange(refresh);
+            return () => { stopRuntime(); stopWallet(); };
+        },
+        multisigs: () => multisigStore.list(),
+        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
     });
-    pageScope.add(() => callWorkspace.destroy());
+    pageScope.add(() => { workspace.destroy(); editor.destroy(); });
 
     const $ = id => document.getElementById(id);
     const show = (el, obj) => { el.innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(obj, null, 2))}</pre>`; };

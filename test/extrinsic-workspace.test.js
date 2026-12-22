@@ -1,0 +1,138 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
+import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
+import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
+import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
+import { shareCall } from '../lib/composer-draft.js';
+let chain;
+before(async () => { chain = await chainFixture(); });
+after(async () => { await chain.disconnect(); });
+const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+function setup() {
+    const w = reviewWorld(chain);
+    const win = new Window({ url:'https://example.org/runtime?secret=private', width:320 });
+    const doc = win.document;
+    doc.body.innerHTML = '<div id="editor"></div><div id="submit"></div>';
+    const q = s => doc.querySelector(s);
+    const ctx = () => ({ ...w.context(), registry:w.api.registry, metadata:w.api.runtimeMetadata,
+        specVersion:394, transactionVersion:3, genesisHash:w.api.genesisHash.toHex(), source:'private-source' });
+    let change, signatures = 0;
+    const copied = [];
+    const editor = mountScaleCallWorkspace(q('#editor'), { getContext:ctx });
+    const mount = () => mountExtrinsicWorkspace(q('#submit'), { editor, getContext:ctx,
+        watch:cb => { change = cb; return () => { change = null; }; },
+        multisigs: () => [w.multisig], writeText: async text => copied.push(text),
+        getSigner:async () => ({ signPayload:async p => {
+            signatures++;
+            return { id:0, signature:w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(w.pair).signature };
+        } }) });
+    let ui = mount();
+    const field = (s, value, type='change') => {
+        const el = q(s); assert.ok(el,s); el.value = value;
+        el.dispatchEvent(new win.Event(type,{bubbles:true}));
+    };
+    const encode = () => {
+        field('[data-scale-pallet]', 'System'); field('[data-scale-method]','remark');
+        field('[data-scale-path="args.remark"]','0x1234','input');
+        q('[data-scale-encode]').click();
+        assert.ok(q('[data-scale-output]').value);
+    };
+    const wait = async s => {
+        for (let i=0;i<80 && !q(s);i++) await tick();
+        assert.ok(q(s),s+' missing: '+q('#submit').textContent); return q(s);
+    };
+    return {w, win, q, ctx, field, encode, wait, copied, signatures:()=>signatures,
+        change:()=>change?.(), remount:()=>{ui.destroy();ui=mount();},
+        close: async () => {ui.destroy();editor.destroy();w.api.query.system.account=undefined;w.drop();await win.happyDOM.close();} };
+}
+for (const kind of ['direct','proxy','multisig']) test(kind+' uses exact shared review, with no signature on cancel',async () => {
+    const x=setup();
+    try {
+        x.encode();
+        x.field('[data-origin]',kind);
+        if(kind==='proxy') {
+            x.w.state.proxies=[{delegate:x.w.pair.address,proxyType:'Any',delay:'0'}];
+            x.field('[data-real]',addr(5),'input'); x.field('[data-proxy-type]','Any');
+        }
+        if(kind==='multisig') x.field('[data-multisig]',x.w.multisig.address);
+        x.q('[data-review-call]').click();
+        const inner = await x.wait('[data-review-inner]');
+        assert.equal(inner.value,x.q('[data-scale-output]').value);
+        assert.equal(x.q('.call-review dd').textContent,kind);
+        assert.equal(x.q('[data-review-confirm]').disabled,true);
+        x.q('[data-review-cancel]').click(); await tick();
+        assert.equal(x.signatures(),0);
+        assert.equal(x.w.submitted.length,0);
+        assert.equal(x.q('[data-scale-path="args.remark"]').value,'0x1234');
+    } finally {await x.close();}
+});
+test('one confirmed action submits once, through the resolved wallet',async () => {
+    const x=setup();
+    try {
+        x.encode(); const button=x.q('[data-review-call]'); assert.ok(button); button.click(); button.click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && !x.w.submitted.length;i++) await tick();
+        assert.equal(x.signatures(),1); assert.equal(x.w.submitted.length,1);
+    } finally {await x.close();}
+});
+for(const cause of ['account','edit','origin','leave']) test('review cancelled on '+cause, async () => {
+    const x=setup();
+    try {
+        x.encode(); const button=x.q('[data-review-call]'); assert.ok(button); button.click();
+        await x.wait('[data-review-confirm]');
+        if(cause==='account'){x.w.state.revision+=2;x.change();}
+        if(cause==='edit') x.field('[data-scale-path="args.remark"]','0xab','input');
+        if(cause==='origin') x.field('[data-origin]','unsigned');
+        if(cause==='leave') x.remount();
+        await tick();
+        assert.equal(x.q('[data-review-confirm]'),null);
+        assert.equal(x.signatures(),0); assert.equal(x.w.submitted.length,0);
+    } finally {await x.close();}
+});
+test('explicit save and call-only link restore editable fields without wallet state or automatic execution',async () => {
+    const x=setup();
+    try {
+        x.encode(); assert.ok(x.q('[data-save-call]')); x.q('[data-save-call]').click();
+        x.q('[data-share-call]').click(); await tick();
+        const link=new URL(x.copied[0]);
+        assert.equal(link.pathname,'/runtime'); assert.equal(link.search,'');
+        assert.ok(!link.href.includes('private')); assert.ok(!link.href.includes(x.w.pair.address));
+        x.field('[data-scale-path="args.remark"]','0xab','input');
+        x.q('[data-load-call]').click();
+        assert.equal(x.q('[data-scale-path="args.remark"]').value,'0x1234');
+        x.win.location.hash=shareCall(x.ctx(),x.w.callHex); x.remount();
+        assert.equal(x.q('[data-scale-path="args.value"]').value,'9007199254740993');
+        assert.equal(x.q('[data-scale-output]').value,'');
+        assert.equal(x.signatures(),0); assert.equal(x.w.submitted.length,0);
+    } finally {await x.close();}
+});
+test('unsigned mode needs explicit confirmation and never requests wallet signing',async () => {
+    const x=setup();
+    try {
+        x.w.api.at=async()=>({runtimeVersion:x.w.api.runtimeVersion,call:{taggedTransactionQueue:{validateTransaction:async()=>({isOk:true})}}});
+        x.w.state.address=null;
+        x.encode(); x.field('[data-origin]','unsigned'); x.q('[data-review-call]').focus(); x.q('[data-review-call]').click();
+        const cancel=await x.wait('[data-unsigned-cancel]');
+        assert.match(x.q('#submit').textContent,/remark/);
+        cancel.click();await tick();
+        assert.ok(x.win.document.activeElement === x.q('[data-review-call]'));
+        assert.equal(x.signatures(),0); assert.equal(x.w.submitted.length,0);
+    } finally {await x.close();}
+});
+
+test('an encoded root-only call explains the restriction before wallet access', async () => {
+    const x = setup();
+    try {
+        x.field('[data-scale-pallet]', 'System');
+        x.field('[data-scale-method]', 'set_code');
+        x.field('[data-scale-path="args.code"]', '0x1234', 'input');
+        x.q('[data-scale-encode]').click();
+        assert.ok(x.q('[data-scale-output]').value);
+        assert.equal(x.q('[data-review-call]').disabled, true);
+        assert.match(x.q('[data-authority]').textContent, /privileged or unverified/i);
+        x.field('[data-origin]', 'proxy');
+        assert.equal(x.q('[data-review-call]').disabled, true);
+    } finally { await x.close(); }
+});

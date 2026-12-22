@@ -204,7 +204,11 @@ h1, h2, h3 { font-weight: 600; }
 .call-review-actions button { min-height: 44px; white-space: normal; }
 
 /* Metadata argument editors use native controls at every viewport width. */
-#rt-call-editor { margin-top: 18px; }
+#rt-call-editor { margin-top: 18px; scroll-margin-top: 96px; overflow-wrap: anywhere; }
+#rt-call-editor summary { padding: 12px 0; cursor: pointer; }
+#rt-call-editor [hidden] { display: none; }
+[data-call-result] { overflow-wrap: anywhere; }
+[data-call-result]:empty { display: none; }
 .scale-workspace, .scale-fields, .scale-field, .scale-group { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .scale-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .scale-field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; overflow-wrap: anywhere; }
