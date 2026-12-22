@@ -34,6 +34,9 @@ import { escapeHtml } from '../../lib/html-escape.js';
 import { headerLook, PAGE_PRIMARY_SELECTOR } from '../../lib/ui-parts.js';
 import { closeSigningModals, selfManagedRoute, pickerTarget, viewingBannerHtml, createRouteScope, walletDashboardSeo } from '../../lib/wallet-aware.js';
 
+const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
+const signWait = await load('../../lib/sign-wait.js');   // the waits before the wallet has the request
+
 const SCRIPT = readFileSync(new URL('../../script.js', import.meta.url), 'utf8');
 
 // Synthetic accounts. addr(1, 88) and addr(1, 42) are the SAME key in two encodings.
@@ -184,7 +187,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
         ...capabilityTestContext,
         console, Promise, Object, JSON, URLSearchParams, Array, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, encodeURIComponent, String, Number,
         encodeAddress, decodeAddress, isValidPolkadexAddress, createWalletSession, pickSigningAccount, orderSources, WALLET_KEYS,
-        createSourceRegistry, detectSources, signingKeys, findSigner, headerLook, PAGE_PRIMARY_SELECTOR,
+        createSourceRegistry, detectSources, signingKeys, findSigner, ...signWait, headerLook, PAGE_PRIMARY_SELECTOR,
         createDiscussAuth, signInForDiscussion, WALLET_CHANGED_STALE: txSubmit.WALLET_CHANGED_STALE,
         mountWalletPicker, sourceLabel,
         closeSigningModals, selfManagedRoute, pickerTarget, viewingBannerHtml,

@@ -25,6 +25,8 @@ import { escapeHtml } from '../lib/html-escape.js';
 import { payoutSignSet, payoutModel } from '../lib/payout-refresh.js';
 import * as payoutSplit from '../lib/payout-split.js';
 
+const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
+const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const BODY = HTML.slice(HTML.indexOf('<body'), HTML.lastIndexOf('</body>') + 7).replace(/^<body[^>]*>/, '').replace(/<\/body>$/, '').replace(/<script[\s\S]*?<\/script>/g, '');
@@ -91,12 +93,12 @@ function world(list, { rewards = null } = {}) {
         : { model: () => ({ button: 'enabled', payable: list, payableTotal: list.length * 1.5 }), signable: () => list };
     const ctx = vm.createContext({
         window: win, document: doc, console, setTimeout, clearTimeout, Promise, Map, Set, Array, Object, Number, String, BigInt, JSON, Math, Error, Date,
-        getStoredWallet: () => ME, showTxNotice: () => {}, submitSignedTx: async (o) => { calls.push(o); },
+        getStoredWallet: () => ME, walletSession: { signingCheck: () => () => true }, showTxNotice: () => {}, submitSignedTx: async (o) => { calls.push(o); },
         stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n || 0).toFixed(4), stakingFormatNumber: (n) => String(n),
         payoutSignSet, setPayoutModalMode: () => {}, globalApi: chain.api, currentWalletData: rewards ? { address: ME, rewards } : { address: ME },
         payoutRefresh: { ...view, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${keyOf(e)}">${e.era}</div>`).join('') },
-        ...payoutSplit
+        ...payoutSplit, ...signWait
     });
     vm.runInContext([line('const PAYOUT_BATCH_MAX = '), 'let payoutRun = null;',
         ...['openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall', 'payoutWeigher'].map(lift)].join('\n'), ctx);

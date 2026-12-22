@@ -4,6 +4,9 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { bodyOf, stripComments } from './helpers/source.js';
 
+const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
+const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
+
 const script = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 function world({ gateError = null, rejectCall = false } = {}) {
     const log = [], api = {}, wallet = 'test-account';
@@ -15,7 +18,7 @@ function world({ gateError = null, rejectCall = false } = {}) {
         allInjected: () => { log.push('wallet lookup'); return { test: {} }; },
         signingKeys: () => ['test'], walletSources: { enabledKeys: () => ['test'] },
         walletSession: { source: () => 'test', lastSource: () => 'test', signingCheck: () => () => true },
-        findSigner: async () => ({ account: { address: wallet }, signer: {} }), isSameAddress: () => true,
+        ...signWait, findSigner: async () => ({ account: { address: wallet }, signer: {} }), isSameAddress: () => true,
         multisigStore: { find: () => null }, postAction: { observe: () => ({ stage: f => f, show: f => f }) },
         showTxStatus: () => {}, WALLET_CHANGED_STALE: 'Wallet or chain changed',
         trackSignedTx: () => ({ start() {}, buildFailed: e => log.push(e.message),
