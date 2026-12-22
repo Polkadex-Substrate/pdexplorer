@@ -104,9 +104,16 @@ const CALLS = (call) => [
     ['staking', 'setPayee', ['payee'], ['Stash'], 'lib/validator-manage.js:322'],
     ['staking', 'payoutStakers', ['validatorStash', 'era'], [A, 5], 'script.js:9400'],
     ['staking', 'payoutStakersByPage', ['validatorStash', 'era', 'page'], [A, 5, 0], 'script.js:9401'],
+    ['staking', 'kick', ['who'], [[A]], 'lib/staking-maintenance.js'],
+    ['staking', 'setController', [], [], 'lib/staking-maintenance.js'],
+    ['staking', 'updatePayee', ['controller'], [A], 'lib/staking-maintenance.js'],
+    ['staking', 'forceApplyMinCommission', ['validatorStash'], [A], 'lib/staking-maintenance.js'],
+    ['staking', 'reapStash', ['stash','numSlashingSpans'], [A,0], 'lib/staking-maintenance.js'],
+    ['staking', 'chillOther', ['stash'], [A], 'lib/staking-maintenance.js'],
+    ['staking', 'cancelDeferredSlash', ['era','slashIndices'], [3,[0]], 'lib/staking-maintenance.js'],
     ['staking', 'migrateCurrency', ['stash'], [A], 'lib/lock-actions.js:329'],
     ['session', 'setKeys', ['keys', 'proof'], [BLOB, '0x'], 'lib/validator-setup.js:188, lib/validator-manage.js:320'],
-    ['session', 'purgeKeys', [], [], 'not built by the explorer today; listed because the task names it'],
+    ['session', 'purgeKeys', [], [], 'lib/staking-maintenance.js'],
     ['utility', 'batch', ['calls'], [[call]], 'script.js:9384'],
     ['utility', 'batchAll', ['calls'], [[call]], 'script.js:9385, lib/lock-actions.js:192, lib/validator-setup.js:195'],
     ['utility', 'forceBatch', ['calls'], [[call]], 'script.js:9383'],
@@ -286,7 +293,8 @@ function staticTxNames(sources = sourceFiles().map(f => [f, readRepo(f, import.m
 //   tools/link-motion-threads.mjs const d = api.tx.democracy; d[method] (same three external calls)
 // If you add a call by one of these forms, add the calls to CALLS. If a NEW file
 // uses one of these forms, add the calls to CALLS and then the file to this list.
-const KNOWN_DYNAMIC_FILES = new Set(['lib/asset-lifecycle.js','lib/asset-admin.js','lib/asset-actions.js', 'script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
+// Staking checks for the named method before dispatching through the literal calls above.
+const KNOWN_DYNAMIC_FILES = new Set(['lib/staking-maintenance.js','lib/asset-lifecycle.js','lib/asset-admin.js','lib/asset-actions.js', 'script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
     'lib/treasury-payout.js', 'lib/validator-manage.js', 'lib/wallet-safety.js', 'server.js', 'tools/link-motion-threads.mjs']);
 const DYNAMIC_ACCESS = /[aA]pi\.tx\[|[aA]pi\.tx\.[a-zA-Z]+\[|=[^=;\n]*[aA]pi\.tx\.[a-zA-Z]+\s*;/;
 function unknownDynamicFiles(sources, known = KNOWN_DYNAMIC_FILES) {

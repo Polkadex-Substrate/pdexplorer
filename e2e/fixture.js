@@ -211,3 +211,9 @@ if(location.search==='?scheduler'){
     const api={rpc:{chain:{getFinalizedHead:async()=>'0x01'}},at:async()=>({registry,query})};
     mountAgenda(document.querySelector('main'),{getApi:async()=>api});
 }
+
+if(location.search==='?staking-tools'){
+    const {mountStakingTools}=await import('../lib/staking-maintenance-view.js');
+    const api={rpc:{chain:{getFinalizedHead:async()=>100,getHeader:async()=>({number:100})}}};
+    mountStakingTools(document.querySelector('main'),{getContext:()=>({api}),watch:()=>()=>{}});
+}

@@ -136,3 +136,10 @@ test('capability observers follow readiness, disconnects and versions, and unsub
     stop(); const count = seen.length;
     gate.observeVersion(a.runtimeVersion); assert.equal(seen.length, count);
 });
+
+test('deferred slash cancellation and ledger repair stay out of direct signing',async()=>{
+    const {signedOriginPolicy}=await import('../lib/runtime-capabilities.js');
+    for(const method of ['cancelDeferredSlash','restoreLedger','deprecateControllerBatch','manualSlash'])
+        assert.equal(signedOriginPolicy({section:'staking',method}),'restricted',method);
+    assert.equal(signedOriginPolicy({section:'staking',method:'kick'}),'signed');
+});
