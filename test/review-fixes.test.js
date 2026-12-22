@@ -161,9 +161,11 @@ describe('a permanently-failed height cannot freeze the index forever', () => {
     test('it is actually scheduled', () => {
         // Defined-but-never-called is how pruneRateLimits and exhaustedGapCount
         // both got caught in earlier rounds.
-        assert.match(server, /setInterval\(sweepExhaustedFailures, SCAN_AMNESTY_MS\)\.unref\(\)/,
-            'the amnesty is defined but never runs');
-        assert.match(server, /db\.requeueExhaustedScanFailures\(SCAN_MAX_ATTEMPTS, SCAN_AMNESTY_MS\)/);
+        // Amended (transactions page fixes): a setInterval started again on every deploy, so the sweep could be put off
+        // for ever. It is scheduled from the stored time of the last one now (test/scan-amnesty.test.js runs it).
+        assert.match(server, /startScanAmnesty\(\{/, 'the amnesty is defined but never runs');
+        assert.doesNotMatch(server, /setInterval\(sweepExhaustedFailures/, 'a deploy restarts the period');
+        assert.match(server, /db\.requeueExhaustedScanFailures\(SCAN_MAX_ATTEMPTS, SCAN_AMNESTY_MS, SCAN_AMNESTY_BATCH\)/);
     });
 
     test('the window is configurable and documented', () => {

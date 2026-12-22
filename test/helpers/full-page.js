@@ -21,7 +21,7 @@
 //   tagStatic: true                  marks index.html's elements (data-static, data-static-style) before script.js runs
 //   clipboard: true                  navigator.clipboard.writeText answers
 //   probe: [selector]                per selector: how many, how many not hidden, the first one's text
-//   steps may also hold { type: selector, value } (an input's value is set), { dump: selector }: the first match's outerHTML is appended to result.dumps (null if none)
+//   steps may also hold { type: selector, value } (an input's value is set; with input: true its 'input' event fires, as typing does), { dump: selector }: the first match's outerHTML is appended to result.dumps (null if none)
 // }
 // The result also carries every URL fetched, every WebSocket URL and the data-page on screen.
 // Prints one line: RESULT {"first": header, "steps": [header...], "final": {...}}.
@@ -154,7 +154,7 @@ for (const step of scenario.steps || []) {
         win.history.back();
     } else if (step.type) {
         const el = document.querySelector(step.type);
-        if (!el) errors.push('no element for ' + step.type); else el.value = step.value;
+        if (!el) errors.push('no element for ' + step.type); else { el.value = step.value; if (step.input) el.dispatchEvent(new win.Event('input', { bubbles: true })); }
     } else if (step.click) {
         const el = document.querySelectorAll(step.click)[step.nth || 0];
         if (!el) errors.push('no element for ' + step.click);
