@@ -44,7 +44,10 @@ const BONDED_FAILED = split.PAYOUT_SPLIT_TEXT.bondedReadFailed;
 // A time limit caused it: the advice also covers a connection that is dead.
 const BONDED_LATE = 'Could not check that these rewards can still be paid. Nothing was sent. Try again; if it happens again, reload the page.';
 const READ_LATE = 'Could not check which rewards are already paid. Nothing was sent. Try again; if it happens again, reload the page.';
-const SILENT = 'Your wallet did not answer. Open the wallet extension and unlock it, then try again. If it still does not answer, reload the page. Nothing was sent.';
+const SILENT = 'Your wallet did not answer. Open and unlock it, then try again. If it still does not answer, reload the page. Nothing was sent.';
+// An unexpected error (a bug, not a refusal): it never claims more than is known.
+const THREW = 'Something went wrong before your wallet was asked to sign. Try again; if it happens again, reload the page.';
+const THREW_LATER = 'Part 1 of 1 was not confirmed in a block. Check your recent transactions, then open Pay out again.';
 const CHANGED = 'Your connected account changed. Check the details and sign again.';
 const some = (v) => ({ isSome: true, isNone: false, unwrap: () => v });
 
@@ -113,7 +116,7 @@ function world(t, { mode = 'validator', source = 'polkadot-js', extra = [], mult
         open: async () => { if (mode === 'validator') ctx.openValidatorPayoutModal(view); else ctx.openPayoutModal(); await flush(); },
         click: () => btn.click(),
         // A click that reaches the handler whatever the button says (a second listener, a key held down).
-        force: async () => { ctx.submitPayoutTx(); await flush(); },
+        force: async () => { const errs = []; Promise.resolve(ctx.submitPayoutTx()).catch((e) => errs.push(e)); await flush(); if (errs.length) st.unhandled = errs[0]; },
         close: () => { modal.style.display = 'none'; },
         leave: () => ctx.routeTo('blocks'),
         shown: () => modal.style.display !== 'none',
@@ -449,6 +452,28 @@ for (const mode of ['validator', 'own']) {
             w.st.signs[0].resolve(); await flush();
             assert.equal(w.st.sends, 1, 'an approval on the phone after 2 minutes was thrown away');
         });
+        // Outside submitSignedTx's own guards: nothing there may leave the sequence in 'signing'.
+        for (const [what, words, breakIt] of [
+            ['before the wallet is asked', THREW, (w) => { const c = w.ctx.capabilitySession, was = c.signingCheck; c.signingCheck = () => { throw new TypeError('x is not a function'); }; return () => { c.signingCheck = was; }; }],
+            ['as the tracker is set up', THREW_LATER, (w) => { const p = w.ctx.postAction, was = p.observe; p.observe = () => { throw new TypeError('x is not a function'); }; return () => { p.observe = was; }; }],
+            ['while the tracker holds the button', THREW_LATER, (w) => { const was = w.ctx.trackSignedTx; w.ctx.trackSignedTx = (o) => { const boom = () => { throw new TypeError('x is not a function'); }; return { ...was(o), send: async () => boom(), buildFailed: boom }; }; return () => { w.ctx.trackSignedTx = was; }; }]]) {
+            scene(`an unexpected error ${what}: a readable reason, a usable button, and the next try signs`, { mode }, async (w) => {
+                await w.open();
+                const mend = breakIt(w);
+                await w.force();
+                assert.notEqual(vm.runInContext('payoutRun.seq.view().phase', w.ctx), 'signing', 'the sequence is stuck in signing');
+                assert.equal(w.st.unhandled, undefined, 'the error went nowhere');
+                assert.equal(w.text(), words);
+                assert.equal(w.state(), 'error');
+                assert.deepEqual(w.button(), idle, 'the button is not usable again');
+                assert.deepEqual([w.st.signs.length, w.st.sends], [0, 0]);
+                mend();
+                w.click(); await flush();
+                assert.match(w.text(), /^This signature pays out 2 /);
+                w.click(); await flush();
+                assert.equal(w.st.signs.length, 1, 'the next try does not reach the wallet');
+            });
+        }
         scene('a multisig: the review opens once and the button is given back', { mode, multisig: true }, async (w) => {
             await w.open();
             w.st.bonded = defer();
@@ -573,6 +598,13 @@ describe('lib/sign-wait.js gatedSigner', () => {
         await assert.rejects(g.signPayload('q'), (e) => e.message === 'Over.' && e.preflight === true);
         assert.deepEqual(seen, [[true, 'p'], [true, 7, 's']]);
         assert.deepEqual(Object.keys(gatedSigner({ signRaw() {} }, () => null)), ['signRaw']);
+    });
+});
+
+describe('the payout modal\'s line is announced', () => {
+    test('#payout-modal-error is a live region (role="status")', () => {
+        const tag = /<div id="payout-modal-error"[^>]*>/.exec(HTML)[0];
+        assert.match(tag, / role="status"/);
     });
 });
 
