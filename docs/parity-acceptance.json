@@ -144,8 +144,10 @@
         134,
         135
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "public-proposals"
+      ]
     },
     {
       "id": "route:explorer",
@@ -797,6 +799,45 @@
         "test/gov-detail.test.js",
         "test/call-review.test.js",
         "test/reviewed-call-submit.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/preimages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "public-proposals",
+      "delivery": "public",
+      "features": [
+        "route:democracy"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/public-proposal.test.js",
+        "test/preimage-directory.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
         "test/walletconnect-signature.test.js"
       ],
       "browserTests": [

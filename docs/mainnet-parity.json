@@ -208,7 +208,7 @@
       "module": "democracy",
       "status": "partial",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, voting and seconding exist; complete proposal/preimage, delegation and split-vote lifecycle remains.",
+      "evidence": "Democracy supports referenda, seconding, public proposals and owner-checked metadata. Delegation and split votes remain.",
       "issues": [
         134,
         135
