@@ -211,3 +211,8 @@ if(location.search==='?scheduler'){
     const api={rpc:{chain:{getFinalizedHead:async()=>'0x01'}},at:async()=>({registry,query})};
     mountAgenda(document.querySelector('main'),{getApi:async()=>api});
 }
+
+if(location.search==='?direct-rpc'){
+    const {mountDirectRpc}=await import('../lib/rpc-direct-view.js');
+    mountDirectRpc(document.querySelector('main'));
+}

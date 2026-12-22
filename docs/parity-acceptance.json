@@ -277,12 +277,12 @@
     },
     {
       "id": "route:rpc",
-      "status": "partial",
-      "issues": [
-        150
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "rpc"
+      ]
     },
     {
       "id": "route:runtime",
@@ -1521,6 +1521,48 @@
         "e2e/scheduler.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "rpc",
+      "delivery": "public",
+      "features": [
+        "route:rpc"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/rpc-direct.test.js",
+        "test/rpc-direct-view.test.js",
+        "test/rpc-methods.test.js",
+        "test/validator-node.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/rpc-direct.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     }
   ]
 }

@@ -18,6 +18,7 @@ import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
+import { mountDirectRpc } from './lib/rpc-direct-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeAddress, encodeAddress, createKeyMulti, sortAddresses,
@@ -5926,10 +5927,12 @@ async function renderRuntimePage() {
                 <span id="rpc-status" class="cs-status"></span>
             </div>
             <div id="rpc-result" class="cs-result"></div>
+            <div id="rt-direct"></div>
         </div>
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
+    pageScope.add(mountDirectRpc(root.querySelector('#rt-direct')));
     pageScope.add(mountRuntimeApis(root.querySelector('#rt-query-browser'), { getApi:waitGlobalApi, watch:cb=>capabilitySession.subscribe(cb) }));
     const getRuntime = () => globalApi ? {
         registry: globalApi.registry, metadata: globalApi.runtimeMetadata,

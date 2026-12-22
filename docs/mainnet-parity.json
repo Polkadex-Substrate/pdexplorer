@@ -425,16 +425,17 @@
     },
     {
       "module": "rpc",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "RPC capability advertisement is endpoint-specific, not a runtime pallet",
-      "evidence": "Allowlisted read console exists; typed arguments, subscriptions and verified endpoint selection remain.",
-      "issues": [
-        150
-      ],
+      "evidence": "The shared console stays read-only. An isolated browser worker checks genesis before discovery, validates typed reads and subscriptions, and clears bounded results on endpoint changes.",
+      "issues": [],
       "code": [
         "lib/rpc-methods.js",
         "server.js",
-        "script.js"
+        "script.js",
+        "lib/rpc-direct.js",
+        "lib/rpc-direct-worker.js",
+        "lib/rpc-direct-view.js"
       ],
       "route": "rpc"
     },

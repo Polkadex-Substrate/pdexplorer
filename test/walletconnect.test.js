@@ -1,3 +1,4 @@
+import {pageConfig} from './helpers/document-csp.js';
 // WalletConnect v2 ("Connect with your phone"): a phone wallet (Nova, SubWallet)
 // signs for the explorer over the WalletConnect relay. On for everyone via
 // FEATURE_FLAGS.walletConnect; a browser opts out with ?wc=0 (?wc=1 undoes it).
@@ -1489,7 +1490,7 @@ describe('tx-submit end to end with the WalletConnect signer', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('CSP: the relay is reachable, nothing else of WalletConnect is', () => {
     const conf = read('nginx.conf');
-    const policies = [...conf.matchAll(/add_header Content-Security-Policy "([^"]+)"/g)].map(m => m[1]);
+    const policies = [...pageConfig(conf).matchAll(/add_header Content-Security-Policy "([^"]+)"/g)].map(m => m[1]);
     const connect = (p) => (/connect-src ([^;]+)/.exec(p) || [])[1] || '';
 
     test('both server blocks allow wss://relay.walletconnect.org (the only relay dialled) in connect-src, not .com, and stay identical', () => {
