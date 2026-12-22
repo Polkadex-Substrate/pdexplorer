@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
@@ -11113,9 +11114,15 @@ function renderDemocracy() {
                 { key: 'overview', label: 'Overview' }, { key: 'referenda', label: 'Referenda' },
                 { key: 'proposals', label: 'Public Proposals' }, { key: 'statistics', label: 'Statistics' }
             ], democracyTab, 'data-demtab', { label: 'Democracy sections' })}
-            <div class="ui-page-body">${body}</div>
+            <div class="ui-page-body"><div data-voting-editor></div>${body}</div>
         </div>`;
     revealActiveTab(root);
+    mountVoting(root.querySelector('[data-voting-editor]'), {
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), revision: walletSession.revision(),
+            error: capabilitySession.error() || (readRouteFromLocation() !== 'democracy' ? 'Voting page closed.' : null) }),
+        submitSplit: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.splitVote', params } }),
+        submitDelegation: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.delegate', params } })
+    });
 
     // Mount the sortable tables for the active tab now that the placeholder
     // div is in the DOM.
@@ -12467,7 +12474,7 @@ async function resolveWalletSigner(fail, signingAccount = null) {
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
 // onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     const stage = (s, m) => { if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
@@ -12513,7 +12520,7 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
         await assertCallableTransaction(globalApi, tx, w.account.address);
         if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
         // stillValid: asked again after the fee check and after the wallet signs, so every caller gets it.
-        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason });   // never throws
+        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason, beforeBroadcast });   // never throws
     } catch (e) {
         // Only buildTx gets here: the explorer's own guard (the keep-alive
         // refusal, "treasury pallet not available"), shown as written.
@@ -12942,9 +12949,7 @@ async function submitReferendumVote() {
     const refIndex = pendingReferendumVote.refIndex;
 
     await submitSignedTx({
-        // democracy.vote takes a Compact<u32> referendum index and an
-        // AccountVote enum. We always emit the Standard variant — Split votes
-        // (separate aye/nay balances) are an advanced feature for v2.
+        // The standard vote dialog stays separate from the split vote editor.
         buildTx: api => api.tx.democracy.vote(refIndex, {
             Standard: {
                 vote: { aye, conviction },

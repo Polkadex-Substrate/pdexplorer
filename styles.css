@@ -6398,3 +6398,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 @media (prefers-reduced-motion: reduce) {
     .cd-clock, .cd-clock * { transition: none; animation: none; }
 }
+
+.voting-editor { min-width: 0; overflow-wrap: anywhere; padding: 12px 0; }
+.voting-editor summary { cursor: pointer; padding-block: 12px; }
+.voting-editor [data-controls] { max-width: 560px; }
+.voting-editor [data-current] .ui-action { white-space: normal; max-width: 100%; }
+.voting-editor [data-status]:not(:empty) { margin-block: 12px; }
