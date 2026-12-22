@@ -159,3 +159,23 @@ test('seat lost during wallet signing prevents broadcast',async()=>{
     assert.match(result.error,/member|changed/i);
     assert.equal(w.submitted.length,0);
 });
+
+test('field layout respects hidden state for direct key changes',async()=>{
+    const {readFileSync}=await import('node:fs');
+    const win=new Window(),w=world(),doc=win.document;
+    try {
+        const style=doc.createElement('style');
+        style.textContent=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
+        doc.head.append(style);
+        mountCollectivePanel(doc.body,{getContext:w.context,body:'technicalCommittee'});
+        const action=doc.querySelector('[data-motion-action]');
+        action.value='changeKey';
+        action.dispatchEvent(new win.Event('change',{bubbles:true}));
+        const field=doc.querySelector('[data-motion-threshold]').parentElement;
+        assert.equal(field.hidden,true);
+        assert.equal(win.getComputedStyle(field).display,'none');
+        action.value='propose';
+        action.dispatchEvent(new win.Event('change',{bubbles:true}));
+        assert.equal(win.getComputedStyle(field).display,'flex');
+    } finally {await win.happyDOM.close();}
+});
