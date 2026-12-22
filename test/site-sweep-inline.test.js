@@ -130,6 +130,7 @@ const COLOUR = /(^|;)\s*(color|background(-color|-image)?|border(?!-radius)(-[a-
 function emailWorld(answer = { status: 'pending' }) {
     const doc = dom(BODY);
     const ctx = vm.createContext({ document: doc, window: doc.defaultView, setTimeout, console, JSON, Object, Error, String,
+        applyCouncilMotionDefault: async () => false, readCouncilAlertMembers: async () => [], isSameAddress: (a, b) => a === b,
         stakingEscapeHtml: escapeHtml, fetch: async () => ({ ok: true, status: 200, json: async () => answer }), parseJsonResponse: async (r) => r.json(), ...parts });
     vm.runInContext(['openEmailSubscribeModal', 'closeEmailSubscribeModal', 'renderEmailSubscribeForm', 'wireEmailSubscribeForm', 'renderEmailSubscribeSuccess'].map(n => bodyOf(SCRIPT, n)).join('\n'), ctx);
     return { doc, ctx, content: doc.getElementById('email-subscribe-content') };
