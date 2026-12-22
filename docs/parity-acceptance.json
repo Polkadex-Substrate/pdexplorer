@@ -257,12 +257,12 @@
     },
     {
       "id": "route:preimages",
-      "status": "missing",
-      "issues": [
-        133
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "preimage-directory"
+      ]
     },
     {
       "id": "route:ranked",
@@ -745,6 +745,44 @@
         "test/extrinsic-workspace.test.js"
       ],
       "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "preimage-directory",
+      "delivery": "public",
+      "features": [
+        "route:preimages"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/preimage-directory.test.js",
+        "test/mainnet-394.test.js",
+        "test/gov-detail.test.js",
+        "test/call-review.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/preimages.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,
