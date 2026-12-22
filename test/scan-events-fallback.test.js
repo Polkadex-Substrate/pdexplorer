@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { DatabaseSync } from 'node:sqlite';
 import { encodeAddress, decodeAddress } from '@polkadot/util-crypto';
 import * as db from '../db.js';
 import * as rpcErrors from '../lib/rpc-errors.js';
@@ -40,7 +41,7 @@ const store = (events, { hash = HASH, count = events.length, timestamp = 1_650_0
     db.insertEvents(events);
 };
 
-function world({ error = DECODE, strict = true, payout = null, proposal = undefined, proposalError = 'No response received from RPC endpoint in 60s' } = {}) {
+function world({ error = DECODE, strict = true, payout = null, proposal = undefined, proposalError = 'No response received from RPC endpoint in 60s', events = null } = {}) {
     const boom = () => { throw new Error(error); };
     const read = async () => { if (proposal === undefined) throw new Error(proposalError); return proposal; };
     const logs = [];
@@ -48,13 +49,13 @@ function world({ error = DECODE, strict = true, payout = null, proposal = undefi
     const ctx = {
         console: { log: say, warn: say, error: say }, Number, String, Array, Set, Map, Math, Date, JSON, Promise, Object, Error, BigInt, RegExp,
         db, ...rpcErrors, ...stored, buildTxRowFromEventRow, eventTxId, attributeBatchRewards, isBatchDelimiter, isAttributableBatch,
-        encodeAddress, decodeAddress, chainSS58: 88, EVENTS_STRICT: strict, BLOCKS_FETCH_CONCURRENCY: 4, SKIP_RECORD_MAX: 2000, ACCOUNT_LINK_RULES: [],
+        encodeAddress, decodeAddress, chainSS58: 88, EVENTS_STRICT: strict, BLOCKS_FETCH_CONCURRENCY: 4, SKIP_RECORD_MAX: 2000, SCAN_MAX_ATTEMPTS: CAP, TREASURY_ACCOUNT: at88(9), ACCOUNT_LINK_RULES: [],
         eventsAtCache: { get: () => undefined, set() {} }, isRpcReady: () => true,
         getBlockHashCached: async () => hex(HASH), getBlockTimestampAt: async () => null, getBlockTimestamp: () => 1,
         getBlockCached: async () => ({ block: { extrinsics: [{ method: {} }, { method: payout }] } }),
         warnNoHistoricalEvents() {}, noteIdentityEvents() {}, noteRewardEvents() {}, noteUnnamed() {}, attachAccounts() {}, govCallsOf: () => [],
         getIdentityForStore: async () => ({ known: true, name: 'n' }), getBlockTolerant: async () => null,
-        globalApi: { at: async () => ({ query: { system: { events: async () => boom() } } }), derive: { chain: { getHeader: async () => ({ author: VAL }) } },
+        globalApi: { at: async () => ({ query: { system: { events: async () => events || boom() } } }), derive: { chain: { getHeader: async () => ({ author: VAL }) } },
             rpc: { chain: { getBlock: async () => ({ block: { header: { hash: hex(HASH) }, extrinsics: [] } }) } },
             query: { treasury: { proposals: { at: read } }, council: { proposalOf: { at: read } } } }
     };
@@ -64,15 +65,15 @@ function world({ error = DECODE, strict = true, payout = null, proposal = undefi
         bodyOf(SERVER, 'govEventFields'), bodyOf(SERVER, 'govNum'), bodyOf(SERVER, 'govStr'),
         bodyOf(SERVER, 'parseRewardedEvent'), bodyOf(SERVER, 'findPayoutInfo'), bodyOf(SERVER, 'extractPayoutInfo'),
         'async ' + bodyOf(SERVER, 'scanBlockForTransactions'), 'async ' + bodyOf(SERVER, 'scanBlockForGovernance'), 'async ' + bodyOf(SERVER, 'scanBlockForRewards'),
-        'async ' + bodyOf(SERVER, 'scanSingleBlock'), 'async ' + bodyOf(SERVER, 'scanChainRange'), bodyOf(SERVER, 'deferTransientChainHeights'), bodyOf(SERVER, 'recordChainScanFailures'),
-        'globalThis.__s = { transactions: scanBlockForTransactions, governance: (n) => scanBlockForGovernance(n, ["council"]), staking_rewards: scanBlockForRewards, chain: scanChainRange, record: recordChainScanFailures, getEventsAtBlock };'
+        'async ' + bodyOf(SERVER, 'scanSingleBlock'), 'async ' + bodyOf(SERVER, 'scanChainRange'), bodyOf(SERVER, 'deferTransientChainHeights'), bodyOf(SERVER, 'recordChainScanFailures'), bodyOf(SERVER, 'deriveTransactionsFromLocalEvents'),
+        'globalThis.__s = { transactions: scanBlockForTransactions, governance: (n) => scanBlockForGovernance(n, ["council"]), staking_rewards: scanBlockForRewards, chain: scanChainRange, record: recordChainScanFailures, derive: deriveTransactionsFromLocalEvents, getEventsAtBlock };'
     ].join('\n'), ctx);
     const plain = (f) => async (...a) => JSON.parse(JSON.stringify(await f(...a)));
     return { logs, raw: ctx.__s, transactions: plain(ctx.__s.transactions), governance: plain(ctx.__s.governance), staking_rewards: plain(ctx.__s.staking_rewards) };
 }
 const row = (indexer) => db.getScanFailures(indexer, 10, 1000).find(r => r.block === N);
 const SCANNERS = ['transactions', 'governance', 'staking_rewards'];
-const TRANSFER_BLOCK = () => [ev(0, 'system', 'ExtrinsicSuccess', [OK_INFO], 0), ev(1, 'balances', 'Transfer', [ALICE, BOB, '1.5000 kPDEX']), ev(2, 'system', 'ExtrinsicSuccess', [OK_INFO])];
+const TRANSFER_BLOCK = () => [ev(0, 'system', 'ExtrinsicSuccess', [OK_INFO], 0), ev(1, 'balances', 'Transfer', [ALICE, BOB, '1,500,000,000,000,000']), ev(2, 'system', 'ExtrinsicSuccess', [OK_INFO])];
 
 describe('a complete stored copy replaces the read that failed', () => {
     test('transactions: the transfer row is the one the chain index derives, same id', async () => {
@@ -87,6 +88,15 @@ describe('a complete stored copy replaces the read that failed', () => {
     test('a block with nothing of interest is a clean scan for all three', async () => {
         store([ev(0, 'system', 'ExtrinsicSuccess', [OK_INFO], 0)]);
         for (const s of SCANNERS) assert.equal((await world()[s](N)).ok, true, s);
+    });
+    test('transactions: one rounded stored amount refuses the copy, because the row written from it would stay for ever', async () => {
+        for (const data of [[ALICE, BOB, '1.2346 kPDEX'], { from: ALICE, to: BOB, amount: '1.2346 kPDEX' }]) {
+            store([...TRANSFER_BLOCK().slice(0, 2), ev(2, 'balances', 'Transfer', data)]);
+            const r = await world().transactions(N);
+            assert.deepEqual([r.ok, r.transactions], [false, []]);
+            assert.match(row('transactions').lastError, /F-006.*Decoded input doesn't match input/);
+            db.initDb(dirs[dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'pdex-fb-'))) - 1], false, { awaitMigrator: false });
+        }
     });
     test('a transfer whose stored data cannot be read is not dropped: the block keeps failing', async () => {
         store([ev(0, 'balances', 'Transfer', [ALICE, BOB, 'unreadable'])]);
@@ -215,6 +225,63 @@ describe('the chain index', () => {
             w.raw.record(r, 'forward pass');
             assert.equal(row('chain_index').attempts, 0);
         }
+    });
+});
+
+describe('transfer rows of a block the chain index has just repaired', () => {
+    // As a runtime before metadata v14 decodes: the codec holds the exact amount, its toHuman() rounds it.
+    const record = (section, method, args, human) => ({ phase: { isApplyExtrinsic: false }, event: { section, method, data: Object.assign(args.map(a => ({ toString: () => a })), { toHuman: () => human }) } });
+    test('carry the exact amounts of the decoded events, not the rounded stored ones', async () => {
+        const w = world({ events: [
+            record('balances', 'Transfer', [ALICE, BOB, '1234567800000000'], [ALICE, BOB, '1.2346 kPDEX']),
+            record('treasury', 'Awarded', ['7', '15437912345678', BOB], ['7', '15.4379 PDEX', BOB])
+        ] });
+        const one = await w.raw.chain(N, N, 1);
+        assert.deepEqual([one.events.length, one.incompleteNumbers.length], [2, 0]);
+        db.insertBlocks(one.blocks); db.insertEvents(one.events);
+        assert.equal(w.raw.derive(N, N, one.events), 2);
+        const rows = db.getTransactionsByAddress(BOB, 10).sort((a, b) => a.eventIndex - b.eventIndex);
+        assert.deepEqual(rows.map(t => [t.method, t.numericAmount, t.amount]), [['balances.Transfer', 1234.5678, '1,234.5678 PDEX'], ['treasury.Awarded', 15.437912345678, '15.4379 PDEX']]);
+    });
+    test('both repair passes hand the decoded events over', () => {
+        const pass = bodyOf(SERVER, 'syncChainIndex');
+        assert.match(pass, /deriveTransactionsFromLocalEvents\(chunkStart, chunkEnd, fill\.events\)/);
+        assert.match(pass, /deriveTransactionsFromLocalEvents\(n, n, one\.events\)/);
+    });
+});
+
+describe('a block whose read always times out does not hold the head of the retry queue', () => {
+    const TIMEOUT = 'No response received from RPC endpoint in 60s';
+    const sql = (q, ...a) => { const h = new DatabaseSync(path.join(dirs.at(-1), 'explorer.db')); try { return h.prepare(q).all(...a); } finally { h.close(); } };
+    const age = (indexer, block, at) => sql('UPDATE scan_failures SET last_at = ? WHERE indexer = ? AND block = ?', at, indexer, block);
+    const rescan = async (indexer) => {
+        const w = world({ error: TIMEOUT });
+        if (indexer !== 'chain_index') return w[indexer](N);
+        w.raw.record(await w.raw.chain(N, N, 1), 'failure-queue retry');
+    };
+    for (const indexer of [...SCANNERS, 'chain_index']) {
+        test(`${indexer}: deferred again, it goes behind the others, with its count and its reason kept`, async () => {
+            db.recordScanFailure(indexer, N, 'a real reason');
+            db.queueScanFailureIfAbsent(indexer, 5, 'waiting');
+            age(indexer, N, 1000); age(indexer, 5, 2000);
+            assert.equal(db.getScanFailures(indexer, 1, CAP)[0].block, N, 'fixture');
+            await rescan(indexer);
+            assert.equal(db.getScanFailures(indexer, 1, CAP)[0].block, 5, 'the timed out block is still first');
+            assert.deepEqual([row(indexer).attempts, row(indexer).lastError], [1, 'a real reason']);
+        });
+        test(`${indexer}: a retired row keeps its time, so the amnesty selects it when it would have`, async () => {
+            for (let i = 0; i < CAP; i++) db.recordScanFailure(indexer, N, 'a real reason');
+            age(indexer, N, 1000);
+            await rescan(indexer);
+            assert.deepEqual([row(indexer).attempts, row(indexer).lastAt], [CAP, 1000]);
+            assert.equal(db.requeueExhaustedScanFailures(CAP, 3600_000, 25), 1);
+        });
+    }
+    test('queueing by the skip tail, which attempts nothing, moves no row', () => {
+        db.recordScanFailure('governance', N, 'a real reason');
+        age('governance', N, 1000);
+        db.queueScanFailureIfAbsent('governance', N, 'skip tail');
+        assert.equal(row('governance').lastAt, 1000);
     });
 });
 

@@ -90,7 +90,7 @@ describe('which runtimes the registration covers', () => {
     test('specs 268 to 273 (known metadata v13) are covered', async () => {
         for (const spec of [268, 271, 273]) assert.equal(await errorType(spec), '0x030601', `spec ${spec}`);
     });
-    test('274 (unknown), 276, 373 and 394 (metadata v14) are not', async () => {
+    test('274, the first with metadata v14, and later ones are not', async () => {
         for (const spec of [274, 275, 276, 373, 394]) assert.equal(await errorType(spec), '0x030601000000', `spec ${spec}`);
     });
 });
