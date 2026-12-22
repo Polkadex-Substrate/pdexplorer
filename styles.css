@@ -4092,6 +4092,13 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .cs-hero h1 { font-size: 1.6rem; margin-bottom: 6px; }
 .cs-tagline { color: var(--text-secondary); }
 
+#dec-raw { margin-top: 16px; }
+.raw-panel { min-width: 0; overflow-wrap: anywhere; }
+.raw-panel summary { padding: 12px 0; }
+.raw-panel pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.raw-panel [hidden] { display: none; }
+.raw-panel input[type="file"] { overflow: hidden; }
+.raw-panel .scale-actions > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .cs-panel { padding: 20px; border-radius: var(--radius-sm); }
 .cs-controls,
 .cs-keys {
