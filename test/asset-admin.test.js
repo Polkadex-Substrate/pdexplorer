@@ -119,6 +119,7 @@ test('Manage offers only live roles and exposes supply changes and burn conseque
         panel.open=true;
         assert.equal(q('option[value="mint"]'),null);assert.equal(q('option[value="setTeam"]'),null);
         assert.ok(q('option[value="burn"]'));
+        assert.match(q('[name="amount"]').parentElement.textContent,/Burn amount/);
         q('[name="target"]').value=addr(2);q('[name="amount"]').value='10';
         q('[data-admin-review]').click();
         for(let i=0;i<100&&!q('.call-review');i++)await new Promise(r=>setImmediate(r));
