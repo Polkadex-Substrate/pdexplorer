@@ -32,7 +32,7 @@ Raw proxy/multisig wrappers, hash-only proposals, delayed proxies, privileged/un
 }
 ```
 
-`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. This service supports native PDEX fees and zero tip; alternative fee assets are refused, and a change of fee asset invalidates the approval.
+`revision` must change whenever the wallet/source, draft or origin changes, including a switch away and back. Abort the supplied signal on route leave or review cancellation. The service also detects disconnect/reconnect and rechecks the node's runtime version, nonce, mortal-era expiry and era birth-block hash. If the wallet needs metadata-hash mode, supply its verified hash up front so that mode is part of the approval. The default is native PDEX with zero tip. An explicit replacement requires a higher reviewed tip. Alternative fee assets are refused and changing the fee asset invalidates approval.
 
 Approval occurs inside the real `signPayload` boundary, after the API chooses nonce and mortality and before the wallet is asked. `confirm(review, { signal })` must return exactly `true` for approval. The ready-made inline panel is:
 
@@ -63,3 +63,11 @@ npm run build
 ```
 
 Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166. The public transaction workspace is not enabled by this foundation change.
+
+## Transaction activity
+
+In Runtime & RPC, expand **Transaction activity**. The list covers the generic composer. The browser keeps up to 50 references with public hashes, an account, the mainnet genesis, nonce, tip and outcome information. The history excludes signatures, wallet responses and raw call arguments. **Save draft** separately keeps the editable call in this tab.
+
+On return, the page checks up to five recent unresolved hashes against the chain and follows up to 200 new finalized blocks for pending references. Check status retries a read. A missing hash or nonce change cannot prove execution. Multisig approval is distinct from dispatch. Forgetting a reference does not cancel a transaction.
+
+To retry a failed transaction, encode the same call, select the original origin and request a new review. Replacement of a pending signed transaction requires its exact wrapper and nonce, the same signer, a higher tip in planck and a fresh fee check. A node that cannot confirm the pending transaction cannot authorize replacement. Neither action signs or sends automatically.

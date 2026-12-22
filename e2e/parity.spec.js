@@ -104,6 +104,24 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await fits(page);
 });
+test('activity restores tab drafts without signing and forgets references', async ({ page }) => {
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('System');
+    await page.getByRole('combobox',{name:'Call',exact:true}).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x1234');
+    await page.getByRole('button',{name:'Encode call',exact:true}).click();
+    await page.getByText('Draft and sharing',{exact:true}).press('Enter');
+    await page.getByRole('button',{name:'Save draft'}).click();
+    await page.reload();
+    await page.getByText('Transaction activity',{exact:true}).press('Enter');
+    const list = page.locator('[data-activity-list]');
+    await expect(list).toContainText('Polkadex mainnet');
+    await list.getByRole('button',{name:'Load draft'}).press('Enter');
+    await expect(page.locator('[data-scale-path="args.remark"]')).toHaveValue('0x1234');
+    await expect(page.locator('[data-scale-output]')).toHaveValue('');
+    await fits(page);
+    await list.getByRole('button',{name:'Forget'}).press('Enter');
+    await expect(list).toContainText('No activity');
+});
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
     await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');

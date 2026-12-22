@@ -5926,6 +5926,10 @@ async function renderRuntimePage() {
             const stopWallet = walletSession.onActiveAccountChange(refresh);
             return () => { stopRuntime(); stopWallet(); };
         },
+        locate: async hash => {
+            const result = await fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(hash));
+            return result?.found && result.txHash === hash ? Number(result.block) : null;
+        },
         multisigs: () => multisigStore.list(),
         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
     });

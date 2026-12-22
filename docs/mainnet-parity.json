@@ -725,16 +725,18 @@
     {
       "id": "transaction-history",
       "name": "Transaction history and persistent queue",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Indexed history plus signed transaction lifecycle",
-      "evidence": "History and current status cards exist; durable queue/recovery across reloads remains.",
+      "evidence": "Runtime & RPC shows composer drafts, pending and completed transactions with read-only recovery, retry and reviewed nonce replacement.",
       "issues": [
         123
       ],
       "code": [
         "lib/tx-submit.js",
         "lib/known-results.js",
-        "lib/wallet-recent-tx.js"
+        "lib/wallet-recent-tx.js",
+        "lib/transaction-activity.js",
+        "lib/transaction-activity-view.js"
       ]
     },
     {

@@ -479,12 +479,14 @@
     },
     {
       "id": "account:transaction-history",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         123
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "transaction-activity"
+      ]
     },
     {
       "id": "account:address-book",
@@ -637,6 +639,45 @@
     }
   ],
   "workflows": [
+    {
+      "id": "transaction-activity",
+      "delivery": "public",
+      "features": [
+        "account:transaction-history"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/transaction-activity.test.js",
+        "test/activity-submission.test.js",
+        "test/extrinsic-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
     {
       "id": "scale-editor",
       "delivery": "foundation",
