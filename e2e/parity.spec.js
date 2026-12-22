@@ -113,6 +113,28 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await fits(page);
 });
+test('batch import, keyboard ordering and fresh bytes after a change', async ({ page }) => {
+    await page.getByRole('combobox', {name:'Pallet',exact:true}).selectOption('Utility');
+    await page.getByRole('combobox', {name:'Call',exact:true}).selectOption('batch_all');
+    await expect(page.locator('[data-batch-mode]')).toContainText('Rolls back');
+    await page.getByText('Import a call',{exact:true}).press('Enter');
+    for (const hex of ['0x000004ab','0x000004cd']) {
+        await page.getByLabel('Call hex or exported call JSON').fill(hex);
+        await page.getByRole('button',{name:'Insert call',exact:true}).press('Enter');
+    }
+    const encode = page.getByRole('button',{name:'Encode call',exact:true});
+    await encode.click();
+    const output = page.getByLabel('Encoded call (hex)', {exact:true});
+    await expect(output).toHaveValue(/000004ab000004cd$/);
+    await page.getByRole('button',{name:'Move item 2 up'}).press('Enter');
+    await expect(output).toHaveValue('');
+    await expect(page.locator('[data-scale-path="args.calls[0].pallet"]')).toBeFocused();
+    await encode.click();
+    await expect(output).toHaveValue(/000004cd000004ab$/);
+    await fits(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await fits(page);
+});
 test('raw decoder accepts a file, keeps only call bytes in the editor link and clears stale output', async ({ page }) => {
     await page.getByText('Decode raw data', { exact: true }).press('Enter');
     await page.getByLabel('Data type', { exact: true }).selectOption('call');

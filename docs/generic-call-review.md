@@ -67,3 +67,15 @@ npm run build
 ```
 
 Strict TDD evidence is recorded in the implementation PR. Browser/device validation is separate from DOM/CSS checks: physical phone and Nova acceptance remain #165/#166. The public transaction workspace is not enabled by this foundation change.
+
+## Utility batches
+
+Choose Utility and select a batch method. Add typed calls or import call-only hex or version 1 JSON using the current metadata. Move and remove controls update the order. Any change invalidates the previous encoding.
+
+- **batch** stops on the first dispatch error. Earlier calls may have taken effect.
+- **batchAll** rolls back the group on a dispatch error. A nested call may itself report inner errors while returning success.
+- **forceBatch** continues after errors.
+
+The review shows the fee and weight for the submitted transaction, including any wrapper, and separate standalone estimates for comparison. The signer pays the wrapper fee. A multisig approval may defer execution until another approval.
+
+Item paths start at 1. For example, 2.1 is the first call inside the second group. Results come from the ordered utility events of this extrinsic. Partial, interrupted and failed batches never gain a success label from outer dispatch alone. Missing or ambiguous evidence leaves individual results unverified.
