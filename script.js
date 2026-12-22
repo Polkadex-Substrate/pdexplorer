@@ -4,6 +4,7 @@ import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
 import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
+import { mountAgenda } from './lib/scheduler-agenda-view.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
 import { mountBounties } from './lib/bounty-view.js';
@@ -4948,11 +4949,14 @@ async function renderCalendarPage() {
                 </button>
             </div>
         </div>
+        <div id="calendar-agenda"></div>
         <div id="calendar-body" class="calendar-body">
             <div class="calendar-loading">Loading governance events…</div>
         </div>
     `;
 
+    const agenda = mountAgenda(container.querySelector('#calendar-agenda'), { getApi: waitGlobalApi, watch: reset => capabilitySession.subscribe(reset) });
+    pageScope.add(() => agenda.destroy());
     // Wire pills.
     container.querySelectorAll('[data-cal-filter]').forEach(btn => {
         btn.addEventListener('click', () => {

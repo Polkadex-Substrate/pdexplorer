@@ -121,16 +121,16 @@
     },
     {
       "module": "calendar",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Scheduler, Democracy and governance-derived events",
-      "evidence": "Governance calendar exists; scheduler coverage and full upstream event sources remain.",
-      "issues": [
-        148
-      ],
+      "evidence": "Calendar includes the finalized agenda, execution history, session and era estimates and election blocks.",
+      "issues": [],
       "code": [
         "server.js",
         "script.js",
-        "lib/gov-chain-read.js"
+        "lib/gov-chain-read.js",
+        "lib/scheduler-agenda.js",
+        "lib/scheduler-agenda-view.js"
       ],
       "route": "calendar"
     },
@@ -456,15 +456,15 @@
     },
     {
       "module": "scheduler",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Scheduler present; scheduled calls require configured dispatch origin",
-      "evidence": "Governance schedules are displayed indirectly; scheduler agenda, inspection and origin-aware management remain.",
-      "issues": [
-        148
-      ],
+      "evidence": "Inspect calls, preimages, origins, timing, retries and dispatch results in Calendar. Scheduling, cancellation and retry changes require Root.",
+      "issues": [],
       "code": [
         "server.js",
-        "lib/gov-chain-read.js"
+        "lib/gov-chain-read.js",
+        "lib/scheduler-agenda.js",
+        "lib/scheduler-agenda-view.js"
       ],
       "route": "scheduler"
     },
