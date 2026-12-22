@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parity foundation acceptance fixture</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>main { max-width: 960px; margin: 0 auto; padding: 16px; } h1 { font-size: 1.5rem; }</style>
+</head>
+<body>
+  <main>
+    <h1>Parity foundation acceptance fixture</h1>
+    <p>This offline test page exercises shared components. It is not a public transaction route.</p>
+    <button id="open-review" class="ui-action" type="button">Review fixture transaction</button>
+    <output id="decision" aria-live="polite"></output>
+    <section id="review" aria-label="Transaction review"></section>
+    <section id="editor" aria-label="Runtime call editor"></section>
+  </main>
+  <script type="module" src="./fixture.js"></script>
+</body>
+</html>

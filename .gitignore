@@ -38,3 +38,6 @@ pdexscan/
 .DS_Store
 CLAUDE.md
 polkadex-explorer-user-guide.pdf
+
+# Generated browser acceptance reports and traces
+/test/browser-artifacts/

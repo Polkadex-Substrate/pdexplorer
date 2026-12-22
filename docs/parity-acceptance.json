@@ -1,0 +1,695 @@
+{
+  "schemaVersion": 1,
+  "baseline": {
+    "fixture": "test/fixtures/metadata-mainnet-394.json",
+    "genesisHash": "0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c",
+    "specVersion": 394,
+    "metadataSha256": "5b8017cde655c4fcc64cd63f76ff4e3915e0ae1491327ed34deed467f32b860a"
+  },
+  "features": [
+    {
+      "id": "route:accounts",
+      "status": "partial",
+      "issues": [
+        123,
+        125,
+        126,
+        127,
+        129,
+        143,
+        130,
+        153,
+        158
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:addresses",
+      "status": "missing",
+      "issues": [
+        124
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:alliance",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:ambassador",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:assets",
+      "status": "missing",
+      "issues": [
+        130,
+        132,
+        144,
+        145
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:bounties",
+      "status": "missing",
+      "issues": [
+        137,
+        147
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:broker",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:calendar",
+      "status": "partial",
+      "issues": [
+        148
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:claims",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:collator",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:contracts",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:coretime",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:council",
+      "status": "partial",
+      "issues": [
+        136
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:democracy",
+      "status": "partial",
+      "issues": [
+        134,
+        135
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:explorer",
+      "status": "partial",
+      "issues": [
+        151
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:extrinsics",
+      "status": "partial",
+      "issues": [
+        117,
+        118,
+        120,
+        121,
+        122,
+        131
+      ],
+      "coverage": "foundation",
+      "workflows": [
+        "scale-editor",
+        "reviewed-call"
+      ]
+    },
+    {
+      "id": "route:fellowship",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:files",
+      "status": "product-decision",
+      "issues": [
+        160
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:gilt",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:js",
+      "status": "missing",
+      "issues": [
+        152
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:membership",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:nfts",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:nis",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:parachains",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:poll",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:preimages",
+      "status": "missing",
+      "issues": [
+        133
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:ranked",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:referenda",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:rpc",
+      "status": "partial",
+      "issues": [
+        150
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:runtime",
+      "status": "partial",
+      "issues": [
+        139
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:scheduler",
+      "status": "missing",
+      "issues": [
+        148
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:settings",
+      "status": "partial",
+      "issues": [
+        155,
+        156,
+        158
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:signing",
+      "status": "partial",
+      "issues": [
+        140
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:society",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:staking",
+      "status": "partial",
+      "issues": [
+        149
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:staking-async",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:staking2",
+      "status": "product-decision",
+      "issues": [
+        149,
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:stakingLegacy",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:storage",
+      "status": "partial",
+      "issues": [
+        138
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:sudo",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:techcomm",
+      "status": "partial",
+      "issues": [
+        136
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:teleport",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:transfer",
+      "status": "partial",
+      "issues": [
+        131,
+        132
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:treasury",
+      "status": "partial",
+      "issues": [
+        146
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:utilities",
+      "status": "partial",
+      "issues": [
+        154
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "route:whitelist",
+      "status": "runtime-dependent",
+      "issues": [
+        159
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:wallet-connection",
+      "status": "implemented",
+      "issues": [],
+      "coverage": "legacy",
+      "workflows": [],
+      "tests": [
+        "test/wallet-session-revision.test.js",
+        "test/walletconnect.test.js"
+      ]
+    },
+    {
+      "id": "account:native-transfer",
+      "status": "implemented",
+      "issues": [],
+      "coverage": "legacy",
+      "workflows": [],
+      "tests": [
+        "test/wallet-safety.test.js",
+        "test/account-transfers.test.js"
+      ]
+    },
+    {
+      "id": "account:signing-options",
+      "status": "partial",
+      "issues": [
+        131
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:transaction-history",
+      "status": "partial",
+      "issues": [
+        123
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:address-book",
+      "status": "missing",
+      "issues": [
+        124
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:multisig-discovery",
+      "status": "partial",
+      "issues": [
+        125
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:multisig-execution",
+      "status": "implemented",
+      "issues": [],
+      "coverage": "legacy",
+      "workflows": [],
+      "tests": [
+        "test/multisig.test.js",
+        "test/multisig-wallet.test.js"
+      ]
+    },
+    {
+      "id": "account:multisig-backup",
+      "status": "missing",
+      "issues": [
+        125
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:proxy",
+      "status": "partial",
+      "issues": [
+        126
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:pure-proxy",
+      "status": "missing",
+      "issues": [
+        141
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:identity",
+      "status": "partial",
+      "issues": [
+        129
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:sub-identities",
+      "status": "partial",
+      "issues": [
+        142
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:recovery-setup",
+      "status": "missing",
+      "issues": [
+        127
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:recovery-execution",
+      "status": "missing",
+      "issues": [
+        128
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:indices",
+      "status": "missing",
+      "issues": [
+        143
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:local-keyring",
+      "status": "product-decision",
+      "issues": [
+        158
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:offline-hardware",
+      "status": "partial",
+      "issues": [
+        153
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:message-signing",
+      "status": "missing",
+      "issues": [
+        140
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:democracy-delegation",
+      "status": "partial",
+      "issues": [
+        135
+      ],
+      "coverage": "pending",
+      "workflows": []
+    },
+    {
+      "id": "account:asset-balances",
+      "status": "partial",
+      "issues": [
+        130,
+        132,
+        144,
+        145
+      ],
+      "coverage": "pending",
+      "workflows": []
+    }
+  ],
+  "workflows": [
+    {
+      "id": "scale-editor",
+      "delivery": "foundation",
+      "features": [
+        "route:extrinsics"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/scale-params.test.js",
+        "test/scale-params-view.test.js",
+        "test/scale-call-view.test.js",
+        "test/scale-workspace-wiring.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "reviewed-call",
+      "delivery": "foundation",
+      "features": [
+        "route:extrinsics"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    }
+  ]
+}

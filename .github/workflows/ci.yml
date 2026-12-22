@@ -69,6 +69,9 @@ jobs:
       - name: Frontend build
         run: npm run build
 
+      - name: Parity acceptance contract
+        run: npm run check:parity
+
       # Shell entrypoints are part of the deploy path and are not covered by
       # node --test. A parse error here is a failed production deploy.
       - name: Shell syntax
@@ -163,3 +166,41 @@ jobs:
           [ "$PLAN" = success ] || { echo "::error::plan job: $PLAN"; exit 1; }
           if [ "$RUN" != true ]; then echo "mutation skipped by plan"; exit 0; fi
           [ "$SHARDS" = success ] || { echo "::error::mutation shards: $SHARDS"; exit 1; }
+
+  # Offline component acceptance. No wallet extension, chain endpoint or keys
+  # are available to the browser; signing/finality run against in-memory RPC
+  # in the Node suite. Physical-device/screen-reader checks remain manual.
+  parity-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: desktop-chromium
+            browser: chromium
+          - project: desktop-firefox
+            browser: firefox
+          - project: mobile-webkit-375
+            browser: webkit
+          - project: mobile-webkit-320
+            browser: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.11'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:parity
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:parity:browser -- --project=${{ matrix.project }}
+      - name: Retain browser acceptance evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ matrix.project }}-${{ github.sha }}
+          path: |
+            test/browser-artifacts/report/
+            test/browser-artifacts/results/
+          retention-days: 14
