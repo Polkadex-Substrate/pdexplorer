@@ -1,3 +1,4 @@
+import {encodeAddress} from '@polkadot/util-crypto';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chainFixture,reviewWorld,addr} from './helpers/call-review-world.js';
@@ -52,6 +53,8 @@ test('transfer resolves another index into an explicit account, moves the reserv
     const review=await prepareCallReview(ctx);
     for(const kind of ['proxy','multisig','recovered'])await assert.rejects(prepareCallReview({...ctx,origin:{kind,indices}}),/direct/);
     await assert.rejects(prepareCallReview({...ctx,callHex:w.callHex}),/changed/i);
+    assert.equal((await w.build('transfer',{target:addr(8)})).model.after.owner,addr(8));
+    await assert.rejects(w.build('transfer',{target:encodeAddress(new Uint8Array(32).fill(8),42)}),/network|Polkadex/);
     w.items.get(43)[0]=addr(9);
     await assert.rejects(review.revalidate(),/changed/i);
     await assert.rejects(w.build('transfer',{target:'88'}),/unassigned/i);
