@@ -64,13 +64,14 @@
     },
     {
       "id": "route:bounties",
-      "status": "missing",
+      "status": "partial",
       "issues": [
-        137,
         147
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "bounty-actions"
+      ]
     },
     {
       "id": "route:broker",
@@ -1287,6 +1288,47 @@
       ],
       "browserTests": [
         "e2e/preimages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "bounty-actions",
+      "delivery": "public",
+      "features": [
+        "route:bounties"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/bounty.test.js",
+        "test/collective-proposal.test.js",
+        "test/tx-status.test.js",
+        "test/preimage-directory.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/bounties.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,

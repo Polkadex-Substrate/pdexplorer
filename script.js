@@ -6,6 +6,7 @@ import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, descr
 import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountBounties } from './lib/bounty-view.js';
 import { mountPreimages } from './lib/preimage-directory-view.js';
 import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
@@ -3644,6 +3645,7 @@ const ROUTE_SEO = {
     'decode':             { title: 'Extrinsic Decoder — Decode Any Polkadex Block',
                             description: 'Decode every extrinsic in a Polkadex Mainnet block argument by argument: names, declared SCALE types, decoded values and raw hex, plus the full encoded call. Read-only chain forensics.' },
     'assets':             { title: 'Assets - Polkadex Mainnet Explorer', description: 'Browse fungible assets, LP tokens and account balances on Polkadex.' },
+    'bounties':           { title: 'Bounties - Polkadex Mainnet Explorer', description: 'Browse treasury bounties and manage proposals, awards and payouts.' },
     'preimages':          { title: 'Preimages - Polkadex Mainnet Explorer', description: 'Find governance call data by hash and manage preimages.' },
     'runtime':            { title: 'Runtime & RPC — Polkadex Mainnet Explorer',
                             description: 'Polkadex runtime spec version at any block, on-chain constants browser, and an allowlisted read-only RPC console.' },
@@ -4865,15 +4867,17 @@ function routeTo(target) {
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
-            } else if (mainTarget === 'preimages') {
-                mountPreimages(document.getElementById('preimage-directory'), {
+            } else if (mainTarget === 'preimages' || mainTarget === 'bounties') {
+                const options = {
                     search: window.location.search, waitApi: waitGlobalApi,
                     getSigner: async () => (await resolveWalletSigner(message=>{throw new Error(message);})).signer,
                     watch: reset=>{pageScope.add(walletSession.onActiveAccountChange(reset));pageScope.add(capabilitySession.subscribe(reset));pageScope.add(reset);},
                     getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(),
-                        error: capabilitySession.error() || (readRouteFromLocation() !== 'preimages' ? 'Page closed.' : null) }),
+                        error: capabilitySession.error() || (readRouteFromLocation() !== mainTarget ? 'Page closed.' : null) }),
                     send: (options, params) => submitSignedTx({ ...options, action: { key: 'preimage.manage', params } })
-                });
+                };
+                if (mainTarget === 'preimages') mountPreimages(document.getElementById('preimage-directory'), options);
+                else mountBounties(document.getElementById('bounty-directory'), options);
             } else if (mainTarget === 'runtime') {
                 // /runtime — runtime version, constants, read-only RPC console.
                 renderRuntimePage();

@@ -94,15 +94,15 @@
     },
     {
       "module": "bounties",
-      "status": "missing",
+      "status": "partial",
       "runtime": "Bounties and ChildBounties present; proposer/curator/governance roles",
-      "evidence": "No dedicated bounty list or lifecycle action UI.",
+      "evidence": "Parent bounties have a finalized directory, direct role checks and Council motions. Child bounty management remains.",
       "issues": [
-        137,
         147
       ],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/bounty.js",
+        "lib/bounty-view.js"
       ],
       "route": "bounties"
     },

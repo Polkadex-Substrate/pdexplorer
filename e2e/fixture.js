@@ -155,3 +155,11 @@ if (location.search==='?message') {
         watch:()=>()=>{},resolve:async()=>({}),save:()=>{}
     });
 }
+
+if (location.search==='?bounties') {
+    const {mountBounties}=await import('../lib/bounty-view.js');
+    const address=registry.createType('AccountId',new Uint8Array(32).fill(7)).toString();
+    const api={consts:{bounties:{bountyValueMinimum:'10000000000000'}}};
+    await mountBounties(document.querySelector('main'),{search:'?new=1',getContext:()=>({api,address}),
+        getSigner:()=>{throw new Error('No wallet in the fixture.');}});
+}
