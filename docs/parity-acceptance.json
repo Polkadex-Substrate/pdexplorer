@@ -169,6 +169,7 @@
       "coverage": "foundation",
       "workflows": [
         "scale-editor",
+        "raw-decoder",
         "reviewed-call"
       ]
     },
@@ -651,6 +652,22 @@
         "test/scale-params-view.test.js",
         "test/scale-call-view.test.js",
         "test/scale-workspace-wiring.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "raw-decoder",
+      "delivery": "public",
+      "features": [
+        "route:extrinsics"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/raw-decoder.test.js",
+        "test/raw-decoder-view.test.js"
       ],
       "browserTests": [
         "e2e/parity.spec.js"

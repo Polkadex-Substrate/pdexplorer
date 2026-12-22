@@ -240,7 +240,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Import/export and the transaction queue remain.",
+      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. The transaction queue remains.",
       "issues": [
         117,
         118,
@@ -254,6 +254,8 @@
         "lib/scale-params-view.js",
         "lib/scale-call-view.js",
         "lib/composer-draft.js",
+        "lib/raw-decoder.js",
+        "lib/raw-decoder-view.js",
         "lib/unsigned-call.js",
         "lib/extrinsic-workspace.js",
         "lib/tx-submit.js",
