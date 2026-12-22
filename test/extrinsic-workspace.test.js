@@ -136,6 +136,88 @@ test('an encoded root-only call explains the restriction before wallet access', 
         assert.equal(x.q('[data-review-call]').disabled, true);
     } finally { await x.close(); }
 });
+
+test('transaction activity stores only references and supports explicit draft restore and forgetting',async()=>{
+    const x=setup();
+    try {
+        x.encode();
+        const hex=x.q('[data-scale-output]').value;
+        x.q('[data-save-call]').click(); await tick();
+        assert.ok(x.q('[data-activity-list]'));
+        assert.match(x.q('[data-activity-list]').textContent,/Draft/);
+        assert.ok(!x.win.localStorage.getItem('pdex.activity.v1').includes(hex));
+        x.field('[data-scale-path="args.remark"]','0xab','input');
+        x.q('[data-activity-restore]').click();
+        assert.equal(x.q('[data-scale-path="args.remark"]').value,'0x1234');
+        assert.equal(x.signatures(),0);
+        x.q('[data-activity-forget]').click();
+        assert.equal(x.q('[data-activity-restore]'),null);
+    } finally {await x.close();}
+});
+test('signing, cancellation and explicit retry return to review without opening the wallet',async()=>{
+    const x=setup();
+    try {
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        assert.match(x.q('[data-activity-list]').textContent,/Awaiting signature/);
+        x.q('[data-review-cancel]').click(); await tick();
+        assert.match(x.q('[data-activity-list]').textContent,/Cancelled|Failed/);
+        x.q('[data-activity-retry]').click();await tick();
+        assert.equal(x.signatures(),0);
+        assert.equal(x.w.submitted.length,0);
+        assert.ok(x.q('[data-scale-output]').value);
+    } finally {await x.close();}
+});
+test('a real mock submission appears with its hash and survives a remount without another wallet request',async()=>{
+    const x=setup();
+    try {
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && !x.w.submitted.length;i++) await tick();
+        const hash=x.w.api.registry.createType('Extrinsic',x.w.submitted[0]).hash.toHex();
+        assert.ok(x.q('[data-activity-list]'));
+        assert.ok(x.q('[data-activity-list]').textContent.includes(hash));
+        assert.ok(!x.win.localStorage.getItem('pdex.activity.v1').includes(x.w.submitted[0]));
+        x.remount(); await tick();
+        assert.ok(x.q('[data-activity-list]').textContent.includes(hash));
+        assert.equal(x.signatures(),1);
+        assert.equal(x.w.submitted.length,1);
+    } finally {await x.close();}
+});
+test('multiple tab drafts restore after remount, and forgetting one removes its data',async()=>{
+    const x=setup();
+    try{
+        x.encode();
+        x.q('[data-save-call]').click();await tick();
+        x.field('[data-scale-path="args.remark"]','0xaaaa','input');
+        x.q('[data-scale-encode]').click();
+        x.q('[data-save-call]').click();await tick();
+        x.remount();
+        const rows=()=>[...x.win.document.querySelectorAll('[data-activity-restore]')];
+        assert.equal(rows().length,2);
+        rows()[1].click();await tick();
+        assert.equal(x.q('[data-scale-path="args.remark"]').value,'0x1234');
+        x.q('[data-activity-forget]').click();
+        assert.equal(rows().length,1);
+        assert.ok(!Object.values(x.win.sessionStorage).some(v=>String(v).endsWith('aaaa')));
+    }finally{await x.close();}
+});
+test('the pending transaction can enter explicit replacement review while its watcher stays active',async()=>{
+    const x=setup();
+    try {
+        x.encode();x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click();x.q('[data-review-confirm]').click();
+        await x.wait('[data-activity-replace]');
+        await tick();
+        const field=x.q('[data-activity-list] input');
+        field.value='100';
+        x.q('[data-activity-replace]').click();
+        assert.equal(x.q('[data-review-call]').textContent,'Review replacement',x.q('[data-activity-message]').textContent);
+        assert.equal(x.signatures(),1);assert.equal(x.w.submitted.length,1);
+    }finally{await x.close();}
+});
 test('delayed proxy review shows the hash, delay and reserve, and changing actions cancels review',async()=>{
     const x=setup();
     try{

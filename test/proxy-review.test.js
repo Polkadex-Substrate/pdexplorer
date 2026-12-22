@@ -117,3 +117,14 @@ test('announcement reserve increase must be affordable on every review',async()=
     w.api.query.system.account=async()=>({data:{free:'1000000000000',reserved:'0',frozen:'0'}});
     await assert.rejects(r.revalidate,/deposit/i);
 });
+test('announcement replacement must afford the reserve, network fee and higher tip together',async()=>{
+    const w=setup();
+    const minimum=BigInt(String(w.api.consts.balances.existentialDeposit));
+    const required=minimum+4590000000000n+BigInt(w.state.fee)+100n;
+    let free=required;
+    w.api.query.system.account=async()=>({data:{free, reserved:0, frozen:0}});
+    const review=await prepareCallReview({api:w.api, signer:w.delegate, callHex:w.callHex,
+        origin:{kind:'proxy',real:w.real,delegate:w.delegate,mode:'announce',type:'Any'},replacement:{nonce:'5',tip:'100'}});
+    free--;
+    await assert.rejects(review.revalidate,/deposit and fee/i);
+});

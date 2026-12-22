@@ -235,7 +235,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. The transaction queue remains.",
+      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. Transaction activity tracks pending references and finalized results. Advanced fee options remain.",
       "issues": [
         117,
         118,
@@ -726,16 +726,18 @@
     {
       "id": "transaction-history",
       "name": "Transaction history and persistent queue",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Indexed history plus signed transaction lifecycle",
-      "evidence": "History and current status cards exist; durable queue/recovery across reloads remains.",
+      "evidence": "Runtime & RPC shows composer drafts, pending and completed transactions with read-only recovery, retry and reviewed nonce replacement.",
       "issues": [
         123
       ],
       "code": [
         "lib/tx-submit.js",
         "lib/known-results.js",
-        "lib/wallet-recent-tx.js"
+        "lib/wallet-recent-tx.js",
+        "lib/transaction-activity.js",
+        "lib/transaction-activity-view.js"
       ]
     },
     {
