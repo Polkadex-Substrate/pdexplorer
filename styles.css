@@ -4964,7 +4964,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .payouts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .payouts-row .validator-payout-actions { margin-left: auto; }
 .payouts-row-sub { margin: 4px 0 0; }
-.payouts-row-sub .item-link .bx { vertical-align: middle; }
+.payouts-row .item-link, .payouts-row-sub .item-link { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; vertical-align: middle; }
 .validator-payout-actions a.validate-secondary { text-decoration: none; }
 @media (max-width: 640px) {
     .payouts-detail { display: none; }
