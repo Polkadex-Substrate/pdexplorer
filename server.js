@@ -9,6 +9,7 @@ import { u8aWrapBytes, stringToU8a, u8aConcat, hexToU8a } from '@polkadot/util';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck, apiSpecVersion, assetFeeCheckIsStale } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, describeLiveRuntime } from './lib/live-runtime.js';
 import { canonicalRpc, RUNTIME_API_CONSOLE } from './lib/rpc-methods.js';
+import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeExtrinsicsTolerant, timestampFromExtrinsics, recoverBlockDecode } from './lib/extrinsic-decode.js';
 import { isOpenGovStatus } from './lib/gov-status.js';
 import { FEATURE_FLAGS } from './lib/wallet-links.js';
@@ -19,7 +20,8 @@ import { govSyncsForEvents, govCallsOf, makeSyncRunner, isFreshRequest, GOV_MIN_
 import { MAX_APY_BASE, estimatedApy, apyFields, APY_CAVEAT } from './lib/apy.js';
 import { withNominatorApy, nominatorApyFields, nominatorApyForAddress, withPerEraNominatorApy } from './lib/nominator-apy.js';
 import { deriveIndexStatus, describeIndexStatus, coverageOf } from './lib/index-status.js';
-import { isRpcUnavailableError } from './lib/rpc-errors.js';
+import { isRpcUnavailableError, shortErrorMessage } from './lib/rpc-errors.js';
+import { completeStoredEvents, storedTransfers, storedRewardsExact } from './lib/stored-events.js';
 import { summarizeRewards, buildClaimedIndex, claimedRewardKey } from './lib/reward-dedup.js';
 import { attributeBatchRewards, isBatchDelimiter, isAttributableBatch } from './lib/reward-attribution.js';
 import { resolveClientIp } from './lib/client-ip.js';
@@ -1476,22 +1478,6 @@ async function getBlockTimestampAt(blockHash) {
     }
 }
 
-// Compress polkadot.js's noisy multi-line decode errors into a single short
-// summary suitable for a per-block warn line. The library packs full hex
-// byte dumps and stacked codec context into err.message, which is great for
-// debugging a single failure but turns the log into a wall of noise when
-// hundreds of blocks fail. This keeps the diagnostic intent (what failed,
-// roughly why) without the bytes.
-function shortErrorMessage(err) {
-    let msg = (err && err.message) ? err.message : String(err || '');
-    // Replace long hex byte dumps (8+ hex chars) with an ellipsis.
-    msg = msg.replace(/0x[0-9a-f]{8,}/gi, '0x…');
-    // Collapse multi-line / multi-space into a single line.
-    msg = msg.replace(/\s+/g, ' ').trim();
-    if (msg.length > 200) msg = msg.slice(0, 200) + '…';
-    return msg;
-}
-
 // Read system.events for a historical block using THAT block's runtime
 // metadata instead of the current chain-tip metadata. Without this, decoding
 // blocks produced under an older runtime fails with messages like:
@@ -1503,9 +1489,9 @@ function shortErrorMessage(err) {
 // decoration per runtime version, so this is cheap to call per-block.
 //
 // Returns null on failure (event prune'd, decode genuinely impossible, etc.)
-// so callers can skip the block without a log explosion. The single concise
-// warn is emitted by the caller, not here.
-async function getEventsAtBlock(blockHash) {
+// so callers can skip the block without a log explosion. The error itself goes
+// to `onError`, if given: a scanner records it, or sees that the node was away.
+async function getEventsAtBlock(blockHash, onError = null) {
     // Cache by hex form so callers passing a string vs. Hash codec hit the
     // same entry. The hash uniquely identifies the block, so cached events
     // are correct forever (until cleared on reconnect).
@@ -1515,15 +1501,28 @@ async function getEventsAtBlock(blockHash) {
         if (hit !== undefined) return hit;
     }
     try {
+        if (!globalApi) throw new Error('rpc not ready (disconnected mid-fetch)');
         const apiAt = await globalApi.at(blockHash);
         const events = await apiAt.query.system.events();
         if (key && events) eventsAtCache.set(key, events);
         return events;
-    } catch (_err) {
+    } catch (err) {
         // Don't cache misses — a transient failure may be retried, and we
         // want the retry to actually hit the chain.
+        if (onError) onError(err);
         return null;
     }
+}
+
+// The chain index's own copy of a block, when it is whole (lib/stored-events.js), else null. For a scanner that could
+// not read the block's events from the chain.
+function storedEventsFor(blockNumber, blockHash) {
+    try { return completeStoredEvents(db.getStoredBlockEvents(blockNumber), blockHash.toHex()); }
+    catch (_) { return null; }
+}
+// The end of an F-006 failure text: why the events could not be read, when the read said so.
+function eventsReason(why) {
+    return why ? `: ${shortErrorMessage(why)}` : '';
 }
 
 function buildFinancialTransactionFromEvent(record, eventIndex, blockNumber, blockHash, timestamp) {
@@ -1639,12 +1638,13 @@ function mergeFinancialTransactions(existingTransactions, incomingTransactions) 
 // rewards and transfers sat in the same window.
 //
 // So: queue it at attempts = 0, and only if absent (an existing row keeps its
-// real count and error). The message keeps the original error text on
+// real count and error, and goes to the back of the retry queue). The message keeps the original error text on
 // purpose — it contains the transport words requeueTransientScanFailures
 // matches, which is correct for a row that really was transient.
 function deferTransientScan(indexer, blockNumber, short) {
     try {
-        db.queueScanFailureIfAbsent(indexer, blockNumber, `node unavailable, deferred (attempt not counted): ${short}`);
+        const added = db.queueScanFailureIfAbsent(indexer, blockNumber, `node unavailable, deferred (attempt not counted): ${short}`);
+        if (!added) db.rotateDeferredScanFailure(indexer, blockNumber, SCAN_MAX_ATTEMPTS);
     } catch (e) {
         console.warn(`[${indexer}] could not queue transient block ${blockNumber} for retry: ${e && e.message}`);
     }
@@ -1656,12 +1656,16 @@ function deferTransientScan(indexer, blockNumber, short) {
 // { blockNumber, transactions, ok } — see scanBlockForRewards for the
 // rationale on the two-field shape.
 async function scanBlockForTransactions(blockNumber) {
+    let why = null;
     try {
         const blockHash = await getBlockHashCached(blockNumber);
         const [events, timestamp] = await Promise.all([
-            getEventsAtBlock(blockHash),
+            getEventsAtBlock(blockHash, err => { why = err; }),
             getBlockTimestampAt(blockHash)
         ]);
+        const copy = events ? null : storedEventsFor(blockNumber, blockHash);
+        const copied = copy && storedTransfers(copy, normalizeAddress);
+        if (copied) return { blockNumber, transactions: copied, ok: true };
         // Audit F-006 (round 2). `ok: true` here told the gap-fill pass "this
         // height is done", so the failure row was cleared and the watermark
         // advanced past a block whose events were never decoded. Any transfer
@@ -1673,9 +1677,10 @@ async function scanBlockForTransactions(blockNumber) {
         // has discarded historical state, un-decodable events are the expected
         // steady state and queueing every one of them just fills the table.
         if (!events) {
+            if (isRpcUnavailableError(why)) throw why;
             if (!EVENTS_STRICT) return { blockNumber, transactions: [], ok: true };
             db.recordScanFailure('transactions', blockNumber,
-                'events could not be decoded at this height (F-006)');
+                'events could not be decoded at this height (F-006)' + eventsReason(why));
             return { blockNumber, transactions: [], ok: false };
         }
         // F-114: refuse to write rows stamped with a time we do not know.
@@ -2509,6 +2514,7 @@ function archiveHint(err, at) {
             }
         };
     }
+    console.error(`[api] chain state read failed${at ? ` at block ${at.block}` : ''}: ${shortErrorMessage(err)}`);
     return {
         status: 500,
         body: {
@@ -7784,10 +7790,15 @@ function governanceCollectives() {
 // is accepted for old callers.
 async function scanBlockForGovernance(blockNumber, collectives) {
     const collectiveList = Array.isArray(collectives) ? collectives : [collectives].filter(Boolean);
+    let why = null, copy = null;
     try {
         const blockHash = await getBlockHashCached(blockNumber);
         // Decode with the block's OWN runtime metadata — see getEventsAtBlock.
-        const events = await getEventsAtBlock(blockHash);
+        let events = await getEventsAtBlock(blockHash, err => { why = err; });
+        // The stored copy holds every field read below. What it cannot hold (a proposal's details, read from storage)
+        // must then come from the chain: a failed read fails the block instead of storing half a proposal.
+        copy = events ? null : storedEventsFor(blockNumber, blockHash);
+        if (copy) events = copy.records;
 
         // Audit F-202. `if (!events) return null` was the last exit in this
         // function that recorded nothing — the catch below and the F-114
@@ -7825,9 +7836,10 @@ async function scanBlockForGovernance(blockNumber, collectives) {
         // state, undecodable events are the steady state and queueing every one
         // of them just fills the table.
         if (!events) {
+            if (isRpcUnavailableError(why)) throw why;
             if (!EVENTS_STRICT) return { treasury: [], motions: [], ok: true };
             db.recordScanFailure('governance', blockNumber,
-                'events could not be decoded at this height (F-006)');
+                'events could not be decoded at this height (F-006)' + eventsReason(why));
             return { treasury: [], motions: [], ok: false };
         }
 
@@ -7844,7 +7856,7 @@ async function scanBlockForGovernance(blockNumber, collectives) {
         // failure row instead of treating it as another error.
         if (!relevant.length) return { treasury: [], motions: [], ok: true };
 
-        const timestamp = await getBlockTimestampAt(blockHash);
+        const timestamp = copy ? copy.timestamp : await getBlockTimestampAt(blockHash);
         // F-114: the audit named the transaction and reward sinks; this is a
         // fourth. A motion or treasury proposal stamped with wall-clock time
         // sorts to the top of the governance list as though it were current.
@@ -7860,7 +7872,7 @@ async function scanBlockForGovernance(blockNumber, collectives) {
             const f = govEventFields(ev);
             if (ev.section === 'treasury') {
                 const id = govNum(f.proposalIndex ?? f.index ?? f[0]);
-                if (id === null) continue;
+                if (id === null) { if (copy) throw new Error('a stored treasury event has no index'); continue; }
                 if (ev.method === 'Proposed') {
                     const rec = { id, status: 'proposed', proposedBlock: blockNumber, proposedAt: timestamp };
                     try {
@@ -7872,7 +7884,7 @@ async function scanBlockForGovernance(blockNumber, collectives) {
                             rec.value = balanceToPDEX(pr.value);
                             rec.bond = balanceToPDEX(pr.bond);
                         }
-                    } catch (e) { }
+                    } catch (e) { if (copy) throw e; }
                     treasury.push(rec);
                 } else if (ev.method === 'Awarded') {
                     treasury.push({ id, status: 'awarded', resolvedBlock: blockNumber, resolvedAt: timestamp });
@@ -7889,7 +7901,7 @@ async function scanBlockForGovernance(blockNumber, collectives) {
                 if (ev.method === 'Proposed') {
                     const hash = govStr(f.proposalHash ?? f[2]);
                     const motionIndex = govNum(f.proposalIndex ?? f[1]);
-                    if (!hash || motionIndex === null) continue;
+                    if (!hash || motionIndex === null) { if (copy) throw new Error('a stored motion has no hash or index'); continue; }
                     const rec = {
                         type: 'proposed', collective, hash, motionIndex,
                         proposer: govStr(f.account ?? f[0]),
@@ -7905,14 +7917,14 @@ async function scanBlockForGovernance(blockNumber, collectives) {
                             rec.section = String(call.section);
                             rec.method = String(call.method);
                         }
-                    } catch (e) { }
+                    } catch (e) { if (copy) throw e; }
                     motions.push(rec);
                 } else {
                     // MemberExecuted is deliberately absent: a threshold-1
                     // proposal executes immediately and never becomes a motion
                     // (no index), so there is nothing to attribute it to.
                     const hash = govStr(f.proposalHash ?? f[0]);
-                    if (!hash) continue;
+                    if (!hash) { if (copy) throw new Error('a stored motion event has no hash'); continue; }
                     const base = { type: 'event', collective, hash, block: blockNumber, eventIndex, at: timestamp };
                     if (ev.method === 'Closed') {
                         motions.push({ ...base, kind: 'closed', ayes: govNum(f.yes ?? f[1]), nays: govNum(f.no ?? f[2]) });
@@ -7939,7 +7951,8 @@ async function scanBlockForGovernance(blockNumber, collectives) {
             return { treasury: [], motions: [], ok: false, transient: true };
         }
         console.warn(`Governance scan skipped block ${blockNumber}: ${short}`);
-        db.recordScanFailure('governance', blockNumber, short);
+        db.recordScanFailure('governance', blockNumber, copy
+            ? `events could not be decoded at this height (F-006)${eventsReason(why)}; the stored copy was not enough: ${short}` : short);
         return { treasury: [], motions: [], ok: false };
     }
 }
@@ -9258,7 +9271,10 @@ async function scanSingleBlock(blockNumber) {
     // metadata is genuinely gone and no retry can ever succeed — can set
     // EVENTS_STRICT=0 to accept zero-event blocks as final instead of
     // accumulating permanent failures.
-    const decodedEvents = await getEventsAtBlock(hash);
+    // The node going away in between is not a block without events: it throws like the reads above, and is retried.
+    let eventsError = null;
+    const decodedEvents = await getEventsAtBlock(hash, err => { eventsError = err; });
+    if (!decodedEvents && isRpcUnavailableError(eventsError)) throw eventsError;
     const allEvents = decodedEvents || [];
     const eventsIncomplete = EVENTS_STRICT && decodedEvents === null;
     if (!allEvents.length && extrinsics.length > 1) warnNoHistoricalEvents(blockNumber);
@@ -9300,14 +9316,18 @@ async function scanSingleBlock(blockNumber) {
             if (!signerId.known) noteUnnamed(db, signerAddress, blockNumber);
             signerName = signerId.known ? signerId.name : null;
         }
+        // The amount of a transfer or a treasury payout as the codec holds it: before metadata v14 toHuman() rounds it.
+        // Not stored; deriveTransactionsFromLocalEvents takes it when a repair pass hands these events over.
+        const amount = record.event.data[{ 'balances.Transfer': 2, 'treasury.Awarded': 1 }[`${record.event.section}.${record.event.method}`]];
         events.push({
+            exactAmount: amount == null ? null : String(amount),
             hash: eventId, txHash, blockHash, block: blockNumber, eventIndex, extrinsicIndex,
             section: record.event.section, method: record.event.method,
             data: record.event.data.toHuman(), signerAddress, signerName, timestamp, status
         });
     }
     attachAccounts(events, ACCOUNT_LINK_RULES);
-    return { block, events, eventsIncomplete, calls: govCallsOf(extrinsics) };
+    return { block, events, eventsIncomplete, eventsError, calls: govCallsOf(extrinsics) };
 }
 
 // Fallback for scanSingleBlock: fetch the block undecoded, then decode each
@@ -9390,7 +9410,10 @@ async function scanChainRange(startBlock, endBlock, maxAttempts) {
                 for (const e of r.events) events.push(e);
                 if (Array.isArray(r.calls)) for (const c of r.calls) calls.push(c);
                 succeeded++;
-                if (r.eventsIncomplete) incompleteNumbers.push(chunk[j]);
+                if (r.eventsIncomplete) {
+                    incompleteNumbers.push(chunk[j]);
+                    if (r.eventsError) failureReasons.set(chunk[j], shortErrorMessage(r.eventsError));
+                }
             } else if (r && r.transient) {
                 transientNumbers.push(chunk[j]);
             } else {
@@ -9446,7 +9469,7 @@ function recordChainScanFailures(result, passName) {
         db.recordScanFailure('chain_index', n, `${passName}: ${reasons.get(n) || 'fetch failed'}`);
     }
     for (const n of (result.incompleteNumbers || [])) {
-        db.recordScanFailure('chain_index', n, `${passName}: events could not be decoded (F-006) — block stored, events pending`);
+        db.recordScanFailure('chain_index', n, `${passName}: events could not be decoded (F-006), block stored, events pending${reasons.has(n) ? `: ${reasons.get(n)}` : ''}`);
     }
 }
 
@@ -9459,7 +9482,10 @@ function deferTransientChainHeights(numbers) {
     const list = [...new Set((numbers || []).map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
     if (!list.length) return 0;
     const cap = Math.min(list.length, SKIP_RECORD_MAX);
-    for (let i = 0; i < cap; i++) db.queueScanFailureIfAbsent('chain_index', list[i], 'node unavailable, deferred (attempt not counted)');
+    for (let i = 0; i < cap; i++) {
+        const added = db.queueScanFailureIfAbsent('chain_index', list[i], 'node unavailable, deferred (attempt not counted)');
+        if (!added) db.rotateDeferredScanFailure('chain_index', list[i], SCAN_MAX_ATTEMPTS);
+    }
     if (list.length > cap) {
         const key = 'skip:tail:chain_index';
         const before = (db.getKv(key) || {}).ranges || [];
@@ -9633,11 +9659,14 @@ const REORG_TAIL_MAX = readPositiveInteger(process.env.REORG_TAIL_MAX, 64);
 // the reorg repair, and the chain_index gap-fill/failure-queue (which insert
 // events for repaired heights that the backfill cursor has long passed, so
 // someone has to re-derive or those transfers never reach the tx table).
-function deriveTransactionsFromLocalEvents(lo, hi) {
+// `scanned`: the events scanChainRange has just decoded for the range, if any; their exact amounts are used.
+function deriveTransactionsFromLocalEvents(lo, hi, scanned = []) {
+    const exact = new Map(scanned.filter(e => e.exactAmount).map(e => [e.hash, e.exactAmount]));
     // F-080: pass the normaliser so backfilled rows carry the SAME SS58
     // spelling as live-indexed ones. A review caught that only the live writer
     // normalised, while this path produces the bulk of the table.
     const rows = db.getTransferEventRowsRange(lo, hi)
+        .map(ev => ({ ...ev, exactAmount: exact.get(`${ev.blockHash}-${ev.eventIndex}`) }))
         .map(ev => buildTxRowFromEventRow(ev, normalizeAddress, TREASURY_ACCOUNT))
         .filter(Boolean);
     if (rows.length) db.insertTransactions(rows);
@@ -9699,7 +9728,7 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
     if (rescan && rescan.block) db.insertBlocks([rescan.block]);
     if (rescan && rescan.events && rescan.events.length) db.insertEvents(rescan.events);
     if (rescan && rescan.eventsIncomplete) {
-        db.recordScanFailure('chain_index', n, 'reorg repair: events could not be decoded (F-006) — block stored, events pending');
+        db.recordScanFailure('chain_index', n, `reorg repair: events could not be decoded (F-006), block stored, events pending${eventsReason(rescan.eventsError)}`);
         // Half-success trap the batch review caught: the blocks row is now
         // canonical, so this sweep will NEVER revisit the height — and the
         // chain_index failure queue only reinstates blocks and events, while
@@ -9721,7 +9750,7 @@ async function repairReorgedBlock(n, canonicalHash, storedHash) {
     try { db.notePayoutHealthReorg(n); }
     catch (err) { console.warn(`[reorg] block ${n}: payouts health not rewound:`, err && err.message ? err.message : err); }
 
-    deriveTransactionsFromLocalEvents(n, n);
+    deriveTransactionsFromLocalEvents(n, n, rescan?.events || []);
 
     // Same trap for rewards: they were deleted above, so a rescan that does
     // not complete MUST leave a queue entry or the rows are lost. A
@@ -10170,7 +10199,7 @@ async function syncChainIndex() {
                 // Late events (F-008): the tx backfill cursor is monotonic and
                 // has usually passed these heights, so derive their transfers
                 // here or they never reach the transactions table.
-                if (fill.events.length) deriveTransactionsFromLocalEvents(chunkStart, chunkEnd);
+                if (fill.events.length) deriveTransactionsFromLocalEvents(chunkStart, chunkEnd, fill.events);
                 // F-046: any progress clears this gap's failure count; none
                 // increments it. Keyed on gapStart, which is stable while the
                 // fill works downward — keying on size would reset the count
@@ -10213,7 +10242,7 @@ async function syncChainIndex() {
                     && (one.failedNumbers || []).length === 0;
                 if (clean) { db.clearScanFailure('chain_index', n); repaired++; }
                 else recordChainScanFailures(one, 'failure-queue retry');
-                if (one.events.length) deriveTransactionsFromLocalEvents(n, n);
+                if (one.events.length) deriveTransactionsFromLocalEvents(n, n, one.events);
             }
             console.log(`[chain-index] failure-queue: ${repaired}/${queued.length} height(s) repaired`);
         }
@@ -10638,7 +10667,10 @@ async function scanBlockForRewards(blockNumber) {
         // even with historical metadata (typically because the archive node
         // has pruned that block's state); we skip the block silently in that
         // case rather than letting the library spew its bytes-dump error.
-        const events = await getEventsAtBlock(blockHash);
+        let why = null;
+        let events = await getEventsAtBlock(blockHash, err => { why = err; });
+        const copy = events ? null : storedEventsFor(blockNumber, blockHash);
+        if (copy && storedRewardsExact(copy)) events = copy.records;
         // Audit F-006 (round 2). This used to return ok:true — "a clean no-rewards
         // scan so the gap-fill phase doesn't keep retrying a permanently
         // un-decodable historical block". The reasoning is right for a pruned
@@ -10650,9 +10682,10 @@ async function scanBlockForRewards(blockNumber) {
         // EVENTS_STRICT=0 keeps the original behaviour for genuinely pruned
         // nodes, which is the case the old comment was actually describing.
         if (!events) {
+            if (isRpcUnavailableError(why)) throw why;
             if (!EVENTS_STRICT) return { rewards: [], ok: true };
             db.recordScanFailure('staking_rewards', blockNumber,
-                'events could not be decoded at this height (F-006)');
+                'events could not be decoded at this height (F-006)' + eventsReason(why));
             return { rewards: [], ok: false };
         }
 
@@ -10667,7 +10700,7 @@ async function scanBlockForRewards(blockNumber) {
         // actually contains payouts — most blocks do not.
         const [signedBlock, timestamp] = await Promise.all([
             getBlockCached(blockHash),
-            getBlockTimestampAt(blockHash)
+            copy ? copy.timestamp : getBlockTimestampAt(blockHash)
         ]);
         // F-114: a reward row is what a nominator reconciles their earnings
         // against. Stamping it with wall-clock time because the timestamp read
@@ -11260,7 +11293,8 @@ async function connectRpc({ kickSyncsOnConnect = true } = {}) {
         // which also covers the api.at(hash) registries used for old blocks.
         // rpc: the canonical chain_subscribeNewHeads instead of the library's
         // chain_subscribeNewHead alias (lib/rpc-methods.js).
-        newApi = await ApiPromise.create({ provider: wsProvider, rpc: canonicalRpc() });
+        // typesBundle: the error type of the runtimes before metadata v14 (lib/old-runtime-types.js).
+        newApi = await ApiPromise.create({ provider: wsProvider, rpc: canonicalRpc(), typesBundle: oldRuntimeTypes() });
     } catch (err) {
         // ApiPromise.create only rejects on hard errors (bad metadata, etc.);
         // transient connect failures are handled by WsProvider's retry loop.

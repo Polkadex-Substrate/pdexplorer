@@ -27,12 +27,20 @@
 //               (attempts = 0). Without it, a height that burned all its
 //               retries (shown "permanent" / status Degraded) stays retired and
 //               queueing it is a no-op. Use when you know the block is good.
+//   --without-events  with --indexer chain_index and --from/--to: only the blocks
+//               of the range that were stored without any event (a block always
+//               has one, so those lost them). --dry-run prints how many there are.
+//   --limit     with --without-events: how many to queue in this run, lowest
+//               first (default 100). Run it again for the next ones; heights
+//               already queued are not taken twice. Let the queue drain between
+//               runs: it is worked oldest first, so a new block that fails waits
+//               behind it, and the index reads "Repairing" meanwhile.
 //   --data-dir  defaults to $DATA_DIR, then ./data
 
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
-import { queueRangeIfAbsent, queueOneIfAbsent, rearmOne, QUEUEABLE_INDEXERS } from '../lib/scan-queue.js';
+import { queueRangeIfAbsent, queueOneIfAbsent, rearmOne, QUEUEABLE_INDEXERS, EVENTLESS_BLOCKS_SQL, EVENTLESS_DEFAULT_LIMIT } from '../lib/scan-queue.js';
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback = null) => {
@@ -78,10 +86,27 @@ if (blocksArg) {
     if (to - from + 1 > MAX_RANGE) die(`range is ${to - from + 1} heights; max ${MAX_RANGE} per run — split it`);
 }
 
+const withoutEvents = has('--without-events');
+const limitGiven = argv.some(a => a === '--limit' || a.startsWith('--limit='));
+const limit = limitGiven ? Number(flag('--limit', 'NaN')) : EVENTLESS_DEFAULT_LIMIT;
+if (withoutEvents && (indexer !== 'chain_index' || blocksArg)) die('--without-events goes with --indexer chain_index and --from/--to');
+if (limitGiven && !withoutEvents) die('--limit goes with --without-events');
+if (!Number.isSafeInteger(limit) || limit < 1) die('--limit must be a whole number of blocks, 1 or more');
+
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA busy_timeout = 30000');   // the backend holds the writer lock in short bursts
 const reason = `operator requeue (tools/requeue-scan-range.mjs) at ${new Date().toISOString()}`;
 const count = (n) => n.toLocaleString('en-US');
+
+let left = 0;
+if (withoutEvents) {
+    const found = db.prepare(EVENTLESS_BLOCKS_SQL).all(from, to);
+    const open = rearm ? found : found.filter(r => !r.queued);
+    list = open.slice(0, limit).map(r => Number(r.number));
+    left = open.length - list.length;
+    console.log(`${count(found.length)} block(s) without events in ${from} to ${to}, ${count(found.filter(r => r.queued).length)} of them already queued` +
+        (found.length ? ` (lowest ${found[0].number}, highest ${found[found.length - 1].number}).` : '.'));
+}
 
 const before = db.prepare('SELECT COUNT(*) AS c FROM scan_failures WHERE indexer = ?').get(indexer).c;
 const what = list ? `${list.length} block(s)` : `${count(to - from + 1)} heights #${count(from)}–#${count(to)}`;
@@ -108,4 +133,9 @@ console.log(`Queued ${what} for ${indexer}: ${count(added)} new, ${count(already
     (rearm ? `, ${count(rearmed)} re-armed (attempts reset)` : (already ? ' (add --rearm to reset retired ones)' : '')) +
     `. Queue now ${count(after)}.`);
 console.log(`The running backend drains ${process.env.SCAN_GAP_FILL_BATCH || 20} per tick for this indexer; watch "gap-fill:" lines in its log.`);
+if (withoutEvents && list.length) {
+    // Once repaired, these blocks look like any other: this is the last moment their heights are known.
+    console.log(`${count(left)} left for the next run. The chain index restores blocks, events and transfers only. Queue the same heights for the other two scanners now:`);
+    for (const ix of ['governance', 'staking_rewards']) console.log(`  node --experimental-sqlite tools/requeue-scan-range.mjs --indexer ${ix} --blocks ${list.join(',')}`);
+}
 db.close();

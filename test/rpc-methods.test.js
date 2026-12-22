@@ -170,9 +170,9 @@ describe('wiring', () => {
     const server = stripComments(readFileSync(new URL('../server.js', import.meta.url), 'utf8'));
     const script = stripComments(readFileSync(new URL('../script.js', import.meta.url), 'utf8'));
 
-    test('both ApiPromise.create calls pass canonicalRpc()', () => {
-        assert.match(server, /ApiPromise\.create\(\{ provider: wsProvider, rpc: canonicalRpc\(\) \}\)/);
-        assert.match(script, /ApiPromise\.create\(\{ provider: wsProvider, rpc: canonicalRpc\(\) \}\)/);
+    test('both ApiPromise.create calls pass canonicalRpc() and the types of the oldest runtimes', () => {
+        assert.match(server, /ApiPromise\.create\(\{ provider: wsProvider, rpc: canonicalRpc\(\), typesBundle: oldRuntimeTypes\(\) \}\)/);
+        assert.match(script, /ApiPromise\.create\(\{ provider: wsProvider, rpc: canonicalRpc\(\), typesBundle: oldRuntimeTypes\(\) \}\)/);
         assert.doesNotMatch(server + script, /ApiPromise\.create\(\{ provider: wsProvider \}\)/);
     });
 

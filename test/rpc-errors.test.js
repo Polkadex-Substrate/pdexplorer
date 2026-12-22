@@ -15,6 +15,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import * as rpcErrors from '../lib/rpc-errors.js';
 import { isRpcUnavailableError, rpcUnavailableLikePatterns, RPC_UNAVAILABLE_PATTERNS } from '../lib/rpc-errors.js';
 
 describe('isRpcUnavailableError — errors observed in production', () => {
@@ -27,7 +28,11 @@ describe('isRpcUnavailableError — errors observed in production', () => {
         'socket hang up',
         'connect ECONNREFUSED 127.0.0.1:9944',
         'read ECONNRESET',
-        'connect ETIMEDOUT'
+        'connect ETIMEDOUT',
+        'getaddrinfo ENOTFOUND node.internal',
+        'ENOTFOUND node.internal',
+        'getaddrinfo EAI_AGAIN node.internal',
+        "Hostname/IP does not match certificate's altnames: Host: node.internal. is not in the cert's altnames: DNS:other.internal"
     ];
 
     for (const message of transport) {
@@ -54,7 +59,8 @@ describe('isRpcUnavailableError — must NOT swallow real data errors', () => {
         'Unknown pallet ocex',
         'Block not found',
         'Verification Error: Runtime error',
-        'wasm trap: unreachable'
+        'wasm trap: unreachable',
+        'Module error: StorageNotFound'
     ];
 
     for (const message of dataErrors) {
@@ -93,5 +99,40 @@ describe('rpcUnavailableLikePatterns — the retro-active rescue query', () => {
         for (const p of RPC_UNAVAILABLE_PATTERNS) {
             assert.equal(p, p.toLowerCase(), `${p} must be lowercase`);
         }
+    });
+});
+
+describe('a decode error is about the block, whatever words its text holds', () => {
+    test('createType and "Unable to decode" texts are never transport errors', () => {
+        for (const m of ['createType(Lookup26):: Enum(socket hang up)', "Unable to decode storage system.events:: rpc not ready"]) assert.equal(isRpcUnavailableError(new Error(m)), false, m);
+    });
+    test('the provider timeout is one', () => {
+        assert.equal(isRpcUnavailableError(new Error('No response received from RPC endpoint in 60s')), true);
+    });
+    test('shortErrorMessage: one line, no bytes, no endpoint, host, address or credentials', () => {
+        assert.equal(typeof rpcErrors.shortErrorMessage, 'function');
+        const cases = ['disconnected from wss://u:pw@node.internal:9944/key: 1006:: Abnormal Closure', 'connect ECONNREFUSED 10.1.2.3:9944', 'connect ECONNREFUSED ::1:9944', 'getaddrinfo ENOTFOUND node.internal'];
+        for (const c of cases) {
+            const out = rpcErrors.shortErrorMessage(new Error(c));
+            assert.doesNotMatch(out, /node\.internal|pw@|9944|10\.1|::1|wss:/, out);
+            assert.equal(isRpcUnavailableError(out), isRpcUnavailableError(c), 'the class of the error was lost with the host');
+        }
+        assert.ok(rpcErrors.shortErrorMessage(new Error('a\n  b 0x' + 'ab'.repeat(40) + 'x'.repeat(500))).length <= 201);
+    });
+    test('shortErrorMessage: host names of a failed lookup and of a certificate, with or without a dot', () => {
+        const tls = "Hostname/IP does not match certificate's altnames: ";
+        const cases = [`${tls}Host: node.internal. is not in the cert's altnames: DNS:other.internal, DNS:*.wild.internal`, `${tls}Host: nodebox. is not in the cert's altnames: DNS:otherbox`,
+            `${tls}IP: 10.1.2.3 is not in the cert's list: 10.1.2.4`, 'getaddrinfo ENOTFOUND nodebox', 'getaddrinfo EAI_AGAIN nodebox', 'getaddrinfo EAI_AGAIN node.internal:9944'];
+        for (const c of cases) {
+            const out = rpcErrors.shortErrorMessage(new Error(c));
+            assert.doesNotMatch(out, /internal|nodebox|otherbox|10\.1|9944/, out);
+            assert.equal(isRpcUnavailableError(out), true, out);
+        }
+        assert.match(rpcErrors.shortErrorMessage(new Error(cases[0])), /does not match certificate's altnames/);
+    });
+    test('a shortened decode error matches none of the SQL rescue patterns', () => {
+        const out = rpcErrors.shortErrorMessage(new Error('createType(X):: ' + RPC_UNAVAILABLE_PATTERNS.join(' | '))).toLowerCase();
+        for (const p of RPC_UNAVAILABLE_PATTERNS) assert.ok(!out.includes(p), p);
+        assert.match(out, /createtype\(x\)/);
     });
 });
