@@ -221,20 +221,6 @@ function logSyncError(label, err) {
 }
 
 const app = express();
-// Restrict CORS to known origins instead of the default wildcard. Same-origin
-// requests (no Origin header) are always allowed. Override the list via
-// ALLOWED_ORIGINS env (comma-separated).
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://explorer.polkadex.ee,http://localhost:3000')
-    .split(',').map(s => s.trim()).filter(Boolean);
-app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-        return callback(new Error('Origin not allowed by CORS: ' + origin));
-    },
-    credentials: false
-}));
-app.use(express.json({ limit: '64kb' }));
-
 // ─── Audit F-087: a cacheable error is an outage that outlives its cause ────
 //
 // The cache helpers below are documented "do NOT call these on error
@@ -284,7 +270,16 @@ const CACHEABLE_STATUSES = new Set([200, 203, 204, 206, 300, 301, 304, 404, 410]
 // cost lands on the caller that asked for it rather than on the shared edge.
 const RESPONSE_CACHE_MAX_BYTES = readPositiveInteger(process.env.RESPONSE_CACHE_MAX_BYTES, 512 * 1024);
 
+// An /api response that names no caching gets no-store. Silence is not a refusal: the CDN applies its own default
+// to it. On 2026-12-22 production served /api/staking-rewards/:address from the edge for ten minutes and more, so a
+// paid reward stayed listed as unpaid. Caching is what a handler asks for (cacheShort, cacheMedium, cacheLong).
+// writeHead is where every response passes (json, send, end, write, pipe). A 304 gets it too, or a revalidation
+// would keep the old copy. Any letter case, as the routes match. Registered before cors and the body parser, whose
+// refusals never reach a later middleware. Guard: test/api-cache-default.test.js.
+const API_PATH = /^\/api(\/|$)/i;
+
 app.use((req, res, next) => {
+    const isApi = API_PATH.test(req.path);
     const writeHead = res.writeHead;
     res.writeHead = function (...args) {
         // Express sets statusCode before writeHead; the first positional arg
@@ -303,11 +298,28 @@ app.use((req, res, next) => {
                 res.setHeader('X-Response-Size-Warning',
                     `${len} bytes exceeds the ${RESPONSE_CACHE_MAX_BYTES}-byte cache threshold; this response is not cached`);
             }
+        } else if (isApi && !current) {
+            // Headers passed to writeHead itself still win over this one.
+            res.setHeader('Cache-Control', 'no-store');
         }
         return writeHead.apply(this, args);
     };
     next();
 });
+
+// Restrict CORS to known origins instead of the default wildcard. Same-origin
+// requests (no Origin header) are always allowed. Override the list via
+// ALLOWED_ORIGINS env (comma-separated).
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://explorer.polkadex.ee,http://localhost:3000')
+    .split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+        return callback(new Error('Origin not allowed by CORS: ' + origin));
+    },
+    credentials: false
+}));
+app.use(express.json({ limit: '64kb' }));
 
 // Form-encoded bodies, scoped to the two routes that need them (the email
 // confirm/unsubscribe pages, F-001/F-036 — plain <form method="POST">
@@ -4064,6 +4076,7 @@ app.get('/api/block/:id', async (req, res) => {
 
         const timestamp = getBlockTimestamp(signedBlock);
 
+        cacheShort(res);
         res.json({
             hash: signedBlock.block.header.hash.toHex(),
             date: timestamp,
@@ -4183,6 +4196,7 @@ app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
             if (rec.tree !== txCall) eventTrees.push(rec.tree);
         }
 
+        cacheShort(res);
         res.json({
             hash: txHash,
             block: blockNumber,
@@ -4386,6 +4400,8 @@ app.get('/api/validator/:address', async (req, res) => {
         let payouts;
         try { payouts = payoutsForAddress(db.getPayoutHealth(), address, Date.now()); } catch (e) { payouts = undefined; }
 
+        // Short: public data, and a validator with a short stored history costs a chain scan per request.
+        cacheShort(res);
         res.json({ address, identity, controller, history, triggers, scorecard, payouts });
     } catch (err) { serverError(res, err, req.path); }
 });
@@ -4896,8 +4912,9 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
             aprAll: computeRealizedApr(claimed, bondedAmount, nowTs, null)
         } : { bondedAmount, apr30d: null, apr90d: null, aprAll: null };
 
-        // A post-action re-read (?fresh=1) must not be answered from a cache; normal traffic keeps its headers.
-        if (isFreshRequest(req.query)) res.set('Cache-Control', 'no-store');
+        // Never cached, with or without ?fresh=1: the pages read this route without it, and re-read it every 6 s while
+        // the unpaid list is computed. Even the Short tier (10 s, then 30 s stale) could list a just paid reward again.
+        res.set('Cache-Control', 'no-store');
         res.json({
             address,
             identity,

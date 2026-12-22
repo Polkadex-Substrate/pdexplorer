@@ -682,38 +682,27 @@ Hot endpoints carry `Cache-Control` headers in three tiers — clients (mobile, 
 
 | Tier | Used by | Header |
 |---|---|---|
-| **Short** | High-velocity feeds: `/api/blocks`, `/api/transactions`, `/api/events`, `/api/council`, `/api/technical-committee`, `/api/treasury/spends` (no-store for `?fresh=1`), the governance item endpoints (`/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`; no-store for `?fresh=1` and 404), `/api/governance/latest`, `/api/state/*` at the current head, `/api/staking/validator-choice` (no-store while initializing), `/api/validator/:address/status`, `/api/validator/statuses` (no-store when one address could not be read), `/api/proxied-stashes/:address`, `/api/telemetry/node` | `public, max-age=5, s-maxage=10, stale-while-revalidate=30` |
+| **Short** | High-velocity feeds: `/api/blocks`, `/api/transactions`, `/api/events`, `/api/council`, `/api/technical-committee`, `/api/treasury/spends` (no-store for `?fresh=1`), the governance item endpoints (`/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`; no-store for `?fresh=1` and 404), `/api/governance/latest`, `/api/state/*` at the current head, `/api/staking/validator-choice` (no-store while initializing), `/api/account/:address`, `/api/account/:address/history`, `/api/validator/:address`, `/api/block/:id`, `/api/extrinsic/:block/:txHash`, `/api/validator/:address/status`, `/api/validator/statuses` (no-store when one address could not be read), `/api/proxied-stashes/:address`, `/api/telemetry/node` | `public, max-age=5, s-maxage=10, stale-while-revalidate=30` |
 | **Medium** | `/api/validators`, `/api/validator/params`, `/api/network-info`, `/api/holders`, `/api/price-latest`, `/api/staking-rewards-status`, `/api/discussions`, `/api/analytics/*`, `/api/labels/:address` (anonymous only), `/api/consts/*` + `/api/runtime` at head | `public, max-age=30, s-maxage=60, stale-while-revalidate=120` |
 | **Long** | `/api/price-history`, `/api/treasury`, `/api/democracy`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call`, and any inspection route pinned to a past block with `?at=` | `public, max-age=300, s-maxage=600, stale-while-revalidate=3600` |
 
 `/sitemap.xml` sets its own `public, max-age=300, s-maxage=300`.
 
-The rest of the API splits into two groups, and audit F-083 is about not
-conflating them — the distinction is invisible in a browser and decisive at a
-CDN.
+**Everything else under `/api` is `no-store`.** A handler that names no caching
+gets `no-store` from the response middleware in `server.js`, on every status, so
+the CDN never applies a default TTL of its own. (On 2026-12-22 it did:
+`/api/staking-rewards/:address` named nothing and was served from the edge for
+ten minutes and more, so paid rewards stayed listed as unpaid.) To cache a route,
+call `cacheShort`, `cacheMedium` or `cacheLong` on its success path.
+`test/api-cache-default.test.js` checks every registered route.
 
-**Sends `no-store` explicitly:** `/api/wallet/:address`,
-`/api/identity/:address`, `GET /api/labels/:address` *when the caller presents a
-session*, `GET /api/discussions/:id` (since 2026-10-22: an edge copy taken before
-a post was written kept showing an empty thread), `POST /api/rpc/call`, all of `/api/email/*`, `/api/version` and
-`/api/health`. These are per-viewer or state-changing; an intermediary that
-stored one caller's copy would serve it to the next.
-
-**Sends no `Cache-Control` header at all:** `/api/block/:id`,
-`/api/extrinsic/:block/:txHash`, `/api/extrinsic-by-hash/:txHash`,
-`/api/validator/:address`, `/api/search/:query`, `/api/account/:address`,
-`/api/account/:address/history`,
-`/api/staking-rewards/:address`, `/api/transactions/older`,
-`/api/proxies/:address`, `/api/multisigs/:address`,
-every **other** `POST`/`DELETE` route (`POST /api/rpc/call` and the `/api/email/*`
-writes are the exceptions — they are in the `no-store` list above), and all of
-`/api/diag/*`. These are omissions, not
-decisions: their URL space is too large for a CDN to help, so nobody added a
-header. **"No header" is not "do not cache."** A Cloudflare "Cache Everything"
-rule applies its own default TTL to exactly these responses, so the enforcement
-point for this group is the edge configuration described under *Scaling*, not
-the origin. Treat the list as "must not be shared-cached" and configure the
-edge accordingly.
+`no-store` includes `/api/wallet/:address`, `/api/staking-rewards/:address` (a
+copy taken before a payout would list the paid reward again),
+`/api/identity/:address`, `/api/search/:query`, `/api/extrinsic-by-hash/:txHash`,
+`/api/transactions/older`, `/api/proxies/:address`, `/api/multisigs/:address`,
+`GET /api/labels/:address` *when the caller presents a session*,
+`GET /api/discussions/:id`, `/api/version`, `/api/health`, all of `/api/auth/*`,
+`/api/email/*` and `/api/diag/*`, and every `POST` and `DELETE`.
 
 ### Chain data (read-only, public)
 
@@ -1138,7 +1127,7 @@ topology where indexer stalls show up as request latency.
 
 | Tier | Headers | Endpoints |
 | --- | --- | --- |
-| `cacheShort` | `max-age=5, s-maxage=10, stale-while-revalidate=30` | `/api/blocks`, `/api/events`, `/api/transactions`, `/api/council`, `/api/technical-committee`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id` (404s are no-store), `/api/governance/latest`, `/api/state/*`, `/api/staking/validator-choice` |
+| `cacheShort` | `max-age=5, s-maxage=10, stale-while-revalidate=30` | `/api/blocks`, `/api/events`, `/api/transactions`, `/api/council`, `/api/technical-committee`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id` (404s are no-store), `/api/governance/latest`, `/api/state/*`, `/api/staking/validator-choice`, `/api/account/:address`, `/api/account/:address/history`, `/api/validator/:address`, `/api/block/:id`, `/api/extrinsic/:block/:txHash` |
 | `cacheMedium` | `max-age=30, s-maxage=60, stale-while-revalidate=120` | `/api/network-info`, `/api/validators`, `/api/holders`, `/api/price-latest`, `/api/discussions`, `/api/staking-rewards-status`, `/api/analytics/*`, `GET /api/labels/:address` (anonymous callers only) |
 | `cacheLong` | `max-age=300, s-maxage=600, stale-while-revalidate=3600` | `/api/treasury`, `/api/democracy`, `/api/price-history`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call`, and inspection routes pinned to a past block with `?at=` |
 
@@ -1156,71 +1145,20 @@ The `stale-while-revalidate` clause means users never block on a cache refresh �
 mutation-bearing, or have a URL space large enough that CDN caching wouldn't
 help:
 
-- `/api/account/:address`, `/api/account/:address/history`, `/api/wallet/:address`, `/api/staking-rewards/:address`
-- `/api/search/:query`, `/api/block/:id`, `/api/extrinsic/*`, `/api/validator/:address`
+- `/api/wallet/:address`, `/api/staking-rewards/:address`, `/api/search/:query`
 - `/api/extrinsic-by-hash/:txHash` — **listed separately on purpose.** A rule written as `/api/extrinsic/*` does not match it: the path is `extrinsic-by-hash`, not a child of `extrinsic/`. It is also the single most expensive route we have (it scans up to 2000 blocks backwards from the head per call), so an edge rule that silently misses it is the one omission on this list that costs RPC budget as well as freshness
-- `/api/transactions/older`, `/api/proxies/:address`, `/api/multisigs/:address` - per-address or cursor-keyed, and all three send no `Cache-Control` at all
+- `/api/transactions/older`, `/api/proxies/:address`, `/api/multisigs/:address` - per-address or cursor-keyed
 - `/api/discussions/:id` - sends `no-store` at the origin; an edge rule must not override it, or readers see a thread as it was before its newest posts
 - every `/api/labels/*` route — the GET's payload contains the *caller's own* `viewerVote`, so caching one user's response would show their vote to everyone
 - everything under `/api/auth/*`, `/api/email/*`, `/api/discussions/*/posts`, plus `POST /api/rpc/call`
 - `/api/version`, `/api/health`, `/api/identity/:address`, and all of `/api/diag/*`
 
-Audit F-083 — **what this list is, and the two ways it lies.** It is the
-*policy*: endpoints that must never be served out of a shared cache. It is not a
-description of the response headers, and the gap between the two is the finding.
-
-The list originally omitted `/api/wallet/:address` and the label routes
-outright. Both are now in it, and `/api/wallet/:address` and
-`GET /api/identity/:address` send a real `no-store`; `GET /api/labels/:address`
-sends `no-store` whenever a session is present. Those three are enforced at the
-origin and need nothing from the edge.
-
-Round 2 found the same defect a size smaller, and it is worth naming because it
-is the shape this finding keeps coming back in. The list was checked against the
-*dangerous* routes and stopped there, so five more that send no header —
-`/api/extrinsic-by-hash/:txHash`, `/api/transactions/older`,
-`/api/proxies/:address`, `/api/multisigs/:address`, `/api/discussions/:id` — were
-still missing from it, and `POST /api/rpc/call` was missing too. An operator
-writing Cloudflare rules from this list would have left all six cacheable. The
-`extrinsic-by-hash` omission was the expensive one: it looks like it is already
-covered by the `/api/extrinsic/*` line above it, and it is not, because the two
-paths are siblings rather than parent and child. A glob that reads as complete
-and matches nothing is worse than a missing line, which is why it now has its own
-bullet saying so.
-
-Three gaps remain, and none of them is fixable in this file:
-
-1. **Anonymous `GET /api/labels/:address` still sends `cacheMedium`, with no
-   `Vary: Authorization`.** The response body differs by caller (`viewerVote`),
-   and the only thing distinguishing the two shapes is a request header the
-   cache is not told to key on. A shared cache is therefore permitted to store
-   the anonymous copy and hand it to a signed-in caller — or, if it ever caches
-   the authenticated one first, to hand one user's vote state to everybody. The
-   `no-store` branch protects the response it is on; `Vary` is what protects the
-   *other* branch from being substituted for it.
-2. **Most of the list sends no header at all** — see *API reference → Caching
-   tiers* for the exact membership. A CDN configured with "Cache Everything"
-   applies its own default TTL to a response with no `Cache-Control`, so silence
-   is not a refusal.
-3. **The three copies of the tier table that are not in this file still
-   disagree with the handlers.** `public/llms.txt` says everything outside the
-   three tiers "sends NO Cache-Control header", and names `/api/wallet/:address`,
-   `/api/version` and `/api/health` as examples — all three send a real
-   `no-store` now, so it understates the origin. The two `/developers`
-   renderers are wrong in the other, worse direction: both put the **wallet
-   dashboard** in the medium tier, and both put `/api/staking-rewards/:addr` and
-   `/api/holders` in the long tier, when the wallet route is `no-store`, the
-   per-address rewards route sends nothing, and holders is medium. `/developers`
-   is the page an integrator actually reads, and it is currently telling them
-   they may cache a per-account balance payload for 30 seconds. Fixing those
-   three means editing `public/llms.txt`, `DEVELOPERS_HTML` in `server.js` and
-   `renderDevelopersPage()` in `script.js` — or, better, moving the tier table
-   into `lib/api-reference.js` next to the route table, which is where the same
-   class of drift was already solved once (F-154).
-
-Until all three are closed, the Cloudflare rules in "Configuring
-Cloudflare" below are the actual enforcement point for this list, not the
-origin. Write them from this list, not from the headers.
+Audit F-083: this list is enforced at the origin. Each of these routes sends
+`no-store`, either from its handler or from the default for an `/api` response
+that names no caching (see *API reference → Caching tiers*). The one exception
+is the anonymous `GET /api/labels/:address`, which is `cacheMedium` with
+`Vary: Authorization`. Keep the edge rules in step with this list all the same:
+a "Cache Everything" rule with its own edge TTL overrides the origin's headers.
 
 **Configuring Cloudflare to honor the headers.** Default Cloudflare settings already respect `s-maxage`. If you've enabled "Cache Everything" page rules, make sure they don't override the headers; the per-endpoint headers above are stricter than Cloudflare's auto-cache defaults for HTML and will give you better behavior. Confirm with `curl -sI https://explorer.polkadex.ee/api/network-info` — look for `cf-cache-status: HIT` on the second request.
 
