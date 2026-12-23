@@ -2764,6 +2764,8 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     text-overflow: ellipsis;
     display: block;
 }
+/* Awaiting signers, after a multisig approval (lib/payout-review.js): its own line under the count, wrapped when narrow. */
+.wallet-action-btn .ui-chip { align-self: flex-start; height: auto; min-height: 24px; margin-top: 4px; padding: 4px 8px; white-space: normal; }
 /* My Account Send (sprint 11 Q3, 5.1 row 18): a gradient border on a neutral fill, as the chooser's lead row. */
 .wallet-action-btn.primary {
     border-color: transparent;
@@ -6242,6 +6244,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .legal-body li { margin: 0 0 8px; }
 .legal-body td.legal-note { padding: 14px 12px; font-size: 0.85rem; font-style: italic; }
 .legal-body .legal-after-action { margin-top: 8px; }
+#cookies-multisig-note .validate-text-btn { display: inline-flex; align-items: center; }
 
 /* Q3 (CEO yes 2026-11-26): a dialog's sign button is the gradient primary, full width (spec 5.1). */
 .ui-modal-card > .validate-primary { width: 100%; justify-content: center; margin-top: 16px; min-height: 48px; }

@@ -52,6 +52,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
+import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
@@ -107,6 +108,7 @@ import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartCon
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
 import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
+import { createPayoutReview } from './lib/payout-review.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
@@ -3800,13 +3802,19 @@ function injectLegalPageJsonLd(target) {
 // Wire the Reset button on /cookies. Clears every pdex_* key from
 // localStorage + sessionStorage (both window-scoped) and reloads the page so
 // the user sees a clean state. We don't try to be cute about which keys to
-// keep — the user clicked Reset, so we honour that exactly.
+// keep: the user confirmed Reset (lib/saved-data-reset.js has the words), so we honour that exactly.
 function wireCookiesResetButton() {
     const btn = document.getElementById('cookies-reset-btn');
+    const saved = () => multisigStore.list().length;
+    paintResetNote(document.getElementById('cookies-multisig-note'), saved());
     if (!btn || btn.dataset.wired === '1') return;
     btn.dataset.wired = '1';
-    btn.addEventListener('click', () => {
-        if (!confirm('Clear all explorer preferences? You will need to reconnect your wallet and re-confirm dismissed notices.')) return;
+    const ask = createConfirmDialog(document, RESET_DIALOG);
+    let asking = false;   // one question at a time
+    btn.addEventListener('click', async () => {
+        if (asking) return;
+        asking = true;
+        if (!(await ask(resetBody(saved())).finally(() => { asking = false; }))) return;
         // Audit F-120 (round 2). Round 1 made disconnectWallet revoke the
         // discussion session server-side; this button was missed, and it is the
         // one a privacy-minded visitor reaches for. `pdex_discuss_session`
@@ -6594,7 +6602,8 @@ function mountValidatorPayout(data) {
     const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
         esc: stakingEscapeHtml, pdex: stakingFormatPDEX, health: data.payouts, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
         read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view),
-        readHealth: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}`).then(r => (r ? r.payouts : null)), busy: () => validatorPayoutBusy() });
+        readHealth: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}`).then(r => (r ? r.payouts : null)), busy: () => validatorPayoutBusy(),
+        review: (keys) => payoutReview.row({ mode: 'validator', account: walletSession.getActiveAccount().address, validator: data.address }, keys) });
     validatorPayoutSlot = slot;
     pageScope.add(() => slot.dispose());
     pageScope.add(walletSession.onActiveAccountChange(() => slot.paint()));
@@ -9027,7 +9036,7 @@ const postAction = createPostAction({ effects: effectsFor, known: knownResults, 
 const countdownTick = createCountdownTick({ doc: document });
 // R6: labels, posts and the discussion sign-in follow the server's answer here and in the other open tabs.
 const serverRefresh = createServerRefresh({ doc: document, post: postAction, session: () => (getDiscussSession() || {}).address || null, same: isSameAddress, labels: { invalidate: invalidateAddressLabelCache, top: (a) => fetchAddressLabel(a, { withSource: true }), editor: renderAccountLabelEditor }, threads: { load: (id, root, o) => fetchDiscussionThread(id, false, root, o) } });
-const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true), setTimer: (f, ms) => walletSections.timer(f, ms) });
+const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, review: (account, keys) => payoutReview.look({ mode: 'own', account }, keys), fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true), setTimer: (f, ms) => walletSections.timer(f, ms) });
 // After a stake (lib/stake-refresh.js): the figures, the Stake button and the card follow a chain read at inclusion, in place.
 const stakeRefresh = createStakeRefresh({ doc: document, post: postAction, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, read: (a) => readStakeFigures(globalApi, a), same: isSameAddress, fmt: { pdex: stakingFormatPDEX, esc: stakingEscapeHtml, short: stakingShortAddress, usd: (n) => renderUsdSubscript(n) }, onData: (d, tracked) => { if (stakeCard) stakeCard.refreshed(d, tracked); }, nominations: (a) => mountWalletNominations(a, true) });   // Send and Unstake: the bar's delegated listener
 // R3: My Account in sections (lib/wallet-sections.js): after an action each section follows the server's copy in place, the name follows the block.
@@ -9262,7 +9271,15 @@ async function submitStakeTx() {
 // existing tracker's success point) the next part is checked and OFFERED, never
 // signed; a failed part stops the sequence with the planner's words.
 const PAYOUT_BATCH_MAX = 30;   // a ceiling only: the part is the planner's, sized by the chain
-let payoutRun = null;          // the open modal's parts: { address, seq, ready, note, signPart, sent }
+let payoutRun = null;          // the open modal's parts: { address, seq, ready, note, signPart, sent, review }
+// The button a multisig payout was opened from, while its review is open and after it (lib/payout-review.js).
+const payoutReview = createPayoutReview({ same: isSameAddress, notice: (m) => showTxNotice(m), paint: (id) => paintPayoutEntry(id), focus: (id) => focusPayoutEntry(id) });
+function paintPayoutEntry(id) { if (id.mode === 'own') payoutRefresh.paint({ reason: 'render' }); else if (validatorPayoutSlot) validatorPayoutSlot.paint(); }
+function dialogOpen() { return Array.from(document.querySelectorAll('.modal')).some(m => m.style.display && m.style.display !== 'none'); }
+function focusPayoutEntry(id) {   // never behind an open dialog, never for another account
+    const el = document.getElementById(id.mode === 'own' ? 'wallet-act-payout' : 'validator-payout-btn');
+    if (el && !dialogOpen() && isSameAddress(getStoredWallet(), id.account)) el.focus({ preventScroll: true });
+}
 
 // The chain's own weight for a payout batch built exactly as it will be signed (TransactionPaymentApi, via paymentInfo).
 function payoutWeigher(api, address) {
@@ -9275,6 +9292,7 @@ function payoutWeigher(api, address) {
 function openPayoutModal() {
     const data = currentWalletData;
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
+    if (payoutRun && payoutRun.review && isSameAddress(payoutRun.address, data.address)) return;   // this account's payout is in its multisig review
     setPayoutModalMode(document, 'own');   // Issue 206: the texts index.html has, after a validator's payout
     const m = payoutRefresh.model(data);   // known paid, held (Checking) and re-sent pairs are never listed to sign
     if (m.button !== 'enabled' && m.button !== 'none') return payoutRefresh.paint({ reason: 'render' });
@@ -9344,6 +9362,7 @@ function openPayoutModal() {
 function openValidatorPayoutModal(view) {
     const acct = walletSession.getActiveAccount();
     if (!view || !view.entries || !view.entries.length || !acct || acct.status !== 'connected' || !acct.source) return;
+    if (payoutRun && payoutRun.review && isSameAddress(payoutRun.address, acct.address)) return;   // in its multisig review
     if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     const signer = acct.address, modal = document.getElementById('payout-modal');
     const errEl = document.getElementById('payout-modal-error'), submitBtn = document.getElementById('submit-payout-tx-btn');
@@ -9383,8 +9402,27 @@ function openValidatorPayoutModal(view) {
     modal.style.display = 'flex';
 }
 // Every navigation closes the modal: a click still waiting ends there, a request the wallet has goes on in its status card.
-function leavePayoutModal() { if (closeSigningModals(document, ['payout-modal']).length && payoutRun && payoutRun.wait) payoutRun.wait.end(); }
+// A multisig review opened by the payout closes with it, without a word; its transaction, if on its way, goes on too.
+function leavePayoutModal() {
+    const run = payoutRun;
+    if (closeSigningModals(document, ['payout-modal']).length && run && run.wait) run.wait.end();
+    if (!run || !run.review) return;
+    run.review.leave();
+    closeSigningModals(document, ['multisig-review-modal']);
+    payoutRun = null;   // its sequence is not on this page any more: the next validator's row refreshes
+}
 const payoutSignerName = (a) => (multisigStore.find(a) || {}).name || stakingShortAddress(a);
+
+// A multisig review paid a part: the modal it hid comes back for what is left (the next part, or why there is none), unless
+// the page, the account or the dialog on screen is another one now.
+function reopenAfterReview(run, v) {
+    if (payoutRun !== run || !isSameAddress(getStoredWallet(), run.address) || dialogOpen()) return;
+    if (v.phase === 'finished' && !(run.mode === 'validator' && v.gone.length)) return;   // everything listed is paid
+    document.getElementById('payout-modal').style.display = 'flex';
+    if (run.mode !== 'validator') payoutRefresh.paint({ reason: 'render' });   // the rows paid meanwhile leave the list
+    const sign = document.getElementById('submit-payout-tx-btn');
+    (sign.disabled ? document.getElementById('close-payout-modal') : sign).focus();
+}
 
 async function submitPayoutTx() {
     const errEl = document.getElementById('payout-modal-error');
@@ -9425,7 +9463,7 @@ async function submitPayoutTx() {
         // and the wallet is not asked.
         let handedOver; const handed = new Promise((r) => { handedOver = r; });
         run.signPart = (batch, view) => new Promise((resolve, reject) => {
-            let settled = false;
+            let settled = false, review = null;
             // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
             const stop = (m, unconfirmed) => {
                 if (settled) return; settled = true;
@@ -9444,14 +9482,22 @@ async function submitPayoutTx() {
                 onError: (m) => stop(m),
                 // In a block: the next part is checked against the chain and offered, never signed.
                 onSuccess: () => { if (!settled) { settled = true; resolve(); } },
+                // A multisig signs in its review. Executed: onSuccess follows. Approved or closed: this run stops, without words of its own.
+                onMultisigStart: () => { review = run.review = payoutReview.start({ mode: vrun ? 'validator' : 'own', account: run.address, validator: vrun ? vrun.view.validator : null }, batch.map(keyOf)); },
+                onMultisigEnd: (outcome, m) => {
+                    review.end(outcome, m && m.text);
+                    if (outcome === 'executed') { run.reviewed = true; return; }
+                    if (!settled) { settled = true; reject(Object.assign(new Error(''), { plain: true })); }
+                },
                 // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
                 // opening Pay out again reads the chain, so a part that did land is not signed twice.
                 onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
                 ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
             }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); }).catch((e) => wait.threw(e, stop));   // closed while the wallet was waited for; or a throw nothing else caught
             handedOver();
-        });
-        run.sent = null; run.ready = run.seq.confirm(part);
+        }).finally(() => { if (run.review) { run.review.release(); run.review = null; } });
+        run.sent = null; run.reviewed = false; run.ready = run.seq.confirm(part);
+        run.ready.then((next) => { if (run.reviewed) reopenAfterReview(run, next); });
         await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
         await run.sent;
     } finally { wait.end(); }
@@ -12208,8 +12254,8 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
 // wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
-// onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+// onMultisigStart(): the multisig review opens now. onMultisigEnd(outcome, model): how it ended (lib/multisig-view.js).
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
     const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
@@ -12238,6 +12284,7 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
             await assertCallableTransaction(globalApi, tx, expectedWallet);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
             if (wait && !wait.start()) return;
+            if (onMultisigStart) onMultisigStart();
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
         } catch (e) { return fail(e.message); }
     }
