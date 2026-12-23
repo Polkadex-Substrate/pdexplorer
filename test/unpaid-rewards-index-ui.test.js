@@ -17,6 +17,7 @@ import * as chartUpdate from '../lib/chart-update.js';
 import { createLatest } from '../lib/wallet-aware.js';
 import { ME, V1 } from './helpers/payout-events.js';
 import * as payoutSplit from '../lib/payout-split.js';
+const validatorEarnings = await import('../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));   // the earnings rule the lifted card calls
 
 const fmt = { pdex: (v) => Number(v || 0).toFixed(4), number: (n) => String(n), short: (a) => String(a).slice(0, 6) + '...', esc: escapeHtml };
 const none = { removed: [], held: [], expired: [], lagging: [], late: [], reorg: null };
@@ -115,7 +116,7 @@ describe('the Staking Rewards summary', () => {
         class FakeChart { constructor(ctx, cfg) { this.canvas = ctx.canvas; this.config = cfg; this.data = cfg.data; this.options = cfg.options; } update() {} destroy() {} }
         const ctx = {
             console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
-            window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI,
+            window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b,
             stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
             createLatest, setTimeout: () => 0, formatLocalDateTime: () => 'now', downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
             makeTable: (o) => { o.container.innerHTML = '<table><tr><td>' + o.rows.length + '</td></tr></table>'; },

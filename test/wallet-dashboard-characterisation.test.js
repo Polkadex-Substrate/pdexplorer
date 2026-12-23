@@ -128,15 +128,14 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
         p.render(staker());
         const s = signature(p.doc);
         assert.equal(s.heading, 'Alice Node ?');
-        assert.deepEqual(s.headLinks, ['wallet-history-link=Full reward history', 'wallet-switch-btn=Switch wallet', 'wallet-disconnect-btn=Disconnect']);
+        assert.deepEqual(s.headLinks, ['wallet-history-link=Full reward history', 'wallet-act-identity=Update identity', 'wallet-switch-btn=Switch wallet', 'wallet-disconnect-btn=Disconnect']);
         assert.equal(s.address, ME);
         assert.deepEqual(s.tiles, ['Total Balance = 1000.0000 PDEX $1000.00', 'Total Staked = 500.0000 PDEX', 'Claimed Rewards = 12.5000 PDEX', 'Unpaid Rewards = 3.7500 PDEX']);
         assert.deepEqual(s.actions, [
             { id: 'wallet-act-send', label: 'Send PDEX | Transfer to any Polkadex address', disabled: false, title: null, aria: null },
             { id: 'wallet-act-stake', label: 'Stake more | Add to your stake or change validators', disabled: false, title: null, aria: null },
             { id: 'wallet-act-payout', label: 'Pay out rewards | 2 unclaimed entries', disabled: false, title: null, aria: null },
-            { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: false, title: null, aria: null },
-            { id: 'wallet-act-identity', label: 'Update identity | Display name, email, twitter', disabled: false, title: null, aria: null }
+            { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: false, title: null, aria: null }
         ]);
         assert.deepEqual(s.order, ORDER_FULL);
         assert.deepEqual(s.headings, HEADINGS);
@@ -172,9 +171,9 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
             { id: 'wallet-act-send', label: 'Send PDEX | Transfer to any Polkadex address', disabled: true, title: 'No transferable balance available.', aria: null },
             { id: 'wallet-act-stake', label: 'Stake | Stake PDEX and earn rewards', disabled: false, title: null, aria: null },
             { id: 'wallet-act-payout', label: 'Pay out rewards | -- unclaimed entries', disabled: true, title: 'No unclaimed rewards to pay out.', aria: null },
-            { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: true, title: 'No active bond to unstake.', aria: null },
-            { id: 'wallet-act-identity', label: 'Set identity | Display name, email, twitter', disabled: false, title: null, aria: null }
+            { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: true, title: 'No active bond to unstake.', aria: null }
         ]);
+        assert.ok(s.headLinks.includes('wallet-act-identity=Set identity'));
         assert.equal(s.validators, '0 nominated: This wallet is not nominating any validators.');
         assert.equal(s.rewards, 'TABLE rewards 0:');
         assert.equal(s.tx, 'TABLE transactions 0:');

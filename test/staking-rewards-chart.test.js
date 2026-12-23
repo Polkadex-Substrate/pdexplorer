@@ -11,6 +11,7 @@ import * as chartUpdate from '../lib/chart-update.js';
 import { REFRESH_UI } from '../lib/refresh-ui.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { createLatest } from '../lib/wallet-aware.js';
+const validatorEarnings = await import('../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));   // the earnings rule the lifted card calls
 
 const SCRIPT = readRepo('script.js', import.meta.url);
 const line = (start) => { const i = SCRIPT.indexOf(start); assert.ok(i >= 0, 'not in script.js: ' + start); return SCRIPT.slice(i, SCRIPT.indexOf('\n', i)); };
@@ -33,7 +34,7 @@ function page({ reduced = false } = {}) {
     }
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
-        window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI,
+        window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings,
         stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
         createLatest, isValidPolkadexAddress: () => true, setTimeout: () => 0, fetch: (...a) => ctx.__fetch(...a), AbortController: win.AbortController || globalThis.AbortController,
         stakingRewardsPlan: () => ({ mode: 'connect' }), renderStakingRewardsNote() {}, loadStakingIndexStatus() {}, stakingRewardsViewed: () => '',

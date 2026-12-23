@@ -325,7 +325,7 @@ describe('R3: each wallet action repaints only what changed, in place', () => {
         await start(p, 'identitySet');
         await p.emit(IN_BLOCK, [ev('identity', 'IdentitySet', [ME]), success()]);
         assert.equal(t(p.q('#wallet-head-name')), 'New Name', 'the name did not change at once');
-        assert.equal(t(p.q('#wallet-act-identity strong')), 'Update identity');
+        assert.equal(t(p.q('#wallet-act-identity')), 'Update identity');
         assert.equal(p.glue.data().identity, 'New Name', 'the identity dialog would still offer the old state');
         const w2 = walletPage();   // the same story with a server that answers, behind and then caught up
         await w2.render();
@@ -354,7 +354,7 @@ describe('R3: each wallet action repaints only what changed, in place', () => {
         p.srv.head = 42;
         await p.emit(IN_BLOCK, [ev('identity', 'IdentityCleared', [ME, '1000']), success()]);
         assert.equal(t(p.q('#wallet-head-name')), 'My Account');
-        assert.equal(t(p.q('#wallet-act-identity strong')), 'Set identity');
+        assert.equal(t(p.q('#wallet-act-identity')), 'Set identity');
         assert.deepEqual(await seen(), ['head', 'identityBtn']);
         no2500(p);
     });
@@ -445,7 +445,7 @@ describe('R3: nothing changes without proof, and nothing of another account or a
         assert.equal(t(p.q('#wallet-head-name')), 'New Name');
         await p.emit({ type: 'Retracted' }, null);
         assert.equal(t(p.q('#wallet-head-name')), 'My Account', 'a withdrawn block still shows its name');
-        assert.equal(t(p.q('#wallet-act-identity strong')), 'Set identity');
+        assert.equal(t(p.q('#wallet-act-identity')), 'Set identity');
         await p.emit({ type: 'InBlock', asInBlock: '0xb2' }, [ev('identity', 'IdentitySet', [ME]), success()]);
         assert.equal(t(p.q('#wallet-head-name')), 'New Name');
     });
@@ -642,7 +642,7 @@ describe('R3 review 2 (HIGH) and 3 (MEDIUM): a failed section re-read blocks sig
         allClosed(p, 'after a failed re-read');
         p.glue.known.add([{ account: ME, domain: 'identity', op: 'set', key: 'name', value: 'From Another Tab', block: 99, txHash: '0x' + 'ef'.repeat(32) }]);
         await flush();
-        assert.equal(t(p.q('#wallet-act-identity strong')), 'Update identity', 'the bar was not synced (this test proves nothing)');
+        assert.equal(t(p.q('#wallet-act-identity')), 'Update identity', 'the bar was not synced (this test proves nothing)');
         allClosed(p, 'after the bar was synced');
         await p.render();
         allClosed(p, 'after a full render');

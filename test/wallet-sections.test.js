@@ -90,7 +90,7 @@ describe('patchSection: a section repaints alone, and only when its markup chang
 
 describe('bindWalletActions: one delegated listener for the action bar', () => {
     const BAR = (sendDisabled = false) => `<div id="wallet-action-bar"><button class="wallet-action-btn" id="wallet-act-send"${sendDisabled ? ' disabled' : ''}><i></i><div><strong>Send PDEX</strong></div></button>`
-        + '<button class="wallet-action-btn" id="wallet-act-identity"><div><strong>Set identity</strong></div></button></div>';
+        + '</div><button type="button" class="validate-secondary" id="wallet-act-identity">Set identity</button>';
     test('bound once: a second bind and a repainted bar still open each dialog exactly once', () => {
         const bindWalletActions = need('bindWalletActions');
         const { doc } = dom(`<div id="wallet-dashboard"><div id="wallet-actions-slot">${BAR()}</div></div>`);
@@ -127,7 +127,7 @@ describe('syncActionBar: the bar follows the data button by button', () => {
         assert.equal(syncActionBar(slot, html(data()), { doc }), 'same');
         assert.equal(await count(), 0);
     });
-    test('Send closes with its title and the identity label changes, in place: the focused button keeps focus', () => {
+    test('Send closes with its title, in place: the focused button keeps focus', () => {
         const syncActionBar = need('syncActionBar');
         const { doc } = dom(`<div id="wallet-actions-slot">${html(data())}</div>`);
         const slot = doc.getElementById('wallet-actions-slot');
@@ -137,7 +137,6 @@ describe('syncActionBar: the bar follows the data button by button', () => {
         assert.ok(doc.getElementById('wallet-act-send') === send, 'the button node was replaced');
         assert.equal(send.disabled, true);
         assert.equal(send.getAttribute('title'), 'No transferable balance available.');
-        assert.equal(doc.querySelector('#wallet-act-identity strong').textContent, 'Update identity');
         assert.ok(doc.activeElement === unstake, 'focus left the bar');
         syncActionBar(slot, html(data({ identity: 'Alice' })), { doc });
         assert.equal(send.disabled, false);

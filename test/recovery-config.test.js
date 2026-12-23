@@ -159,7 +159,7 @@ test('guardian count changes leave contact controls available and the final guar
     const w=setup(),x=await screen(w);
     try{
         x.q('summary').click();
-        const field=await x.wait('[data-guardian]'),first=field.closest('label');
+        const field=await x.wait('[data-guardian]'),first=field.closest('.ui-field');
         const picker=x.win.document.createElement('button');
         picker.type='button';picker.textContent='Choose a contact';first.append(picker);
         const remove=first.parentElement.lastElementChild;

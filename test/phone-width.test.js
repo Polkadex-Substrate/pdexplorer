@@ -78,11 +78,11 @@ describe('T1 to T4: the stylesheet at 640 px and 360 px', () => {
 });
 
 describe('T5 and T6: the head markup (frameHtml)', () => {
-    test('T5: .wallet-head-actions holds the history link, Switch wallet, Disconnect, in that order; no inline style on it or the address block', () => {
+    test('T5: .wallet-head-actions holds the history link, Update identity, Switch wallet, Disconnect, in that order; no inline style on it or the address block', () => {
         const doc = frame();
         const box = doc.querySelector('#wsec-head .list-header > .wallet-head-actions');
         assert.ok(box, 'no .wallet-head-actions directly inside .list-header');
-        assert.deepEqual(Array.from(box.children).map(c => c.id || c.className), ['item-link wallet-history-link', 'wallet-switch-btn', 'wallet-disconnect-btn']);
+        assert.deepEqual(Array.from(box.children).map(c => c.id || c.className), ['item-link wallet-history-link', 'wallet-act-identity', 'wallet-switch-btn', 'wallet-disconnect-btn']);
         assert.ok(doc.querySelector('#wsec-head .list-header').classList.contains('wallet-head'));
         assert.equal(box.hasAttribute('style'), false, 'the actions wrapper keeps its inline style');
         const addr = doc.querySelector('#wsec-head .wallet-head-address');
