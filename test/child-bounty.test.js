@@ -31,7 +31,7 @@ function world(){
         return {data:{free:free+credits,reserved:state.deposit,frozen:0}};
     };
     api.rpc.chain.getFinalizedHead=async()=>done.finalizedHash;
-    api.at=async hash=>{state.at=hash;return {query:api.query};};
+    api.at=async hash=>{state.at=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     const build=(action,opts={},actor=address)=>childAction(api,actor,{action,parent:7,id:2,...opts});
     return {...w,address,state,build};
 }

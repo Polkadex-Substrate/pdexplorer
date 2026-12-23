@@ -30,7 +30,7 @@ function world(){
         unbindingUsernames:async()=>state.until==null?none:some(state.until),
         authorityOf:async key=>find(key)==='pdex'?some({accountId:state.authority}):none};
     api.query.system.number=async()=>state.height;
-    api.at=async hash=>{state.hash=hash;return {query:api.query};};
+    api.at=async hash=>{state.hash=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     return {...w,s,state,unit,opaque,build:input=>prepareLinks(api,s,input)};
 }
 test('parents see all linked keys and only their own pending names, with primary and deposit',async()=>{
