@@ -243,3 +243,15 @@ if(location.search==='?settings'){
     const {mountSettings}=await import('../lib/explorer-settings.js');
     mountSettings(document.querySelector('main'),{storage:localStorage,sources:{},current:()=>({}),refresh:()=>{}});
 }
+
+if(location.search==='?runtime-tools'){
+    const {mountRuntimeTools}=await import('../lib/runtime-tools.js');
+    const section=document.createElement('section');
+    document.querySelector('main').prepend(section);
+    const api={registry,runtimeVersion:fixture,rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash,
+        getHeader:async()=>({number:fixture.blockNumber})}},at:async()=>({registry,query:{
+        safeMode:{enteredUntil:async()=>({isNone:true})},txPause:{pausedCalls:async()=>({isNone:false})},
+        multiBlockMigrations:{cursor:async()=>({isNone:true})},system:{events:async()=>[]}
+    }})};
+    mountRuntimeTools(section,{getApi:()=>api,editor});
+}

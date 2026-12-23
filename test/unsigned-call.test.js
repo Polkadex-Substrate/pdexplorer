@@ -10,7 +10,7 @@ function setup() {
     const w = reviewWorld(chain);
     const hex = w.api.tx.system.remark('0x1234').method.toHex();
     const state = { valid: true, sent: [], checks: [], releases: 0, shown: [], reviews: [] };
-    w.api.at = async hash => ({ runtimeVersion: w.api.runtimeVersion, call: { taggedTransactionQueue: {
+    w.api.at = async hash => ({ query:w.api.query, runtimeVersion: w.api.runtimeVersion, call: { taggedTransactionQueue: {
         validateTransaction: async (source, bytes, at) => {
             state.checks.push({source, bytes, hash, at});
             return { isOk: state.valid };
@@ -113,4 +113,13 @@ for (const phase of ['validation', 'broadcast']) test('deadline settles a stalle
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(state.releases, phase === 'broadcast' ? 1 : 0);
     assert.equal(w.listenerCount(), 0);
+});
+test('unsigned validation cannot bypass an active migration',async()=>{
+    const {w,state,args}=setup(),at=w.api.at;
+    w.api.at=async hash=>({...await at(hash),query:{
+        safeMode:{enteredUntil:async()=>({isNone:true})},multiBlockMigrations:{cursor:async()=>({isNone:false})},
+        txPause:{pausedCalls:async()=>({isNone:true})}
+    }});
+    await assert.rejects(async()=>{const run=await submitUnsignedCall(args);run.destroy();},/migration/i);
+    assert.equal(state.sent.length,0);assert.equal(state.reviews.length,0);
 });

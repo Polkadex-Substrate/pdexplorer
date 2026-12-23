@@ -1,3 +1,4 @@
+import { mountRuntimeTools } from '../lib/runtime-tools.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -18,7 +19,7 @@ test('Runtime & RPC mounts the real composer with live identity and cleans up on
     const api = { registry, runtimeMetadata: registry.metadata, genesisHash: { toHex: () => fixture.genesisHash },
         runtimeVersion: { specVersion: 394, transactionVersion: 3 } };
     const sandbox = vm.createContext({
-        document: win.document, globalApi: api, mountExtrinsicWorkspace, mountRuntimeApis, mountDirectRpc, mountPlayground, waitGlobalApi:async()=>api,
+        document: win.document, globalApi: api, mountExtrinsicWorkspace, mountRuntimeApis, mountDirectRpc, mountPlayground, mountRuntimeTools, waitGlobalApi:async()=>api,
         walletSession: { revision: () => 1, source: () => null, onActiveAccountChange: () => () => {} },
         getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { watches.add(fn); return () => watches.delete(fn); } },
         pageScope: { add: fn => cleanup.push(fn) }, chainStateMeta: { pallets: [] },
@@ -40,11 +41,20 @@ test('Runtime & RPC mounts the real composer with live identity and cleans up on
         assert.ok(win.document.querySelector('[data-play-panel]'));
         assert.ok(win.document.querySelector('[data-direct-panel]'));
         assert.ok(win.document.querySelector('[data-api-load]'));
-        assert.equal(watches.size, 3, 'API browser, playground and composer subscribe to capability events');
+        const tools=win.document.querySelector('[data-tools-panel]');
+        assert.ok(tools,'custom runtime inspector is mounted');
+        tools.open=true;tools.ontoggle();
+        const choose=tools.querySelector('[data-tools-pallet]');
+        choose.value='TxPause';choose.onchange();
+        tools.querySelector('[data-tools-compose]').click();
+        assert.equal(win.document.querySelector('[data-scale-pallet]').value,'TxPause');
+        assert.equal(win.document.activeElement,win.document.querySelector('[data-scale-method]'));
+        assert.equal(watches.size, 4, 'API browser, custom inspector, playground and composer subscribe to capability events');
         api.runtimeVersion.specVersion = 395; for (const notify of watches) notify();
         assert.equal(win.document.querySelector('[data-scale-pallet]').disabled, true, 'runtime events invalidate the editor immediately');
         for (const fn of cleanup) fn();
         assert.equal(watches.size, 0);
+        assert.equal(win.document.querySelector('[data-tools-panel]'),null);
         assert.equal(win.document.querySelector('[data-play-panel]'),null);
         assert.equal(win.document.querySelector('[data-direct-panel]'),null);
         assert.equal(win.document.querySelector('[data-api-load]'),null);
