@@ -124,7 +124,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Some harnesses take about 30 minutes; a cancelled run is never deployed.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
