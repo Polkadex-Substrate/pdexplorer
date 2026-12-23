@@ -131,6 +131,22 @@ test('the offline panel counts down to the deadline it is given, then says nothi
         assert.match((await p.settled).e.message,/cancelled/i);
     }finally{await p.close();}
 });
+test('Submit refuses a reply after the deadline even when the timer has not ticked',async t=>{
+    let now=1000000;
+    t.mock.method(Date,'now',()=>now);
+    t.mock.timers.enable({apis:['setInterval']});
+    const p=await panel({deadline:now+60000});
+    try{
+        p.el('reply').value=p.sign();
+        now+=60001;
+        let done=false;p.settled.then(()=>{done=true;});
+        p.el('submit').click();await flush(5);
+        assert.equal(done,false,'the reply is not accepted');
+        assert.equal(p.el('status').textContent,EXPIRED);
+        assert.equal(p.el('time').textContent,'Time left 0:00');
+        for(const k of ['submit','download','file','reply'])assert.equal(p.el(k).disabled,true,k);
+    }finally{await p.close();}
+});
 test('the countdown stops on every way out of the offline panel',async t=>{
     const live=new Set(),set=globalThis.setInterval,clear=globalThis.clearInterval;
     t.after(()=>{globalThis.setInterval=set;globalThis.clearInterval=clear;});

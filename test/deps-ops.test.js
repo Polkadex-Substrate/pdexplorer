@@ -279,3 +279,21 @@ describe('F-168 — the PWA claim matches what is shipped', () => {
             'the "installable, not offline-capable" decision must stay written down');
     });
 });
+
+// Bundled into the site by Vite and never imported by the API server, so the
+// backend image (npm ci --omit=dev) does not need them.
+describe('browser-only packages are build dependencies', () => {
+    const names = { '@jitl/quickjs-singlefile-cjs-release-sync': '0.31.0', 'quickjs-emscripten-core': '0.31.0',
+        jsqr: '1.4.0', 'qrcode-generator': '1.4.4' };
+    const lock = JSON.parse(read('package-lock.json'));
+    for (const [name, version] of Object.entries(names)) {
+        test(`${name} ${version} is a devDependency in package.json and the lockfile`, () => {
+            const pkg = JSON.parse(read('package.json'));
+            assert.equal(pkg.dependencies[name], undefined);
+            assert.equal(pkg.devDependencies[name], version);
+            assert.equal(lock.packages[''].devDependencies[name], version);
+            assert.equal(lock.packages[`node_modules/${name}`].version, version);
+            assert.equal(lock.packages[`node_modules/${name}`].dev, true);
+        });
+    }
+});

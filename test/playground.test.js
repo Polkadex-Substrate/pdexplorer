@@ -1,5 +1,6 @@
 import {test,after,before} from 'node:test';
 import assert from 'node:assert/strict';
+import {parseNginx,locationsIn,render} from './helpers/nginx-blocks.js';
 import {runSnippet} from '../lib/playground-vm.js';
 import {snippetRead} from '../lib/playground-bridge.js';
 import {chainFixture} from './helpers/call-review-world.js';
@@ -57,7 +58,8 @@ test('head sampling is bounded and releases even a subscription that resolves af
 });
 test('the VM worker alone compiles embedded wasm with no connections on either server',()=>{
     const config=readFileSync('nginx.conf','utf8');
-    const blocks=[...config.matchAll(/location ~ \^\/assets\/playground-worker-[^{]+\{([^}]+)\}/g)];
+    const blocks=parseNginx(config).filter(n=>n.words[0]==='server')
+        .flatMap(s=>locationsIn(s,p=>p.includes('/assets/playground-worker-'))).map(n=>[null,render(n)]);
     assert.equal(blocks.length,2);
     for(const [,block] of blocks){
         assert.match(block,/Content-Security-Policy "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'"/);

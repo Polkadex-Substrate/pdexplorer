@@ -50,3 +50,16 @@ test('named snippets round trip locally without autorun, and imports reject over
         dispose();
     }finally{await win.happyDOM.close();}
 });
+test('a worker still running after 25 seconds is terminated',async t=>{
+    // The VM's own time check cannot interrupt a backtracking regex, so this
+    // terminate is what really bounds a run.
+    t.mock.timers.enable({apis:['setTimeout']});
+    const w=setup(),{win,el,workers}=w;
+    try{
+        el('panel').open=true;el('run').click();
+        t.mock.timers.tick(24999);assert.equal(workers[0].dead,undefined);
+        t.mock.timers.tick(1);assert.equal(workers[0].dead,true);
+        assert.equal(el('status').textContent,'Execution limit reached.');
+        assert.equal(el('run').disabled,false);
+    }finally{w.dispose();await win.happyDOM.close();}
+});

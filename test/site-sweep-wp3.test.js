@@ -140,7 +140,7 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
             const d = IDX.querySelector(`.page-section[data-page="${p}"] .list-header span`);
             assert.ok(d && cls(d, 'ui-caption') && text(d) === 'Last updated: December 2026', d ? describeEl(d) : p);
         }
-        const note = Array.from(IDX.querySelectorAll('.page-section[data-page="cookies"] p')).find(e => /^Equivalent to clearing site data/.test(text(e)));
+        const note = Array.from(IDX.querySelectorAll('.page-section[data-page="cookies"] p')).find(e => /^To remove everything, clear this site's data/.test(text(e)));
         assert.ok(note && cls(note, 'ui-caption'), note ? describeEl(note) : 'no note');
         const lost = IDX.querySelector('.page-section[data-page="not-found"] p');
         assert.ok(cls(lost, 'ui-lede'), describeEl(lost));
