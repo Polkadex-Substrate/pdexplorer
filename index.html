@@ -1365,7 +1365,7 @@
 
                         <h2>6. Your rights (GDPR / UK GDPR / CCPA)</h2>
                         <p>You have the right to (a) know what personal data we hold about you, (b) request a copy, (c) request correction or deletion, and (d) object to processing. For the explorer specifically:</p>
-                        <p class="legal-indent">— <em>Local storage:</em> clear it any time via your browser settings, or click "Reset preferences" on the <a href="/cookies" class="item-link">Cookies page</a>.</p>
+                        <p class="legal-indent">- <em>Local storage:</em> "Reset all preferences" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys. To remove everything, clear this site's data in your browser.</p>
                         <p class="legal-indent">— <em>Community labels, votes, discussion messages:</em> message us with the wallet that signed them (we'll verify via a fresh signature) and we'll delete them.</p>
                         <p class="legal-indent">— <em>Server access logs:</em> we don't have a way to identify you within them unless you tell us your IP and time-window, but if you do, we'll delete matching entries on request.</p>
                         <p class="legal-indent">— <em>On-chain data:</em> we cannot delete this. It's on the blockchain, not on our server.</p>
@@ -1397,7 +1397,7 @@
                         <p class="legal-lead"><strong>The Polkadex Explorer does not set tracking cookies.</strong> We use your browser's <code>localStorage</code> to remember your preferences between visits. Local storage stays on your device and is never sent over the network to us — unlike cookies, which are sent with every request.</p>
 
                         <h2>What we store</h2>
-                        <p>Every key the explorer writes starts with <code>pdex</code>. Here's the full list:</p>
+                        <p>Every key the explorer writes starts with <code>pdex</code>, except WalletConnect's own <code>wc@2:*</code> keys. Here's the full list:</p>
 
                         <div style="margin-top: 18px; overflow-x: auto;">
                             <table>
@@ -1410,8 +1410,8 @@
                                 </thead>
                                 <tbody>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_address</code></td><td style="padding: 10px 12px;">Connected wallet address.</td><td style="padding: 10px 12px;">So the My Account page works without re-connecting on every reload.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisigs_v1</code></td><td style="padding: 10px 12px;">Saved multisig names, public signer addresses, and approval thresholds.</td><td style="padding: 10px 12px;">So imported multisigs remain available in My Accounts. Kept until you clear site storage; no private keys are stored.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisig_call:*</code></td><td style="padding: 10px 12px;">Reviewed call data and runtime version, keyed by network, multisig address, and call hash.</td><td style="padding: 10px 12px;">To review and complete pending multisig calls on this browser. Kept until you clear site storage.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisigs_v1</code></td><td style="padding: 10px 12px;">Saved multisig names, public signer addresses, and approval thresholds.</td><td style="padding: 10px 12px;">So imported multisigs remain available in My Accounts. Kept until you use Reset or clear site data; no private keys are stored.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisig_call:*</code></td><td style="padding: 10px 12px;">Reviewed call data and runtime version, keyed by network, multisig address, and call hash.</td><td style="padding: 10px 12px;">To review and complete pending multisig calls on this browser. Kept until you use Reset or clear site data.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_last_used_wallet_address</code></td><td style="padding: 10px 12px;">The most recently active address when your wallet has multiple accounts.</td><td style="padding: 10px 12px;">So we can default to the right account instead of always picking the first one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_source</code></td><td style="padding: 10px 12px;">Which wallet extension (for example <code>polkadot-js</code>, <code>talisman</code> or <code>subwallet-js</code>) the connected account was chosen from.</td><td style="padding: 10px 12px;">So a signing request goes to the extension you picked when the same account exists in more than one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_last_source</code></td><td style="padding: 10px 12px;">The wallet (for example <code>polkadot-js</code> or <code>talisman</code>) you last connected an account from. Removed when you click Disconnect.</td><td style="padding: 10px 12px;">So we only ever ask that wallet without a click, and never show another wallet's permission popup you did not ask for.</td></tr>
@@ -1452,14 +1452,15 @@
                         <p>We do not set any tracking cookies. We do not load Google Analytics, Mixpanel, Segment, advertising pixels, or any other analytics or tracking script. Every script runs from explorer.polkadex.ee; none is loaded from another site. The open-source libraries we bundle are listed under <a href="/THIRD-PARTY-NOTICES.txt" class="item-link">Licenses</a>. One of them, WalletConnect, contacts an outside server, and only if you connect a phone wallet. See the <a href="/privacy" data-spa-link="true" class="item-link">Privacy Policy</a>, section 4.</p>
 
                         <h2>Sessions</h2>
-                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again. It holds only your call draft (<code>pdex.call.v1</code>), saved runtime query (<code>pdex.runtime-query.v1</code>) and scroll positions (<code>pdex-scroll-v1</code>), until you close the tab.</p>
+                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again. Tab storage (<code>sessionStorage</code>) holds only your call draft (<code>pdex.call.v1</code>), saved runtime query (<code>pdex.runtime-query.v1</code>) and scroll positions (<code>pdex-scroll-v1</code>), until you close the tab.</p>
 
-                        <h2>Reset everything</h2>
-                        <p>You can clear every <code>pdex_*</code> key in your browser at any time. The button below removes them all and reloads the page.</p>
+                        <h2>Reset preferences</h2>
+                        <p>The button below removes every key that starts with <code>pdex_</code> and reloads the page: your display and page choices, cached views, wallet connection, discussion sign-ins, watchlist, and saved multisigs with their call data.</p>
+                        <p>It keeps private contacts, transaction activity, saved pure proxies, saved storage queries, playground snippets, WalletConnect's own session data, and this tab's drafts and scroll positions.</p>
                         <button type="button" id="cookies-reset-btn" class="ui-action">
                             <i class='bx bx-refresh'></i> Reset all preferences
                         </button>
-                        <p class="ui-caption legal-after-action">Equivalent to clearing site data in your browser's developer tools.</p>
+                        <p class="ui-caption legal-after-action">To remove everything, clear this site's data in your browser.</p>
 
                         <h2>Read more</h2>
                         <p>See our <a href="/privacy" class="item-link">Privacy Policy</a> for the full picture, including server logs, third-party services we integrate with, and how to exercise your data-subject rights.</p>
