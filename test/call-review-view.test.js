@@ -72,3 +72,15 @@ test('direct payment review avoids irrelevant multisig deposits and retains the 
         stop.abort();
     } finally {await w.close();}
 });
+test('leaving a page removes even an acknowledged review before history restoration',async()=>{
+    const w=await world();
+    try{
+        const box=w.root.querySelector('input[type=checkbox]');box.checked=true;
+        box.dispatchEvent(new w.win.Event('change',{bubbles:true}));
+        assert.equal(w.root.querySelector('[data-review-confirm]').disabled,false);
+        w.win.dispatchEvent(new w.win.Event('pagehide'));
+        assert.equal(w.root.children.length,0);
+        assert.equal(await w.decision,false);
+        assert.equal(w.win.document.activeElement,w.start);
+    }finally{await w.close();}
+});
