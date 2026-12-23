@@ -37,3 +37,24 @@ test('connect only on request, isolate the selected network, cap history and des
         dispose();assert.ok(workers[1].dead);assert.equal(root.textContent,'');
     }finally{await win.happyDOM.close();}
 });
+
+test('diagnostics open only on the verified endpoint and stop when direct connection changes',async()=>{
+    const win=new Window(),root=win.document.body,workers=[];
+    const create=()=>{
+        const w={sent:[],postMessage(data){this.sent.push(data);},terminate(){this.dead=true;},send(data){this.onmessage?.({data});}};
+        workers.push(w);return w;
+    };
+    const dispose=mountDirectRpc(root,create);
+    try{
+        const el=k=>root.querySelector('[data-direct-'+k+']');
+        el('panel').open=true;el('url').value='wss://node.example/ws';el('connect').click();
+        assert.equal(el('diagnostics')?.childElementCount??0,0);
+        workers[0].send({state:'ready',network:'Polkadex mainnet',genesis,methods:catalog(['system_health']),advertised:['system_health']});
+        const panel=el('diagnostics')?.querySelector('details');
+        assert.ok(panel);assert.equal(workers.length,1);
+        panel.open=true;panel.ontoggle();assert.equal(workers.length,3);
+        for(const w of workers.slice(1))assert.equal(w.sent[0].url,'wss://node.example/ws');
+        el('close').click();
+        assert.ok(workers.every(w=>w.dead));assert.equal(el('diagnostics').textContent,'');
+    }finally{dispose();await win.happyDOM.close();}
+});

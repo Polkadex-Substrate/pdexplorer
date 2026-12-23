@@ -51,6 +51,7 @@ export function timerOffenders(sources, allow) {
 // core and the refresh views use for T1, T2 and backoff), catch-up (the live chain feed saw a change the server
 // snapshot has not got yet: the governance catch-up the R4 review allowed), server (server-side lib).
 export const ALLOW = [
+    { file: 'lib/node-diagnostics.js', has: /Snapshot unavailable/, why: 'poll: resample public node state while diagnostics is open' },
     { file: 'lib/rpc-direct.js', has: /Node timed out/, why: 'timeout: end a stalled direct connection or read' },
     // script.js
     { file: 'script.js', has: /WS_HANDSHAKE_TIMEOUT/, why: 'timeout: the node handshake budget' },

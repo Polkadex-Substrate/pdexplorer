@@ -91,3 +91,14 @@ test('only the isolated worker gets secure websocket access in both deployment b
     }
     assert.equal((conf.match(/connect-src 'self' wss:\/\/rpc\.polkadex\.ee wss:\/\/relay\.walletconnect\.org;/g)||[]).length,2);
 });
+test('a restricted read leaves the verified connection ready for other public diagnostics',()=>{
+    const {rpc,ready,out}=setup();
+    try{
+        const s=ready();
+        rpc.call('system_health',[]);
+        s.recv({id:s.sent.at(-1).id,error:{code:-32601,message:'restricted'}});
+        assert.equal(out.at(-1).rejected,true);assert.equal(out.at(-1).state,'ready');
+        assert.equal(out.at(-1).method,'system_health');
+        rpc.call('chain_getHeader',[]);assert.equal(s.sent.at(-1).method,'chain_getHeader');
+    }finally{rpc.close();}
+});

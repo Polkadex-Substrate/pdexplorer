@@ -216,3 +216,13 @@ if(location.search==='?direct-rpc'){
     const {mountDirectRpc}=await import('../lib/rpc-direct-view.js');
     mountDirectRpc(document.querySelector('main'));
 }
+
+if(location.search==='?node-diagnostics'){
+    const {mountDiagnostics}=await import('../lib/node-diagnostics.js');
+    mountDiagnostics(document.querySelector('main'),{observe:({render})=>{
+        render({best:{height:9,hash:'0x'+'ab'.repeat(32)},finalized:null,health:{peers:0,isSyncing:true},
+            latency:12,requests:4,notifications:1,stream:'Live',errors:['chain_getFinalizedHead'],
+            rows:[{height:9,hash:'0x'+'cd'.repeat(32),status:'Competing'}]});
+        return ()=>{};
+    }});
+}
