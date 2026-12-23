@@ -589,7 +589,7 @@ describe('lib/multisig-view compact: one collapsed line under the account list',
         window.document.body.appendChild(el);
         const ui = createMultisigUI({ store: { list: () => [], find: () => null }, storage: {}, api: () => null, accounts: async () => [], selected: () => '', select() {}, submit: async () => {}, refresh() {}, fetchJson: null });
         ui.mountAccounts(el, {});
-        assert.ok(el.querySelector('section.multisig-panel h3'));
+        assert.ok(el.querySelector('section.multisig-panel .multisig-head h2'));
         assert.equal(el.querySelector('details.ms-compact'), null);
     });
 });

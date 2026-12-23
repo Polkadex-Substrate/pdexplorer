@@ -194,8 +194,8 @@ describe('T3: the Multisig wallets card, every search state (createMultisigUI().
         assert.equal(b.disabled, true);
         assert.ok(b.querySelector('.bx-refresh'));
         assert.equal(t(b), 'Check again');
-        assert.ok(b.closest('.multisig-head') && w.q('.multisig-head h3'), 'the button is not in the header row beside the title');
-        assert.equal(t(w.q('.multisig-head h3')), 'Multisig wallets');
+        assert.ok(b.closest('.multisig-head') && w.q('.multisig-head h2'), 'the button is not in the header row beside the title');
+        assert.equal(t(w.q('.multisig-head h2')), 'Multisig wallets');
     });
     for (const [name, discover, role, iconName, sentence, line] of STATES) {
         test(`${name}: ${role}, ${iconName}, "${sentence}"; Check again enabled`, async () => {
@@ -385,7 +385,7 @@ const REVIEWED = JSON.stringify([SIGNED_CALL]);
 const SIGNED = JSON.stringify([SIGNED_CALL, SIGNED_CALL]);
 const show = (calls) => JSON.stringify(calls.map(c => [c.name, ...c.args]), (k, v) => (typeof v === 'bigint' ? v.toString() : typeof v === 'function' ? undefined : v));
 describe('T4: the pending panel and the review modal (classes and strings only; the call is the same)', () => {
-    test('the pending panel: Refresh list beside the h4, a labelled call-data box, Review transaction; rows Review and approve and Cancel transaction', async () => {
+    test('the pending panel: Refresh list beside its h3, a labelled call-data box, Review transaction; rows Review and approve and Cancel transaction', async () => {
         const w = msWorld({ pending: [{ hash: '0x' + 'ab'.repeat(32), approvals: [B] }] });
         try {
             await w.ui.mountPending(w.slot, w.ms);
@@ -394,7 +394,7 @@ describe('T4: the pending panel and the review modal (classes and strings only; 
             const refresh = panel.querySelector('.multisig-refresh');
             assert.ok(refresh.classList.contains('validate-secondary') && refresh.querySelector('.bx-refresh'), refresh.className);
             assert.equal(t(refresh), 'Refresh list');
-            assert.ok(refresh.parentElement.querySelector('h4'), 'Refresh list is not in a header row beside the h4');
+            assert.ok(refresh.parentElement.querySelector('h3'), 'Refresh list is not in a header row beside its title');
             const area = panel.querySelector('textarea.multisig-new-call');
             assert.ok(area.classList.contains('ui-input'));
             const label = panel.querySelector(`label[for="${area.id}"]`);
@@ -482,28 +482,31 @@ describe('T4: the pending panel and the review modal (classes and strings only; 
 });
 
 // ── T5: the Advanced card markup (lib/wallet-advanced-view.js) ──
-describe('T5: the Advanced card markup', () => {
+describe('T5: the Security and Multisig tools cards', () => {
     test('the module is import-free', () => {
         const src = readRepo('lib/wallet-advanced-view.js', import.meta.url);
         assert.doesNotMatch(src, /^\s*import\b/m, 'lib/wallet-advanced-view.js imports something');
     });
     const shell = (isOwn) => page(need('advancedShellHtml')({ isOwn })).doc;
-    test('the shell: a kit card, three titled sections and one each for recovery and indices, every id kept; the add form only for the own wallet', () => {
-        const doc = shell(true);
+    test('the shells: a kit card each, the titled sections and one each for recovery and indices, every id kept; the add form only for the own wallet', () => {
+        const doc = shell(true), tools = page(need('multisigToolsHtml')()).doc;
         const card = doc.querySelector('.list-container.glass.wallet-advanced');
         assert.ok(card);
         assert.ok(card.querySelector('.list-header h2 .bx-shield-quarter'));
-        assert.equal(t(card.querySelector('.list-header h2')), 'Advanced');
-        assert.equal(t(card.querySelector('.wallet-advanced-sub')), 'Let another account sign for this one, and work with multisig wallets');
+        assert.equal(t(card.querySelector('.list-header h2')), 'Security');
+        assert.equal(t(tools.querySelector('.list-container.glass.wallet-advanced .list-header h2')), 'Multisig tools');
+        assert.equal(t(card.querySelector('.wallet-advanced-sub')), 'Who else can sign for this account, and how to get it back');
         const all = Array.from(card.querySelectorAll('section.ui-section')), secs = all.filter(s => s.hasAttribute('aria-labelledby'));
         assert.deepEqual(all.filter(s => !secs.includes(s)).map(s => s.firstElementChild.id), ['wallet-recovery', 'wallet-indices']);   // titled by their own summary
-        assert.deepEqual(secs.map(s => s.getAttribute('aria-labelledby')), ['adv-proxies-title', 'adv-calc-title', 'adv-pending-title']);
-        assert.equal(secs[2].id, 'adv-pending-section');
+        assert.deepEqual(secs.map(s => s.getAttribute('aria-labelledby')), ['adv-proxies-title']);
+        assert.deepEqual(Array.from(tools.querySelectorAll('section.ui-section')).map(s => s.getAttribute('aria-labelledby')), ['adv-pending-title', 'adv-calc-title']);
+        assert.equal(tools.querySelector('section.ui-section').id, 'adv-pending-section');
         assert.equal(t(doc.getElementById('adv-proxies-title')), 'Proxies');
         assert.ok(doc.getElementById('adv-proxies-title').classList.contains('ui-section-title'));
         assert.equal(t(secs[0].querySelector('.ui-section-caption')), 'A proxy is another account that can sign for this one.');
         assert.ok(secs[0].querySelector('.ui-section-caption .glossary-term[data-term="proxy"]'));
-        for (const id of ['wallet-proxy-list', 'wallet-proxy-add', 'wallet-multisig-calc', 'wallet-multisig-pending']) assert.ok(doc.getElementById(id), id);
+        for (const id of ['wallet-proxy-list', 'wallet-proxy-add']) assert.ok(doc.getElementById(id), id);
+        for (const id of ['wallet-multisig-calc', 'wallet-multisig-pending']) assert.ok(tools.getElementById(id), id);
         assert.equal(t(doc.querySelector('#wallet-proxy-list .ui-empty')), 'Loading proxies...');
         assert.equal(shell(false).getElementById('wallet-proxy-add'), null, 'a looked-up account gets the add form');
         assert.equal(doc.querySelectorAll('[style]').length, 0);
@@ -710,8 +713,8 @@ describe('T6: the calculator (bindCalculator)', () => {
 const lift = (name) => { const at = SCRIPT.indexOf(`function ${name}(`); assert.ok(at >= 0, `${name} not in script.js`); return (SCRIPT.slice(Math.max(0, at - 6), at) === 'async ' ? 'async ' : '') + bodyOf(SCRIPT, name); };
 const line = (start) => { const i = SCRIPT.indexOf(start); assert.ok(i >= 0, start); return SCRIPT.slice(i, SCRIPT.indexOf('\n', i)); };
 function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html = '' } = {}) {
-    const { win, doc } = page(`<div id="wallet-dashboard"><div id="wallet-advanced-section"></div></div><div id="block-details"></div><div id="tx-details"></div><div id="wallet-apr-periods"></div><div id="wallet-apr-body"></div>${html}`);
-    const log = { fetches: [], submits: [], watches: [], said: [], timers: [], copies: [] };
+    const { win, doc } = page(`<div id="wallet-dashboard"><div id="wallet-multisig-tools"></div><div id="wallet-advanced-section"></div></div><div id="block-details"></div><div id="tx-details"></div><div id="wallet-apr-periods"></div><div id="wallet-apr-body"></div>${html}`);
+    const log = { fetches: [], submits: [], watches: [], said: [], timers: [], copies: [], waits: [] };
     const ctx = {
         console: { log() {}, warn() {}, error() {} }, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, Error, encodeURIComponent, parseInt, isNaN,
         setTimeout: (f, ms) => { log.timers.push({ f, ms }); return log.timers.length; }, clearTimeout() {},
@@ -722,7 +725,7 @@ function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html =
         blockDetailsContainer: doc.getElementById('block-details'), txDetailsContainer: doc.getElementById('tx-details'),
         updateSeoMeta() {}, looksLikeTxHash: () => true, renderTxNotFoundCard() {}, formatLocalDateTime: String, renderJSONTree: () => '',
         isValidPolkadexAddress, sortAddresses, createKeyMulti, encodeAddress, decodeAddress, u8aToHex, POLKADEX_SS58: 88, copyToClipboard() {},
-        walletSections: { watch: (...a) => log.watches.push(a), paintProxies() {}, forgetProxies() {}, announce: (x) => log.said.push(x) },
+        walletSections: { watch: (...a) => log.watches.push(a), paintProxies() {}, forgetProxies() {}, announce: (x) => log.said.push(x), waiting: (...a) => log.waits.push(a), tabs: { reveal() {}, opened: () => true } },
         walletSession: { revision: () => 7 }, multisigStore: { find: () => null },
         globalApi: null, VALIDATE_ON: false, proxyPrefill: () => null, proxyTypesOf: () => ['Any', 'Staking'], ss58PrefixOf: () => 88,
         proxyDelegateProblem: (d) => (d === 'bad' ? { text: 'Delegate address is not a valid Polkadex address.' } : null), renderRecipientRefusal() {}, chainDelegate: (d) => d,
@@ -974,7 +977,7 @@ describe('sweep rows 1 to 8: the wallet frame (lib/wallet-sections.js)', () => {
         const sections = createWalletSections({ doc: page().doc, post: { subscribe: () => () => {} }, known: { list: () => [] }, data: () => null, setData() {}, fmt: { ...fmt, pdex: (v) => Number(v || 0).toFixed(4), duration: String },
             payout: { tileHtml: () => '<div class="staking-summary-card" id="wallet-unpaid-tile"></div>' }, multisigName: () => null });
         const html = sections.frameHtml({ address: ME, identity: 'Alice', balance: { total: 1 }, staking: { nominating: [] }, rewards: {}, network: {} },
-            { isOwn: true, canSwitch: true, viewing: '', usd: '', bar: '<div id="wallet-action-bar"></div>', price: { history: [], configured: true }, latestPrice: null, ...over });
+            { isOwn: true, canSwitch: true, viewing: '', usd: '', bar: '<div id="wallet-action-bar"></div>', ...over });
         return page(`<div id="wallet-dashboard">${html}</div>`).doc;
     };
     test('rows 1 to 3: Switch wallet, Disconnect and Copy address are secondaries with icons; no download-button class', () => {
@@ -991,18 +994,10 @@ describe('sweep rows 1 to 8: the wallet frame (lib/wallet-sections.js)', () => {
         assert.equal(declsAt('.wallet-head-actions .validate-secondary', 360)['min-height'], '44px');
         assert.equal(declsIn('.wallet-head-actions .validate-secondary[hidden]', '').display, 'none');
     });
-    test('rows 5 to 8: the price, the empty chart, the validators count and the APR icon carry classes, not inline colours', () => {
-        const doc = frame({ price: { history: [], configured: false } });
-        const price = doc.getElementById('wallet-price-header-price');
-        assert.ok(price.classList.contains('wallet-header-figure'));
-        assert.ok(doc.querySelector('#wallet-price-chart-wrap .wallet-chart-empty'));
-        assert.equal(t(doc.querySelector('.wallet-chart-empty')), 'Price feed not configured.');
-        assert.ok(doc.getElementById('wallet-my-validators-count').classList.contains('wallet-header-note'));
+    test('row 8: the APR icon carries a class, no inline colours anywhere in the frame', () => {
+        const doc = frame();
         assert.ok(doc.querySelector('#wallet-apr-card .list-header h2 .bx-line-chart'));
         assert.deepEqual(colourStyles(doc), []);
-        assert.equal(declsIn('.wallet-header-figure', '').color, 'var(--text-primary)');
-        assert.equal(declsIn('.wallet-chart-empty', '').color, 'var(--text-secondary)');
-        assert.equal(declsIn('.wallet-header-note', '').color, 'var(--text-secondary)');
         assert.equal(declsIn('#wallet-apr-card .list-header h2 .bx', '').color, 'var(--accent-violet-text)');
     });
     test('row 4: no proxies is one quiet line, "No proxies yet." (plus " Add one below." on the own wallet)', () => {
@@ -1158,7 +1153,7 @@ describe('T8: the 14 new scenes and the four sections scenes follow the page rul
     const pageRules = (w, id) => {
         const doc = w.doc;
         assert.equal(Array.from(doc.querySelectorAll('.wallet-action-btn.primary')).filter(visible).length, 1, `${id}: not exactly one visible primary (Send)`);
-        for (const slot of ['#wallet-multisig-slot', '#wallet-advanced-section']) {
+        for (const slot of ['#wallet-multisig-slot', '#wallet-multisig-tools', '#wallet-advanced-section']) {
             const el = doc.querySelector(slot);
             assert.ok(el, `${id}: no ${slot}`);
             assert.equal(el.querySelectorAll('.validate-primary, .wallet-action-btn.primary').length, 0, `${id}: a primary inside ${slot}`);
@@ -1174,7 +1169,7 @@ describe('T8: the 14 new scenes and the four sections scenes follow the page rul
             for (const n of needs) assert.ok(w.doc.querySelector(n), `${id}: no ${n}`);
             if (id === 'advanced-invalid') assert.notEqual(t(w.doc.getElementById('multisig-signers-error')), '');
             if (id === 'multisig-found') assert.equal(w.doc.querySelectorAll('.multisig-saved-list [data-multisig]').length, 2);
-            assert.ok(w.doc.querySelector('#wallet-advanced-section .wallet-advanced'), `${id}: not the real Advanced card`);
+            assert.ok(w.doc.querySelector('#wallet-multisig-tools .wallet-advanced'), `${id}: not the real Multisig tools card`);
             assert.ok(w.doc.querySelector('#wallet-multisig-slot .multisig-panel'), `${id}: not the real Multisig wallets card`);
             assert.ok(w.doc.getElementById('wsec-head'), `${id}: not the real frame`);
             pageRules(w, id);
@@ -1244,9 +1239,9 @@ describe('follow-ups: field error colour, 44 px secondaries, the dead proxy rule
         try {
             await w.ui.mountPending(w.slot, w.ms);
             await flush();
-            const h3 = w.slot.querySelector('.multisig-panel h3');
-            assert.equal(t(h3), 'Team wallet 2 of 3');
-            assert.equal(t(h3.querySelector('.ms-tag')), '2 of 3');
+            const h2 = w.slot.querySelector('.multisig-panel h2');
+            assert.equal(t(h2), 'Team wallet 2 of 3');
+            assert.equal(t(h2.querySelector('.ms-tag')), '2 of 3');
             await w.ui.review({ multisig: w.ms, callHex: CALL });
             await flush();
             const lead = w.q('#multisig-review-content > p');

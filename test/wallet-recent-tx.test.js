@@ -450,7 +450,7 @@ describe('server and script wiring', () => {
         assert.ok(!/>View account</.test(frame + body));
         assert.match(script, /^const walletRecentStore = /m);
         assert.match(script, /renderWalletDashboard\(cached\.wallet, [^;]*\{ live: false \}\)/);
-        assert.match(script, /renderWalletDashboard\(latestWallet, latestPrice, latestRewards, \{ live: true \}\)/);
+        assert.match(script, /renderWalletDashboard\(latestWallet, latestRewards, \{ live: true \}\)/);
         assert.ok(!/intentional top-~10 snapshots/.test(readRepo('script.js', import.meta.url).split('wallet recent-rewards')[1] || ''), 'stale comment about the tx table being a top 10 snapshot');
     });
 

@@ -41,7 +41,7 @@ describe('R1 wiring', () => {
         // R3: the frame is drawn by lib/wallet-sections.js, whose summary takes the tile from the payout part (the
         // walletSections line hands it payoutRefresh), and the one action bar copy takes the button from it.
         const render = body('function renderWalletDashboard(');
-        assert.match(render, /walletSections\.frameHtml\(data, /);
+        assert.match(render, /walletSections\.draw\(root, data, /);
         assert.match(render, /buildWalletActionBarMarkup\(data\)/);
         assert.match(render, /payoutRefresh\.paint\(\{ reason: 'render' \}\);/);
         assert.match(code, /createWalletSections\(\{[^\n]*payout: payoutRefresh/);

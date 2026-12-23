@@ -127,7 +127,7 @@ describe('the payout glue in script.js, executed', () => {
         const vs = [V1, V2, V3];
         const entries = Array.from({ length: 31 }, (_, i) => ({ era: 400 + i, validator: vs[i % 3], amount: 1 + i / 100 }));
         const wallet = dashboard(walletWith(entries));
-        p.ctx.renderWalletDashboard(wallet, { history: [], configured: false }, null);
+        p.ctx.renderWalletDashboard(wallet, null);
         const btn = () => p.q('#wallet-act-payout');
         const note = () => p.q('#payout-modal-error').textContent.replace(/\s+/g, ' ').trim();
         assert.equal(btn().querySelector('span').textContent, '31 unclaimed entries');
@@ -176,7 +176,7 @@ describe('the payout glue in script.js, executed', () => {
         const p = payoutPage();
         const entries = [{ era: 501, validator: V1, amount: 1 }, { era: 501, validator: V2, amount: 2 }, { era: 502, validator: V3, amount: 3 }];
         p.glue.knownResults.add([{ account: ME, domain: 'rewards.unpaid', op: 'hold', key: keyOf(entries[2]), txHash: '0x01', block: 7 }]);
-        p.ctx.renderWalletDashboard(dashboard(walletWith(entries)), { history: [], configured: false }, null);
+        p.ctx.renderWalletDashboard(dashboard(walletWith(entries)), null);
         p.q('#wallet-act-payout').click();
         assert.deepEqual(p.rows(), entries.slice(0, 2).map(keyOf));
         await flush();   // the review is drawn before the time passes (its check has 15 s)
@@ -199,7 +199,7 @@ describe('F8: the reload after an action keeps the page', () => {
             console, Promise, encodeURIComponent, document: doc,
             walletFetchGen: 0, currentWalletData: dashboardShown ? { address: ME } : null, isSameAddress: (x, y) => x === y,
             readWalletCache: () => ({ wallet: { address: ME, cached: true }, savedAt: 1 }),
-            renderWalletDashboard: (d, _p, _r, o) => { log.renders.push(o && o.live === false ? 'cache' : 'live'); },
+            renderWalletDashboard: (d, _r, o) => { log.renders.push(o && o.live === false ? 'cache' : 'live'); },
             showWalletStaleBanner: (_root, _at, kind) => { log.banners.push(kind); }, clearWalletStaleBanner() {},
             renderWalletLoading: () => { log.loading++; return () => {}; },
             fetch: () => new Promise(() => {})   // the live payload is still in flight
@@ -241,13 +241,13 @@ describe('R2: the payout flow polls the server on evidence', () => {
             since: { chain: 1, rewards: 1, tx: 1 }, kv: { council: null, democracy: null, treasury: null }, pending: [], intervalMs: { chain: 12000, rewards: 60000, tx: 30000 } } });
         const fetch = async (url) => {
             if (url.startsWith('/api/wallet/')) { srv.walletReads++; const b = body(); return { ok: true, status: 200, json: async () => b }; }
-            if (url.startsWith('/api/price-history')) return { ok: true, status: 200, json: async () => ({ history: [], configured: false }) };
+            assert.ok(!url.startsWith('/api/price-history'), 'My Account reads no price history');
             return { ok: true, status: 200, json: async () => null };
         };
         const p = payoutPage({
             extraSrc: [bodyOf(SCRIPT, 'isWalletRoute'), bodyOf(SCRIPT, 'refreshWalletDashboardFor'), 'async ' + bodyOf(SCRIPT, 'fetchWalletDashboard')],
             ctxOver: { fetch, readRouteFromLocation: () => 'wallet', readWalletCache: () => null, renderWalletLoading: () => () => {},
-                clearWalletStaleBanner() {}, clearWalletActionBlock() {}, writeWalletCache() {}, maybeRunWalletEntryIntent() {}, repaintWalletPriceCard() {},
+                clearWalletStaleBanner() {}, clearWalletActionBlock() {}, writeWalletCache() {}, maybeRunWalletEntryIntent() {},
                 renderWalletAprCard() {}, showWalletStaleBanner() {}, disableWalletActions() {}, walletAprData: null }
         });
         return { p, srv };
@@ -316,9 +316,12 @@ describe('R2: the payout flow polls the server on evidence', () => {
         // Identity as a boolean: on failure assert.equal(node, node) would render two happy-dom nodes (the whole
         // window graph) into its message and run the process out of memory instead of reporting.
         assert.ok(p.q('#wallet-action-bar') === bar, 'a poll with nothing new remounted the dashboard');
-        await p.ctx.refreshWalletDashboardFor(ME);         // not quiet: a session change must repaint (it arms the action bar)
+        // Not quiet: the page is drawn again, into the frame on screen (tabs spec 2026-12-23, section 3), so it re-arms a closed bar.
+        p.q('#wallet-act-stake').disabled = true;
+        await p.ctx.refreshWalletDashboardFor(ME);
         await flush();
-        assert.ok(p.q('#wallet-action-bar') !== bar, 'a non-poll refresh skipped the repaint');
+        assert.ok(p.q('#wallet-action-bar') === bar, 'the frame was rebuilt');
+        assert.equal(p.q('#wallet-act-stake').disabled, false, 'a non-poll refresh skipped the repaint');
         srv.chain = 77;
         const f = await p.ctx.refreshWalletDashboardFor(ME, true);
         assert.equal(f && f.indexed.chain, 77, 'the refresh does not hand the freshness back to the core');

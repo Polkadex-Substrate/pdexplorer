@@ -188,7 +188,7 @@ async function card({ data, payee = { kind: 'staked', account: '' }, view = 'sim
     if (!vm.runInContext('typeof stakeRefresh', tab.ctx).startsWith('o')) tab.ctx.stakeRefresh = { tracked: () => null, adopt: () => false };
     const real = tab.ctx.renderWalletDashboard;
     tab.ctx.renderWalletDashboard = (...a) => { renders.push(a[0]); return real(...a); };
-    if (flow) { tab.ctx.renderWalletDashboard(data, { history: [], configured: false }, null); renders.length = 0; }
+    if (flow) { tab.ctx.renderWalletDashboard(data, null); renders.length = 0; }
     await tab.fn('openStakeModal')();
     await flush();
     const q = (s) => doc.querySelector(s);
@@ -216,7 +216,7 @@ async function card({ data, payee = { kind: 'staked', account: '' }, view = 'sim
         total: () => doc.getElementById('wallet-total-value'),
         stakeBtn: () => doc.getElementById('wallet-act-stake'),
         unstakeBtn: () => doc.getElementById('wallet-act-unstake'),
-        validators: () => qa('#wallet-my-validators .wallet-validator-row').length,
+        validators: () => tab.ctx.currentWalletData.staking.nominating.length,   // what the page holds; Your validators re-reads its own card (nominationReads)
         summary: () => qa('.staking-summary-card'),
         label: (s) => { const b = doc.getElementById('wallet-act-stake'); return b ? [text(b.querySelector('strong')), text(b.querySelector('span'))] : null; }
     };
@@ -245,7 +245,7 @@ describe('state 20: after an included stake, My Account and the card follow in p
         assert.equal(text(c.dash.total()), '500.9800 PDEX', 'Total Balance from the chain read');
         assert.ok(c.dash.staked().classList.contains('is-value-changed') && c.dash.total().classList.contains('is-value-changed'), 'the neutral wash (T5)');
         assert.deepEqual(c.dash.label(), [SC['SC-151'], SC['SC-151s']], 'the button reads "Stake more" (SC-151)');
-        assert.equal(c.dash.validators(), 8, 'My Validators lists the eight');
+        assert.equal(c.dash.validators(), 8, 'the page does not hold the eight');
         assert.deepEqual(c.nominationReads.slice(nominationReads), [ME], '"Your validators" reads again, once (its own LATER wording)');
         assert.equal(c.tab.root.firstElementChild, root, 'the dashboard was not remounted');
         assert.equal(c.dash.staked(), staked, 'the same Total Staked node');
@@ -385,7 +385,7 @@ describe('WP4 review fixes: the chain read stands until the server has the block
         assert.equal(text(c.dash.staked()), '150.0000 PDEX', 'a copy from block 41 put Total Staked back');
         assert.equal(text(c.dash.total()), '500.9800 PDEX', 'a copy from block 41 put Total Balance back');
         assert.deepEqual(c.dash.label(), [SC['SC-151'], SC['SC-151s']], 'the button went back to "Stake"');
-        assert.equal(c.dash.validators(), 8, 'My Validators was emptied');
+        assert.equal(c.dash.validators(), 8, 'the page lost its validators');
         assert.equal(c.tab.ctx.currentWalletData.staking.totalStaked, 150, 'the page payload went back to no stake');
         assert.equal(c.tab.ctx.currentWalletData.freshness.chainHead, 41, 'the copy\'s freshness is taken');
         assert.deepEqual(c.refresh().tracked(ME), { block: 42 }, 'still tracked: the server is behind the block');
@@ -682,7 +682,7 @@ describe('the Lead\'s ruling 2026-11-23: an uncertain bonded state signs nothing
         // A server copy older than the stake's block settles nothing: in place, or drawn in full.
         assert.equal(c.refresh().adopt(serverAt(41)), true, 'a copy older than the block, equal but for the freshness, is taken in place');
         await refusesWhileUncertain(c, '150');
-        c.tab.ctx.renderWalletDashboard(serverAt(41, { identity: 'Somebody' }), { history: [], configured: false }, null);
+        c.tab.ctx.renderWalletDashboard(serverAt(41, { identity: 'Somebody' }), null);
         await refusesWhileUncertain(c, '150', { mark: false });
         c.pending().resolve(serverAfter(firstTimer()));
         await flush();
@@ -779,7 +779,7 @@ describe('Opus review 2 2026-11-23: a tracked stake no chain read has reached is
             c.pending().resolve(serverAt(41));
             await flush();
             await refusesWhileUncertain(c, '150', { mark: false });
-            c.tab.ctx.renderWalletDashboard(serverAfter(firstTimer()), { history: [], configured: false }, null);
+            c.tab.ctx.renderWalletDashboard(serverAfter(firstTimer()), null);
             assert.equal(c.tab.ctx.currentWalletData.staking.ledgerRead, 'ok', 'a server copy at or beyond the block did not settle it');
             assert.deepEqual(await plansOnReopen(c), ['staking.bondExtra'], 'after the server\'s bonded copy');
             c.close();
@@ -835,7 +835,7 @@ describe('Opus review 2 2026-11-23: a tracked stake no chain read has reached is
             assert.equal(c.tab.ctx.currentWalletData.staking.ledgerRead, stakePlan.LEDGER_UNSETTLED, 'a server copy older than the withdrawn block settled it');
             await refusesWhileUncertain(c, '150', { mark: false });
             await refusesWhileUncertain(c, '25', { mark: false });
-            c.tab.ctx.renderWalletDashboard(serverAt(42), { history: [], configured: false }, null);
+            c.tab.ctx.renderWalletDashboard(serverAt(42), null);
             assert.equal(c.tab.ctx.currentWalletData.staking.ledgerRead, 'ok', 'a server copy at the withdrawn block did not settle it');
             assert.deepEqual(await plansOnReopen(c, '150'), ['staking.bond', 'staking.nominate']);
             c.close();
@@ -866,7 +866,7 @@ describe('Opus review 2 2026-11-23: a tracked stake no chain read has reached is
         const reads = c.chain.st.reads;
         await refusesWhileUncertain(c, '150');
         assert.equal(c.chain.st.reads - reads, 1, 're-opening the card did not read the chain exactly once');
-        c.tab.ctx.renderWalletDashboard(serverAfter(firstTimer()), { history: [], configured: false }, null);
+        c.tab.ctx.renderWalletDashboard(serverAfter(firstTimer()), null);
         assert.equal(c.tab.ctx.currentWalletData.staking.ledgerRead, 'ok', 'a server copy at or beyond the block did not settle it');
         assert.deepEqual(await plansOnReopen(c), ['staking.bondExtra']);
         c.close();
@@ -904,7 +904,7 @@ describe('My Account by stake, and the /stake shortcut where the card cannot ope
     test('the Stake button: SC-150 with no stake, SC-151 with one (both the dashboard and the action bar a session restores)', async () => {
         const c = await card({ data: firstTimer(), flow: true });
         assert.deepEqual(c.dash.label(), ['Stake', 'Stake PDEX and earn rewards']);
-        c.tab.ctx.renderWalletDashboard(staker([1, 2]), { history: [], configured: false }, null);
+        c.tab.ctx.renderWalletDashboard(staker([1, 2]), null);
         assert.deepEqual(c.dash.label(), ['Stake more', 'Add to your stake or change validators']);
         const bar = (d) => { const w = new Window(); w.document.body.innerHTML = c.tab.ctx.buildWalletActionBarMarkup(d); const b = w.document.getElementById('wallet-act-stake'); const r = [text(b.querySelector('strong')), text(b.querySelector('span'))]; w.happyDOM.close(); return r; };
         assert.deepEqual(bar(firstTimer()), ['Stake', 'Stake PDEX and earn rewards']);

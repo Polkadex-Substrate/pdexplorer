@@ -72,7 +72,7 @@ const MODALS = `
 const SECTIONS = {
     head: '#wallet-head-name', total: '#wallet-total-value', staked: '#wallet-staked-value', claimed: '#wallet-claimed-value', unpaid: '#wallet-unpaid-tile',
     send: '#wallet-act-send', stake: '#wallet-act-stake', payout: '#wallet-act-payout', unstake: '#wallet-act-unstake', identityBtn: '#wallet-act-identity',
-    network: '#wsec-network', validators: '#wallet-my-validators', rewards: '#wallet-recent-rewards-table', apr: '#wallet-apr-body', tx: '#wallet-recent-tx-table',
+    rewards: '#wallet-recent-rewards-table', apr: '#wallet-apr-body', tx: '#wallet-recent-tx-table',
     proxies: '#wallet-proxy-list', proxyForm: '#wallet-proxy-add', locks: '#wallet-locks-slot', nominations: '#wallet-nominations-slot'
 };
 
@@ -144,7 +144,7 @@ function walletPage({ realBlock = false } = {}) {
         mountNominationStatus: (el) => { log.nominationMounts++; if (el) el.innerHTML = `<p>NOMINATIONS ${log.nominationMounts}</p>`; },
         refreshWalletMultisigs() {}, renderWalletAprCard: () => { log.aprRenders++; const b = doc.getElementById('wallet-apr-body'); if (b) b.innerHTML = `<p>APR ${log.aprRenders}</p>`; },
         renderWalletPriceChart() {}, readWalletValidator: () => Promise.resolve(null), walletValidatorCard: () => '', readStakeFigures: async () => { throw new Error('no chain read in R3 tests'); },
-        readWalletCache: () => null, writeWalletCache() {}, renderWalletLoading: () => () => {}, maybeRunWalletEntryIntent() {}, repaintWalletPriceCard() {}, clearWalletStaleBanner() {}, clearWalletActionBlock() {},
+        readWalletCache: () => null, writeWalletCache() {}, renderWalletLoading: () => () => {}, maybeRunWalletEntryIntent() {}, clearWalletStaleBanner() {}, clearWalletActionBlock() {},
         showWalletStaleBanner: (r, at, mode, msg) => log.banners.push(mode + ':' + msg), disableWalletActions: (why) => log.blocked.push(why),
         renderApiError() {}, renderMultisigCalculator() {}, renderMultisigPending() {}, chainDelegate: (d) => d, ss58PrefixOf: () => 88, proxyTypesOf: () => ['Any', 'Staking'],
         proxyPrefill: () => null, proxyDelegateProblem: () => null, renderRecipientRefusal() {},
@@ -175,7 +175,7 @@ function walletPage({ realBlock = false } = {}) {
     const q = (s) => doc.querySelector(s);
     const p = {
         win, doc, ctx, srv, log, timers, q, glue: ctx.__glue,
-        render: async (data = { ...srv.state, freshness: fresh() }) => { ctx.renderWalletDashboard(data, { history: [], configured: false }, null); await flush(); },
+        render: async (data = { ...srv.state, freshness: fresh() }) => { ctx.renderWalletDashboard(data, null); await flush(); },
         emit: async (status, events) => { onStatus({ status, events, txHash: { toHex: () => '0x' + 'cd'.repeat(32) } }); await flush(); await flush(); },
         input: (sel, v) => { q(sel).value = v; },
         // the user is typing in the add-proxy form while the action runs
@@ -293,10 +293,9 @@ describe('R3: each wallet action repaints only what changed, in place', () => {
         await p.emit(IN_BLOCK, [ev('staking', 'Chilled', [ME]), ev('staking', 'Unbonded', [ME, '450000000000000']), ev('utility', 'BatchCompleted'), success()]);
         assert.equal(p.q('#wallet-act-unstake').disabled, true);
         assert.equal(p.q('#wallet-act-unstake').getAttribute('title'), 'No active bond to unstake.');
-        assert.equal(t(p.q('#wallet-my-validators')), 'This wallet is not nominating any validators.');
         assert.equal(p.log.nominationMounts, noms + 1, 'the nominations card was not re-read');
         assert.ok(sameKids(kids, p.kids()), 'the dashboard was remounted');
-        assert.deepEqual(await seen(), ['nominations', 'unstake', 'validators']);
+        assert.deepEqual(await seen(), ['nominations', 'unstake']);
         no2500(p);
     });
 
@@ -463,7 +462,7 @@ describe('R3: nothing changes without proof, and nothing of another account or a
         p.srv.connected = OTHER;
         p.glue.setData(null);
         p.ctx.walletFetchGen++;
-        p.ctx.renderWalletDashboard({ ...base(), address: OTHER, identity: 'Other Account', balance: { free: 7, reserved: 0, total: 7, transferable: 7 } }, { history: [], configured: false }, null);
+        p.ctx.renderWalletDashboard({ ...base(), address: OTHER, identity: 'Other Account', balance: { free: 7, reserved: 0, total: 7, transferable: 7 } }, null);
         await flush();
         const seen = p.observe();
         release();

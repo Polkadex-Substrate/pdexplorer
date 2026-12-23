@@ -206,12 +206,13 @@ describe('c: a stake that could not be read is not 0', () => {
         vm.runInContext(bodyOf(SCRIPT, 'renderWalletDashboard'), ctx);
         const tile = () => Array.from(doc.querySelectorAll('.staking-summary-card')).find(c => c.querySelector('.label')?.textContent.trim() === 'Total Staked');
         const wallet = (staking) => ({ address: ME, balance: { total: 100, free: 100, transferable: 99 }, staking, rewards: { claimedTotal: 0, unpaidEntries: [] }, network: {} });
-        ctx.renderWalletDashboard(wallet({ totalStaked: 0, nominating: [], ledgerRead: 'failed' }), { history: [], configured: false }, null);
+        ctx.renderWalletDashboard(wallet({ totalStaked: 0, nominating: [], ledgerRead: 'failed' }), null);
         const failed = tile();
         assert.ok(failed, 'no Total Staked tile');
         assert.ok(!/0\.0000 PDEX/.test(failed.textContent), `a failed read shows as ${failed.querySelector('.value').textContent.trim()}`);
         assert.equal(failed.querySelector('.value').textContent.trim(), SC109C);
-        ctx.renderWalletDashboard(wallet({ totalStaked: 0, nominating: [], ledgerRead: 'ok' }), { history: [], configured: false }, null);
+        doc.getElementById('wallet-dashboard').innerHTML = '';   // a fresh page (the stake part that patches it is a stub here)
+        ctx.renderWalletDashboard(wallet({ totalStaked: 0, nominating: [], ledgerRead: 'ok' }), null);
         assert.equal(tile().querySelector('.value').textContent.trim(), '0.0000 PDEX', 'a read that worked still says 0');
         win.happyDOM.close();
     });

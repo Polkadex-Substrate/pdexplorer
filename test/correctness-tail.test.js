@@ -548,7 +548,7 @@ describe('F-064 — live rows carry what the chain said, or null', () => {
 describe('F-068 — the wallet dashboard admits when it is not live', () => {
     const fn = scriptSrc.slice(
         scriptSrc.indexOf('async function fetchWalletDashboard(address'),
-        scriptSrc.indexOf('function repaintWalletPriceCard(')
+        scriptSrc.indexOf('function walletRefreshFailed(')
     );
 
     test('a cache paint shows the banner', () => {
@@ -564,7 +564,7 @@ describe('F-068 — the wallet dashboard admits when it is not live', () => {
     });
 
     test('the network-error path does the same', () => {
-        const catchBranch = fn.slice(fn.indexOf('}).catch(err =>'), fn.indexOf('// Price-history payload'));
+        const catchBranch = fn.slice(fn.indexOf('}).catch(err =>'), fn.indexOf('// Staking-rewards payload'));
         assert.match(catchBranch, /showWalletStaleBanner/);
         assert.match(catchBranch, /disableWalletActions/);
     });

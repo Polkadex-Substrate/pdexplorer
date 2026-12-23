@@ -12,7 +12,6 @@ import * as chartUpdate from '../lib/chart-update.js';
 import { REFRESH_UI } from '../lib/refresh-ui.js';
 import { escapeHtml } from '../lib/html-escape.js';
 // The price card's empty sentence is one constant (fidelity review 2026-11-24, R1); undefined before it.
-const { PRICE_COLLECTING } = await import('../lib/wallet-sections.js');
 import { formatNominatorApy, nominatorApyCaption } from '../lib/nominator-apy.js';
 import { payoutLineHtml } from '../lib/payout-health.js';
 
@@ -43,7 +42,7 @@ function world({ reduced = false } = {}) {
     }
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, Error, isFinite: Number.isFinite,
-        window: win, document: doc, Chart: FakeChart, ...chartUpdate, ...chartConfigs, REFRESH_UI, PRICE_COLLECTING,
+        window: win, document: doc, Chart: FakeChart, ...chartUpdate, ...chartConfigs, REFRESH_UI,
         formatNominatorApy, nominatorApyCaption, payoutLineHtml, stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (v) => String(v), stakingFormatNumber: (v) => String(v),
         updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorPayout() {}, mountValidatorAddControl() {}, copyToClipboard() {},
         renderApiError: (c, e) => { c.textContent = 'ERR ' + e.message; },
@@ -57,19 +56,18 @@ function world({ reduced = false } = {}) {
     vm.runInContext([
         lineOf('let pricePageChart = null;'), lineOf('const pricePageSlot = newChartSlot();'), "let pricePagePeriodDays = 30;",
         lineOf('let validatorChart = null;'), lineOf('const validatorChartSlot = newChartSlot();'),
-        lineOf('let walletPriceChart = null;'), lineOf('const walletPriceSlot = newChartSlot();'), 'let currentWalletData = null;',
+        lineOf('const walletPriceSlot = newChartSlot();'),
         lineOf('let democracyVoteChart = null;'), lineOf('let democracyTurnoutChart = null;'), lineOf('let democracyTurnoutPctChart = null;'),
         lineOf('const democracySlots = '), "let democracyData = null;", "let democracyTab = 'statistics';",
         lineOf('let analyticsChartHandles = {};'), lineOf('const analyticsSlots = {};'), 'let analyticsRangeDays = 30;',
         lineOf('let routeGeneration = 0;'),
         fn('drawChart'), fn('releasePageCharts'),
         fn('renderPricePageChart'), fn('renderValidatorChart'), fn('fetchValidatorDetails', 'async '),
-        fn('renderWalletPriceChart'), fn('repaintWalletPriceCard'),
         fn('renderDemocracyCharts'), fn('fetchDemocracyData', 'async '),
         fn('drawAnalyticsChart'), fn('drawAnalyticsBarChart'), fn('drawAnalyticsLineChart'), fn('analyticsChartOptions'),
         `globalThis.__s = {
-            setPeriod: (d) => { pricePagePeriodDays = d; }, setWallet: (a) => { currentWalletData = a ? { address: a } : null; }, setRange: (d) => { analyticsRangeDays = d; },
-            setDemocracy: (d) => { democracyData = d; }, price: (h) => renderPricePageChart(h), wallet: (p) => repaintWalletPriceCard(p),
+            setPeriod: (d) => { pricePagePeriodDays = d; }, setRange: (d) => { analyticsRangeDays = d; },
+            setDemocracy: (d) => { democracyData = d; }, price: (h) => renderPricePageChart(h),
             dem: (d) => renderDemocracyCharts(d), validator: (a) => fetchValidatorDetails(a), pollDemocracy: () => fetchDemocracyData({ quiet: true }), fetchDemocracy: () => fetchDemocracyData(),
             bar: (id, s) => drawAnalyticsBarChart(id, s, 'Transactions', '#e6007a'), line: (id, s) => drawAnalyticsLineChart(id, s, 'USD', '#f5a623'),
             release: () => releasePageCharts(), leave: () => { routeGeneration++; releasePageCharts(); }
@@ -95,11 +93,6 @@ const CHARTS = [
         name: 'validator era chart', n: 1, inPlace: false, tooltip: false, subjects: [ADDR, ADDR2],
         html: '<div id="validator-details-container"></div>', data: (v, subject) => vdata(subject, v ? 2 : 1),
         draw: async (w, d, subject) => { w.ctx.__fetch = async () => d; await w.s.validator(subject); }, canvases: (w) => [w.doc.getElementById('validatorChartCanvas')]
-    },
-    {
-        name: 'wallet price chart', n: 1, inPlace: true, tooltip: true, subjects: [ADDR, ADDR2],
-        html: '<div id="wallet-price-chart-wrap"><canvas id="wallet-price-chart"></canvas></div>', data: (v) => ({ history: hist(5, v ? 2 : 1), configured: true }),
-        draw: async (w, d, subject) => { w.s.setWallet(subject); w.s.wallet(d); }, canvases: (w) => [w.doc.getElementById('wallet-price-chart')]
     },
     {
         name: 'democracy charts (three)', n: 3, inPlace: true, tooltip: true, subjects: [null, 'other'],
@@ -256,38 +249,6 @@ describe('in place: the validator page paints nothing when its data has not chan
     });
 });
 
-describe('in place: the wallet price card keeps its canvas across a wallet refresh', () => {
-    test('REPRODUCTION: a refresh after a payout repaints the card with the same history: same canvas, one chart, no flash', () => {
-        const w = world();
-        w.doc.body.innerHTML = '<div id="wallet-price-chart-wrap"><canvas id="wallet-price-chart"></canvas></div>';
-        w.s.setWallet(ADDR);
-        w.s.wallet({ history: hist(5, 1), configured: true });
-        const canvas = w.doc.getElementById('wallet-price-chart');
-        w.s.wallet({ history: hist(5, 1), configured: true });
-        assert.ok(w.doc.getElementById('wallet-price-chart') === canvas, 'canvas node replaced');
-        assert.equal(w.log.made.length, 1);
-    });
-    test('the empty state replaces the chart, and a later history brings a canvas and a chart back', () => {
-        const w = world();
-        w.doc.body.innerHTML = '<div id="wallet-price-chart-wrap"><canvas id="wallet-price-chart"></canvas></div>';
-        w.s.setWallet(ADDR);
-        w.s.wallet({ history: hist(5, 1), configured: true });
-        w.s.wallet({ history: [], configured: true });
-        assert.equal(w.live.size, 0); assert.ok(!w.doc.getElementById('wallet-price-chart'));
-        w.s.wallet({ history: hist(5, 1), configured: true });
-        assert.equal(w.live.size, 1); assert.ok(w.doc.getElementById('wallet-price-chart'));
-    });
-    test('fidelity review 2026-11-24 R1: the empty card says the review\'s sentence, with no dash', () => {
-        const w = world();
-        w.doc.body.innerHTML = '<div id="wallet-price-chart-wrap"><canvas id="wallet-price-chart"></canvas></div>';
-        w.s.setWallet(ADDR);
-        w.s.wallet({ history: [], configured: true });
-        const text = w.doc.getElementById('wallet-price-chart-wrap').textContent.trim();
-        assert.equal(text, 'Collecting price history. The chart fills in as data arrives.');
-        assert.doesNotMatch(text, /[\u2013\u2014]/);
-    });
-});
-
 describe('in place: the democracy statistics follow a quiet poll', () => {
     const ok = (d) => ({ ok: true, status: 200, body: d });
     const page = () => {
@@ -438,7 +399,6 @@ describe('lib/chart-configs.js: plain config builders, motion passed in', () => 
     const build = {
         pricePageChartConfig: (a) => chartConfigs.pricePageChartConfig(hist(5, 1), a),
         validatorChartConfig: (a) => chartConfigs.validatorChartConfig(vdata(ADDR, 1).history, a),
-        walletPriceChartConfig: (a) => chartConfigs.walletPriceChartConfig(hist(5, 1), a),
         democracyVoteChartConfig: (a) => chartConfigs.democracyVoteChartConfig(refs(3, 5), a),
         democracyTurnoutChartConfig: (a) => chartConfigs.democracyTurnoutChartConfig(refs(3, 5), a),
         democracyTurnoutPctChartConfig: (a) => chartConfigs.democracyTurnoutPctChartConfig(refs(3, 5), 1000, a),

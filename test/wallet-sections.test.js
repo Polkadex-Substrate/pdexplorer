@@ -162,10 +162,10 @@ describe('the frame: stable section containers, in page order', () => {
         const sections = create({ doc: dom().doc, post: { subscribe: () => () => {} }, known: { list: () => [] }, data: () => null, setData() {}, fmt,
             payout: { tileHtml: () => '<div class="staking-summary-card" id="wallet-unpaid-tile"></div>' }, multisigName: () => null });
         const { doc } = dom(`<div id="wallet-dashboard">${sections.frameHtml({ address: ME, identity: 'Alice', balance: { total: 1 }, staking: {}, rewards: {}, network: {} },
-            { isOwn: true, help: '', historyLink: '', canSwitch: true, viewing: '', usd: '', bar: '<div id="wallet-action-bar"></div>', price: { history: [] }, latestPrice: null })}</div>`);
+            { isOwn: true, help: '', historyLink: '', canSwitch: true, viewing: '', usd: '', bar: '<div id="wallet-action-bar"></div>' })}</div>`);
         const ids = Array.from(doc.querySelectorAll('[id]')).map(e => e.id);
-        const ORDER = ['wsec-head', 'wallet-head-name', 'wsec-summary', 'wallet-claimed-value', 'wallet-actions-slot', 'wallet-locks-slot', 'wallet-nominations-slot', 'wallet-multisig-slot',
-            'wallet-validator-slot', 'wsec-price', 'wsec-network', 'wsec-validators', 'wsec-rewards', 'wallet-apr-card', 'wsec-recent-tx', 'wallet-advanced-section'];
+        const ORDER = ['wsec-head', 'wallet-head-name', 'wsec-summary', 'wallet-claimed-value', 'wallet-actions-slot', 'wallet-locks-slot', 'wallet-nominations-slot', 'wallet-apr-card',
+            'wallet-validator-slot', 'wsec-rewards', 'wsec-recent-tx', 'wallet-multisig-slot', 'wallet-multisig-tools', 'wallet-advanced-section'];
         for (const id of ORDER) assert.ok(ids.includes(id), 'no container #' + id);
         const at = ORDER.map(id => ids.indexOf(id));
         assert.deepEqual(at.slice().sort((a, b) => a - b), at, 'containers out of page order: ' + ORDER.join(', '));
