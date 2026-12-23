@@ -121,3 +121,23 @@ test('owned index lookup gates irreversible freeze and cancels it on wallet chan
         assert.ok(readFileSync(new URL('../lib/wallet-advanced-view.js',import.meta.url),'utf8').includes('wallet-indices'));
     }finally{ui?.destroy();await win.happyDOM.close();}
 });
+
+test('a delayed opening toggle preserves the first lookup but closing clears it',async()=>{
+    const w=world(),win=new Window(),root=win.document.body,q=s=>root.querySelector(s);
+    const ui=mountIndices(root,{getContext:w.context,watch:()=>()=>{}});
+    try{
+        const panel=q('[data-indices]'),number=q('[data-index-number]'),status=q('[data-index-status]');
+        panel.open=true;
+        number.value='4294967296';
+        q('[data-index-lookup]').dispatchEvent(new win.Event('submit',{cancelable:true}));
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.match(status.textContent,/4294967295/);
+        panel.dispatchEvent(new win.Event('toggle'));
+        assert.match(status.textContent,/4294967295/);
+        assert.equal(number.value,'4294967296');
+        panel.open=false;
+        panel.dispatchEvent(new win.Event('toggle'));
+        assert.equal(number.value,'');
+        assert.equal(status.textContent,'');
+    }finally{ui.destroy();await win.happyDOM.close();}
+});
