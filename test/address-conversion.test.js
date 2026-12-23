@@ -13,3 +13,8 @@ test('Utilities preserves the same public key for the chosen prefix and three re
     }
     assert.throws(()=>convertAddress('invalid!',0));
 });
+
+import {readFileSync} from 'node:fs';
+test('the module follows the plain hyphen rule',()=>{
+    assert.doesNotMatch(readFileSync(new URL('../lib/address-conversion.js',import.meta.url),'utf8'),/[\u2013\u2014]/);
+});

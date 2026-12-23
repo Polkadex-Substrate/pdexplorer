@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -226,7 +226,7 @@ describe('F-105 — the published storage inventory must match the code', () => 
         // filters, saved multisig definitions, and reviewed multisig call data.
         const storageSources = [
             'script.js', 'lib/wallet-session.js', 'lib/stake-filters.js', 'lib/explorer-settings.js',
-            'lib/multisig.js', 'lib/multisig-view.js', 'lib/walletconnect-config.js', 'lib/validate-gate.js'
+            'lib/multisig.js', 'lib/multisig-view.js', 'lib/walletconnect-config.js', 'lib/validate-gate.js', 'lib/stake-plan.js'
         ].map(read).join('\n');
         const inCode = new Set([...storageSources.matchAll(/pdex_[a-z_0-9]+/g)].map(m => m[0]));
         const inDocs = new Set([...read('index.html').matchAll(/pdex_[a-z_0-9]+/g)].map(m => m[0]));
@@ -238,6 +238,35 @@ describe('F-105 — the published storage inventory must match the code', () => 
         assert.deepEqual(undocumented, [], `keys used but not documented: ${undocumented.join(', ')}`);
         const phantom = [...inDocs].filter(k => !inCode.has(k));
         assert.deepEqual(phantom, [], `keys documented but never written: ${phantom.join(', ')}`);
+    });
+    // The test above only knows pdex_ names in a list of files, so it missed pdexplorer:js:v1 and pdex_stake_view_v1. This takes
+    // every literal that starts with pdex plus a separator, in every module, whatever the separator is.
+    const NOT_STORAGE = {
+        'pdex-identity-invalidate': 'a WebSocket message type',
+        'pdex-telemetry': 'a WebSocket path name',
+        'pdex.generalExtrinsicEncoding.installed': 'a Symbol',
+        'pdex.metadataExtensions.installed': 'a Symbol'
+    };
+    const literals = text => [...text.matchAll(/['"`](pdex(?:plorer)?[-_.:][A-Za-z0-9_.:-]*[A-Za-z0-9])/g)].map(m => m[1]);
+    test('every storage name in every module is listed on the cookies page, whatever its prefix', () => {
+        const files = ['script.js', ...readdirSync(path.join(ROOT, 'lib')).filter(f => f.endsWith('.js')).map(f => 'lib/' + f)];
+        const html = read('index.html');
+        const page = html.slice(html.indexOf('data-page="cookies"'), html.indexOf('<!-- Search Page -->'));
+        const listed = new Set([...page.matchAll(/<code>([^<]+)<\/code>/g)].map(m => m[1].replace(/:(?:\*|&lt;.*)$/, '')));
+        const found = new Map();
+        for (const f of files) for (const key of literals(read(f))) if (!found.has(key)) found.set(key, f);
+        assert.ok(found.has('pdexplorer:js:v1') && found.has('pdex.contacts.v1') && found.has('pdex_wallet_address'), 'the scan sees every style of name');
+        const missing = [...found].filter(([key]) => !NOT_STORAGE[key] && !/^pdexplorer-offline/.test(key) && !listed.has(key));
+        assert.deepEqual(missing.map(([key, f]) => key + ' (' + f + ')'), []);
+        for (const [key, why] of Object.entries(NOT_STORAGE)) if (why) assert.ok(found.has(key), 'stale exemption: ' + key);
+        const known = new Set(found.keys());
+        assert.deepEqual([...listed].filter(k => /^pdex/.test(k) && !['pdex', 'pdex_', 'pdex_*'].includes(k) && !known.has(k)), [], 'listed but not in the code');
+    });
+    test('the display row names language, and the page does not claim one prefix for every key', () => {
+        const html = read('index.html');
+        const row = html.slice(html.indexOf('<code>pdex_display_v1</code>'), html.indexOf('</tr>', html.indexOf('<code>pdex_display_v1</code>')));
+        assert.match(row, /language/i);
+        assert.doesNotMatch(html, /Every key the explorer writes is prefixed with <code>pdex_<\/code>/);
     });
 });
 

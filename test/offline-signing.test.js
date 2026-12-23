@@ -85,7 +85,7 @@ test('Substrate binary multipart QR preserves the compact method and genesis; no
         r.createType('ExtrinsicPayload',p,{version:p.version}).toU8a(),hexToU8a(p.genesisHash));
     assert.equal(u8aToHex(raw),u8aToHex(expected));
     assert.throws(()=>qrFrames(r,{...p,method:'0x'+'aa'.repeat(2501)}),/large|file/i);
-    const code=qrImage(frames[0]),side=(code.getModuleCount()+8)*4;
+    const code=await qrImage(frames[0]),side=(code.getModuleCount()+8)*4;
     const data=new Uint8ClampedArray(side*side*4).fill(255);
     for(let y=0;y<side-32;y++)for(let x=0;x<side-32;x++){
         if(!code.isDark(y>>2,x>>2))continue;
@@ -94,4 +94,169 @@ test('Substrate binary multipart QR preserves the compact method and genesis; no
     assert.equal(u8aToHex(new Uint8Array(jsQR(data,side,side).binaryData)),u8aToHex(frames[0]));
     assert.equal(responseQr({data:'ab'.repeat(64)}),'0x'+'ab'.repeat(64));
     assert.throws(()=>responseQr({data:'not a signature'}));
+});
+
+import {Window} from 'happy-dom';
+import {existsSync,readFileSync} from 'node:fs';
+import {offlineSigner} from '../lib/offline-signing-view.js';
+const EXPIRED='Time ran out. Nothing was sent. Start a new review to try again.';
+async function panel(options){
+    const w=reviewWorld(chain),{payload}=await run(w),win=new Window(),root=win.document.body,stop=new AbortController();
+    const reply=offlineSigner(root,w.api.registry,stop.signal,options).signPayload(payload);
+    const settled=reply.then(v=>({v}),e=>({e}));
+    return {w,payload,win,root,stop,settled,el:k=>root.querySelector('[data-offline-'+k+']'),
+        sign:()=>w.api.registry.createType('ExtrinsicPayload',payload,{version:payload.version}).sign(w.pair).signature,
+        close:async()=>{stop.abort();await settled;await win.happyDOM.close();}};
+}
+const flush=async(n=60)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
+
+test('the offline panel counts down to the deadline it is given, then says nothing was sent and takes no reply',async t=>{
+    t.mock.timers.enable({apis:['setInterval','Date'],now:1000000});
+    const p=await panel({deadline:1000000+95000});
+    try{
+        assert.equal(p.el('time')?.textContent,'Time left 1:35');
+        assert.equal(p.el('time').getAttribute('role'),'timer');
+        t.mock.timers.tick(1000);assert.equal(p.el('time').textContent,'Time left 1:34');
+        t.mock.timers.tick(86000);assert.equal(p.el('time').textContent,'Time left 0:08');
+        assert.equal(p.el('submit').disabled,false);
+        p.el('reply').value=p.sign();
+        t.mock.timers.tick(8000);
+        assert.equal(p.el('time').textContent,'Time left 0:00');
+        assert.equal(p.el('status').textContent,EXPIRED);
+        for(const k of ['submit','download','file','reply'])assert.equal(p.el(k).disabled,true,k);
+        p.el('submit').onclick();
+        assert.ok(p.el('time'),'a late reply is not accepted');
+        assert.equal(p.el('cancel').disabled,false);
+        p.el('cancel').click();
+        assert.match((await p.settled).e.message,/cancelled/i);
+    }finally{await p.close();}
+});
+test('the countdown stops on every way out of the offline panel',async t=>{
+    const live=new Set(),set=globalThis.setInterval,clear=globalThis.clearInterval;
+    t.after(()=>{globalThis.setInterval=set;globalThis.clearInterval=clear;});
+    for(const exit of ['cancel','abort','submit','expiry']){
+        const opts={deadline:Date.now()+(exit==='expiry'?-1:60000)};
+        globalThis.setInterval=(f,ms)=>{const id=set(f,ms);live.add(id);return id;};
+        globalThis.clearInterval=id=>{live.delete(id);clear(id);};
+        const p=await panel(opts);
+        try{
+            assert.equal(live.size,exit==='expiry'?0:1,exit+': one countdown while there is time');
+            if(exit==='cancel')p.el('cancel').click();
+            if(exit==='abort')p.stop.abort();
+            if(exit==='submit'){p.el('reply').value=p.sign();p.el('submit').click();assert.ok((await p.settled).v.signature);}
+            if(exit!=='expiry')await p.settled;
+            assert.equal(live.size,0,exit);
+        }finally{await p.close();globalThis.setInterval=set;globalThis.clearInterval=clear;for(const id of live)clear(id);live.clear();}
+    }
+});
+test('the review passes on the deadline that really ends it, and an expiry before broadcast can say nothing was sent',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:5000000});
+    const w=reviewWorld(chain);let deadline,entered;
+    const waiting=new Promise(r=>{entered=r;});
+    try{
+        const pending=submitReviewedCall({callHex:w.callHex,getContext:w.context,expiredText:EXPIRED,
+            confirm:async(r,options)=>{deadline=options.deadline;return true;},
+            signer:{signPayload:()=>{entered();return new Promise(()=>{});}}});
+        await waiting;
+        assert.equal(deadline,5000000+120000,'two minutes from the start of the review');
+        t.mock.timers.tick(119999);await flush(5);
+        assert.equal(w.submitted.length,0);
+        let done=false;pending.then(()=>{done=true;});
+        await flush(5);assert.equal(done,false);
+        t.mock.timers.tick(1);
+        assert.equal((await pending).error,EXPIRED);
+        assert.equal(w.submitted.length,0);
+    }finally{w.api.query.system.account=undefined;w.drop();}
+});
+test('a longer request timeout never shows more time than the signing cap allows',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:5000000});
+    const w=reviewWorld(chain);let deadline;
+    try{
+        await submitReviewedCall({callHex:w.callHex,getContext:w.context,timeoutMs:600000,signer:{signPayload:async()=>{}},
+            confirm:async(r,options)=>{deadline=options.deadline;return false;}});
+        assert.equal(deadline,5000000+180000);
+    }finally{w.api.query.system.account=undefined;w.drop();}
+});
+test('an expiry after broadcast started never claims nothing was sent',async t=>{
+    const w=reviewWorld(chain),original=w.api.tx;let entered;
+    const sending=new Promise(r=>{entered=r;});
+    const tx=call=>{
+        const value=original(call);
+        value.send=async()=>{w.submitted.push(value.toHex());entered();return new Promise(()=>{});};
+        return value;
+    };
+    Object.assign(tx,original);w.api.tx=tx;
+    t.mock.timers.enable({apis:['setTimeout']});
+    try{
+        const pending=submitReviewedCall({getContext:w.context,callHex:w.callHex,confirm:async()=>true,expiredText:EXPIRED,
+            signer:{signPayload:async p=>({signature:w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(w.pair).signature})}});
+        await sending;t.mock.timers.tick(120001);
+        const {error}=await pending;
+        assert.equal(w.submitted.length,1);assert.match(error,/timed out/i);assert.doesNotMatch(error,/nothing was sent/i);
+    }finally{w.api.query.system.account=undefined;w.drop();}
+});
+test('the guide states the time limit and that a longer lifetime does not extend it',()=>{
+    const text=readFileSync(new URL('../docs/offline-signing.md',import.meta.url),'utf8');
+    assert.match(text,/two minutes/i);
+    assert.match(text,/longer mortal lifetime does not extend/i);
+    assert.doesNotMatch(text,/lifetime long enough to complete the exchange/);
+});
+
+// Follow only static imports: this is what every visitor downloads.
+function eager(entry){
+    const seen=new Set(),packages=new Set(),queue=[new URL(entry,import.meta.url)];
+    while(queue.length){
+        const url=queue.pop();
+        if(seen.has(url.href)||!existsSync(url))continue;
+        seen.add(url.href);
+        for(const [,name] of readFileSync(url,'utf8').matchAll(/^(?:import|export)\s*(?:[^'"();]*?\sfrom\s*|[^'"();]*?\}\s*from\s*)?['"]([^'"]+)['"]/gm))
+            if(name.startsWith('.'))queue.push(new URL(name,url));else packages.add(name);
+    }
+    return {seen,packages};
+}
+test('the QR encoder is not part of the code every visitor downloads',()=>{
+    const {seen,packages}=eager('../script.js');
+    assert.ok([...seen].some(f=>f.endsWith('/lib/offline-signing.js')),'the walk reaches the offline module');
+    assert.ok(packages.has('@polkadot/util'));
+    assert.equal(packages.has('qrcode-generator'),false);
+    assert.equal(packages.has('jsqr'),false);
+});
+test('the QR is drawn only when opened; a failed load is short, can be retried and leaves the file route working',async()=>{
+    let calls=0,broken=true;
+    const p=await panel({deadline:Date.now()+60000,drawQr:async frame=>{
+        calls++;if(broken)throw new Error('chunk 404 https://example.invalid/a.js');
+        return qrImage(frame);
+    }});
+    try{
+        const box=p.el('qr');
+        // Opening fires the toggle event itself.
+        const toggle=async open=>{box.open=open;await flush();};
+        assert.equal(calls,0);
+        await toggle(true);
+        assert.equal(calls,1);
+        assert.equal(p.el('position').textContent,'QR unavailable. Use the request file.');
+        assert.equal(p.el('image').hidden,true);
+        assert.equal(p.el('download').disabled,false);
+        broken=false;
+        await toggle(false);assert.equal(calls,1);
+        await toggle(true);
+        assert.equal(calls,2);
+        assert.equal(p.el('image').hidden,false);
+        assert.match(p.el('image').src,/^data:image\/gif/);
+        assert.match(p.el('position').textContent,/^Frame 1 of 1$/);
+        p.el('reply').value=p.sign();p.el('submit').click();
+        assert.ok((await p.settled).v.signature);
+    }finally{await p.close();}
+});
+test('a QR that loads after the panel closed changes nothing',async()=>{
+    let release;
+    const p=await panel({deadline:Date.now()+60000,drawQr:()=>new Promise(r=>{release=r;})});
+    try{
+        const image=p.el('image');
+        p.el('qr').open=true;p.el('qr').ontoggle();
+        assert.ok(release);
+        p.el('cancel').click();await p.settled;
+        release({createDataURL:()=>'data:image/gif;base64,late'});await flush();
+        assert.doesNotMatch(image.getAttribute('src')||'',/late/);
+    }finally{await p.close();}
 });

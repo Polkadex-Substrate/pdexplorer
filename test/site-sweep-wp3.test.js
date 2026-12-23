@@ -138,7 +138,7 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
     test('P4, P5: the legal dates are span.ui-caption, the reset note p.ui-caption, the 404 line p.ui-lede', () => {
         for (const p of ['privacy', 'cookies']) {
             const d = IDX.querySelector(`.page-section[data-page="${p}"] .list-header span`);
-            assert.ok(d && cls(d, 'ui-caption') && text(d) === 'Last updated: November 2026', d ? describeEl(d) : p);
+            assert.ok(d && cls(d, 'ui-caption') && text(d) === 'Last updated: December 2026', d ? describeEl(d) : p);
         }
         const note = Array.from(IDX.querySelectorAll('.page-section[data-page="cookies"] p')).find(e => /^Equivalent to clearing site data/.test(text(e)));
         assert.ok(note && cls(note, 'ui-caption'), note ? describeEl(note) : 'no note');

@@ -638,7 +638,7 @@ describe('privacy and cookie pages (audit section 4)', () => {
         assert.ok(text(PRIVACY).includes('If you choose a direct RPC endpoint, its operator receives your IP address and queries. If you connect a phone wallet, your browser talks to the WalletConnect relay, run by Reown. It carries encrypted messages and sees your IP address. It is off unless you choose it. See section 4.'));
         const short = PRIVACY.slice(PRIVACY.indexOf('Short version'), PRIVACY.indexOf('1. Who we are'));
         assert.match(short, /direct RPC endpoint/);
-        assert.match(text(PRIVACY), /The optional direct RPC worker connects only when you select a node and choose Connect/);
+        assert.match(text(PRIVACY), /The optional direct RPC worker connects to the node you choose, and only when you press Connect on Runtime & RPC or Run read in Utilities, Settings, Developer overrides\. Disconnect, cancel or leave the page to stop it\./);
     });
 
     test('C: section 3 does not assume an extension', () => {
@@ -668,9 +668,9 @@ describe('privacy and cookie pages (audit section 4)', () => {
         assert.ok(!t.includes('There are no third-party scripts in the explorer\'s HTML'));
     });
 
-    test('P6: both pages say Last updated: November 2026', () => {
-        assert.match(PRIVACY, /Last updated: November 2026/);
-        assert.match(COOKIES, /Last updated: November 2026/);
+    test('P6: both pages say Last updated: December 2026', () => {
+        assert.match(PRIVACY, /Last updated: December 2026/);
+        assert.match(COOKIES, /Last updated: December 2026/);
         assert.ok(!/Last updated: June 2026/.test(HTML));
     });
 
