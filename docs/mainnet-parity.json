@@ -517,16 +517,16 @@
     },
     {
       "module": "staking",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Staking and Session present",
-      "evidence": "Nomination, bonding, payouts, validator setup/manage and proxy stashes exist; remaining staking/slashing views need coverage.",
-      "issues": [
-        149
-      ],
+      "evidence": "Staking Rewards adds guarded maintenance, finalized events by block and deferred slashes by era with Council cancellation. Paged payouts, validator and nominator flows use the captured metadata. Pools and bags remain unavailable.",
+      "issues": [],
       "code": [
         "lib/stake-plan.js",
         "lib/validator-manage.js",
-        "lib/stashes-chain.js"
+        "lib/stashes-chain.js",
+        "lib/staking-maintenance.js",
+        "lib/staking-maintenance-view.js"
       ],
       "route": "staking"
     },
