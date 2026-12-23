@@ -78,12 +78,12 @@
     },
     {
       "id": "route:calendar",
-      "status": "partial",
-      "issues": [
-        148
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "scheduler"
+      ]
     },
     {
       "id": "route:claims",
@@ -297,12 +297,12 @@
     },
     {
       "id": "route:scheduler",
-      "status": "missing",
-      "issues": [
-        148
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "scheduler"
+      ]
     },
     {
       "id": "route:settings",
@@ -1503,6 +1503,24 @@
         "finality",
         "approval-not-execution"
       ]
+    },
+    {
+      "id": "scheduler",
+      "features": [
+        "route:calendar",
+        "route:scheduler"
+      ],
+      "delivery": "public",
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/scheduler-agenda.test.js",
+        "test/preimage-directory.test.js",
+        "test/gov-detail.test.js"
+      ],
+      "browserTests": [
+        "e2e/scheduler.spec.js"
+      ],
+      "signing": false
     }
   ]
 }

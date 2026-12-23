@@ -198,3 +198,16 @@ if(location.search==='?children'){
         rpc:{chain:{getFinalizedHead:async()=>'0x01'}},at:async()=>({query})};
     mountChildren(document.querySelector('main'),7,{getContext:()=>({api,address})});
 }
+
+if(location.search==='?scheduler'){
+    const {mountAgenda}=await import('../lib/scheduler-agenda-view.js');
+    const type=registry.lookup.getTypeDef(registry.metadata.pallets.find(p=>String(p.name)==='Scheduler')
+        .storage.unwrap().items.find(i=>String(i.name)==='Agenda').type.asMap.value).sub.sub.type;
+    const task=registry.createType(type,{origin:{system:'Root'},priority:12,maybePeriodic:[20,3],
+        call:{Lookup:{hash_:'0x'+'ab'.repeat(32),len:150}}});
+    const entry={isSome:true,unwrap:()=>task};
+    const agenda=Object.assign(async()=>[entry],{entriesPaged:async()=>[[{args:[300]},[entry]]]});
+    const query={scheduler:{agenda,retries:async()=>({isSome:false})},system:{number:async()=>100}};
+    const api={rpc:{chain:{getFinalizedHead:async()=>'0x01'}},at:async()=>({registry,query})};
+    mountAgenda(document.querySelector('main'),{getApi:async()=>api});
+}
