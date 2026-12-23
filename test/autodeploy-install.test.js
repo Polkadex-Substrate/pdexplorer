@@ -143,4 +143,25 @@ describe('autodeploy: docs and CI', () => {
         assert.ok(fs.existsSync(path.join(ROOT, 'tools/autodeploy.sh')));
         assert.ok(fs.existsSync(INSTALL));
     });
+
+    test('ci.yml gives mutation-shard 45 minutes and changes no other job timeout', () => {
+        // A cancelled run is never deployed, and some harnesses take about 30 minutes.
+        // Split the jobs mapping by indentation: a job key sits at 2 spaces and
+        // its own settings at exactly 4, so step level keys are not counted.
+        const jobs = {};
+        let inJobs = false;
+        let job = null;
+        for (const line of read(path.join(ROOT, '.github/workflows/ci.yml')).split('\n')) {
+            if (/^\S/.test(line) && !line.startsWith('#')) inJobs = /^jobs:\s*(#.*)?$/.test(line);
+            if (!inJobs) continue;
+            const key = line.match(/^ {2}([\w-]+):\s*(#.*)?$/);
+            if (key) { job = key[1]; jobs[job] = {}; continue; }
+            const setting = job && line.match(/^ {4}([\w-]+):\s*([^#]*?)\s*(#.*)?$/);
+            if (setting) jobs[job][setting[1]] = setting[2];
+        }
+        const timeouts = Object.fromEntries(Object.entries(jobs).map(([n, j]) => [n, j['timeout-minutes'] ?? null]));
+        assert.deepEqual(timeouts, {
+            test: null, plan: null, 'mutation-shard': '45', mutation: null, 'parity-browser': '15'
+        });
+    });
 });
