@@ -226,3 +226,10 @@ if(location.search==='?node-diagnostics'){
         return ()=>{};
     }});
 }
+
+if(location.search==='?playground'){
+    const {mountPlayground}=await import('../lib/playground-view.js');
+    const api={isConnected:true,genesisHash:fixture.genesisHash,rpc:{chain:{subscribeFinalizedHeads:async()=>()=>{}}}};
+    mountPlayground(document.querySelector('main'),{getApi:()=>api,watch:()=>()=>{}});
+
+}

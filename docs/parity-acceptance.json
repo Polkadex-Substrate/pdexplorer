@@ -196,12 +196,12 @@
     },
     {
       "id": "route:js",
-      "status": "missing",
-      "issues": [
-        152
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "js"
+      ]
     },
     {
       "id": "route:membership",
@@ -1584,6 +1584,47 @@
       ],
       "browserTests": [
         "e2e/rpc-direct.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "js",
+      "delivery": "public",
+      "features": [
+        "route:js"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/playground.test.js",
+        "test/playground-view.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/playground.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,

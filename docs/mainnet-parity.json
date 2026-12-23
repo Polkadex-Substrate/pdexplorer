@@ -307,15 +307,17 @@
     },
     {
       "module": "js",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Read API plus explicitly approved signing; sandbox/CSP required",
-      "evidence": "No browser JavaScript playground with examples and safe execution boundaries.",
-      "issues": [
-        152
-      ],
+      "evidence": "Runtime & RPC runs bounded JavaScript in a disposable QuickJS worker. Local snippets, file exchange, public reads and unsigned drafts are available. The editor requires a separate user review for writes.",
+      "issues": [],
       "code": [
         "index.html",
-        "nginx.conf"
+        "nginx.conf",
+        "lib/playground-view.js",
+        "lib/playground-bridge.js",
+        "lib/playground-worker.js",
+        "lib/playground-vm.js"
       ],
       "route": "js"
     },

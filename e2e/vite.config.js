@@ -3,6 +3,8 @@ import { Window } from 'happy-dom';
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 export default defineConfig({
+    // The sandbox worker must start without a dynamic script or network fetch.
+    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     root: fileURLToPath(new URL('../', import.meta.url)),
     publicDir: false,
     plugins: [{
