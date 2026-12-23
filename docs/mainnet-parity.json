@@ -80,15 +80,15 @@
       "module": "assets",
       "status": "partial",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
+      "evidence": "Manage ordinary asset creation, metadata, teams, ownership, minting and burning alongside transfers and approvals. Lifecycle controls remain.",
       "issues": [
-        132,
-        144,
         145
       ],
       "code": [
         "lib/asset-directory.js",
-        "lib/asset-directory-view.js"
+        "lib/asset-directory-view.js",
+        "lib/asset-admin.js",
+        "lib/asset-admin-view.js"
       ],
       "route": "assets"
     },
@@ -951,15 +951,15 @@
       "name": "Asset balances and management",
       "status": "partial",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Assets and LP tokens support search, balances, transfers, allowances and account deposits. Asset administration remains.",
+      "evidence": "Manage ordinary asset creation, metadata, teams, ownership, minting and burning alongside transfers and approvals. Lifecycle controls remain.",
       "issues": [
-        132,
-        144,
         145
       ],
       "code": [
         "lib/asset-directory.js",
-        "lib/asset-directory-view.js"
+        "lib/asset-directory-view.js",
+        "lib/asset-admin.js",
+        "lib/asset-admin-view.js"
       ]
     }
   ],
