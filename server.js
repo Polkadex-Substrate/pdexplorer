@@ -47,6 +47,7 @@ import { rewardNotesForBlock, storedRewardStash, REWARD_NOTES_MAX_PER_BLOCK } fr
 import { balanceBreakdown, accountBalances } from './lib/balance-locks.js';
 import { registerStakingStatusRoute } from './lib/nomination-status-api.js';
 import { registerValidatorRoutes, createKeyCheckLimiter } from './lib/validator-status-api.js';
+import { createScanLimits } from './lib/scan-limits.js';
 import { createValidatorUnpaidReader, registerValidatorUnpaidRoute } from './lib/validator-payout-api.js';
 import { registerProxiedStashesRoute } from './lib/proxied-stashes.js';
 import { readValidatorStatus } from './lib/validator-status-chain.js';
@@ -1724,7 +1725,9 @@ async function scanFinancialTransactions({
     // F-078 intra-block resume: the height the caller already read part of,
     // and how many of its rows it received.
     skipBlock = -1,
-    skipCount = 0
+    skipCount = 0,
+    cancelled = () => false,       // true: stop before the next batch
+    failOnUnread = false           // a block the node could not answer for fails the scan instead of counting as empty
 }) {
     const transactions = [];
     let scannedBlocks = 0;
@@ -1735,7 +1738,7 @@ async function scanFinancialTransactions({
     let resumeInBlock = null;
     const skipInBlock = { block: Number(skipBlock) || -1, count: Number(skipCount) || 0 };
 
-    for (let nextBlock = startBlock; nextBlock >= stopBlock && transactions.length < limit && scannedBlocks < maxBlocks;) {
+    for (let nextBlock = startBlock; nextBlock >= stopBlock && transactions.length < limit && scannedBlocks < maxBlocks && !cancelled();) {
         const blockNumbers = [];
         while (nextBlock >= stopBlock && blockNumbers.length < TX_SCAN_BATCH_SIZE && scannedBlocks + blockNumbers.length < maxBlocks) {
             blockNumbers.push(nextBlock);
@@ -1746,6 +1749,7 @@ async function scanFinancialTransactions({
         // Per-block scan logic now lives in scanBlockForTransactions —
         // shared with the gap-fill retry phase in syncTransactions.
         const batchResults = await Promise.all(blockNumbers.map(scanBlockForTransactions));
+        if (failOnUnread && batchResults.some(b => b.transient)) throw new Error('The node did not answer for every block of the scan.');
 
         scannedBlocks += blockNumbers.length;
         lastScannedBlock = blockNumbers[blockNumbers.length - 1];
@@ -3987,35 +3991,30 @@ app.get('/api/transactions', (req, res) => {
         });
     } catch (err) { /* F-084 */ console.error('[api] /api/transactions failed:', err && err.stack ? err.stack : err); res.status(500).json({ transactions: [], status: 'Error', error: 'Internal error.' }); }
 });
+// Per IP: a minute's allowance for each of the two routes that scan the chain, and how many scans run at once.
+const chainScans = createScanLimits({ limiter: createKeyCheckLimiter, workers: () => WORKERS, clientIp, env: process.env });
 app.get('/api/transactions/older', async (req, res) => {
-    if (!requireRpc(res)) return;
     const limit = Math.min(parseInt(req.query.limit || '100', 10) || 100, 100);
-    const maxBlocks = Math.min(readPositiveInteger(req.query.maxBlocks, TX_OLDER_SCAN_BLOCKS), 100000);
+    // One request scans at most the configured window; a client may ask for less.
+    const maxBlocks = Math.min(readPositiveInteger(req.query.maxBlocks, TX_OLDER_SCAN_BLOCKS), TX_OLDER_SCAN_BLOCKS);
+    // Audit F-079: was `parseInt(q || latest+1) || latest+1`, a double
+    // falsy trap. beforeBlock=0 means "I have paged to genesis", but `0 ||`
+    // read it as absent and RESET the cursor to the chain head, so the
+    // Load-Older button silently looped back to the newest page. Also
+    // accept `?before=` since /developers documents that name.
+    const rawBefore = (req.query.beforeBlock !== undefined && req.query.beforeBlock !== '')
+        ? req.query.beforeBlock
+        : req.query.before;
+    const asked = (rawBefore === undefined || rawBefore === '') ? Infinity : Number.parseInt(rawBefore, 10);
+    if (Number.isNaN(asked) || asked < 0) return res.status(400).json({ error: 'beforeBlock must be a non-negative integer.' });
+    // Genesis reached: nothing older exists. Say so instead of wrapping.
+    if (asked === 0) return res.json({ transactions: [], nextBeforeBlock: 0, scannedBlocks: 0, endOfChain: true, status: 'Synced' });
+    if (!requireRpc(res)) return;
+    const release = chainScans.older(req, res);
+    if (!release) return;
     try {
-        const latestHeader = await globalApi.rpc.chain.getHeader();
-        const latestBlock = latestHeader.number.toNumber();
-        // Audit F-079: was `parseInt(q || latest+1) || latest+1` — a double
-        // falsy trap. beforeBlock=0 means "I have paged to genesis", but `0 ||`
-        // read it as absent and RESET the cursor to the chain head, so the
-        // Load-Older button silently looped back to the newest page. Also
-        // accept `?before=` since /developers documents that name.
-        const rawBefore = (req.query.beforeBlock !== undefined && req.query.beforeBlock !== '')
-            ? req.query.beforeBlock
-            : req.query.before;
-        let beforeBlock;
-        if (rawBefore === undefined || rawBefore === '') {
-            beforeBlock = latestBlock + 1;
-        } else {
-            const parsed = Number.parseInt(rawBefore, 10);
-            if (!Number.isFinite(parsed) || parsed < 0) {
-                return res.status(400).json({ error: 'beforeBlock must be a non-negative integer.' });
-            }
-            beforeBlock = Math.min(parsed, latestBlock + 1);
-        }
-        if (beforeBlock === 0) {
-            // Genesis reached: nothing older exists. Say so instead of wrapping.
-            return res.json({ transactions: [], nextBeforeBlock: 0, scannedBlocks: 0, endOfChain: true, status: 'Synced' });
-        }
+        const latestBlock = (await globalApi.rpc.chain.getHeader()).number.toNumber();
+        const beforeBlock = Math.min(asked, latestBlock + 1);
         // F-078: when the previous page stopped mid-block it returned
         // resumeInBlock; the client echoes it as ?resumeBlock=&resumeCount= so
         // this page continues after the rows it already has. Without this the
@@ -4030,7 +4029,9 @@ app.get('/api/transactions/older', async (req, res) => {
             limit,
             maxBlocks,
             skipBlock: hasResume ? resumeBlock : -1,
-            skipCount: hasResume ? resumeCount : 0
+            skipCount: hasResume ? resumeCount : 0,
+            cancelled: () => !!res.destroyed,   // the client has gone
+            failOnUnread: true
         });
 
         res.json({
@@ -4048,7 +4049,7 @@ app.get('/api/transactions/older', async (req, res) => {
         });
     } catch (err) {
         serverError(res, err, req.path);
-    }
+    } finally { release(); }
 });
 // Audit F-020: these two endpoints used to read getSyncState('blocks') and
 // getSyncState('events') — keys that only the RETIRED standalone syncBlocks /
@@ -4143,16 +4144,11 @@ async function findExtrinsicInBlock(blockNumberOrHash, txHash) {
 }
 
 app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
+    const txHash = normalizeExtrinsicHash(req.params.txHash);
+    if (!txHash) return res.status(400).json({ error: 'Not a transaction hash.', code: 'INVALID_HASH', txHash: req.params.txHash.trim(), hint: 'invalid-format' });
     if (!requireRpc(res)) return;
     try {
         const blockId = req.params.block.trim();
-        const rawHash = req.params.txHash.trim();
-        const txHash = normalizeExtrinsicHash(rawHash);
-        if (!txHash) return res.status(400).json({
-            error: "That doesn't look like a transaction hash — it should be 64 hex characters (optionally prefixed with 0x).",
-            txHash: rawHash,
-            hint: 'invalid-format'
-        });
 
         // Try the requested block first.
         let hit = await findExtrinsicInBlock(blockId, txHash);
@@ -4243,15 +4239,12 @@ app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
 // because the tx might exist on chain but not yet in our event index
 // (e.g. during a backfill gap). The chain is the source of truth here.
 app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
+    const txHash = normalizeExtrinsicHash(req.params.txHash);
+    if (!txHash) return res.status(400).json({ error: 'Not a transaction hash.', code: 'INVALID_HASH', txHash: req.params.txHash.trim(), hint: 'invalid-format' });
     if (!requireRpc(res)) return;
+    const release = chainScans.lookup(req, res);
+    if (!release) return;
     try {
-        const txHash = normalizeExtrinsicHash(req.params.txHash);
-        if (!txHash) return res.status(400).json({
-            error: "That doesn't look like a transaction hash — it should be 64 hex characters (optionally prefixed with 0x).",
-            txHash: rawHash,
-            hint: 'invalid-format'
-        });
-
         // Cap the scan so a runaway query can't burn through the RPC node.
         // 200 blocks ≈ 40 minutes of chain history at 12s/block — covers
         // the "stale link" use case without scanning forever. Raise via
@@ -4268,7 +4261,7 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
         // time) so a 200-block scan completes in ~2-3 seconds on a healthy
         // node instead of ~20s serially.
         const BATCH = 8;
-        for (let top = fromBlock; top >= toBlock; top -= BATCH) {
+        for (let top = fromBlock; top >= toBlock && !res.destroyed; top -= BATCH) {   // destroyed: the client has gone
             const chunk = [];
             for (let n = top; n > top - BATCH && n >= toBlock; n--) chunk.push(n);
             scanned += chunk.length;
@@ -4282,7 +4275,7 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
     } catch (err) {
         console.error('API Error /api/extrinsic-by-hash/:txHash:', err);
         serverError(res, err, req.path);
-    }
+    } finally { release(); }
 });
 
 // The Validate page (lib/validator-status-api.js): live validator parameters,

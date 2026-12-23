@@ -112,6 +112,8 @@ import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
+import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
+import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
 import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf, planckToPdexText, stakeCopy, STAKE_FEE_RESERVE_PLANCK, stakeResultParams, planFullUnbond,
@@ -740,7 +742,7 @@ function makeTable(config) {
         // (refreshRecentViews, on a setInterval) calls setData on the
         // transactions/blocks/events tables every cycle, so anyone reading
         // page 3 was yanked back to page 1 a few seconds later — and clicking
-        // "Load Older 100 Financial Tx" scrolled you to the top instead of
+        // Load older scrolled you to the top instead of
         // showing what you just loaded. Pagination looked broken because it
         // effectively was.
         //
@@ -827,13 +829,8 @@ let fullBlocks = [];
 let blocksFetched = false;
 let transactions = [];
 let txFetched = false;
-let olderTxBeforeBlock = null;
-// F-078 / F-079 paging state: where to resume inside a partially-returned
-// height, and whether the server has told us there is nothing older.
-let olderTxResume = null;
-let olderTxReachedGenesis = false;
+let olderTxBar = null;   // the Load older bar, which holds the paging cursor (lib/transactions-older.js)
 let transactionCacheMeta = {};
-let isLoadingOlderTx = false;
 let fullEvents = [];
 let eventsFetched = false;
 let validatorsFetched = false;
@@ -846,13 +843,15 @@ const RECENT_REFRESH_MS = 12000;
 // WebSocket handler popped at 500, the /transactions merge capped at 2000, and
 // the home-page merge capped at 500 — all writing the same module-level array.
 // A user who paged in 1,200 rows on /transactions and then visited home got
-// truncated to 500 on the next 12s tick, while `olderTxBeforeBlock` kept its
-// old watermark: clicking "Load Older 100" again resumed below the truncation
+// truncated to 500 on the next 12s tick, while the paging cursor kept its
+// old watermark: clicking Load older again resumed below the truncation
 // and left a HOLE in the middle of the list. Divergent caps on shared state is
 // how that happens, so there is only one.
 //
-// 2000 is ~20 pages of "Load Older 100" and a few MB at most.
+// 2000 is a few MB at most. Once older pages are being loaded nothing is trimmed (olderTxRoom): the trim takes the
+// oldest rows, and the cursor is already below them.
 const TX_ROW_CAP = 2000;
+let olderTxRoom = 0;
 
 // How long the first paint waits on the WebSocket before continuing without it
 // (F-063). Not a give-up: the provider keeps retrying and adoptChainApi picks
@@ -985,7 +984,7 @@ function markNodeLinkOffline() {
 // /transactions view. Whichever fetch was slower would land after the WS had
 // delivered a head or two and wipe them — audit F-017, reintroduced by the fix
 // for F-063 — and on a deep link to /transactions it would truncate the array
-// while leaving `olderTxBeforeBlock` untouched, which is the mid-list hole that
+// while leaving the paging cursor untouched, which is the mid-list hole that
 // TX_ROW_CAP exists to prevent.
 //
 // refreshDashboardLists() already merges correctly, honours TX_ROW_CAP and the
@@ -1923,7 +1922,7 @@ function subscribeNewBlocks(api) {
                 };
                 if (!transactions.find(existing => existing.hash === tx.hash)) transactions.unshift(tx);
                 if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
-                if (transactions.length > TX_ROW_CAP) transactions.pop();
+                if (transactions.length > TX_ROW_CAP + olderTxRoom) transactions.pop();
             });
             renderTransactions();
             if (document.querySelector('.transactions-page').style.display === 'flex') {
@@ -2443,7 +2442,7 @@ async function fetchTransactions(force = false) {
 
         // F-017: merge, don't replace. refreshRecentViews calls this with
         // force=true every 12s, so a plain assignment discarded both the WS
-        // heads and every row paged in by "Load Older 100".
+        // heads and every row paged in by Load older.
         transactions = mergeRows({
             local: transactions,
             snapshot: financialTransactionRows(data.transactions),
@@ -2451,7 +2450,7 @@ async function fetchTransactions(force = false) {
             rankOf: txRank,
             // F-186 — see the /transactions merge.
             identityOf: txIdentity,
-            cap: TX_ROW_CAP
+            cap: TX_ROW_CAP + olderTxRoom
         });
         transactionCacheMeta = {
             latestScannedBlock: data.latestScannedBlock,
@@ -2553,10 +2552,25 @@ function renderFullTransactions() {
                 }
             ]
         });
+        syncOlderTxBar(rows);
     } else {
+        syncOlderTxBar(rows);
         transactionsTableApi.setData(rows);
     }
+    paintTxCount(rows.length);
+}
 
+// While the index is still being filled its count is not the number of transfers there are.
+const knownTxTotal = () => (transactionCacheMeta.backfillComplete ? transactionCacheMeta.totalCount : null);
+
+function syncOlderTxBar(rows) {
+    if (olderTxBar) { olderTxBar.update({ rows, total: knownTxTotal() }); return; }
+    olderTxBar = mountTransactionsOlder({ host: fullTransactionsListEl.parentElement, table: transactionsTableApi, rows, total: knownTxTotal(),
+        oldestScanned: transactionCacheMeta.oldestScannedBlock, fetchJson: fetchApiJson, toRows: financialTransactionRows,
+        onStart: () => { olderTxRoom = Infinity; }, onRows: (list, added) => { transactions = addOlder(transactions, added); sortTransactions(); paintTxCount(list.length); } });
+}
+
+function paintTxCount(shown) {
     if (txCountEl) {
         // F-008's UI half: while the genesis-ward backfill is still walking,
         // say so instead of letting a bare record count imply all-time
@@ -2567,30 +2581,8 @@ function renderFullTransactions() {
             : (meta.oldestScannedBlock
                 ? ` · history before block ${Number(meta.oldestScannedBlock).toLocaleString('en-US')} still indexing`
                 : '');
-        txCountEl.innerText = transferCountText(rows.length, meta.totalCount) + coverage;
+        txCountEl.innerText = transferCountText(shown, meta.totalCount) + coverage;
     }
-    updateOlderFinancialTxButton(rows.length === 0);
-    // makeTable's filter bar replaces the need for client-side "Show More" —
-    // all loaded rows are shown unless the user filters them out. Hide the
-    // legacy button so it doesn't sit there with nothing to do.
-}
-
-function updateOlderFinancialTxButton(show) {
-    const loadOlderBtn = document.getElementById('load-older-financial-tx-btn');
-    if (!loadOlderBtn) return;
-    // F-079: once the server reports end-of-chain there is nothing older —
-    // keep the button visible but inert and say why, rather than leaving a
-    // button that silently does nothing (which is what a reset cursor felt
-    // like from the outside).
-    if (olderTxReachedGenesis) {
-        loadOlderBtn.style.display = 'inline-block';
-        loadOlderBtn.disabled = true;
-        loadOlderBtn.innerHTML = icon('bx-down-arrow-alt') + 'Reached the start of the chain';
-        return;
-    }
-    loadOlderBtn.style.display = show ? 'inline-block' : 'none';
-    loadOlderBtn.disabled = isLoadingOlderTx;
-    loadOlderBtn.innerHTML = icon('bx-down-arrow-alt') + (isLoadingOlderTx ? 'Loading older financial tx...' : 'Load Older 100 Financial Tx');
 }
 
 function normalizeTransactionRow(tx) {
@@ -2617,79 +2609,6 @@ function isFinancialTransactionRow(tx) {
 
 function financialTransactionRows(rows) {
     return (rows || []).map(normalizeTransactionRow).filter(isFinancialTransactionRow);
-}
-
-async function loadOlderFinancialTransactions() {
-    if (isLoadingOlderTx) return;
-    isLoadingOlderTx = true;
-    updateOlderFinancialTxButton(true);
-    try {
-        const currentFinancialTx = financialTransactionRows(transactions);
-        const oldestLoadedBlock = currentFinancialTx.length > 0 ? Math.min(...currentFinancialTx.map(tx => tx.block)) : null;
-        // F-079 client half: `||` treats a legitimate 0 as absent. Genesis is
-        // block 0, so the old chain reset the cursor to the head there.
-        const firstDefined = (...vals) => vals.find(v => v !== null && v !== undefined && Number.isFinite(Number(v)));
-        const beforeBlock = firstDefined(olderTxBeforeBlock, oldestLoadedBlock, transactionCacheMeta.oldestScannedBlock);
-        const query = new URLSearchParams({ limit: '100' });
-        if (beforeBlock !== undefined) query.set('beforeBlock', String(beforeBlock));
-        // F-078: resume inside a height the previous page only partly returned.
-        if (olderTxResume && Number.isFinite(Number(olderTxResume.block))) {
-            query.set('resumeBlock', String(olderTxResume.block));
-            query.set('resumeCount', String(olderTxResume.count));
-        }
-
-        const response = await fetch(`/api/transactions/older?${query.toString()}`);
-        const data = await parseJsonResponse(response);
-        if (data.error) throw new Error(data.error);
-
-        // End of chain: stop, and say so, instead of wrapping to the head.
-        if (data.endOfChain) {
-            olderTxReachedGenesis = true;
-        }
-        if (data.nextBeforeBlock !== null && data.nextBeforeBlock !== undefined) {
-            olderTxBeforeBlock = data.nextBeforeBlock;
-        }
-        olderTxResume = data.resumeInBlock || null;
-        const existingHashes = new Set(transactions.map(tx => tx.hash));
-        const olderRows = financialTransactionRows(data.transactions).filter(tx => !existingHashes.has(tx.hash));
-        // Append is right here (these rows are strictly older than what we
-        // hold), but the next 12s poll used to undo it — see the merge in
-        // fetchTransactions, which now keeps anything below the snapshot's
-        // oldest block.
-        transactions = financialTransactionRows([...transactions, ...olderRows]);
-        sortTransactions();
-        renderFullTransactions();
-
-        if (olderRows.length === 0) {
-            // No new rows came back — surface a transient message above the table
-            // without nuking the existing rendered table (makeTable owns it now).
-            const note = document.getElementById('older-tx-note');
-            if (!note) {
-                const n = document.createElement('div');
-                n.id = 'older-tx-note';
-                n.className = 'ui-state';
-                n.textContent = `No financial transactions found in the last ${data.scannedBlocks || 0} older blocks.`;
-                if (fullTransactionsListEl && fullTransactionsListEl.parentNode) {
-                    fullTransactionsListEl.parentNode.insertBefore(n, fullTransactionsListEl);
-                }
-            }
-            updateOlderFinancialTxButton(true);
-        }
-    } catch (err) {
-        console.error("Error loading older financial transactions:", err);
-        // Show the error as a toast-style note rather than wiping the table.
-        const errEl = document.createElement('div');
-        errEl.className = 'ui-state is-failed';
-        errEl.setAttribute('role', 'alert');
-        errEl.innerHTML = icon('bx-error') + stakingEscapeHtml('Error loading older financial transactions: ' + (err.message || String(err)));
-        if (fullTransactionsListEl && fullTransactionsListEl.parentNode) {
-            fullTransactionsListEl.parentNode.insertBefore(errEl, fullTransactionsListEl);
-            setTimeout(() => { try { errEl.remove(); } catch (e) {} }, 6000);
-        }
-    } finally {
-        isLoadingOlderTx = false;
-        updateOlderFinancialTxButton(financialTransactionRows(transactions).length === 0);
-    }
 }
 
 async function fetchBlocks(force = false) {
@@ -2847,7 +2766,7 @@ async function refreshDashboardLists() {
                     // alone showed the same transfer twice (or dropped the
                     // live one as reorged). Identity is what it DID.
                     identityOf: txIdentity,
-                    cap: TX_ROW_CAP
+                    cap: TX_ROW_CAP + olderTxRoom
                 });
                 transactionCacheMeta = {
                     latestScannedBlock: txData.latestScannedBlock,
@@ -3021,10 +2940,6 @@ function renderFullEvents() {
 // pairing is not optional: under ESM strict mode, removing a declaration while
 // an increment survives turns dead code into a ReferenceError inside a live
 // click handler.
-const loadOlderFinancialTxBtn = document.getElementById('load-older-financial-tx-btn');
-if (loadOlderFinancialTxBtn) {
-    loadOlderFinancialTxBtn.addEventListener('click', loadOlderFinancialTransactions);
-}
 
 // Search Logic
 const searchInput = document.getElementById('search-input');
@@ -3462,9 +3377,10 @@ function renderApiError(container, err, retryFn) {
 // straight into renderApiError().
 async function fetchApiJson(url, options) {
     const res = await fetch(url, options);
-    const data = await parseJsonResponse(res);
+    // A 429 can come from the proxy as a page: it still means "too many requests".
+    const data = await parseJsonResponse(res).catch(e => { if (res.status !== 429) throw e; return null; });
     if (!res.ok || (data && data.error)) {
-        const err = new Error((data && data.error) || `HTTP ${res.status}`);
+        const err = new Error((data && data.error) || (res.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `HTTP ${res.status}`));
         err.status = res.status;
         if (data && data.code) err.code = data.code;
         // A refused request's Retry-After (seconds), for a live refresh that backs off (createValidatorPayoutRefresh).
@@ -4746,37 +4662,39 @@ function paintCalendarBody() {
 }
 
 function paintCalendarList(body, events) {
-    // Active first (already sorted server-side), then time-descending.
+    // The server's order (active first, then newest), with undated events last.
     body.innerHTML = '<div id="calendar-table-mount"></div>';
+    const text = key => (a, b) => String(a[key] || '').localeCompare(String(b[key] || ''));
     makeTable({
-        mount: '#calendar-table-mount',
-        rows: events,
+        container: document.getElementById('calendar-table-mount'),
+        rows: undatedLast(events),
+        emptyMessage: 'No governance events to show yet.',
+        summarySuffix: 'events',
+        stacked: true,
+        pagination: { pageSize: 25, showMoreMax: 100 },
         columns: [
-            { key: 'kind', label: 'Kind', sortable: true,
-                render: (v) => `<span class="calendar-kind-badge kind-${v}">${stakingEscapeHtml(calendarKindLabel(v))}</span>` },
-            { key: 'title', label: 'Item', sortable: true,
-                render: (v, row) => `<a href="${row.link}" data-spa-link="true">${stakingEscapeHtml(v)}</a>` },
-            { key: 'status', label: 'Status', sortable: true,
-                render: (v, row) => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(v || '—')}</span>` },
-            { key: 'startTime', label: 'Tabled', sortable: true,
-                render: (v) => v ? formatLocalDate(new Date(v)) : '—' },
-            { key: 'endTime', label: 'Ends / Ended', sortable: true,
-                render: (v, row) => {
-                    if (!v) return '—';
-                    const when = formatLocalDate(new Date(v));
+            { key: 'kind', label: 'Kind', sort: text('kind'),
+                format: row => `<span class="calendar-kind-badge kind-${stakingEscapeHtml(row.kind)}">${stakingEscapeHtml(calendarKindLabel(row.kind))}</span>` },
+            { key: 'title', label: 'Item', searchable: true, sort: (a, b) => String(a.title).localeCompare(String(b.title), 'en', { numeric: true }),
+                format: row => `<a href="${stakingEscapeHtml(row.link)}" class="item-link">${stakingEscapeHtml(row.title)}</a>` },
+            { key: 'status', label: 'Status', searchable: true, sort: text('status'),
+                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(row.status || '\u2014')}</span>` },
+            { key: 'startTime', label: 'Tabled', directional: true, sort: byTime('startTime'),
+                format: row => row.startTime ? formatLocalDate(new Date(row.startTime)) : '\u2014' },
+            { key: 'endTime', label: 'Ends / Ended', directional: true, sort: byTime('endTime'),
+                format: row => {
+                    if (!row.endTime) return noEndText(row);
+                    const when = formatLocalDate(new Date(row.endTime));
                     if (!row.isActive) return when;
                     // Active — add a countdown.
-                    const remaining = v - Date.now();
+                    const remaining = row.endTime - Date.now();
                     if (remaining <= 0) return when + ' <span class="calendar-countdown soon">(closing)</span>';
                     const days = Math.floor(remaining / 86400000);
                     const hours = Math.floor((remaining % 86400000) / 3600000);
                     const label = days >= 1 ? `${days}d ${hours}h` : `${hours}h`;
                     return when + ` <span class="calendar-countdown">(${label} left)</span>`;
                 } }
-        ],
-        defaultSort: { col: 'endTime', dir: 'desc' },
-        pageSize: 25,
-        filterPlaceholder: 'Filter by ID, status, proposer…'
+        ]
     });
 }
 
@@ -4833,6 +4751,7 @@ function paintCalendarMonth(body, events) {
             </div>`;
     }
 
+    const caption = undatedCaption(events);
     body.innerHTML = `
         <div class="calendar-month-header">
             <button type="button" class="pill" data-cal-month-nav="-1" aria-label="Previous month">
@@ -4847,6 +4766,7 @@ function paintCalendarMonth(body, events) {
             ${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div>${d}</div>`).join('')}
         </div>
         <div class="calendar-grid">${cells}</div>
+        ${caption ? `<p class="ui-caption">${caption}</p>` : ''}
     `;
 
     body.querySelectorAll('[data-cal-month-nav]').forEach(btn => {
@@ -6344,11 +6264,11 @@ async function fetchTxDetails(block, hash) {
             renderTxNotFoundCard(block, hash);
             return;
         }
-        // Matches the server's `hint: 'invalid-format'` 400 — same UX as the
-        // client-side looksLikeTxHash guard above. Defensive: if a future
+        // The server's code for a bad hash: same card as the client-side
+        // looksLikeTxHash guard above. Defensive: if a future
         // call path bypasses the route-level guard, the recovery card still
         // shows instead of a red error line.
-        if (e && e.status === 400 && /doesn't look like a transaction hash/i.test(e.message || '')) {
+        if (e && e.code === 'INVALID_HASH') {
             renderTxNotFoundCard(block, hash, { reason: 'invalid-format' });
             return;
         }
@@ -6363,39 +6283,28 @@ async function fetchTxDetails(block, hash) {
 function renderTxNotFoundCard(block, hash, opts) {
     if (!txDetailsContainer) return;
     const reason = (opts && opts.reason) || 'not-found';
-    const shortHash = (hash || '').substring(0, 12);
     const blockSafe = stakingEscapeHtml(String(block));
-    const hashSafe = stakingEscapeHtml(shortHash);
-    const hashIsEventId = typeof hash === 'string' && /^event-/i.test(hash);
 
-    // Compose the headline / body / primary CTA based on why we landed here.
-    // Three cases:
-    //   1. invalid-format + event-id  → URL came from a misrouted event row.
-    //      Best action: take the user to the block, where the event lives.
-    //   2. invalid-format + other     → hand-edited URL or garbled clipboard.
-    //      Best action: deep search, no point scanning recent blocks.
-    //   3. not-found                   → server's ±2 fallback already failed.
-    //      Best action: scan recent blocks for the hash (chain reorg fallback).
+    // Why we landed here, and the one useful way on:
+    //   1. an event id: its block, where the event lives.
+    //   2. not a hash (hand-edited or cut short): the search, with what was typed.
+    //   3. not in the block (the server also tried two either side): scan recent blocks for it.
+    const badHash = reason === 'invalid-format', eventId = badHash && /^event-/i.test(String(hash));
     let headline, body, primaryButtonHtml, primaryAction;
-    if (reason === 'invalid-format' && hashIsEventId) {
-        headline = `Looking for an event, not a transaction`;
-        body = `This link points to an event identifier (<code class="ui-code">${hashSafe}…</code>),
-            not a transaction hash. Events live inside blocks — view block #${blockSafe} to see the full list of events that ran in it.`;
-        primaryButtonHtml = `<i class='bx bx-cube'></i> View block #${blockSafe}`;
+    if (eventId) {
+        headline = 'An event, not a transaction';
+        body = 'Events are listed in their block.';
+        primaryButtonHtml = `${icon('bx-cube')}View block #${blockSafe}`;
         primaryAction = () => navigateTo('block/' + block);
-    } else if (reason === 'invalid-format') {
-        headline = `That doesn't look like a transaction hash`;
-        body = `A transaction hash is 64 hexadecimal characters (with an optional <code class="ui-code">0x</code> prefix).
-            What we got — <code class="ui-code">${hashSafe}…</code> — is the wrong shape, so it can't match any extrinsic on chain.
-            The link is probably hand-edited or copied wrong.`;
-        primaryButtonHtml = `<i class='bx bx-globe'></i> Try a deep search`;
+    } else if (badHash) {
+        headline = 'Not a transaction hash';
+        body = 'A transaction hash has 64 characters (0 to 9, a to f), with or without 0x. Check the link.';
+        primaryButtonHtml = `${icon('bx-search')}Search for it`;
         primaryAction = () => navigateTo('search?q=' + encodeURIComponent(hash || ''));
     } else {
-        headline = `Transaction not in block #${blockSafe}`;
-        body = `The link pointed at <code class="ui-code">${hashSafe}…</code>
-            in block #${blockSafe}, but no extrinsic with that hash is in that block (or in the two blocks on either side).
-            This is usually a stale link from before a chain reorg moved the transaction elsewhere.`;
-        primaryButtonHtml = `<i class='bx bx-search'></i> Search recent blocks for this hash`;
+        headline = `Not in block #${blockSafe}`;
+        body = `This hash is not in block #${blockSafe} or the two blocks either side. The link may be old.`;
+        primaryButtonHtml = `${icon('bx-search')}Search recent blocks`;
         primaryAction = 'scan-recent'; // sentinel — wired below
     }
 
@@ -6409,11 +6318,9 @@ function renderTxNotFoundCard(block, hash, opts) {
                     <button type="button" id="tx-recover-btn" class="ui-action">
                         ${primaryButtonHtml}
                     </button>
-                    <a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">
-                        <i class='bx bx-globe'></i> Deep network search
-                    </a>
+                    ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-globe')}Deep network search</a>`}
                 </div>
-                <div id="tx-recover-status" class="ui-lede" style="margin-top: 16px;"></div>
+                <div id="tx-recover-status" class="ui-lede" role="status" style="margin-top: 16px;"></div>
             </div>
         </div>`;
 
@@ -6427,30 +6334,31 @@ function renderTxNotFoundCard(block, hash, opts) {
         btn.addEventListener('click', () => primaryAction());
         return;
     }
+    const idle = btn.innerHTML;
     btn.addEventListener('click', async () => {
+        const hadFocus = document.activeElement === btn;
         btn.disabled = true;
-        const origHtml = btn.innerHTML;
-        btn.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i> Scanning recent blocks…";
+        btn.setAttribute('aria-busy', 'true');
+        btn.innerHTML = `${icon('bx-loader-alt bx-spin')}Searching…`;
+        status.textContent = '';
+        let said;
         try {
             const data = await fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(hash));
+            if (!btn.isConnected) return;   // the reader has left the card
             if (data.found && Number.isFinite(data.block)) {
-                if (status) status.innerHTML = `Found in block #${data.block}. Redirecting…`;
-                // Use the SPA router so the page transitions in-app rather
-                // than reloading the shell.
+                status.textContent = `Found in block #${data.block}. Opening…`;
                 navigateTo('tx/' + data.block + '/' + data.txHash);
                 return;
             }
-            if (status) {
-                status.innerHTML = `Not found in the last ${data.scanned || 'N'} blocks (scanned ${data.fromBlock || ''} down to ${data.toBlock || ''}). ` +
-                    `Try the deep network search, or paste the hash on a chain-aware archive node directly.`;
-            }
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
+            said = `Not in the last ${(Number(data.scanned) || 200).toLocaleString('en-US')} blocks. Try Deep network search.`;
         } catch (err) {
-            if (status) status.innerHTML = `Search failed: ${stakingEscapeHtml(err.message || 'unknown error')}.`;
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
+            said = err.status === 429 ? err.message : 'Search failed. Try again.';
         }
+        status.textContent = said;
+        btn.disabled = false;
+        btn.setAttribute('aria-busy', 'false');
+        btn.innerHTML = idle;
+        if (hadFocus && (document.activeElement === document.body || document.activeElement === btn)) btn.focus();
     });
 }
 
