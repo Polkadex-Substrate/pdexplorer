@@ -50,6 +50,7 @@ import { safeReturnPath } from './lib/safe-return.js';
 import { escapeHtml as sharedEscapeHtml } from './lib/html-escape.js';
 import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
+import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { closeControlHtml, closeToParent, wireCloseControls, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
@@ -105,7 +106,8 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
-import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutErrorText, payoutStoppedText, payoutUnconfirmedText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
+import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
+import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
@@ -4008,276 +4010,6 @@ function helpIcon(slug, label) {
 // reaching into the module's internals.
 window.helpIcon = helpIcon;
 
-// ─── Brand kit page ────────────────────────────────────────────────────────
-// Quick-reference cheatsheet at /brand. Source of truth for the brand kit
-// is the CSS custom properties on :root — this function reads them at render
-// time so the page can never drift from the live theme. Click any swatch to
-// copy its hex value to the clipboard. The matching markdown reference lives
-// at BRAND.md in the repo root.
-function renderBrandPage() {
-    const container = document.getElementById('brand-page-content');
-    if (!container) return;
-
-    // Resolved CSS variable values. We read from the :root computed style so
-    // a designer can edit the variable list and the brand page updates in
-    // lockstep. Hex colours are normalised to uppercase for display.
-    const rootStyle = getComputedStyle(document.documentElement);
-    const v = name => (rootStyle.getPropertyValue(name) || '').trim();
-    const tokens = {
-        primary:      v('--brand-primary'),
-        primaryGlow:  v('--brand-primary-glow'),
-        secondary:    v('--brand-secondary'),
-        bgDark:       v('--bg-dark'),
-        bgSurface:    v('--bg-surface'),
-        bgGlass:      v('--bg-glass'),
-        border:       v('--border-color'),
-        borderHover:  v('--border-hover'),
-        textPrimary:  v('--text-primary'),
-        textSecondary:v('--text-secondary'),
-        textMuted:    v('--text-muted'),
-        success:      v('--success'),
-        error:        v('--error'),
-        warning:      v('--warning'),
-        radiusSm:     v('--radius-sm'),
-        radiusMd:     v('--radius-md'),
-        radiusLg:     v('--radius-lg'),
-        sidebarWidth: v('--sidebar-width'),
-        transitionFast:   v('--transition-fast'),
-        transitionNormal: v('--transition-normal'),
-    };
-
-    const swatch = (label, value, onLight = false) => `
-        <button type="button" class="brand-swatch" data-copy="${stakingEscapeHtml(value)}"
-                style="background:${stakingEscapeHtml(value)};color:${onLight ? '#14101c' : '#fff'};">
-            <span class="brand-swatch-name">${stakingEscapeHtml(label)}</span>
-            <span class="brand-swatch-hex">${stakingEscapeHtml(value)}</span>
-        </button>`;
-
-    const tokenRow = (token, value) => `
-        <tr>
-            <td><code>${stakingEscapeHtml(token)}</code></td>
-            <td><code>${stakingEscapeHtml(value)}</code></td>
-        </tr>`;
-
-    container.innerHTML = `
-        <header class="brand-header">
-            <div>
-                <span class="brand-eyebrow">Polkadex Mainnet Explorer · Brand Kit v1.0</span>
-                <h1>Brand kit</h1>
-                <p class="brand-lead">A quick-reference cheatsheet for the visual identity that runs across the
-                Polkadex Mainnet Explorer. Click any colour swatch to copy its hex value.
-                Tokens are read live from the CSS custom properties on <code>:root</code>, so this
-                page always reflects what the site is actually rendering.</p>
-            </div>
-            <div class="brand-header-logo">
-                <img src="/logo.png" alt="Polkadex logo" class="js-brand-img" data-fallback="hide">
-            </div>
-        </header>
-
-        <section class="brand-section">
-            <h2>Colour palette</h2>
-            <h3>Brand</h3>
-            <div class="brand-swatch-row">
-                ${swatch('Primary',   tokens.primary)}
-                ${swatch('Secondary', tokens.secondary)}
-            </div>
-
-            <h3>Surfaces</h3>
-            <div class="brand-swatch-row">
-                ${swatch('Background', tokens.bgDark)}
-                ${swatch('Surface',    tokens.bgSurface)}
-                ${swatch('Glass',      tokens.bgGlass)}
-            </div>
-
-            <h3>Text</h3>
-            <div class="brand-swatch-row">
-                ${swatch('Primary',   tokens.textPrimary, true)}
-                ${swatch('Secondary', tokens.textSecondary, true)}
-                ${swatch('Muted',     tokens.textMuted, true)}
-            </div>
-
-            <h3>Semantic</h3>
-            <div class="brand-swatch-row">
-                ${swatch('Success', tokens.success, true)}
-                ${swatch('Error',   tokens.error)}
-            </div>
-
-            <h3>Colour roles</h3>
-            <p class="brand-note">Each colour means one thing and appears only where that thing is true. Colour sits on small parts (chips, tiles, markers, dots, edges), never on a whole row or card, and always comes with an icon and a word.</p>
-            <div class="brand-swatch-row">
-                <span class="brand-role"><span class="ui-tile is-brand is-sm" aria-hidden="true"><i class='bx bx-pointer'></i></span>Pink acts: the one primary action</span>
-                ${[['Violet', 'structures: steps, secondary actions', 'is-step', 'bx-layer'], ['Green', 'is good: active, done, safe', 'is-positive', 'bx-check'], ['Amber', 'is attention: waiting, caution', 'is-wait', 'bx-error'], ['Blue', 'is guidance: how to, why', 'is-info', 'bx-info-circle'], ['Red', 'is failure: failed, blocked', 'is-error', 'bx-error-circle']].map(([n, m, c, i]) => `<span class="ui-chip ${c}"><i class='bx ${i}' aria-hidden="true"></i>${n} ${m}</span>`).join('')}
-            </div>
-            <p class="brand-note">Amber ${tokens.warning} is the explorer's warning colour. Text uses <code>--accent-violet-text</code> and <code>--accent-blue-text</code>; raw violet and raw blue are fills and edges only.</p>
-
-            <p class="brand-note">Use <strong>Primary</strong> for the most-important call to action on a screen
-            (only one per view). <strong>Secondary</strong> highlights successful actions, growth, and confirmation.
-            Keep semantic colours for their semantic role only — don't repaint a positive action red.</p>
-        </section>
-
-        <section class="brand-section">
-            <h2>Typography</h2>
-            <div class="brand-type-grid">
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">Display · Inter 800, -0.01em</span>
-                    <span style="font-family: 'Inter', sans-serif; font-weight: 800; font-size: 2.4rem; letter-spacing: -0.01em; line-height: 1.1;">Polkadex Explorer</span>
-                </div>
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">H1 · Inter 700</span>
-                    <span style="font-family: 'Inter', sans-serif; font-weight: 700; font-size: 1.7rem; line-height: 1.2;">Real-time on-chain data</span>
-                </div>
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">H2 · Inter 700</span>
-                    <span style="font-family: 'Inter', sans-serif; font-weight: 700; font-size: 1.2rem;">Section heading</span>
-                </div>
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">Body · Inter 400</span>
-                    <span style="font-family: 'Inter', sans-serif; font-weight: 400; font-size: 0.95rem; line-height: 1.6;">Most paragraph content lives at this size. Comfortable on long-form pages and dense list views alike.</span>
-                </div>
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">Caption · Inter 400, muted</span>
-                    <span class="ui-caption" style="font-family: 'Inter', sans-serif; font-weight: 400;">Subtitles, table headers, secondary metadata.</span>
-                </div>
-                <div class="brand-type-sample">
-                    <span class="brand-type-label">Mono · Courier New</span>
-                    <span class="mono ui-quiet">e8ab9d4fJp…  block #12338677  /api/extrinsic</span>
-                </div>
-            </div>
-            <p class="brand-note">Primary face is <strong>Inter</strong> (self-hosted, weights 300/400/500/600/700).
-            Monospace stack is system-default <code>Courier New, monospace</code> — used for addresses, hashes, URLs, and storage keys.</p>
-        </section>
-
-        <section class="brand-section">
-            <h2>Logo</h2>
-            <div class="brand-logo-grid">
-                <div class="brand-logo-card is-dark">
-                    <img src="/logo.png" alt="Polkadex logo on dark" class="js-brand-img" data-fallback="plain">
-                    <span>On dark</span>
-                </div>
-                <div class="brand-logo-card" style="background: #f5f3fa;">
-                    <img src="/logo.png" alt="Polkadex logo on light" class="js-brand-img" data-fallback="light">
-                    <span style="color: #14101c;">On light</span>
-                </div>
-                <div class="brand-logo-card" style="background: var(--brand-primary);">
-                    <img src="/logo.png" alt="Polkadex logo on brand" class="js-brand-img" data-fallback="plain">
-                    <span>On brand</span>
-                </div>
-            </div>
-            <p class="brand-note">Keep the logo at <strong>at least 32&nbsp;px tall</strong> on screen,
-            <strong>at least 12&nbsp;mm tall</strong> in print. Maintain clear space equal to the height of the mark on all four sides.
-            Don't recolour, skew, add a drop shadow, or place over busy imagery.</p>
-        </section>
-
-        <section class="brand-section">
-            <h2>Iconography</h2>
-            <p>Icons come from <strong>Boxicons 2.1.4</strong> (loaded via the <code>bx-*</code> class system).
-            Standard sizes: <code>16px</code> inline with body text, <code>20px</code> for buttons,
-            <code>24px</code> for headings. Tint with <code>currentColor</code> by default; switch to
-            <code>--brand-primary</code> for emphasis or actionable affordances.</p>
-            <div class="brand-icon-row">
-                <span class="brand-icon-sample"><i class='bx bx-grid-alt'></i> grid-alt</span>
-                <span class="brand-icon-sample"><i class='bx bx-wallet'></i> wallet</span>
-                <span class="brand-icon-sample"><i class='bx bx-line-chart'></i> line-chart</span>
-                <span class="brand-icon-sample"><i class='bx bx-shield-quarter'></i> shield-quarter</span>
-                <span class="brand-icon-sample"><i class='bx bx-trophy'></i> trophy</span>
-                <span class="brand-icon-sample"><i class='bx bx-bar-chart-alt-2'></i> bar-chart-alt-2</span>
-                <span class="brand-icon-sample"><i class='bx bx-search'></i> search</span>
-                <span class="brand-icon-sample"><i class='bx bx-help-circle'></i> help-circle</span>
-            </div>
-        </section>
-
-        <section class="brand-section">
-            <h2>Spacing, radii, motion</h2>
-            <table class="brand-token-table">
-                <thead><tr><th>Token</th><th>Value</th></tr></thead>
-                <tbody>
-                    ${tokenRow('--radius-sm', tokens.radiusSm)}
-                    ${tokenRow('--radius-md', tokens.radiusMd)}
-                    ${tokenRow('--radius-lg', tokens.radiusLg)}
-                    ${tokenRow('--sidebar-width', tokens.sidebarWidth)}
-                    ${tokenRow('--transition-fast', tokens.transitionFast)}
-                    ${tokenRow('--transition-normal', tokens.transitionNormal)}
-                    ${tokenRow('--border-color', tokens.border)}
-                    ${tokenRow('--border-hover', tokens.borderHover)}
-                </tbody>
-            </table>
-            <p class="brand-note">Radii follow a 4&nbsp;px modular scale (8, 12, 16). Use <code>--radius-sm</code>
-            for inputs and pills, <code>--radius-md</code> for cards, <code>--radius-lg</code> for full panels and modals.
-            Transition <em>fast</em> for hover/focus state changes; <em>normal</em> for layout shifts.</p>
-        </section>
-
-        <section class="brand-section">
-            <h2>Voice in three lines</h2>
-            <ol class="brand-voice-list">
-                <li><strong>Direct.</strong> Lead with the verb. "Connect your wallet" beats "Authentication is available via wallet connection."</li>
-                <li><strong>Honest.</strong> Name limitations. "We cannot delete on-chain data" is more useful than a paragraph of legalese.</li>
-                <li><strong>Concrete.</strong> Show the number, not the adjective. "Backfilled to block 8,402,991" not "extensive history."</li>
-            </ol>
-        </section>
-
-        <section class="brand-section">
-            <h2>Don't</h2>
-            <ul class="brand-dont-list">
-                <li>Don't add new colours outside this palette. Extend by adjusting alpha on existing tokens.</li>
-                <li>Don't use the brand primary as a body-text colour — it's reserved for actions and emphasis.</li>
-                <li>Don't introduce third-party JavaScript or analytics. The privacy page promises none, and the brand follows.</li>
-                <li>Don't recolour the logo. If you need a single-tone version for a constrained surface, use the all-white or all-black version.</li>
-            </ul>
-        </section>
-
-        <section class="brand-section">
-            <h2>Assets &amp; further reference</h2>
-            <ul class="brand-asset-list">
-                <li><a href="/logo.png" class="item-link" download>logo.png</a> — primary mark, full colour.</li>
-                <li><a href="/favicon.png" class="item-link" download>favicon.png</a> — favicon and PWA icon.</li>
-                <li><a href="/manifest.webmanifest" class="item-link">manifest.webmanifest</a> — PWA manifest, includes icon list.</li>
-                <li>Markdown reference: <code>BRAND.md</code> at the repo root.</li>
-                <li>Live source of truth: the <code>:root</code> block in <code>styles.css</code>.</li>
-            </ul>
-        </section>
-    `;
-
-    // Click-to-copy on the swatch buttons. Use the Clipboard API where available
-    // and fall back to a hidden textarea + execCommand for older browsers /
-    // restricted-permissions environments. Show transient feedback inline.
-    // Image fallbacks — formerly inline onerror= attributes, which (a) are
-    // blocked under script-src 'self' and (b) assigned innerHTML from an
-    // attribute string (audit F-165's exact complaint).
-    container.querySelectorAll('.js-brand-img').forEach(img => {
-        img.addEventListener('error', () => {
-            const mode = img.getAttribute('data-fallback');
-            if (mode === 'hide') { img.style.display = 'none'; return; }
-            const fb = document.createElement('div');
-            fb.className = 'brand-logo-fallback';
-            if (mode === 'light') fb.style.color = '#14101c';
-            fb.textContent = 'logo.png';
-            img.replaceWith(fb);
-        });
-    });
-
-    container.querySelectorAll('.brand-swatch').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const value = btn.dataset.copy;
-            if (!value) return;
-            try {
-                await navigator.clipboard.writeText(value);
-            } catch (_) {
-                const ta = document.createElement('textarea');
-                ta.setAttribute('data-no-input-actions', 'temporary copy buffer');
-                ta.value = value; document.body.appendChild(ta);
-                ta.select(); try { document.execCommand('copy'); } catch (_) {}
-                document.body.removeChild(ta);
-            }
-            const original = btn.querySelector('.brand-swatch-hex').textContent;
-            btn.querySelector('.brand-swatch-hex').textContent = 'copied!';
-            setTimeout(() => {
-                const lbl = btn.querySelector('.brand-swatch-hex');
-                if (lbl) lbl.textContent = original;
-            }, 1100);
-        });
-    });
-}
-
 // Storage-notice banner wiring. Shown until dismissed; dismissal preference
 // is itself stored in pdex_banner_dismissed (acknowledged in the banner copy
 // and the /cookies table). Auto-loads on first DOMContentLoaded.
@@ -4629,6 +4361,7 @@ function routeTo(target) {
     pageScope.leave();
     releasePageCharts();
     stopCouncilPolling(); democracyView.stop(); govDetailPage.stop();
+    leavePayoutModal();
     if (!target) target = 'home';
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
@@ -4848,8 +4581,8 @@ function routeTo(target) {
                 wireHelpSearch();
             } else if (mainTarget === 'brand') {
                 // /brand — static cheatsheet, no data fetch. Tokens are read
-                // live from :root inside renderBrandPage.
-                renderBrandPage();
+                // live from :root inside renderBrandPage (lib/brand-page.js).
+                renderBrandPage({ document, window, escapeHtml: stakingEscapeHtml });
             } else if (mainTarget === 'calendar') {
                 // /calendar — unified governance timeline. Fetches once on
                 // route entry; sorted active-first, then most-recent.
@@ -9553,6 +9286,7 @@ function openPayoutModal() {
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const listEl = document.getElementById('payout-entries');
     const submitBtn = document.getElementById('submit-payout-tx-btn');
+    if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     payoutRun = null;
     if (!entries.length) {
         // #192: what the server lists may all be rewards the chain cannot pay (their validator stopped staking). Trying
@@ -9566,21 +9300,17 @@ function openPayoutModal() {
         // One part per signature (lib/payout-split.js). The review is drawn here, on open, before Sign: a note
         // (data-state="note"), or why nothing can be signed (data-state="error" with its icon); colours are the stylesheet's (row I31).
         const run = { address: data.address, signPart: null, sent: null };
-        run.note = (text, state) => {
-            if (payoutRun !== run || !errEl) return;
-            errEl.setAttribute('data-state', state);
-            if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
-            errEl.style.display = text ? 'block' : 'none';
-        };
+        run.note = createModalNote(errEl, () => payoutRun === run);
         // What this signature pays, and how many rewards were left out because their validator stopped staking (issue 192).
         const review = (v) => (v.total > 1 ? payoutPartTitle(v) + '. ' : '') + payoutPartLine(v.part) + (v.gone && v.gone.length ? ' ' + payoutNotBondedText(v.gone.length) : '');
         const render = (v) => {
             if (payoutRun !== run) return;
+            if (run.wait && v.phase !== 'signing') run.wait.end();   // before the phase sets the button
             const busy = !!submitBtn && submitBtn.getAttribute('aria-busy') === 'true';
             if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
             else if (v.phase === 'review') { run.note(review(v), 'note'); if (submitBtn) submitBtn.disabled = busy; }
             else if (v.phase === 'signing') run.note(review(v), 'note');   // the part as signed, after the last checks
-            else if (v.phase === 'stopped' || v.phase === 'refused') run.note(v.message, 'error');
+            else if (v.phase === 'stopped' || v.phase === 'refused') { run.note(v.message, 'error'); if (submitBtn && v.phase === 'stopped') submitBtn.disabled = busy; }   // stopped: a click checks again
             else if (v.phase === 'finished' && v.paid) document.getElementById('payout-modal').style.display = 'none';   // every listed reward paid, as before parts
             else if (v.phase === 'finished') { run.note(PAYOUT_SPLIT_TEXT.finished, 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
         };
@@ -9597,6 +9327,7 @@ function openPayoutModal() {
             },
             // #192: a validator with no Staking.Bonded entry cannot be paid (NotStash): read fresh for the review and just before signing.
             bonded: (list) => payoutBonded(globalApi, list),
+            within: (check) => withinTime(check, PAYOUT_CHECK_MS),
             sign: (part, v) => run.signPart(part, v),
             render
         });
@@ -9613,6 +9344,7 @@ function openPayoutModal() {
 function openValidatorPayoutModal(view) {
     const acct = walletSession.getActiveAccount();
     if (!view || !view.entries || !view.entries.length || !acct || acct.status !== 'connected' || !acct.source) return;
+    if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     const signer = acct.address, modal = document.getElementById('payout-modal');
     const errEl = document.getElementById('payout-modal-error'), submitBtn = document.getElementById('submit-payout-tx-btn');
     setPayoutModalMode(document, 'validator', { name: view.name, signer: payoutSignerName(signer), esc: stakingEscapeHtml });
@@ -9626,18 +9358,14 @@ function openValidatorPayoutModal(view) {
     const listed = () => { const keys = new Set(Array.from(document.querySelectorAll('#payout-entries .payout-entry[data-key]')).map(r => r.getAttribute('data-key'))); return view.entries.filter(e => keys.has(validatorPayoutKey(e))); };
     const run = { mode: 'validator', address: signer, view, listed, signPart: null, sent: null, failText: null, reopen: () => openValidatorPayoutModal(view) };
     run.hooks = validatorPayoutHooks({ api: () => globalApi, signer, listed, split: { unpaidNow, planPayoutPart, payoutLimits, payoutBonded }, batch: batchTx, max: PAYOUT_BATCH_MAX });
-    run.note = (text, state) => {
-        if (payoutRun !== run || !errEl) return;
-        errEl.setAttribute('data-state', state);
-        if (state === 'error') { errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(text)); } else errEl.textContent = text;
-        errEl.style.display = text ? 'block' : 'none';
-    };
+    run.note = createModalNote(errEl, () => payoutRun === run);
     // What submitPayoutTx signs for this run: the page-aware calls, the label and the action record (3.7).
     run.signing = (batch, v, stop) => ({ buildTx: (api) => run.hooks.build(api, batch), label: validatorPayoutLabel(v),
         action: { key: 'staking.payout', params: validatorPayoutParams({ part: batch, left: run.hooks.left(), signer }) },
         onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m); } });
     const render = (v) => {
         if (payoutRun !== run) return;
+        if (run.wait && v.phase !== 'signing') run.wait.end();   // before the phase sets the button
         const n = validatorPayoutNote(v, { name: view.name, failText: run.failText, ...run.hooks.dropped() });
         if (!n) return;
         if (n.close) { modal.style.display = 'none'; return; }
@@ -9647,12 +9375,15 @@ function openValidatorPayoutModal(view) {
         if (n.nothingLeft && view.nothingLeft) view.nothingLeft();
     };
     run.seq = createPayoutSequence({ recompute: run.hooks.recompute, plan: run.hooks.plan, bonded: run.hooks.bonded, render,
+        within: (check) => withinTime(check, PAYOUT_CHECK_MS),
         // In a block: the page slot drops those pages at once and reads the route again (spec 1.6).
         sign: (part, v) => { run.failText = null; return run.signPart(part, v).then(() => { if (view.paid) view.paid(part); }); } });
     payoutRun = run;
     run.ready = run.seq.start();
     modal.style.display = 'flex';
 }
+// Every navigation closes the modal: a click still waiting ends there, a request the wallet has goes on in its status card.
+function leavePayoutModal() { if (closeSigningModals(document, ['payout-modal']).length && payoutRun && payoutRun.wait) payoutRun.wait.end(); }
 const payoutSignerName = (a) => (multisigStore.find(a) || {}).name || stakingShortAddress(a);
 
 async function submitPayoutTx() {
@@ -9668,50 +9399,62 @@ async function submitPayoutTx() {
     // The part the modal reviews, once it is ready. A click with no part under review (the sequence stopped or
     // ended, or another account) checks the chain again and offers a part: it signs nothing.
     const run = payoutRun;
-    const reopen = () => (vrun ? vrun.reopen() : openPayoutModal());
-    if (!run || run.address !== data.address || (vrun && !isSameAddress(getStoredWallet(), vrun.address))) return reopen();
-    if (run.seq.view().phase === 'signing') return;   // one signature at a time: the next part waits for this block
-    const v = await run.ready;
-    if (payoutRun !== run || v.phase === 'signing') return;
-    if (v.phase !== 'review') return reopen();
-    const keyOf = vrun ? validatorPayoutKey : (e) => `${e.era}:${e.validator}`;
-    const listed = new Set(entries.map(keyOf));
-    const part = v.part.filter(e => listed.has(keyOf(e)));   // a row the modal stopped listing is not signed (F2)
-    if (!part.length) return reopen();
-    const truncated = v.total > 1;   // more parts follow this one
-    // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
-    // and the wallet is not asked.
-    let handedOver;
-    const handed = new Promise((r) => { handedOver = r; });
-    run.signPart = (batch, view) => new Promise((resolve, reject) => {
-        let settled = false;
-        // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
-        const stop = (m, unconfirmed) => {
-            if (settled) return; settled = true;
-            run.note(unconfirmed ? payoutUnconfirmedText(view) : payoutStoppedText(view, payoutErrorText(m)), 'error');
-            reject(Object.assign(new Error(m), { unconfirmed: !!unconfirmed }));
-        };
-        run.sent = submitSignedTx({
-            buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
-            label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
-            action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
-            button: document.getElementById('submit-payout-tx-btn'),
-            busyText: 'Signing…',
-            idleText: 'Sign and pay out',
-            onError: (m) => stop(m),
-            // In a block: the next part is checked against the chain and offered, never signed.
-            onSuccess: () => { if (!settled) { settled = true; resolve(); } },
-            // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
-            // opening Pay out again reads the chain, so a part that did land is not signed twice.
-            onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
-            ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
+    const reopen = (why) => {
+        if (vrun) vrun.reopen(); else openPayoutModal();
+        if (why && payoutRun && payoutRun !== run) payoutRun.note.lead(why); else if (why) fail(why);   // nothing new could be opened: the reason alone
+    };
+    if (!run) return reopen();
+    if (run.address !== data.address || (vrun && !isSameAddress(getStoredWallet(), vrun.address))) return reopen(ACCOUNT_CHANGED_TEXT);
+    // One signature at a time: the next part waits for this block, and a second click for the first one's answer.
+    const button = document.getElementById('submit-payout-tx-btn');
+    if (run.seq.view().phase === 'signing' || (button && button.getAttribute('aria-busy') === 'true')) return;   // busy: also a request from before the modal was reopened
+    // From here the button says what is waited for (lib/sign-wait.js), until the tracker takes it or the attempt ends.
+    const wait = run.wait = createSignWait({ button, idleText: 'Sign and pay out', wanted: () => payoutRun === run && document.getElementById('payout-modal').style.display !== 'none' });
+    const sameWallet = walletSession.signingCheck(getStoredWallet());   // the account of this click, away and back included
+    run.note.lead('');
+    try {
+        const v = await run.ready;
+        if (payoutRun !== run || v.phase === 'signing') return;
+        if (v.phase !== 'review') return reopen();
+        const keyOf = vrun ? validatorPayoutKey : (e) => `${e.era}:${e.validator}`;
+        const listed = new Set(entries.map(keyOf));
+        const part = v.part.filter(e => listed.has(keyOf(e)));   // a row the modal stopped listing is not signed (F2)
+        if (!part.length) return reopen();
+        const truncated = v.total > 1;   // more parts follow this one
+        // The sequence reads the part's validators again and signs `batch`, what is left (#192); with none left it stops
+        // and the wallet is not asked.
+        let handedOver; const handed = new Promise((r) => { handedOver = r; });
+        run.signPart = (batch, view) => new Promise((resolve, reject) => {
+            let settled = false;
+            // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
+            const stop = (m, unconfirmed) => {
+                if (settled) return; settled = true;
+                const why = Object.assign(new Error(m), { unconfirmed: !!unconfirmed, plain: isPlainStop(m) });
+                run.note(payoutStopText(view, why), 'error'); reject(why);
+            };
+            // The chain answered after the modal closed, or for another account: the wallet is not asked.
+            if (!wait.wanted()) return stop(SIGN_CLOSED_TEXT);
+            if (!sameWallet()) { reopen(ACCOUNT_CHANGED_TEXT); return stop(ACCOUNT_CHANGED_TEXT); }
+            run.sent = submitSignedTx({
+                wait,
+                buildTx: (api) => batchTx(api, batch.map(e => buildPayoutCall(api, e.validator, e.era))),
+                label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
+                action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
+                button, busyText: 'Signing…', idleText: 'Sign and pay out',
+                onError: (m) => stop(m),
+                // In a block: the next part is checked against the chain and offered, never signed.
+                onSuccess: () => { if (!settled) { settled = true; resolve(); } },
+                // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
+                // opening Pay out again reads the chain, so a part that did land is not signed twice.
+                onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
+                ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
+            }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); }).catch((e) => wait.threw(e, stop));   // closed while the wallet was waited for; or a throw nothing else caught
+            handedOver();
         });
-        handedOver();
-    });
-    run.sent = null;
-    run.ready = run.seq.confirm(part);
-    await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
-    await run.sent;
+        run.sent = null; run.ready = run.seq.confirm(part);
+        await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
+        await run.sent;
+    } finally { wait.end(); }
 }
 
 // --- Unstake modal ---
@@ -11208,12 +10951,7 @@ function mountDemocracyReferendaTable(refs) {
         : refs.filter(r => r.status === democracyReferendaFilter);
     // Map the raw backend status to a human-friendly label for empty-state
     // messaging ("No not-passed referenda" reads wrong).
-    const friendlyStatus = {
-        Ongoing: 'ongoing',
-        Passed: 'passed',
-        NotPassed: 'not-passed',
-        Cancelled: 'cancelled'
-    };
+    const friendlyStatus = { Ongoing: 'ongoing', Passed: 'passed', NotPassed: 'not-passed', Cancelled: 'cancelled' };
     makeTable({
         container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
         defaultSort: { key: 'refIndex', dir: 'desc' },
@@ -11234,12 +10972,7 @@ function mountDemocracyReferendaTable(refs) {
                 // Option values match the raw `r.status` stored by the indexer.
                 // The label/value form (supported by makeTable) lets the
                 // dropdown display "Not Passed" while filtering on 'NotPassed'.
-                filter: { type: 'select', options: [
-                    'Ongoing',
-                    'Passed',
-                    { value: 'NotPassed', label: 'Not Passed' },
-                    'Cancelled'
-                ] },
+                filter: { type: 'select', options: ['Ongoing', 'Passed', { value: 'NotPassed', label: 'Not Passed' }, 'Cancelled'] },
                 format: row => democracyStatusBadge(row.status)
             },
             {
@@ -12435,7 +12168,9 @@ function requireWallet(actionPhrase) {
 
 // The connected wallet's injected account and signer, or null after telling
 // fail() why not. Split out of submitSignedTx so that function stays readable.
-async function resolveWalletSigner(fail, signingAccount = null) {
+// The wallet has SIGNER_WAIT_MS to answer; what it says later is dropped, and no further wallet is asked. wanted():
+// false when the caller's attempt is over (its modal closed); then nothing is said either. refusal(): lib/sign-wait.js gatedSigner.
+async function resolveWalletSigner(fail, signingAccount = null, wanted = () => true, refusal = () => null) {
     const address = signingAccount ? signingAccount.address : getStoredWallet();
     if (!address) return fail('Please connect your wallet first.');
     if (!globalApi) return fail('Blockchain connection is not ready yet. Please wait a moment and try again.');
@@ -12458,12 +12193,13 @@ async function resolveWalletSigner(fail, signingAccount = null) {
     const keys = signingAccount ? [signingAccount.source] : signingKeys({ stored: walletSession.source(), remembered: walletSession.lastSource(),
         enabled: walletSources.enabledKeys(), present: Object.keys(injected), legacy: true });
     let found;
-    try { found = await findSigner(walletSources, { keys, address, isSame: isSameAddress }); }
-    catch (e) { return fail('Could not access your wallet extension.'); }
+    try { found = await askInTime((asked) => findSigner(asked, { keys, address, isSame: isSameAddress }), walletSources, wanted); }
+    catch (e) { return fail(e && e.timedOut ? WALLET_SILENT_TEXT : 'Could not access your wallet extension.'); }
+    if (!wanted()) return;
     if (found.rejected) return fail('Wallet extension authorization was rejected.');
     if (!found.account) return fail("This account isn't available in your connected wallet. Switch to the right account in your wallet extension (or reconnect) and try again.");
     if (!signingAccount && !walletSession.lastSource()) walletSession.rememberSource(found.key);
-    return { account: found.account, signer: found.signer };
+    return { account: found.account, signer: gatedSigner(found.signer, refusal) };
 }
 
 // Every result goes to the status card (lib/tx-status-card.js); the watching
@@ -12471,10 +12207,12 @@ async function resolveWalletSigner(fail, signingAccount = null) {
 // dropped link) is lib/tx-submit.js, tested in test/tx-submit.test.js.
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
+// wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
 // onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
-    const stage = (s, m) => { if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
+    let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
+    const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
     const fail = (m) => {
         const model = onError ? { stage: 'failed', key: 'wallet.notSigned', text: m } : showTxStatus(action, 'failed', null, m);
@@ -12499,12 +12237,17 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
             const tx = await buildTx(globalApi);
             await assertCallableTransaction(globalApi, tx, expectedWallet);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
+            if (wait && !wait.start()) return;
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
         } catch (e) { return fail(e.message); }
     }
-    const w = await resolveWalletSigner(fail, signingAccount);
+    if (wait) wait.wallet();
+    // Asked at the request itself, after the api's last chain reads: why the wallet must not get it any more, or null.
+    const refusal = () => (over || (wait && !wait.wanted()) ? SIGN_CLOSED_TEXT : stillValid() ? null : invalidReason() || WALLET_CHANGED_STALE);
+    const w = await resolveWalletSigner(fail, signingAccount, wait ? wait.wanted : undefined, refusal);
     if (!w) return;
     if (!stillValid()) return fail(WALLET_CHANGED_STALE);
+    if (wait && !wait.start()) return;
     // verify: the action's own chain check, used only if the status updates
     // stop (see lib/tx-submit.js); every action also gets the nonce check.
     const seen = postAction.observe(action);

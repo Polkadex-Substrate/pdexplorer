@@ -18,6 +18,7 @@ import * as split from '../lib/payout-split.js';
 
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
 const VP = await load('../lib/validator-payout.js');
+const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const CODE = stripComments(SCRIPT);
 const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -70,14 +71,14 @@ function world({ maxCalls = 100, entries = pages5(), account = { address: BOB, s
     const ctx = vm.createContext({
         window: win, document: doc, console, setTimeout, clearTimeout, Promise, Map, Set, Array, Object, Number, String, BigInt, JSON, Math, Error, Date,
         getStoredWallet: () => account.address, isSameAddress: (a, b) => String(a) === String(b), showTxNotice: () => {},
-        walletSession: { getActiveAccount: () => account }, submitSignedTx: async (o) => { calls.push(o); },
+        walletSession: { getActiveAccount: () => account, signingCheck: () => () => true }, submitSignedTx: async (o) => { calls.push(o); },
         stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 }),
         stakingFormatNumber: (n) => Number(n || 0).toLocaleString('en-US'), stakingShortAddress: (a) => String(a).slice(0, 8) + '…' + String(a).slice(-6),
         payoutSignerName: () => 'Bob', multisigStore: { find: () => null },
         payoutSignSet, globalApi: chain.api, currentWalletData: null,
         payoutRefresh: { model: () => ({ button: 'enabled', payable: [{ era: 1290, validator: ALICE, amount: 1.5 }], payableTotal: 1.5 }), signable: () => [{ era: 1290, validator: ALICE, amount: 1.5 }],
             modalLine: () => {}, paint: () => {}, rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.era}:${e.validator}">Era ${e.era}</div>`).join('') },
-        ...split, ...VP
+        ...split, ...VP, ...signWait
     });
     vm.runInContext([line('const PAYOUT_BATCH_MAX = '), 'let payoutRun = null;',
         ...['openValidatorPayoutModal', 'openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall', 'payoutWeigher'].map(lift)].join('\n'), ctx);

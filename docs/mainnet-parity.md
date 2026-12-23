@@ -35,6 +35,49 @@ Every direct wallet action checks the mainnet connection, metadata method and an
 
 New routes require a matrix update, metadata/callable API requirements, reviewed origins, tests and an implemented UI before adding normal navigation. Absent-pallet and product-decision surfaces remain explicit backlog scope.
 
+## Conditional runtime workflows
+
+[PAR-43 / #159](https://github.com/Polkadex-Substrate/pdexplorer/issues/159) tracks the
+conditions below against the [December 22 capture](runtime/mainnet-2026-12-22.json).
+The route matrix retains the upstream names and the release evidence retains all
+unresolved rows. These absent capabilities do not block supported mainnet parity.
+Keep their navigation and actions disabled.
+
+| Workflow | Prerequisites for reconsideration |
+| --- | --- |
+| OpenGov | Referenda tracks, submission origins, deposits and ConvictionVoting calls and locks. Democracy uses its own voting rules. |
+| General membership | A Membership instance with members, change calls and authorized origins. TechnicalMembership applies only to its committee. |
+| Ranked collectives | RankedCollective members, ranks and promotion or demotion origins. |
+| Fellowship and ambassadors | Each program needs its own collective instance, rank rules, membership data and authorized calls. |
+| Alliance | Alliance membership, proposal calls and admission and removal origins. |
+| Whitelist | Whitelist storage and the origins for approving and dispatching a call. |
+| Nomination pools | NominationPools state, pool accounts, rewards and join, bond and exit calls. DelegatedStaking alone cannot supply them. |
+| Bags | A voter list with BagsList thresholds, nodes and rebag calls. |
+| Async staking | Compatible StakingAhClient or StakingRcClient APIs and the configured chain pair. |
+| Legacy or experimental staking | A supported legacy runtime with matching staking types and APIs, or explicit approval for a test chain and its hidden route. Keep modern Staking on mainnet. |
+| Collators | CollatorSelection or parachain staking with candidates, bonds and session keys. |
+| Parachains and slots | Relay-chain registration, Paras lifecycle and Slots lease storage and origins. |
+| Auctions and crowdloans | Auctions bids and closing periods, or Crowdloan funds, contributions and withdrawal rules, on an approved relay chain. |
+| Coretime and broker | CoretimeAssignmentProvider assignments and a supported Broker with sale, region and purchase APIs. |
+| Contracts | Contracts calls, code storage and dry-run runtime APIs for gas and storage deposits. |
+| NFTs and uniques | Nfts or Uniques collections and items, plus the selected instance's owner, issuer and transfer rules. |
+| XCM transfers and teleports | An XCM pallet with the relevant calls, supported locations, routes and fees. Teleports also need a trusted destination and asset pair. ISMP alone cannot authorize them. |
+| Claims | Claims records, proof format and the runtime's claim origin. |
+| Vesting | Vesting schedules, locks and release calls. |
+| Tips | A Tips instance with open tips, tipper membership and closing rules. |
+| Society | Society membership, bidding and voting state and origins. |
+| NIS and gilt | Nis or Gilt queues, bid terms, receipts and redemption calls for the selected instance. |
+| Token polls | A Poll instance with token eligibility, poll state and vote calls. |
+| Sudo | The Sudo pallet, a configured key and verification that the active signer holds that authority. |
+
+Reopen a family only after a separately approved runtime or chain scope change.
+Capture the approved chain at a finalized block using PAR-01, check the callable
+API and verify origins against the runtime and live state. Split each applicable
+upstream workflow into its own issue under [#115](https://github.com/Polkadex-Substrate/pdexplorer/issues/115).
+Record the approval, chain, spec, upstream reference, roles and acceptance tests.
+Use shared signing review and the [acceptance contract](parity-acceptance.md).
+Update the matrix and release evidence before exposing a delivered workflow.
+
 ## Accepted parity exceptions
 
 The user confirmed these decisions on 2026-12-22. Both entries remain visible as

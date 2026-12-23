@@ -466,3 +466,57 @@ describe('rewards from a validator that stopped staking (#192)', () => {
         assert.deepEqual([all.views.at(-1).phase, all.views.at(-1).paid, all.views.at(-1).message], ['finished', 2, 'Every listed reward is paid out.']);
     });
 });
+
+// Review round 3: a part of this run was paid and then a check fails, so "Nothing was sent" would be untrue.
+describe('payouts split: a check that fails after an earlier part was paid', () => {
+    const mk = (n) => Array.from({ length: n }, (_, i) => ({ era: 400 + i, validator: V1, key: `${400 + i}:${V1}` }));
+    const rpc = new Error('rpc');
+    const late = Object.assign(new Error('No answer in time.'), { timedOut: true });
+    const TRY = 'Try again in a moment.', RELOAD = 'Try again; if it happens again, reload the page.';
+    function run() {
+        const st = { paid: 0, views: [], signs: 0, recompute: null, bonded: null };
+        const list = mk(4);
+        const seq = lib.createPayoutSequence({
+            recompute: async () => { if (st.recompute) throw st.recompute; return list.slice(st.paid); },
+            plan: async (l) => ({ part: l.slice(0, 1), mode: 'measured' }),
+            bonded: async (l) => { if (st.bonded) throw st.bonded; return { kept: l, gone: [] }; },
+            sign: async () => { st.signs++; st.paid++; if (st.after) st.after(); },
+            render: (v) => st.views.push({ ...v })
+        });
+        return { st, seq };
+    }
+    for (const read of ['recompute', 'bonded']) {
+        for (const [what, error, advice] of [['fails', rpc, TRY], ['passes its 15 s', late, RELOAD]]) {
+            test(`the ${read} read for part 2 ${what}: part 1 was paid, the next could not be checked`, async () => {
+                const { st, seq } = run();
+                await seq.start();
+                st.after = () => { st[read] = error; };
+                await seq.confirm();
+                const v = st.views.at(-1);
+                assert.deepEqual([v.phase, v.paid, st.signs], ['stopped', 1, 1]);
+                assert.equal(v.message, `The earlier part was paid, but the next one could not be checked. ${advice}`);
+            });
+        }
+    }
+    for (const [what, error, advice] of [['fails', rpc, TRY], ['passes its 15 s', late, RELOAD]]) {
+        test(`the last read before signing part 3 ${what}: parts 1 and 2 were paid`, async () => {
+            const { st, seq } = run();
+            await seq.start(); await seq.confirm(); await seq.confirm();
+            assert.equal(st.views.at(-1).phase, 'review');
+            st.bonded = error;
+            await seq.confirm();
+            const v = st.views.at(-1);
+            assert.deepEqual([v.phase, v.paid, st.signs], ['stopped', 2, 2]);
+            assert.equal(v.message, `The earlier parts were paid, but the next one could not be checked. ${advice}`);
+        });
+    }
+    test('guard: with nothing paid the words stay', async () => {
+        for (const [error, key] of [[rpc, 'readFailed'], [late, 'readLate']]) {
+            const { st, seq } = run();
+            st.recompute = error;
+            await seq.start();
+            assert.equal(st.views.at(-1).message, lib.PAYOUT_SPLIT_TEXT[key]);
+            assert.match(st.views.at(-1).message, /Nothing was sent\./);
+        }
+    });
+});

@@ -2689,6 +2689,16 @@ export function upsertDemocracyReferendum(r) {
 export function getDemocracyReferenda() {
     return db.prepare('SELECT ref_index AS refIndex, status, end_block AS endBlock, ayes, nays, turnout, tally_known AS tallyKnown, proposal, threshold FROM democracy_referenda ORDER BY ref_index DESC').all();
 }
+// Page directly in SQLite. Avoid loading every discussion and its post counts.
+export function referendumTitles(limit,offset,index=null) {
+    const projection = `SELECT r.ref_index AS referendumIndex,t.title
+        FROM democracy_referenda r LEFT JOIN discussion_threads t
+        ON t.id = 'referendum-' || r.ref_index AND t.kind = 'referendum'`;
+    if (index !== null) return {items:db.prepare(projection+' WHERE r.ref_index=?').all(index).map(r=>({...r}))};
+    const total=db.prepare('SELECT COUNT(*) AS n FROM democracy_referenda').get().n;
+    const items=db.prepare(projection+' ORDER BY r.ref_index DESC LIMIT ? OFFSET ?').all(limit,offset).map(r=>({...r}));
+    return {total,items};
+}
 export function getDemocracyReferendum(index) {
     return db.prepare('SELECT ref_index AS refIndex, status, end_block AS endBlock, ayes, nays, turnout, tally_known AS tallyKnown, proposal, threshold FROM democracy_referenda WHERE ref_index = ?').get(Number(index)) || null;
 }
