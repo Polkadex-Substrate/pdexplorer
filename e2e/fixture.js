@@ -238,3 +238,8 @@ if(location.search==='?offline-codecs'){
     const {mountCodecs}=await import('../lib/offline-codecs.js');
     mountCodecs(document.querySelector('main'));
 }
+
+if(location.search==='?settings'){
+    const {mountSettings}=await import('../lib/explorer-settings.js');
+    mountSettings(document.querySelector('main'),{storage:localStorage,sources:{},current:()=>({}),refresh:()=>{}});
+}
