@@ -230,17 +230,10 @@
     },
     {
       "module": "extrinsics",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. Transaction activity tracks pending references and finalized results. Advanced fee options remain.",
-      "issues": [
-        117,
-        118,
-        120,
-        121,
-        122,
-        131
-      ],
+      "evidence": "Runtime & RPC and Decode support call drafts, nested batches, raw payloads and transaction activity. Review covers direct, proxy and multisig calls, nonce, mortality, tip and eligible fee assets. Unsigned calls require runtime validation.",
+      "issues": [],
       "code": [
         "lib/scale-params.js",
         "lib/scale-params-view.js",
@@ -254,7 +247,9 @@
         "lib/tx-submit.js",
         "lib/call-review.js",
         "lib/call-review-view.js",
-        "lib/reviewed-call-submit.js"
+        "lib/reviewed-call-submit.js",
+        "lib/signing-options.js",
+        "lib/runtime-dispatch.js"
       ],
       "route": "extrinsics"
     },
@@ -473,7 +468,7 @@
       "module": "settings",
       "status": "partial",
       "runtime": "Wallet/network settings and verified runtime metadata",
-      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. Localization remains. Wallets retain secrets per #158.",
+      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. English and Spanish cover shared call controls. Real wallet and device checks remain. Wallets retain secrets per #158.",
       "issues": [
         156,
         158
@@ -482,7 +477,8 @@
         "lib/explorer-settings.js",
         "lib/metadata-hash.js",
         "lib/wallet-session.js",
-        "script.js"
+        "script.js",
+        "lib/parity-language.js"
       ],
       "route": "settings"
     },

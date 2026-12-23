@@ -148,20 +148,14 @@
     },
     {
       "id": "route:extrinsics",
-      "status": "partial",
-      "issues": [
-        117,
-        118,
-        120,
-        121,
-        122,
-        131
-      ],
-      "coverage": "foundation",
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
       "workflows": [
         "scale-editor",
         "raw-decoder",
-        "reviewed-call"
+        "reviewed-call",
+        "signing-options"
       ]
     },
     {
@@ -641,7 +635,7 @@
   "workflows": [
     {
       "id": "scale-editor",
-      "delivery": "foundation",
+      "delivery": "public",
       "features": [
         "route:extrinsics"
       ],
@@ -675,7 +669,7 @@
     },
     {
       "id": "reviewed-call",
-      "delivery": "foundation",
+      "delivery": "public",
       "features": [
         "route:extrinsics"
       ],
@@ -686,7 +680,10 @@
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
-        "test/walletconnect-signature.test.js"
+        "test/walletconnect-signature.test.js",
+        "test/runtime-dispatch.test.js",
+        "test/runtime-tools.test.js",
+        "test/parity-language.test.js"
       ],
       "browserTests": [
         "e2e/parity.spec.js"
@@ -786,7 +783,8 @@
       "id": "signing-options",
       "delivery": "public",
       "features": [
-        "account:signing-options"
+        "account:signing-options",
+        "route:extrinsics"
       ],
       "fixture": "test/fixtures/metadata-mainnet-394.json",
       "tests": [

@@ -37,8 +37,9 @@ in-memory mainnet codecs, declining every review before signing.
 | `reviewed-call` | Direct/proxy/multisig authority; injected payload/raw and WalletConnect replies; account/session/runtime/nonce/fee changes; rejection and expiry; scoped inner failure and finality; approval distinct from execution | Real models for each origin, exact call/wrapper bytes, acknowledgement, keyboard approval/cancel/Escape, focus return, invalidation, 200% text, automated accessibility checks |
 
 The browser fixture does not prove wallet-extension, public transaction-route,
-Nova, physical-phone or screen-reader behavior. The generic submission workspace
-remains [#120](https://github.com/Polkadex-Substrate/pdexplorer/issues/120). Wallet
+Nova, physical-phone or screen-reader behavior. Runtime & RPC mounts the shared composer and review
+from [#120](https://github.com/Polkadex-Substrate/pdexplorer/issues/120).
+See the [device checklist](parity-accessibility.md) for pending acceptance. Wallet
 and signing behavior is covered by the existing Node suites linked in the contract;
 those run actual codecs/Submittables against in-memory RPC with development keys.
 No automated acceptance test submits a real-chain transaction.
