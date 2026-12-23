@@ -45,7 +45,7 @@ async function callRoute() {
     // with the timeout helper that bounds each of its reads.
     const optLine = (start) => { const i = SERVER.indexOf(start); return i === -1 ? '' : SERVER.slice(i, SERVER.indexOf('\n', i)); };
     const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
-    vm.runInContext([bodyOf(SERVER, 'withTimeout'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
+    vm.runInContext([bodyOf(SERVER, 'withTimeout'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), optLine('const ROLE_RETRY_MS'), optBody('roleRead'), optBody('validatorIntent'), 'async ' + (optBody('stakingRole') || 'function stakingRole() {}'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const res = fakeRes();
     await handlers['/api/staking-rewards/:address']({ params: { address: ME }, query: {}, path: 'x' }, res);
     return res;

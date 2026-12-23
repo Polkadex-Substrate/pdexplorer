@@ -2,12 +2,14 @@
 // section 5). The page's own functions run over happy-dom (helpers/account-tabs-world.js); styles.css is read as a cascade.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { tabsPage, staker, txt, flush, ME, OTHER, VAL, MULTI } from './helpers/account-tabs-world.js';
+import { tabsPage, staker, txt, flush, ME, OTHER, VAL, MULTI, S2, S3 } from './helpers/account-tabs-world.js';
 import { stakingAprTile, rewardsOf, rows } from './helpers/account-page-world.js';
 import { declared, undrawn, declsAt, px } from './helpers/phone-width.js';
 import { addr } from './helpers/wallet-world.js';
 import { paintResetNote, resetBody } from '../lib/saved-data-reset.js';
 import { readRepo } from './helpers/source.js';
+import { walletValidatorCard } from '../lib/validator-delegate.js';
+import { createWalletSections } from '../lib/wallet-sections.js';
 
 const page = (name, fn, opts) => test(name, async () => { const p = await tabsPage(opts); try { await fn(p); } finally { await p.close(); } });
 const at = (tab) => ({ start: `/wallet/${ME}?tab=${tab}` });
@@ -46,7 +48,7 @@ describe('check 7: four tabs over one panel each', () => {
         await p.pick('Multisig');
         const h2 = p.qa('#wallet-dashboard h2').map(txt);
         for (const w of ['Multisig wallets', 'Validator', 'Your validators', 'Recent Staking Rewards', 'Recent Transactions']) assert.ok(h2.some(h => h.startsWith(w)), `${w} is not an h2: ${h2.join(' | ')}`);
-        for (const w of ['Proxies', 'Multisig address calculator', 'Pending multisig approvals']) assert.ok(p.qa('#wallet-dashboard h3').map(txt).includes(w), w);
+        for (const w of ['Proxies', 'Multisig address calculator']) assert.ok(p.qa('#wallet-dashboard h3').map(txt).includes(w), w);
         assert.equal(new Set(p.qa('#wallet-dashboard [id]').map(e => e.id)).size, p.qa('#wallet-dashboard [id]').length, 'an id is used twice');
     }, { validates: true });
 });
@@ -99,6 +101,27 @@ describe('the tab in the address', () => {
         assert.equal(p.q('#proxy-add-type').value, 'Staking');
         assert.ok(p.log.scrolled.some(s => s.id === 'wallet-proxy-add') && !p.log.scrolled.some(s => s.hidden), 'scrolled to a hidden form');
     }, { start: '/wallet?proxy=Staking' });
+    for (const [query, tab, type] of [['?tab=security&proxy=Staking', 'Security', 'Staking'], ['?tab=multisig', 'Multisig', 'Any']])
+        page(`/wallet${query} with no wallet connected: the wallet picked opens there`, async (p) => {
+            assert.ok(p.q('#picker'));
+            p.ctx.selectWallet(ME, 'polkadot-js');
+            await flush();
+            assert.equal(p.url(), `/wallet/${ME}${query}`);
+            assert.equal(p.selected(), tab);
+            assert.equal(p.q('#proxy-add-type').value, type);
+        }, { start: '/wallet' + query, connected: null });
+    page('Connect wallet in the header, pressed there, keeps them too', async (p) => {
+        p.ctx.connectWallet();
+        await flush();
+        p.ctx.selectWallet(ME, 'polkadot-js');
+        await flush();
+        assert.equal(p.url(), `/wallet/${ME}?tab=security&proxy=Staking`);
+    }, { start: '/wallet?tab=security&proxy=Staking', connected: null });
+    page('another wallet chosen on a dashboard starts on Overview', async (p) => {
+        p.ctx.selectWallet(addr(21));
+        await flush();
+        assert.equal(p.url(), `/wallet/${addr(21)}`);
+    }, at('security'));
     page('the page stays out of search under any tab: the canonical has no query', (p) => {
         assert.ok(p.log.routes.length);
         for (const [, canonical] of p.log.routes) assert.ok(!/\?/.test(canonical || ''), canonical);
@@ -135,11 +158,11 @@ describe('the keyboard', () => {
 });
 
 describe('whose account it is', () => {
-    page('another account: Overview and Activity only; ?tab=security shows Overview; no proxy or multisig read', (p) => {
+    page('another account: Overview and Activity only; ?tab=security shows Overview; no form, and no search of its history', (p) => {
         assert.deepEqual(names(p), ['Overview', 'Activity']);
         assert.equal(p.selected(), 'Overview');
         for (const s of ['#wallet-advanced-section', '#wallet-multisig-slot', '#wallet-multisig-calc']) assert.ok(!p.q(s), s);
-        assert.equal(count(p, '/api/proxies/') + count(p, '/api/multisigs/') + p.log.discover, 0);
+        assert.equal(p.log.discover, 0);
     }, { start: `/wallet/${OTHER}?tab=security` });
     page('no wallet connected: the same two', (p) => assert.deepEqual(names(p), ['Overview', 'Activity']), { connected: null, start: `/wallet/${ME}?tab=multisig` });
     page('my own account, read only here: all four', (p) => {
@@ -147,6 +170,46 @@ describe('whose account it is', () => {
         assert.equal(p.panelOf('.wallet-readonly-callout'), 'above');
         assert.equal(p.selected(), 'Security');
     }, { injected: false, ...at('security') });
+});
+
+describe('another account: its proxies and pending multisig calls, read-only, when there are any', () => {
+    const CALL = { callHash: '0x' + '11'.repeat(32), approvals: [S2], depositor: S2, when: { height: 5 } }, PROXY = { delegate: VAL, proxyType: 'Staking', delay: 0 };
+    const other = { start: `/wallet/${OTHER}` }, slot = '#wallet-public-section', offers = (p) => p.qa(`${slot} button, ${slot} input, ${slot} select, ${slot} textarea`).length;
+    const open = (p) => p.qa(`${slot} section`).filter(s => !s.hidden).map(s => txt(s.querySelector('h3')));
+    page('a multisig: its pending calls, in Overview, with nothing to sign', (p) => {
+        assert.equal(p.panelOf(slot), 'Overview');
+        assert.ok(!p.q(slot).hidden);
+        assert.equal(txt(p.q(`${slot} h2`)), 'Proxies and multisig');
+        assert.deepEqual(open(p), ['Pending multisig approvals']);
+        assert.equal(p.qa(`${slot} .ms-pending-table tbody tr`).length, 1);
+        assert.equal(offers(p), 0);
+    }, { ...other, pending: [CALL] });
+    page('any account: its proxies, with no Remove', (p) => {
+        assert.deepEqual(open(p), ['Proxies']);
+        assert.equal(p.qa(`${slot} .proxy-table tbody tr`).length, 1);
+        assert.equal(offers(p), 0);
+    }, { ...other, proxies: [PROXY] });
+    page('both, with no wallet connected; a multisig saved here says how to open it', (p) => {
+        assert.deepEqual(open(p), ['Proxies', 'Pending multisig approvals']);
+        assert.match(txt(p.q(`${slot} .ms-pending-foot`)), /switch to this multisig wallet\.$/);
+        assert.ok(!/[\u2013\u2014]/.test(p.q(slot).textContent));
+    }, { start: `/wallet/${MULTI.address}`, connected: null, saved: [MULTI], pending: [CALL], proxies: [PROXY] });
+    page('neither: no card, and no gap where it would be', (p) => {
+        assert.ok(p.q(slot) && p.q(slot).hidden);
+        assert.ok(undrawn(p.q(slot), 1280));
+        assert.equal(count(p, '/api/proxies/'), 1);
+        assert.equal(count(p, '/api/multisigs/'), 1);
+    }, other);
+    page('a read that fails says so and can be tried again; it does not claim there is nothing', (p) => {
+        assert.deepEqual(open(p), ['Proxies']);
+        assert.match(txt(p.q('#wallet-proxy-list')), /^ERR proxies down/);
+    }, { ...other, proxies: new Error('proxies down') });
+    page('my own account that is no multisig: no pending section, before the read or after it', async (p) => {
+        await p.pick('Multisig');
+        assert.ok(!p.q(slot));
+        assert.equal(p.q('#wallet-multisig-pending').innerHTML, '');
+        assert.ok(undrawn(p.q('#adv-pending-section'), 1280));
+    });
 });
 
 describe('check 8: typed input stays, figures do not', () => {
@@ -287,18 +350,27 @@ describe('what loads when', () => {
         assert.equal(p.log.discover, 0);
     }, { ...at('security'), api: 'down' });
     const chip = (p) => { const tab = p.tab('Multisig'); assert.ok(tab, 'no Multisig tab'); const c = tab.querySelector('.ui-chip'); return c ? txt(c) : null; };
-    page('a saved multisig: its waiting approvals are counted on the tab while Overview is open, and follow the chain', async (p) => {
+    const mine = (over) => ({ start: `/wallet/${MULTI.address}`, connected: MULTI.address, saved: [MULTI], chainPending: 2, ...over });   // each call is approved by ME
+    page('a saved multisig, its signer not known here: the calls are pending, nobody is told they wait; the count follows the chain', async (p) => {
         assert.equal(p.selected(), 'Overview');
-        assert.equal(chip(p), '2 approvals waiting');
+        assert.equal(chip(p), '2 pending');
+        assert.ok(p.tab('Multisig').querySelector('.ui-chip.is-neutral'), 'amber asks for something');
         p.srv.chainPending = 0;
         await p.pick('Multisig');
         p.q('.multisig-refresh').click(); await flush();
         assert.equal(chip(p), null);
         p.srv.chainPending = 1;
         p.q('.multisig-refresh').click(); await flush();
-        assert.equal(chip(p), '1 approval waiting');
-    }, { start: `/wallet/${MULTI.address}`, connected: MULTI.address, saved: [MULTI], chainPending: 2 });
-    page('a multisig this browser does not hold: counted from the read the page already makes', (p) => assert.equal(chip(p), '1 approval waiting'),
+        assert.equal(chip(p), '1 pending');
+    }, mine());
+    page('the connected signer has not approved: the calls wait for them', (p) => assert.equal(chip(p), '2 approvals waiting for you'), mine({ accounts: [S2] }));
+    page('one of them: one', (p) => assert.equal(chip(p), '1 approval waiting for you'), mine({ accounts: [S3], chainPending: 1 }));
+    page('the connected signer has approved them all: nothing is claimed', (p) => {
+        assert.equal(p.qa('.multisig-pending-row').length, 2);
+        assert.equal(chip(p), null);
+    }, mine({ accounts: [ME, OTHER] }));
+    page('the wallet connected holds none of its signers: pending', (p) => assert.equal(chip(p), '2 pending'), mine({ accounts: [OTHER] }));
+    page('a multisig this browser does not hold: pending, from the read the page already makes', (p) => { assert.equal(chip(p), '1 pending'); assert.equal(count(p, '/api/multisigs/'), 1); },
         { pending: [{ callHash: '0x' + '11'.repeat(32), approvals: [ME], depositor: ME, when: { height: 5 } }] });
     page('nothing waits: no chip', (p) => assert.equal(chip(p), null));
 });
@@ -373,7 +445,17 @@ describe('the review follow-ups', () => {
         assert.ok(bare({ isValidator: false, isNominator: true }).includes('17.42%'));
         assert.ok(!bare(undefined).includes('%'), 'not known: no rate');
     });
-    test('no long dashes in the new copy', async () => {
+    test('the Validator card: its frozen markup has the one h3 the page turns into its h2', () => {
+        const html = walletValidatorCard({ validating: true, hasKeys: true }, String);
+        assert.equal(html.split('<h3>Validator</h3>').length, 2, 'lib/validator-delegate.js changed its title: cardTitle (lib/wallet-sections.js) finds nothing');
+        const { cardTitle } = createWalletSections({ data: () => null, setData() {}, fmt: {} });
+        assert.equal(cardTitle(html), html.replace('<h3>Validator</h3>', '<h2>Validator</h2>'));
+    });
+    test('no long dashes in the new copy, nor on the API line it changed', async () => {
+        const line = readRepo('public/llms.txt', import.meta.url).split('\n').find(l => l.startsWith('- GET /api/staking-rewards/:address'));
+        assert.ok(line && !/[\u2013\u2014]/.test(line), line);
+    });
+    test('no long dashes in the tabs', async () => {
         const p = await tabsPage();
         try { for (const s of ['[role="tablist"]', '#wallet-apr-card', '.wallet-more']) { assert.ok(p.q(s), s); assert.ok(!/[\u2013\u2014]/.test(p.q(s).textContent)); } } finally { await p.close(); }
     });

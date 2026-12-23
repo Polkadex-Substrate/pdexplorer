@@ -713,7 +713,7 @@ describe('T6: the calculator (bindCalculator)', () => {
 const lift = (name) => { const at = SCRIPT.indexOf(`function ${name}(`); assert.ok(at >= 0, `${name} not in script.js`); return (SCRIPT.slice(Math.max(0, at - 6), at) === 'async ' ? 'async ' : '') + bodyOf(SCRIPT, name); };
 const line = (start) => { const i = SCRIPT.indexOf(start); assert.ok(i >= 0, start); return SCRIPT.slice(i, SCRIPT.indexOf('\n', i)); };
 function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html = '' } = {}) {
-    const { win, doc } = page(`<div id="wallet-dashboard"><div id="wallet-multisig-tools"></div><div id="wallet-advanced-section"></div></div><div id="block-details"></div><div id="tx-details"></div><div id="wallet-apr-periods"></div><div id="wallet-apr-body"></div>${html}`);
+    const { win, doc } = page(`<div id="wallet-dashboard"><div id="wallet-multisig-tools"></div><div id="wallet-advanced-section"></div><div id="wallet-public-section" hidden></div></div><div id="block-details"></div><div id="tx-details"></div><div id="wallet-apr-periods"></div><div id="wallet-apr-body"></div>${html}`);
     const log = { fetches: [], submits: [], watches: [], said: [], timers: [], copies: [], waits: [] };
     const ctx = {
         console: { log() {}, warn() {}, error() {} }, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, Error, encodeURIComponent, parseInt, isNaN,
@@ -810,7 +810,7 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
         const card = w.q('#wallet-advanced-section .wallet-advanced');
         assert.ok(card, 'no .wallet-advanced card');
         assert.ok(w.q('#wallet-multisig-calc #multisig-calc-form'));
-        assert.ok(w.q('#wallet-multisig-pending #adv-pending-title'));
+        assert.equal(w.q('#wallet-multisig-pending').innerHTML, '', 'nothing pending: nothing drawn');
         assert.ok(w.q('#wallet-proxy-add .proxy-add-grid'));
         assert.deepEqual(colourStyles(w.q('#wallet-advanced-section')), []);
         assert.equal(w.doc.querySelectorAll('#wallet-advanced-section .staking-download-btn').length, 0);
@@ -818,25 +818,25 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
     });
     test('a saved multisig: no pending viewer, so its section is empty (and hidden by CSS)', async () => {
         const w = world(route(), { multisigStore: { find: () => ({ address: A }) } });
-        await w.ctx.renderWalletAdvancedSection(A, false);
+        await w.ctx.renderWalletAdvancedSection(A, true);
         await flush();
         assert.equal(w.q('#wallet-multisig-pending').innerHTML, '');
         assert.equal(w.log.fetches.filter(u => u.includes('/api/multisigs/')).length, 0);
     });
-    test('the pending viewer, end to end in the card: loading, list, 501, failed', async () => {
+    test('the pending viewer, end to end on another account\'s page: nothing before the read, list, none, 501, failed', async () => {
         let release;
         const gate = new Promise(r => { release = r; });
         const w = world(route({ '/api/multisigs/': () => gate.then(() => PENDING) }));
         w.ctx.renderWalletAdvancedSection(A, false);
         await tick();
-        const slot = w.q('#wallet-multisig-pending');
-        assert.equal(t(slot.querySelector('#adv-pending-title')), 'Pending multisig approvals');
-        assert.equal(t(slot.querySelector('.ui-section-caption')), 'Shown when this address is a multisig wallet.');
-        const loading = slot.querySelector('.ui-empty');
-        assert.ok(loading && loading.querySelector('.bx-loader-alt.bx-spin'), 'no loading line before the read');
-        assert.equal(t(loading), 'Checking...');
+        const slot = w.q('#wallet-multisig-pending'), card = w.q('#wallet-public-section');
+        assert.ok(card.hidden && slot.innerHTML === '', 'something is said before the read');
         release();
         await flush();
+        assert.ok(!card.hidden && !slot.closest('section').hidden);
+        assert.equal(t(slot.querySelector('#adv-pending-title')), 'Pending multisig approvals');
+        assert.equal(t(slot.querySelector('.ui-section-caption')), 'Shown when this address is a multisig wallet.');
+        assert.equal(w.log.waits.length, 0, 'another account counts on no tab');
         const table = slot.querySelector('table.data-table.ms-pending-table');
         assert.ok(table);
         assert.deepEqual(Array.from(table.querySelectorAll('thead th')).map(t), ['Call hash', 'Approvals', 'Started by', 'Block']);
@@ -853,17 +853,22 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
         const none = world(route());
         await none.ctx.renderWalletAdvancedSection(A, false);
         await flush();
-        assert.equal(t(none.q('#wallet-multisig-pending .ui-empty')), 'Nothing is waiting for approval on this address.');
+        assert.ok(none.q('#wallet-public-section').hidden && none.q('#wallet-multisig-pending').innerHTML === '');
         const off = world(route({ '/api/multisigs/': httpErr(501, 'no pallet') }));
         await off.ctx.renderWalletAdvancedSection(A, false);
         await flush();
-        assert.equal(t(off.q('#wallet-multisig-pending .ui-empty')), 'Multisig is not available on this network.');
-        assert.ok(off.q('#wallet-multisig-pending #adv-pending-title'), 'the 501 line lost its section title');
+        assert.ok(off.q('#wallet-public-section').hidden && off.q('#wallet-multisig-pending').innerHTML === '');
         const down = world(route({ '/api/multisigs/': httpErr(500, 'pending down') }));
         await down.ctx.renderWalletAdvancedSection(A, false);
         await flush();
         assert.equal(t(down.q('#wallet-multisig-pending .ui-panel.is-warn.is-line')), 'Could not load this. pending down');
         assert.ok(down.q('#wallet-multisig-pending #adv-pending-title'), 'the failed read lost its section title');
+        assert.ok(!down.q('#wallet-public-section').hidden);
+        const own = world(route({ '/api/multisigs/': httpErr(500, 'pending down') }));
+        await own.ctx.renderWalletAdvancedSection(A, true);
+        await flush();
+        assert.equal(own.q('#wallet-multisig-pending').innerHTML, '', 'an own account that is hardly ever a multisig');
+        assert.equal(own.log.waits.length, 0, 'a failed read claims a count');
     });
     test('proxies: 501 says the network has none; a failed read is the new amber line with Try again', async () => {
         const off = world(route({ '/api/proxies/': httpErr(501, 'no pallet') }));
@@ -953,20 +958,16 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
 });
 
 describe('T7: the pending viewer markup (lib/wallet-advanced-view.js)', () => {
-    test('loading, empty, two rows, 501; no style anywhere', () => {
-        const load = page(need('pendingLoadingHtml')()).doc;
-        assert.equal(t(load.getElementById('adv-pending-title')), 'Pending multisig approvals');
-        assert.ok(load.querySelector('.ui-empty .bx-loader-alt.bx-spin'));
-        assert.equal(t(load.querySelector('.ui-empty')), 'Checking...');
-        const empty = page(need('pendingHtml')([], fmt)).doc;
-        assert.equal(t(empty.querySelector('.ui-empty')), 'Nothing is waiting for approval on this address.');
+    test('nothing pending is nothing drawn; two rows; the frame of a failed read; no style anywhere', () => {
+        const frame = page(need('pendingFrame')()).doc;
+        assert.equal(t(frame.getElementById('adv-pending-title')), 'Pending multisig approvals');
+        assert.equal(t(frame.querySelector('.adv-pending-body')), '');
+        assert.equal(need('pendingHtml')([], fmt), '');
         const two = page(need('pendingHtml')([{ callHash: '0x' + '11'.repeat(32), approvals: [A], depositor: A, when: { height: 99 } }, { callHash: '', approvals: [], depositor: '', when: null }], fmt)).doc;
         assert.equal(two.querySelectorAll('tbody tr').length, 2);
         for (const td of Array.from(two.querySelectorAll('tbody td'))) assert.ok(td.getAttribute('data-label'), td.outerHTML);
         assert.equal(t(two.querySelector('tbody tr .ms-cell-block')), '#99');
-        const off = page(need('pendingUnavailableHtml')()).doc;
-        assert.equal(t(off.querySelector('.ui-empty')), 'Multisig is not available on this network.');
-        for (const d of [load, empty, two, off]) assert.equal(d.querySelectorAll('[style]').length, 0);
+        for (const d of [frame, two]) assert.equal(d.querySelectorAll('[style]').length, 0);
         assert.ok(!/\u2014|\u2013/.test(need('pendingHtml')([{ callHash: '', approvals: [], depositor: '', when: null }], fmt)), 'a long dash for a missing value');
     });
 });

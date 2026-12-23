@@ -44,8 +44,9 @@ export const staker = (over = {}) => walletOf({ staking: { ...walletOf().staking
     recentTransactions: [{ hash: '0x' + 'aa'.repeat(32), block: 5, from: OTHER, to: ME, amount: '3 PDEX', timestamp: 9 }], ...over });
 
 // start: the address the page is opened at. wallet: the served copy of /api/wallet. connected, injected: the session.
+// accounts: what the wallets connected this visit hold. proxies: what /api/proxies lists (an Error: it fails).
 // saved: multisigs in this browser. pending: what /api/multisigs answers, chainPending: what the chain holds for a saved one.
-export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rewards = rewardsOf(), connected = ME, injected = true, saved = [], pending = [], chainPending = 0,
+export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rewards = rewardsOf(), connected = ME, injected = true, saved = [], pending = [], chainPending = 0, accounts = [], proxies = [],
     api = 'up', cached = null, validates = false, hold = false } = {}) {
     const win = new Window({ url: 'https://explorer.test' + start, width: 1280, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
     const doc = win.document;
@@ -68,7 +69,7 @@ export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rew
         if (srv.fail && url.startsWith('/api/wallet/')) return { ok: false, status: 500, json: async () => ({ error: srv.fail }) };
         if (url.startsWith('/api/wallet/')) { if (srv.gate) await srv.gate; return json({ ...srv.wallet, address: decodeURIComponent(url.slice(12)), freshness: { v: 1, chainHead: srv.head, indexed: { chain: srv.head, rewards: srv.head, tx: srv.head }, pending: [] } }); }
         if (url.startsWith('/api/staking-rewards/')) return json(srv.rewards);
-        if (url.startsWith('/api/proxies/')) return json({ proxies: [], deposit: 0 });
+        if (url.startsWith('/api/proxies/')) { if (proxies instanceof Error) throw proxies; return json({ proxies, deposit: 0 }); }
         if (url.startsWith('/api/proxy-types')) return json({ types: ['Any', 'Staking'] });
         if (url.startsWith('/api/multisigs/')) return json({ pending: srv.pending });
         if (url.startsWith('/api/account/')) return json({ nominating: true, targets: [{ address: VAL, name: 'Val One', label: 'Earning', flags: [], notes: [] }], banners: [] });
@@ -81,7 +82,7 @@ export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rew
     win.history.replaceState = (...a) => { log.replaced.push(a); return rep(...a); };
     const listeners = new Set();
     const session = { revision: () => srv.revision, connected: () => srv.connected, source: () => 'polkadot-js', onActiveAccountChange: (f) => { listeners.add(f); return () => listeners.delete(f); },
-        getActiveAccount: () => ({ status: srv.connected ? 'connected' : 'disconnected', address: srv.connected }), signingCheck: () => () => true, lastSource: () => null, syncExternal: () => null };
+        getActiveAccount: () => ({ status: srv.connected ? 'connected' : 'disconnected', address: srv.connected }), signingCheck: () => () => true, select: (a) => { srv.connected = a; srv.revision++; }, lastSource: () => null, syncExternal: () => null };
     const scope = new Set();
     const ctx = {
         console: { log() {}, warn() {}, error() {} }, Promise, Object, JSON, Array, Map, Set, WeakMap, WeakSet, String, Number, Math, Date, Error, URL, URLSearchParams, encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isNaN, queueMicrotask,
@@ -93,7 +94,7 @@ export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rew
         POLKADEX_SS58: 88, VALIDATE_ON: true, isSameAddress: (a, b) => a === b, isValidPolkadexAddress: (a) => /^e/.test(String(a)) && String(a).length > 40, toPolkadexAddress: (a) => a,
         getStoredWallet: () => srv.connected, hasInjectedWalletNow: () => srv.injected, walletSession: session, capabilitySession: { error: () => null, subscribe: () => () => {}, adopt() {} },
         setNodeConnectedStatus() {}, runLiveRuntimeCheck() {}, watchRuntimeVersion() {}, fetchNetworkStats() {}, subscribeNewBlocks() {}, runAssetFeeSelfCheck() {}, councilPollTimer: null, democracyView: { active: () => false }, spendMotionUI: { refresh() {} }, refreshWithdrawableUnbonded() {},
-        resolveWalletSigner: async () => { throw new Error('no wallet in tests'); }, getInjectedAccounts: async () => [], canAskWalletsForSigners: () => false, askWalletsForSigners: async () => [], selectWallet: (a) => { srv.connected = a; ctx.navigateTo('wallet/' + a); }, submitSignedTx: async () => {},
+        resolveWalletSigner: async () => { throw new Error('no wallet in tests'); }, getInjectedAccounts: async () => [], canAskWalletsForSigners: () => false, askWalletsForSigners: async () => [], walletSources: { enabledKeys: () => (accounts.length ? ['polkadot-js'] : []), accounts: async (keys) => (keys.length ? accounts.map(a => ({ address: a })) : []) }, submitSignedTx: async () => {},
         validatorCallGuard: async () => [], validatorCallNote: async () => '', downloadStakingBlob() {},
         readWalletValidator: async () => (validates ? { validating: true, hasKeys: true, address: ME } : { validating: false, hasKeys: false, address: ME }), readStakeFigures: async () => { throw new Error('no chain read'); },
         stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => (n == null ? '-' : String(n)), stakingShortAddress: (x) => String(x).slice(0, 6) + '...', stakingEscapeHtml: escapeHtml, formatDuration: (ms) => `${ms / 3600000}h`, formatLocalDate: (x) => `D${x}`,
@@ -116,7 +117,7 @@ export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rew
     vm.createContext(ctx);
     const names = ['renderWalletDashboard', 'bindWalletActionHandlers', 'buildWalletActionBarMarkup', 'mountWalletNominations', 'mountWalletRewardsTable', 'mountWalletTxTable', 'walletRefreshFailed', 'refreshWalletDashboardFor', 'fetchWalletDashboard',
         'repaintWalletPriceCard', 'renderWalletPriceChart', 'invalidateWalletFetch', 'isWalletRoute', 'renderWalletAdvancedSection', 'renderProxyList', 'renderAddProxyForm', 'renderMultisigCalculator', 'renderMultisigPending', 'refreshWalletMultisigs', 'walletTabOpened', 'mountWalletSecurity',
-        'adoptChainApi', 'initWalletPage', 'openWalletIntent', 'renderWalletConnectPanel', 'maybeRunWalletEntryIntent', 'multisigUIDeps', 'computeWalletApr', 'renderWalletAprCard', 'navigateTo', 'bootSeoRouter', 'readRouteFromLocation', 'safeRouteToken', 'readWalletCache', 'writeWalletCache',
+        'adoptChainApi', 'initWalletPage', 'openWalletIntent', 'renderWalletConnectPanel', 'maybeRunWalletEntryIntent', 'multisigUIDeps', 'selectWallet', 'connectWallet', 'readSafeReturnTo', 'computeWalletApr', 'renderWalletAprCard', 'navigateTo', 'bootSeoRouter', 'readRouteFromLocation', 'safeRouteToken', 'readWalletCache', 'writeWalletCache',
         'describeAge', 'showWalletStaleBanner', 'clearWalletStaleBanner', 'disableWalletActions', 'clearWalletActionBlock', 'applyWalletActionBlock'];
     vm.runInContext([
         'let globalApi = null, chainApiAdopted = false, currentWalletData = null, stakeCard = null, cachedProxyTypes = null, walletAprData = null, walletAprDays = 30, walletValidates = null, walletFetchGen = 0, spaNavDepth = 0, routeGeneration = 0, walletEntryIntent = null, armedWalletIntent = null, walletActionsBlockedReason = null;',
