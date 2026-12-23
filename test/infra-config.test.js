@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseNginx, serverOn, locationsIn, render } from './helpers/nginx-blocks.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => readFileSync(path.join(ROOT, f), 'utf8');
@@ -269,4 +270,27 @@ describe('--experimental-sqlite is present everywhere it is load-bearing (F-147)
             'L-3 still reads as an open question. F-147 closes it either way; the file has to say which way.');
         assert.match(l3, /F-147/, 'the L-3 status note does not reference F-147');
     });
+});
+
+// The :8080 block redirects a direct plain-HTTP hit in `location /`. A worker
+// location wins over `location /`, so it has to carry the same condition.
+describe('the :8080 worker locations redirect to HTTPS like location / does', () => {
+    const http = serverOn(parseNginx(read('nginx.conf')), 8080);
+    // `set $do_redirect 0;`, the header check and the redirect, in that order.
+    const rootBody = locationsIn(http, p => p === '/')[0].body.map(render);
+    const condition = rootBody.slice(0, 3);
+
+    test('location / opens with the redirect condition', () => {
+        assert.match(condition[0], /^set \$do_redirect 0;$/);
+        assert.match(condition[1], /\$http_x_forwarded_proto != "https"/);
+        assert.match(condition[2], /return 301 https:\/\/\$host\$request_uri;/);
+    });
+
+    for (const worker of ['playground-worker', 'rpc-direct-worker']) {
+        test(`${worker}: the same condition comes first`, () => {
+            const found = locationsIn(http, p => p.includes(`/assets/${worker}-`));
+            assert.equal(found.length, 1);
+            assert.deepEqual(found[0].body.map(render).slice(0, 3), condition);
+        });
+    }
 });

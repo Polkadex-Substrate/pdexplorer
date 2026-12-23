@@ -197,3 +197,61 @@ test('a pause applied after acknowledgement blocks the reviewed wrapper before w
     assert.equal(w.submitted.length,0);
     assert.match(String(out.errors[0]),/paused/i);
 });
+
+// Pauses and safe mode as the chain reports them, by [pallet, call] name.
+function dispatchRules(w,{paused=[],safe=false}){
+    const asked=[];
+    w.api.at=async()=>({runtimeVersion:w.api.runtimeVersion,query:{
+        safeMode:{enteredUntil:async()=>safe?{isNone:false,unwrap:()=>99999}:{isNone:true}},
+        multiBlockMigrations:{cursor:async()=>({isNone:true})},
+        txPause:{pausedCalls:async name=>{asked.push(name.join('.'));return {isNone:!paused.includes(name.join('.'))};}}
+    }});
+    return asked;
+}
+const INNER='Balances.transfer_keep_alive';
+const proxyModes={immediate:'Proxy.proxy',announce:'Proxy.announce',execute:'Proxy.proxy_announced',remove:'Proxy.remove_announcement',reject:'Proxy.reject_announcement'};
+function proxyWorld(mode){
+    const w=reviewWorld(chain),real=addr(5),delegate=addr(6),hash=w.api.registry.createType('Call',w.callHex).hash.toHex();
+    const waiting=['execute','remove','reject'].includes(mode);
+    w.state.proxies=[{delegate:w.pair.address,proxyType:'Any',delay:mode==='immediate'?0:5}];
+    w.api.query.proxy.announcements=async()=>[waiting?[{real:mode==='reject'?w.pair.address:real,callHash:hash,height:1}]:[],0];
+    return {w,origin:{kind:'proxy',real:mode==='reject'?w.pair.address:real,type:'Any',mode,...(mode==='reject'?{delegate}:{})}};
+}
+for(const mode of ['remove','reject'])test('proxy '+mode+' goes through while the announced call is paused, and still stops on its own pause or safe mode',async()=>{
+    const free=proxyWorld(mode),asked=dispatchRules(free.w,{paused:[INNER]});
+    const ok=await run(free.w,{origin:free.origin});
+    assert.deepEqual(ok.errors,[]);assert.equal(free.w.submitted.length,1);
+    assert.ok(asked.includes(proxyModes[mode]),'its own call is still checked');
+    const outer=proxyWorld(mode);dispatchRules(outer.w,{paused:[proxyModes[mode]]});
+    const stopped=await run(outer.w,{origin:outer.origin});
+    assert.match(String(stopped.errors[0]),/paused/i);assert.equal(outer.w.submitted.length,0);assert.equal(stopped.asked,0);
+    const safe=proxyWorld(mode);dispatchRules(safe.w,{safe:true});
+    const held=await run(safe.w,{origin:safe.origin});
+    assert.match(String(held.errors[0]),/safe mode/i);assert.equal(safe.w.submitted.length,0);
+});
+for(const mode of ['immediate','announce','execute'])test('proxy '+mode+' still stops when the inner call or its own call is paused, and in safe mode',async()=>{
+    for(const [rules,why] of [[{paused:[INNER]},/paused/i],[{paused:[proxyModes[mode]]},/paused/i],[{safe:true},/safe mode/i]]){
+        const {w,origin}=proxyWorld(mode);dispatchRules(w,rules);
+        const out=await run(w,{origin});
+        assert.match(String(out.errors[0]),why);assert.equal(w.submitted.length,0);assert.equal(out.asked,0);
+    }
+    const {w,origin}=proxyWorld(mode);dispatchRules(w,{});
+    assert.deepEqual((await run(w,{origin})).errors,[]);
+});
+test('direct, recovered and every multisig mode stop on a paused inner call, and a mode name on another origin exempts nothing',async()=>{
+    const cases={
+        direct:w=>({kind:'direct'}),
+        'direct named remove':w=>({kind:'direct',mode:'remove'}),
+        recovered:w=>{w.api.query.recovery={proxy:async()=>({isNone:false,isSome:true,unwrap:()=>addr(9)})};return {kind:'recovered',lost:addr(9),mode:'reject'};},
+        initiate:w=>({kind:'multisig',multisig:w.multisig,mode:'initiate'}),
+        approve:w=>{
+            w.state.pending={approvals:[addr(2)],depositor:addr(2),when:{height:'25',index:'0'},deposit:'14'};
+            return {kind:'multisig',multisig:{...w.multisig},mode:'approve'};
+        }
+    };
+    for(const [name,make] of Object.entries(cases)){
+        const w=reviewWorld(chain),origin=make(w);dispatchRules(w,{paused:[INNER]});
+        const out=await run(w,{origin});
+        assert.match(String(out.errors[0]),/paused/i,name);assert.equal(w.submitted.length,0,name);assert.equal(out.asked,0,name);
+    }
+});

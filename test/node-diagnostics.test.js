@@ -45,7 +45,7 @@ function world(options={}){
             }};
         sockets.push(w);return w;
     }
-    const stop=observeNode({create:worker,url:'wss://node.example',genesis,render:s=>snapshots.push(s)});
+    const stop=observeNode({create:worker,url:'wss://node.example',genesis,render:s=>snapshots.push(s),...(options.doc?{doc:options.doc}:{})});
     return {stop,sockets,snapshots};
 }
 test('public observations include peers, latency, fork status and counters, with stale frames dropped on exit',async()=>{
@@ -96,5 +96,47 @@ test('diagnostics are opt-in, with zero peer counts and unavailable data disting
         assert.match(root.textContent,/Finalized.+Unavailable/);assert.match(root.textContent,/0 ms/);
         panel.open=false;panel.ontoggle();assert.equal(active,false);
         dispose();assert.equal(root.textContent,'');
+    }finally{await win.happyDOM.close();}
+});
+
+function visibility(){
+    const fns=new Set(),doc={hidden:false,addEventListener:(n,f)=>{if(n==='visibilitychange')fns.add(f);},removeEventListener:(n,f)=>fns.delete(f)};
+    return {doc,fns,set(hidden){doc.hidden=hidden;for(const f of [...fns])f();}};
+}
+test('sampling stops while the tab is hidden, catches up when it is visible and never leaks',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:0});
+    const flush=async()=>{for(let i=0;i<40;i++)await new Promise(r=>setImmediate(r));};
+    const seen=visibility(),w=world({doc:seen.doc}),reads=()=>w.sockets.flatMap(s=>s.calls).filter(c=>c.method==='system_health').length;
+    try{
+        await flush();assert.equal(reads(),1);
+        t.mock.timers.tick(12000);await flush();assert.equal(reads(),2,'polls while visible');
+        seen.set(true);
+        t.mock.timers.tick(120000);await flush();assert.equal(reads(),2,'no polling while hidden');
+        seen.set(false);t.mock.timers.tick(0);await flush();assert.equal(reads(),3,'one read on return');
+        seen.set(true);seen.set(false);t.mock.timers.tick(0);await flush();assert.equal(reads(),3,'switching tabs quickly does not add reads');
+        t.mock.timers.tick(12000);await flush();assert.equal(reads(),4,'the usual pace goes on');
+        w.stop();
+        assert.equal(seen.fns.size,0,'no listener left');
+        seen.set(true);seen.set(false);t.mock.timers.tick(60000);await flush();assert.equal(reads(),4);
+    }finally{w.stop();}
+});
+test('a sample that ends while hidden waits for the tab, and a failed node leaves no listener',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','Date'],now:0});
+    const flush=async()=>{for(let i=0;i<40;i++)await new Promise(r=>setImmediate(r));};
+    const seen=visibility(),w=world({doc:seen.doc}),reads=()=>w.sockets.flatMap(s=>s.calls).filter(c=>c.method==='system_health').length;
+    try{
+        seen.set(true);await flush();assert.equal(reads(),1);
+        t.mock.timers.tick(60000);await flush();assert.equal(reads(),1);
+        seen.set(false);t.mock.timers.tick(0);await flush();assert.equal(reads(),2);
+    }finally{w.stop();}
+    const bad=visibility(),other=world({doc:bad.doc,genesis:hash(9)});
+    try{await flush();assert.match(other.snapshots.at(-1).error,/genesis/i);assert.equal(bad.fns.size,0);}finally{other.stop();}
+});
+test('the mounted panel hands its own document to the observer',async()=>{
+    const win=new Window(),root=win.document.body;let given;
+    try{
+        const dispose=mountDiagnostics(root,{observe:args=>{given=args.doc;return ()=>{};}});
+        const panel=root.querySelector('details');panel.open=true;panel.ontoggle();
+        assert.ok(given===win.document,'the panel document is passed on');dispose();
     }finally{await win.happyDOM.close();}
 });

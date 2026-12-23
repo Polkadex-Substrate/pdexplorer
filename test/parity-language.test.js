@@ -60,3 +60,52 @@ test('call editor localizes actions without changing pallet and method names',as
         ui.destroy();
     }finally{await win.happyDOM.close();}
 });
+
+import {parityReviewModels} from './helpers/parity-review-models.js';
+test('in a Spanish review, text that stays English is marked English and translated text Spanish',async()=>{
+    const w=new Window(),doc=w.document;
+    const base=(await parityReviewModels()).direct;
+    const PDEX='1000000000000';
+    const models={
+        ...(await parityReviewModels()),
+        slash:{...base,staking:{action:'cancelDeferredSlash',slash:{era:1,index:0,validator:'v',own:PDEX,others:[]}}},
+        stake:{...base,staking:{action:'reapStash',stash:'s'}},
+        child:{...base,child:{action:'close',parent:{id:1,funds:PDEX},id:2,value:PDEX,description:'d',curatorFee:'0',reserve:'0'}},
+        curator:{...base,child:{action:'unassign',parent:{id:1,funds:PDEX},id:2,value:PDEX,description:'d',curatorFee:'0',reserve:'0',slash:PDEX}},
+        destroy:{...base,lifecycle:{action:'startDestroy',pallet:'assets',id:'1',role:'Owner',status:'Live',accounts:1,approvals:0}},
+        burn:{...base,admin:{action:'burn',pallet:'assets',id:'1',reserve:'0',release:'0'}},
+        owner:{...base,admin:{action:'transferOwnership',pallet:'assets',id:'1',reserve:'0',release:'0'}},
+        freeze:{...base,indices:{action:'freeze',before:{index:1,encoded:'e',amount:PDEX},after:{amount:'0'}}},
+        proxies:{...base,maintenance:{action:'removeProxies',count:0,definitions:[],reserved:'0',required:'0'}},
+        withdraw:{...base,proxy:{action:'remove',delegate:'d',callHash:'h',reserved:'0',required:'0'}}
+    };
+    // The same review in both languages, text by text: equal text stayed English, different text was translated.
+    const texts=(language,model)=>{
+        w.localStorage.setItem('pdex_display_v1',JSON.stringify({language}));
+        doc.body.innerHTML='<section></section>';
+        const root=doc.querySelector('section'),stop=new AbortController();
+        void confirmCallReview(root,model,{signal:stop.signal});
+        const out=[],walk=node=>{
+            for(const c of node.childNodes){
+                if(c.nodeType===3&&c.data.trim())out.push({text:c.data,lang:c.parentElement.closest('[lang]')?.lang,tag:c.parentElement.localName});
+                else if(c.nodeType===1)walk(c);
+            }
+        };
+        walk(root);stop.abort();return out;
+    };
+    try{
+        for(const [name,model] of Object.entries(models)){
+            const en=texts('en',model),es=texts('es',model);
+            assert.equal(es.length,en.length,name);
+            let same=0,changed=0;
+            es.forEach((x,i)=>{
+                assert.equal(en[i].lang,'en',name);
+                if(x.tag==='pre'||x.tag==='textarea')return;
+                const stayed=x.text===en[i].text;
+                if(stayed)same++;else changed++;
+                assert.equal(x.lang,stayed?'en':'es',name+': '+x.text);
+            });
+            assert.ok(same&&changed,name);
+        }
+    }finally{await w.happyDOM.close();}
+});

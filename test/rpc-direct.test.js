@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {parseNginx,locationsIn,render} from './helpers/nginx-blocks.js';
 import {readFileSync} from 'node:fs';
 import {MAINNET_GENESIS_HASH as genesis} from '../lib/payout-bot-config.js';
 import {endpoint,catalog,params,directRpc} from '../lib/rpc-direct.js';
@@ -83,7 +84,8 @@ test('fail closed on unauthorized requests, early stop and oversized node messag
 });
 test('only the isolated worker gets secure websocket access in both deployment blocks',()=>{
     const conf=readFileSync('nginx.conf','utf8');
-    const blocks=[...conf.matchAll(/location ~ \^\/assets\/rpc-direct-worker-[^{]+\{([^}]+)\}/g)];
+    const blocks=parseNginx(conf).filter(n=>n.words[0]==='server')
+        .flatMap(s=>locationsIn(s,p=>p.includes('/assets/rpc-direct-worker-'))).map(n=>[null,render(n)]);
     assert.equal(blocks.length,2);
     for(const [,block] of blocks){
         assert.match(block,/Content-Security-Policy "default-src 'none'; connect-src wss:; base-uri 'none'; frame-ancestors 'none'"/);

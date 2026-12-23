@@ -379,3 +379,25 @@ test('Spanish labels survive send-as changes without changing the origin or sign
         assert.equal(x.signatures(),0);
     }finally{await x.close();}
 });
+
+test('an offline exchange shows its real time left and ends with a plain message, nothing sent and a way to start again',async t=>{
+    t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:7000000});
+    const x=setup(async()=>'0x'+'33'.repeat(32));
+    const until=async s=>{for(let i=0;i<400&&!x.q(s);i++)await new Promise(r=>setImmediate(r));assert.ok(x.q(s),s);return x.q(s);};
+    try{
+        x.encode();x.field('[data-signing-device]','offline');
+        x.field('[data-offline-account]',x.w.pair.address,'input');
+        x.q('[data-review-call]').click();
+        const approve=await until('[data-review-confirm]');
+        t.mock.timers.tick(30000);
+        x.q('.call-review-ack input').click();approve.click();
+        await until('[data-offline-request]');
+        assert.equal(x.q('[data-offline-time]')?.textContent,'Time left 1:30','reading the review uses the same two minutes');
+        t.mock.timers.tick(90000);
+        for(let i=0;i<100;i++)await new Promise(r=>setImmediate(r));
+        assert.equal(x.q('[data-offline-request]'),null);
+        assert.equal(x.q('[data-call-result]').textContent,'Time ran out. Nothing was sent. Start a new review to try again.');
+        assert.equal(x.q('[data-review-call]').disabled,false);
+        assert.equal(x.w.submitted.length,0);assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});

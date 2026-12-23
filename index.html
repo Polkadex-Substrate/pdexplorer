@@ -1329,7 +1329,7 @@
                 <div class="list-container glass" style="max-width: 860px; margin: 0 auto;">
                     <div class="list-header is-ruled">
                         <h1 style="margin: 0; font-size: 1.6rem;">Privacy Policy</h1>
-                        <span class="ui-caption">Last updated: November 2026</span>
+                        <span class="ui-caption">Last updated: December 2026</span>
                     </div>
                     <div class="legal-body">
                         <p class="legal-lead"><strong>Short version.</strong> The Polkadex Explorer is a read-only window onto a public blockchain. We don't run analytics, we don't set tracking cookies, we don't sell or share data with third parties. We store a handful of small items in your browser's local storage to remember your preferences, and our server logs the kind of request data a normal web server logs. If you choose a direct RPC endpoint, its operator receives your IP address and queries. If you connect a phone wallet, your browser talks to the WalletConnect relay, run by Reown. It carries encrypted messages and sees your IP address. It is off unless you choose it. See section 4.</p>
@@ -1356,7 +1356,7 @@
                         <li><strong>A PDEX price feed</strong> (CoinGecko/Coinpaprika public API) that runs server-side. Your browser does not contact these endpoints directly.</li>
                         <li><strong>A transactional email provider</strong> (Postmark by default; SendGrid as an alternative) that delivers your governance email alerts <em>if and only if you opt in</em> via the "Get email alerts" button. They see your email address and the alert content to send the message; they don't get your IP, your wallet, or anything else from us. We don't share your address with them for any purpose besides delivery.</li>
                         </ul>
-                        <p>We do not load Google Analytics, Mixpanel, Segment, advertising pixels, or any other analytics/tracking script. Every script, stylesheet, and font is self-hosted from explorer.polkadex.ee, including the icon font and the Inter typeface, which we serve ourselves rather than from Google Fonts, so viewing this site sends no request to Google or to any CDN other than Cloudflare in front of us. A Content-Security-Policy header enforces this: the browser itself refuses to load scripts from anywhere else. The same policy lets your browser open a connection to exactly two other hosts: rpc.polkadex.ee (our own node, for live blocks and for sending what you sign) and relay.walletconnect.org (only if you connect a phone wallet, as described above). The optional direct RPC worker connects only when you select a node and choose Connect. Disconnect or leave Runtime &amp; RPC to stop it.</p>
+                        <p>We do not load Google Analytics, Mixpanel, Segment, advertising pixels, or any other analytics/tracking script. Every script, stylesheet, and font is self-hosted from explorer.polkadex.ee, including the icon font and the Inter typeface, which we serve ourselves rather than from Google Fonts, so viewing this site sends no request to Google or to any CDN other than Cloudflare in front of us. A Content-Security-Policy header enforces this: the browser itself refuses to load scripts from anywhere else. The same policy lets your browser open a connection to exactly two other hosts: rpc.polkadex.ee (our own node, for live blocks and for sending what you sign) and relay.walletconnect.org (only if you connect a phone wallet, as described above). The optional direct RPC worker connects to the node you choose, and only when you press Connect on Runtime &amp; RPC or Run read in Utilities, Settings, Developer overrides. Disconnect, cancel or leave the page to stop it.</p>
 
                         <h2>5. Email alerts (optional)</h2>
                         <p>If you opt in to email alerts via the "Get email alerts" button, we store your email address, a randomly-generated confirmation token, an independent randomly-generated unsubscribe token, your selected event preferences, and timestamps. We use the email solely to deliver the alerts you subscribed to. There is no marketing.</p>
@@ -1365,7 +1365,7 @@
 
                         <h2>6. Your rights (GDPR / UK GDPR / CCPA)</h2>
                         <p>You have the right to (a) know what personal data we hold about you, (b) request a copy, (c) request correction or deletion, and (d) object to processing. For the explorer specifically:</p>
-                        <p class="legal-indent">— <em>Local storage:</em> clear it any time via your browser settings, or click "Reset preferences" on the <a href="/cookies" class="item-link">Cookies page</a>.</p>
+                        <p class="legal-indent">- <em>Local storage:</em> "Reset all preferences" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys. To remove everything, clear this site's data in your browser.</p>
                         <p class="legal-indent">— <em>Community labels, votes, discussion messages:</em> message us with the wallet that signed them (we'll verify via a fresh signature) and we'll delete them.</p>
                         <p class="legal-indent">— <em>Server access logs:</em> we don't have a way to identify you within them unless you tell us your IP and time-window, but if you do, we'll delete matching entries on request.</p>
                         <p class="legal-indent">— <em>On-chain data:</em> we cannot delete this. It's on the blockchain, not on our server.</p>
@@ -1391,13 +1391,13 @@
                 <div class="list-container glass" style="max-width: 860px; margin: 0 auto;">
                     <div class="list-header is-ruled">
                         <h1 style="margin: 0; font-size: 1.6rem;">Cookie &amp; Storage Notice</h1>
-                        <span class="ui-caption">Last updated: November 2026</span>
+                        <span class="ui-caption">Last updated: December 2026</span>
                     </div>
                     <div class="legal-body">
                         <p class="legal-lead"><strong>The Polkadex Explorer does not set tracking cookies.</strong> We use your browser's <code>localStorage</code> to remember your preferences between visits. Local storage stays on your device and is never sent over the network to us — unlike cookies, which are sent with every request.</p>
 
                         <h2>What we store</h2>
-                        <p>Every key the explorer writes is prefixed with <code>pdex_</code> for easy identification. Here's the full list:</p>
+                        <p>Every key the explorer writes starts with <code>pdex</code>, except WalletConnect's own <code>wc@2:*</code> keys. Here's the full list:</p>
 
                         <div style="margin-top: 18px; overflow-x: auto;">
                             <table>
@@ -1410,8 +1410,8 @@
                                 </thead>
                                 <tbody>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_address</code></td><td style="padding: 10px 12px;">Connected wallet address.</td><td style="padding: 10px 12px;">So the My Account page works without re-connecting on every reload.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisigs_v1</code></td><td style="padding: 10px 12px;">Saved multisig names, public signer addresses, and approval thresholds.</td><td style="padding: 10px 12px;">So imported multisigs remain available in My Accounts. Kept until you clear site storage; no private keys are stored.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisig_call:*</code></td><td style="padding: 10px 12px;">Reviewed call data and runtime version, keyed by network, multisig address, and call hash.</td><td style="padding: 10px 12px;">To review and complete pending multisig calls on this browser. Kept until you clear site storage.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisigs_v1</code></td><td style="padding: 10px 12px;">Saved multisig names, public signer addresses, and approval thresholds.</td><td style="padding: 10px 12px;">So imported multisigs remain available in My Accounts. Kept until you use Reset or clear site data; no private keys are stored.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_multisig_call:*</code></td><td style="padding: 10px 12px;">Reviewed call data and runtime version, keyed by network, multisig address, and call hash.</td><td style="padding: 10px 12px;">To review and complete pending multisig calls on this browser. Kept until you use Reset or clear site data.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_last_used_wallet_address</code></td><td style="padding: 10px 12px;">The most recently active address when your wallet has multiple accounts.</td><td style="padding: 10px 12px;">So we can default to the right account instead of always picking the first one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_source</code></td><td style="padding: 10px 12px;">Which wallet extension (for example <code>polkadot-js</code>, <code>talisman</code> or <code>subwallet-js</code>) the connected account was chosen from.</td><td style="padding: 10px 12px;">So a signing request goes to the extension you picked when the same account exists in more than one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wallet_last_source</code></td><td style="padding: 10px 12px;">The wallet (for example <code>polkadot-js</code> or <code>talisman</code>) you last connected an account from. Removed when you click Disconnect.</td><td style="padding: 10px 12px;">So we only ever ask that wallet without a click, and never show another wallet's permission popup you did not ask for.</td></tr>
@@ -1428,7 +1428,9 @@
                                     <tr><td style="padding: 10px 12px;"><code>pdex.activity.v1</code></td><td style="padding: 10px 12px;">Recent transaction references and statuses.</td><td style="padding: 10px 12px;">Resume activity checks. Saved call drafts use separate tab storage.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex.contacts.v1</code></td><td style="padding: 10px 12px;">Private names, addresses, groups, tags and notes.</td><td style="padding: 10px 12px;">Choose saved recipients on this device. Forget individual contacts on Watchlist.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_discuss_session</code></td><td style="padding: 10px 12px;">Signed bearer tokens for posting on the discussion board, one per wallet account you have posted with, each with its expiry (7 days, matching the server-side session TTL). <strong>These are credentials</strong> - anyone with one can post as that address until it expires. Disconnect or Reset clears them and signs them out on the server.</td><td style="padding: 10px 12px;">So you don't have to re-sign for every post, or after switching accounts.</td></tr>
-                                    <tr><td style="padding: 10px 12px;"><code>pdex_display_v1</code></td><td style="padding: 10px 12px;">Account menu address and identicon choices.</td><td style="padding: 10px 12px;">Remember your display preferences.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_display_v1</code></td><td style="padding: 10px 12px;">Call and review language, account menu address and identicon choices.</td><td style="padding: 10px 12px;">Remember your display preferences.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdexplorer:js:v1</code></td><td style="padding: 10px 12px;">Names and code of the snippets you save in the JavaScript playground.</td><td style="padding: 10px 12px;">Reuse them on this device. Delete them in the playground; the Reset button below does not remove them.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex_stake_view_v1</code></td><td style="padding: 10px 12px;">Whether you last used the simple or advanced staking view.</td><td style="padding: 10px 12px;">So staking opens the way you left it.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_tour_seen_v1</code></td><td style="padding: 10px 12px;">A boolean flag once you've completed the onboarding tour.</td><td style="padding: 10px 12px;">So we don't pop the tour up again every visit.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_banner_dismissed</code></td><td style="padding: 10px 12px;">A flag set when you dismiss the storage notice banner.</td><td style="padding: 10px 12px;">So we don't show it again.</td></tr>
                                     
@@ -1450,14 +1452,15 @@
                         <p>We do not set any tracking cookies. We do not load Google Analytics, Mixpanel, Segment, advertising pixels, or any other analytics or tracking script. Every script runs from explorer.polkadex.ee; none is loaded from another site. The open-source libraries we bundle are listed under <a href="/THIRD-PARTY-NOTICES.txt" class="item-link">Licenses</a>. One of them, WalletConnect, contacts an outside server, and only if you connect a phone wallet. See the <a href="/privacy" data-spa-link="true" class="item-link">Privacy Policy</a>, section 4.</p>
 
                         <h2>Sessions</h2>
-                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again.</p>
+                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again. Tab storage (<code>sessionStorage</code>) holds only your call draft (<code>pdex.call.v1</code>), saved runtime query (<code>pdex.runtime-query.v1</code>) and scroll positions (<code>pdex-scroll-v1</code>), until you close the tab.</p>
 
-                        <h2>Reset everything</h2>
-                        <p>You can clear every <code>pdex_*</code> key in your browser at any time. The button below removes them all and reloads the page.</p>
+                        <h2>Reset preferences</h2>
+                        <p>The button below removes every key that starts with <code>pdex_</code> and reloads the page: your display and page choices, cached views, wallet connection, discussion sign-ins, watchlist, and saved multisigs with their call data.</p>
+                        <p>It keeps private contacts, transaction activity, saved pure proxies, saved storage queries, playground snippets, WalletConnect's own session data, and this tab's drafts and scroll positions.</p>
                         <button type="button" id="cookies-reset-btn" class="ui-action">
                             <i class='bx bx-refresh'></i> Reset all preferences
                         </button>
-                        <p class="ui-caption legal-after-action">Equivalent to clearing site data in your browser's developer tools.</p>
+                        <p class="ui-caption legal-after-action">To remove everything, clear this site's data in your browser.</p>
 
                         <h2>Read more</h2>
                         <p>See our <a href="/privacy" class="item-link">Privacy Policy</a> for the full picture, including server logs, third-party services we integrate with, and how to exercise your data-subject rights.</p>

@@ -58,6 +58,7 @@ export const INTERVALS = [
     { file: 'lib/democracy-view.js', has: /poll = T\.setInterval/, why: 'feed: the referenda page polls every 30 s while visible, quiet, the live-feed catch-up the R4 review allowed (page load, not an action)' },
     { file: 'lib/gov-detail-view.js', has: /setInterval: \(\.\.\.a\) => setInterval\(\.\.\.a\)/, why: 'scheduler: the timer wrappers the view is given (tests inject fakes)' },
     { file: 'lib/gov-detail-view.js', has: /poll = T\.setInterval/, why: 'feed: the item page polls every 30 s while visible, quiet (page load, not an action)' },
+    { file: 'lib/offline-signing-view.js', has: /clock = setInterval\(tick, 1000\)/, why: 'clock: the time left to finish an offline signature, while that panel is open (reads nothing)' },
     { file: 'lib/countdown-tick.js', has: /setEvery = \(f, ms\) => setInterval\(f, ms\)/, why: 'clock: the one shared countdown tick, every 1 s while a clock is on screen and every 60 s otherwise; it rewrites clock digits and countdown text from etas already on the page (no chain read, no server read, starts no re-read; cleared while the tab is hidden or no countdown is left)' }
 ];
 
