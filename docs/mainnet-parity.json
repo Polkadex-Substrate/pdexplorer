@@ -17,19 +17,17 @@
   "routes": [
     {
       "module": "accounts",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "System, Balances; optional pallets per account action",
-      "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
-      "issues": [
-        123,
-        143,
-        153,
-        158
-      ],
+      "evidence": "Account activity, indices, wallet-backed signing and offline approvals are available. Account secrets and backups stay in supported wallets.",
+      "issues": [],
       "code": [
         "script.js",
         "lib/wallet-session.js",
-        "lib/wallet-sources.js"
+        "lib/wallet-sources.js",
+        "lib/offline-signing.js",
+        "lib/offline-signing-view.js",
+        "lib/extrinsic-workspace.js"
       ],
       "route": "accounts"
     },
@@ -217,32 +215,25 @@
     },
     {
       "module": "explorer",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "System, chain RPC and historical metadata",
-      "evidence": "Blocks, transactions and events exist; forks, finality, latency, node and API statistics remain.",
-      "issues": [
-        151
-      ],
+      "evidence": "Runtime & RPC exposes endpoint-only best and finalized heads, recent competing headers, node properties, sync status, latency and diagnostic traffic. Missing public calls are explicit and subscriptions end on disconnect.",
+      "issues": [],
       "code": [
         "script.js",
         "server.js",
-        "lib/index-status.js"
+        "lib/index-status.js",
+        "lib/node-diagnostics.js",
+        "lib/rpc-direct-view.js"
       ],
       "route": "explorer"
     },
     {
       "module": "extrinsics",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. Transaction activity tracks pending references and finalized results. Advanced fee options remain.",
-      "issues": [
-        117,
-        118,
-        120,
-        121,
-        122,
-        131
-      ],
+      "evidence": "Runtime & RPC and Decode support call drafts, nested batches, raw payloads and transaction activity. Review covers direct, proxy and multisig calls, nonce, mortality, tip and eligible fee assets. Unsigned calls require runtime validation.",
+      "issues": [],
       "code": [
         "lib/scale-params.js",
         "lib/scale-params-view.js",
@@ -256,7 +247,9 @@
         "lib/tx-submit.js",
         "lib/call-review.js",
         "lib/call-review-view.js",
-        "lib/reviewed-call-submit.js"
+        "lib/reviewed-call-submit.js",
+        "lib/signing-options.js",
+        "lib/runtime-dispatch.js"
       ],
       "route": "extrinsics"
     },
@@ -307,15 +300,17 @@
     },
     {
       "module": "js",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Read API plus explicitly approved signing; sandbox/CSP required",
-      "evidence": "No browser JavaScript playground with examples and safe execution boundaries.",
-      "issues": [
-        152
-      ],
+      "evidence": "Runtime & RPC runs bounded JavaScript in a disposable QuickJS worker. Local snippets, file exchange, public reads and unsigned drafts are available. The editor requires a separate user review for writes.",
+      "issues": [],
       "code": [
         "index.html",
-        "nginx.conf"
+        "nginx.conf",
+        "lib/playground-view.js",
+        "lib/playground-bridge.js",
+        "lib/playground-worker.js",
+        "lib/playground-vm.js"
       ],
       "route": "js"
     },
@@ -425,16 +420,17 @@
     },
     {
       "module": "rpc",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "RPC capability advertisement is endpoint-specific, not a runtime pallet",
-      "evidence": "Allowlisted read console exists; typed arguments, subscriptions and verified endpoint selection remain.",
-      "issues": [
-        150
-      ],
+      "evidence": "The shared console stays read-only. An isolated browser worker checks genesis before discovery, validates typed reads and subscriptions, and clears bounded results on endpoint changes.",
+      "issues": [],
       "code": [
         "lib/rpc-methods.js",
         "server.js",
-        "script.js"
+        "script.js",
+        "lib/rpc-direct.js",
+        "lib/rpc-direct-worker.js",
+        "lib/rpc-direct-view.js"
       ],
       "route": "rpc"
     },
@@ -472,16 +468,17 @@
       "module": "settings",
       "status": "partial",
       "runtime": "Wallet/network settings and verified runtime metadata",
-      "evidence": "Current wallet preferences exist; metadata management, type overrides and display/localization remain. Secret-key lifecycle stays in supported wallets by decision #158.",
+      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. English and Spanish cover shared call controls. Real wallet and device checks remain. Wallets retain secrets per #158.",
       "issues": [
-        155,
         156,
         158
       ],
       "code": [
+        "lib/explorer-settings.js",
         "lib/metadata-hash.js",
         "lib/wallet-session.js",
-        "script.js"
+        "script.js",
+        "lib/parity-language.js"
       ],
       "route": "settings"
     },
@@ -655,14 +652,13 @@
     },
     {
       "module": "utilities",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Off-chain codecs; XCM tool does not imply mainnet XCM dispatch support",
-      "evidence": "Address conversion, hashes and signature verification exist; general SCALE and XCM encoding tools remain.",
-      "issues": [
-        154
-      ],
+      "evidence": "Utilities adds spec 394 type lookups and offline versioned XCM message and location codecs with exact round trips. There is no send or teleport action.",
+      "issues": [],
       "code": [
-        "script.js"
+        "script.js",
+        "lib/offline-codecs.js"
       ],
       "route": "utilities"
     },
@@ -907,15 +903,16 @@
     {
       "id": "offline-hardware",
       "name": "Offline QR and hardware signing",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet capabilities and metadata-hash support vary",
-      "evidence": "External wallets can provide supported signers; direct offline payload/QR and hardware flows remain.",
-      "issues": [
-        153
-      ],
+      "evidence": "The runtime editor supports mortal JSON requests, multipart sr25519 QR and compatible extension hardware. See the [device guide](offline-signing.md).",
+      "issues": [],
       "code": [
         "lib/walletconnect-signer.js",
-        "lib/metadata-hash.js"
+        "lib/metadata-hash.js",
+        "lib/offline-signing.js",
+        "lib/offline-signing-view.js",
+        "lib/extrinsic-workspace.js"
       ]
     },
     {

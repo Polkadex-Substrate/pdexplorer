@@ -181,3 +181,19 @@ test('revoked delayed authority while wallet is open blocks broadcast',async()=>
     assert.equal(out.reviews[0].proxy.action,'announce');
     assert.equal(w.submitted.length,0);
 });
+test('a pause applied after acknowledgement blocks the reviewed wrapper before wallet access',async()=>{
+    const w=reviewWorld(chain);
+    let paused=false;
+    w.api.at=async()=>({runtimeVersion:w.api.runtimeVersion,query:{
+        safeMode:{enteredUntil:async()=>({isNone:true})},
+        multiBlockMigrations:{cursor:async()=>({isNone:true})},
+        txPause:{pausedCalls:async ([p,m])=>({isNone:!(paused&&p==='System'&&m==='remark')})}
+    }});
+    const inner=w.api.tx.system.remark('0x01').method;
+    w.callHex=w.api.tx.utility.batchAll([inner]).method.toHex();
+    const out=await run(w,{confirm:async()=>{paused=true;return true;}});
+    assert.equal(paused,true);
+    assert.equal(out.asked,0);
+    assert.equal(w.submitted.length,0);
+    assert.match(String(out.errors[0]),/paused/i);
+});

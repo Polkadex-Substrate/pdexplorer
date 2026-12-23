@@ -17,7 +17,7 @@ function world(){
         nextAssetId:async()=>option(null),metadata:Object.assign(async()=>meta,{size:async()=>1}),account:async()=>option(account)};
     const system=api.query.system.account;
     api.query.system.account=async()=>({...await system(),providers:1});
-    api.at=async hash=>{w.state.block=hash;return {query:api.query};};
+    api.at=async hash=>{w.state.block=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     const build=(action,opts)=>prepareAdmin(api,address,{pallet:'assets',id:'7',action,...opts});
     return {...w,address,asset,meta,account,build};
 }

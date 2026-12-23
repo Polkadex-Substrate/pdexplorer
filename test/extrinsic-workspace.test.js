@@ -9,7 +9,7 @@ let chain;
 before(async () => { chain = await chainFixture(); });
 after(async () => { await chain.disconnect(); });
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-function setup() {
+function setup(getMetadata) {
     const w = reviewWorld(chain);
     const win = new Window({ url:'https://example.org/runtime?secret=private', width:320 });
     const doc = win.document;
@@ -20,7 +20,7 @@ function setup() {
     let change, signatures = 0;
     const copied = [];
     const editor = mountScaleCallWorkspace(q('#editor'), { getContext:ctx });
-    const mount = () => mountExtrinsicWorkspace(q('#submit'), { editor, getContext:ctx,
+    const mount = () => mountExtrinsicWorkspace(q('#submit'), { editor, getMetadata, getContext:ctx,
         watch:cb => { change = cb; return () => { change = null; }; },
         multisigs: () => [w.multisig], writeText: async text => copied.push(text),
         getSigner:async () => ({ signPayload:async p => {
@@ -111,7 +111,7 @@ test('explicit save and call-only link restore editable fields without wallet st
 test('unsigned mode needs explicit confirmation and never requests wallet signing',async () => {
     const x=setup();
     try {
-        x.w.api.at=async()=>({runtimeVersion:x.w.api.runtimeVersion,call:{taggedTransactionQueue:{validateTransaction:async()=>({isOk:true})}}});
+        x.w.api.at=async()=>({query:x.w.api.query,runtimeVersion:x.w.api.runtimeVersion,call:{taggedTransactionQueue:{validateTransaction:async()=>({isOk:true})}}});
         x.w.state.address=null;
         x.encode(); x.field('[data-origin]','unsigned'); x.q('[data-review-call]').focus(); x.q('[data-review-call]').click();
         const cancel=await x.wait('[data-unsigned-cancel]');
@@ -312,6 +312,70 @@ test('pure proxy creation opens a separate direct review and cancels on wallet c
         assert.match(form.textContent,/2.61 PDEX/);
         x.change();
         assert.equal(x.q('.call-review'),null);
+        assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});
+
+test('offline mode needs an explicit account and metadata support, with no wallet fallback',async()=>{
+    const x=setup(async()=>null);
+    try{
+        x.encode();x.field('[data-signing-device]','offline');
+        x.field('[data-offline-account]',addr(8),'input');
+        await x.q('[data-review-call]').onclick();
+        assert.match(x.q('[data-call-result]').textContent,/metadata/i);
+        assert.equal(x.signatures(),0);assert.equal(x.w.submitted.length,0);
+        x.field('[data-signing-device]','hardware');
+        await x.q('[data-review-call]').onclick();
+        assert.match(x.q('[data-call-result]').textContent,/metadata/i);
+        assert.equal(x.signatures(),0);
+    }finally{await x.close();}
+});
+test('offline export follows review and closes on an account change, before any signature',async()=>{
+    const x=setup(async()=>'0x'+'33'.repeat(32));
+    try{
+        x.encode();x.field('[data-signing-device]','offline');
+        x.field('[data-offline-account]',x.w.pair.address,'input');
+        x.q('[data-review-call]').click();
+        const approve=await x.wait('[data-review-confirm]');
+        assert.match(approve.textContent,/offline/i);
+        x.q('.call-review-ack input').click();approve.click();
+        const request=await x.wait('[data-offline-request]');
+        assert.equal(JSON.parse(request.textContent).payload.method,x.q('[data-scale-output]').value);
+        x.w.state.revision++;x.change();await tick();
+        assert.equal(x.q('[data-offline-request]'),null);
+        assert.equal(x.signatures(),0);assert.equal(x.w.submitted.length,0);
+    }finally{await x.close();}
+});
+test('offline signing uses its own account for nonce hints, disconnect removes every reply action',async()=>{
+    const x=setup(async()=>'0x'+'33'.repeat(32));
+    try{
+        x.encode();x.field('[data-signing-device]','offline');
+        x.field('[data-offline-account]',addr(8),'input');
+        let checked;
+        const next=x.w.api.rpc.system.accountNextIndex;
+        x.w.api.rpc.system.accountNextIndex=async address=>{checked=address;return next(address);};
+        const details=x.q('[data-signing-options]');
+        details.open=true;await details.ontoggle();
+        assert.equal(checked,addr(8));
+        x.q('[data-review-call]').click();
+        const approve=await x.wait('[data-review-confirm]');
+        x.q('.call-review-ack input').click();approve.click();
+        await x.wait('[data-offline-submit]');
+        x.w.drop();await tick();
+        assert.equal(x.q('[data-offline-submit]'),null);
+        assert.equal(x.w.submitted.length,0);
+    }finally{await x.close();}
+});
+test('Spanish labels survive send-as changes without changing the origin or signing',async()=>{
+    const x=setup();
+    try{
+        x.win.localStorage.setItem('pdex_display_v1','{"language":"es"}');
+        x.remount();x.encode();
+        for(const [kind,label] of [['unsigned','Revisar llamada sin firma'],['direct','Revisar transacción']]){
+            x.field('[data-origin]',kind);
+            assert.equal(x.q('[data-origin]').value,kind);
+            assert.equal(x.q('[data-review-call]').textContent,label);
+        }
         assert.equal(x.signatures(),0);
     }finally{await x.close();}
 });

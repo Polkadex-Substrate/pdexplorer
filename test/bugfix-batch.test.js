@@ -225,7 +225,7 @@ describe('F-105 — the published storage inventory must match the code', () => 
         // Include the modules that own browser storage: wallet sessions, stake
         // filters, saved multisig definitions, and reviewed multisig call data.
         const storageSources = [
-            'script.js', 'lib/wallet-session.js', 'lib/stake-filters.js',
+            'script.js', 'lib/wallet-session.js', 'lib/stake-filters.js', 'lib/explorer-settings.js',
             'lib/multisig.js', 'lib/multisig-view.js', 'lib/walletconnect-config.js', 'lib/validate-gate.js'
         ].map(read).join('\n');
         const inCode = new Set([...storageSources.matchAll(/pdex_[a-z_0-9]+/g)].map(m => m[0]));

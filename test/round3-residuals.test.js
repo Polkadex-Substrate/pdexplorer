@@ -1,3 +1,4 @@
+import {pageConfig} from './helpers/document-csp.js';
 // Round-3 residuals of the ORIGINAL 165: F-044, F-083, F-041.
 //
 // Each of these was marked PARTIAL across three rounds, which is its own
@@ -206,10 +207,10 @@ describe('F-041 — nested locations omit CSP deliberately', () => {
         }
     });
 
-    test('there are still exactly two CSP definitions', () => {
+    test('there are still exactly two page CSP definitions', () => {
         // The drift check in dockerfile-copy.test.js compares the two policies
         // to each other, and that comparison is only meaningful at two.
-        const n = (conf.match(/add_header Content-Security-Policy/g) || []).length;
+        const n = (pageConfig(conf).match(/add_header Content-Security-Policy/g) || []).length;
         assert.equal(n, 2, `expected 2 CSP definitions, found ${n}`);
     });
 });
@@ -452,7 +453,7 @@ describe('F-201 — no third-party script origin on the wallet CSP', () => {
     // Analytics work; audit round 4 rated it HIGH and it was reverted. Both
     // directions are asserted here so neither is re-made by accident.
     const conf = raw('nginx.conf');
-    const policies = conf.split('\n').filter(l => l.includes('add_header Content-Security-Policy'));
+    const policies = pageConfig(conf).split('\n').filter(l => l.includes('add_header Content-Security-Policy'));
 
     test('script-src is exactly self plus wasm-unsafe-eval', () => {
         // index.html is the SPA shell for EVERY route including /wallet, so a

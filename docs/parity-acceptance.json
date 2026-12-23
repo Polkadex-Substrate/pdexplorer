@@ -9,15 +9,12 @@
   "features": [
     {
       "id": "route:accounts",
-      "status": "partial",
-      "issues": [
-        123,
-        143,
-        153,
-        158
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "offline-hardware"
+      ]
     },
     {
       "id": "route:addresses",
@@ -142,29 +139,23 @@
     },
     {
       "id": "route:explorer",
-      "status": "partial",
-      "issues": [
-        151
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "explorer"
+      ]
     },
     {
       "id": "route:extrinsics",
-      "status": "partial",
-      "issues": [
-        117,
-        118,
-        120,
-        121,
-        122,
-        131
-      ],
-      "coverage": "foundation",
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
       "workflows": [
         "scale-editor",
         "raw-decoder",
-        "reviewed-call"
+        "reviewed-call",
+        "signing-options"
       ]
     },
     {
@@ -196,12 +187,12 @@
     },
     {
       "id": "route:js",
-      "status": "missing",
-      "issues": [
-        152
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "js"
+      ]
     },
     {
       "id": "route:membership",
@@ -277,12 +268,12 @@
     },
     {
       "id": "route:rpc",
-      "status": "partial",
-      "issues": [
-        150
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "rpc"
+      ]
     },
     {
       "id": "route:runtime",
@@ -308,7 +299,6 @@
       "id": "route:settings",
       "status": "partial",
       "issues": [
-        155,
         156,
         158
       ],
@@ -428,12 +418,12 @@
     },
     {
       "id": "route:utilities",
-      "status": "partial",
-      "issues": [
-        154
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "utilities"
+      ]
     },
     {
       "id": "route:whitelist",
@@ -604,12 +594,12 @@
     },
     {
       "id": "account:offline-hardware",
-      "status": "partial",
-      "issues": [
-        153
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "offline-hardware"
+      ]
     },
     {
       "id": "account:message-signing",
@@ -645,7 +635,7 @@
   "workflows": [
     {
       "id": "scale-editor",
-      "delivery": "foundation",
+      "delivery": "public",
       "features": [
         "route:extrinsics"
       ],
@@ -679,7 +669,7 @@
     },
     {
       "id": "reviewed-call",
-      "delivery": "foundation",
+      "delivery": "public",
       "features": [
         "route:extrinsics"
       ],
@@ -690,7 +680,10 @@
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
-        "test/walletconnect-signature.test.js"
+        "test/walletconnect-signature.test.js",
+        "test/runtime-dispatch.test.js",
+        "test/runtime-tools.test.js",
+        "test/parity-language.test.js"
       ],
       "browserTests": [
         "e2e/parity.spec.js"
@@ -790,7 +783,8 @@
       "id": "signing-options",
       "delivery": "public",
       "features": [
-        "account:signing-options"
+        "account:signing-options",
+        "route:extrinsics"
       ],
       "fixture": "test/fixtures/metadata-mainnet-394.json",
       "tests": [
@@ -1519,6 +1513,192 @@
       ],
       "browserTests": [
         "e2e/scheduler.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "rpc",
+      "delivery": "public",
+      "features": [
+        "route:rpc"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/rpc-direct.test.js",
+        "test/rpc-direct-view.test.js",
+        "test/rpc-methods.test.js",
+        "test/validator-node.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/rpc-direct.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "explorer",
+      "delivery": "public",
+      "features": [
+        "route:explorer"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/node-diagnostics.test.js",
+        "test/rpc-direct-view.test.js",
+        "test/rpc-direct.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/rpc-direct.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "js",
+      "delivery": "public",
+      "features": [
+        "route:js"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/playground.test.js",
+        "test/playground-view.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/playground.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "offline-hardware",
+      "delivery": "public",
+      "features": [
+        "route:accounts",
+        "account:offline-hardware"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/offline-signing.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/wallet-sources.test.js",
+        "test/call-review.test.js",
+        "test/utility-batches.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution",
+        "raw",
+        "wrapped",
+        "unsupported",
+        "no-broadcast"
+      ]
+    },
+    {
+      "id": "utilities",
+      "delivery": "public",
+      "features": [
+        "route:utilities"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/offline-codecs.test.js",
+        "test/scale-params.test.js",
+        "test/raw-decoder.test.js"
+      ],
+      "browserTests": [
+        "e2e/offline-codecs.spec.js"
       ],
       "signing": false
     },

@@ -25,7 +25,7 @@ function world(){
     api.query.childBounties={parentChildBounties:async()=>state.children,childrenCuratorFees:async()=>0};
     api.query.council={members:async()=>state.seats,proposals:async()=>[]};
     api.rpc.chain.getFinalizedHead=async()=>'0x'+'ab'.repeat(32);
-    api.at=async hash=>{state.at=String(hash);return {query:api.query,registry:api.registry};};
+    api.at=async hash=>{state.at=String(hash);return {runtimeVersion:api.runtimeVersion,query:api.query,registry:api.registry};};
     const build=(action,opts={})=>bountyAction(api,s,{action,id:'7',...opts});
     return {...w,s,state,build};
 }

@@ -1,8 +1,11 @@
+import { convertAddress } from './lib/address-conversion.js';
 import { applyCouncilMotionDefault, readCouncilAlertMembers } from './lib/council-alert-default.js';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { mountSettings, paintAccount, preferences } from './lib/explorer-settings.js';
+import { mountCodecs } from './lib/offline-codecs.js';
 import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
 import { mountAgenda } from './lib/scheduler-agenda-view.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
@@ -19,6 +22,9 @@ import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
+import { mountPlayground } from './lib/playground-view.js';
+import { mountRuntimeTools } from './lib/runtime-tools.js';
+import { mountDirectRpc } from './lib/rpc-direct-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
 import { decodeAddress, encodeAddress, createKeyMulti, sortAddresses,
@@ -5661,10 +5667,14 @@ async function renderRuntimePage() {
                 <span id="rpc-status" class="cs-status"></span>
             </div>
             <div id="rpc-result" class="cs-result"></div>
+            <div id="rt-direct"></div>
         </div>
+        <div id="rt-playground" class="cs-panel glass"></div>
+        <div id="rt-polkadex" class="cs-panel glass"></div>
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
+    pageScope.add(mountDirectRpc(root.querySelector('#rt-direct')));
     pageScope.add(mountRuntimeApis(root.querySelector('#rt-query-browser'), { getApi:waitGlobalApi, watch:cb=>capabilitySession.subscribe(cb) }));
     const getRuntime = () => globalApi ? {
         registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
@@ -5672,6 +5682,9 @@ async function renderRuntimePage() {
         transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
     } : null;
     const editor = mountScaleCallWorkspace(root.querySelector('#rt-fields'), { getContext: getRuntime });
+    pageScope.add(mountRuntimeTools(root.querySelector('#rt-polkadex'), {
+        editor, getApi:()=>capabilitySession.error()?null:globalApi, watch:fn=>capabilitySession.subscribe(fn)
+    }));
     const workspace = mountExtrinsicWorkspace(root.querySelector('#rt-submit'), {
         editor, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
             revision: walletSession.revision(), source: walletSession.source() }),
@@ -5688,6 +5701,11 @@ async function renderRuntimePage() {
         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
     });
     pageScope.add(() => { workspace.destroy(); editor.destroy(); });
+    pageScope.add(mountPlayground(root.querySelector('#rt-playground'), {
+        getApi: () => capabilitySession.error() ? null : globalApi, getRuntime,
+        watch: fn => { const a=capabilitySession.subscribe(fn), b=walletSession.onActiveAccountChange(fn); return ()=>{a();b();}; },
+        openDraft: fragment => { workspace.restore(fragment); root.querySelector('#rt-call-editor').scrollIntoView(); }
+    }));
 
     const $ = id => document.getElementById(id);
     const show = (el, obj) => { el.innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(obj, null, 2))}</pre>`; };
@@ -5780,9 +5798,7 @@ async function renderRuntimePage() {
 }
 
 // ─── /utilities ──────────────────────────────────────────────────────────────
-// Offline developer helpers — SS58 conversion, hashing, signature
-// verification. Everything here runs in the browser; no chain calls, so these
-// keep working when the RPC is down.
+// Offline helpers stay available without a node. Settings connects only on request.
 function renderUtilitiesPage() {
     const root = document.getElementById('utilities-page-content');
     if (!root) return;
@@ -5791,6 +5807,7 @@ function renderUtilitiesPage() {
         <div class="cs-hero">
             <h1>Utilities</h1>
             <p class="cs-tagline">Verify locally. Signing shares the message with your wallet.</p>
+            <div id="ut-settings"></div>
         </div>
 
         <div class="cs-panel glass">
@@ -5824,6 +5841,7 @@ function renderUtilitiesPage() {
 
         <div class="cs-panel glass" style="margin-top:18px;">
             <div id="ut-sign"></div>
+            <div id="ut-codecs"></div>
         </div>
         <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">Verify signature</h2>
@@ -5839,6 +5857,11 @@ function renderUtilitiesPage() {
     `;
 
     const $ = id => document.getElementById(id);
+    pageScope.add(mountSettings($('ut-settings'), {
+        storage:localStorage, sources:walletSources, refresh:refreshConnectWalletButton,
+        current:()=>({api:capabilitySession.error()?null:globalApi, address:getStoredWallet(), source:walletSession.source(), revision:walletSession.revision()})
+    }));
+    pageScope.add(mountCodecs($('ut-codecs')));
     pageScope.add(mountMessageSigning($('ut-sign'), {
         getContext: () => ({address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),
             origin:location.origin,genesis:globalApi?.genesisHash?.toHex()}),
@@ -5854,18 +5877,7 @@ function renderUtilitiesPage() {
         const v = $('ut-addr').value.trim();
         const prefix = parseInt($('ut-prefix').value, 10);
         try {
-            const pub = decodeAddress(v);
-            const out = {
-                input: v,
-                publicKey: u8aToHex(pub),
-                converted: encodeAddress(pub, prefix),
-                prefix,
-                // Show the common formats at once — the same account in two
-                // prefixes looks like two different accounts otherwise.
-                polkadex_88: encodeAddress(pub, 88),
-                substrate_42: encodeAddress(pub, 42),
-                polkadot_0: encodeAddress(pub, 0)
-            };
+            const out = convertAddress(v, prefix);
             $('ut-addr-status').textContent = '';
             $('ut-addr-result').innerHTML = `<pre>${stakingEscapeHtml(JSON.stringify(out, null, 2))}</pre>`;
         } catch (e) {
@@ -8014,7 +8026,7 @@ function refreshConnectWalletButton() {
     if (disconnectBtn) disconnectBtn.style.display = stored ? 'inline-flex' : 'none';
     // The My Account menu: who is connected, and shut it when nobody is.
     const who = document.getElementById('wallet-menu-who');
-    if (who) who.textContent = stored ? (stakingShortAddress(stored) + (active.source ? ' (' + sourceLabel(active.source) + ')' : '')) : '';
+    if (who) paintAccount(who, stored, active.source ? sourceLabel(active.source) : '', preferences(localStorage).read());
     if (!stored && walletMenu) walletMenu.close();
     // Reflect connected state on the sidebar item too — clearer than a generic "My Account" link.
     const navMine = document.getElementById('nav-my-account');

@@ -212,6 +212,50 @@ if(location.search==='?scheduler'){
     mountAgenda(document.querySelector('main'),{getApi:async()=>api});
 }
 
+if(location.search==='?direct-rpc'){
+    const {mountDirectRpc}=await import('../lib/rpc-direct-view.js');
+    mountDirectRpc(document.querySelector('main'));
+}
+
+if(location.search==='?node-diagnostics'){
+    const {mountDiagnostics}=await import('../lib/node-diagnostics.js');
+    mountDiagnostics(document.querySelector('main'),{observe:({render})=>{
+        render({best:{height:9,hash:'0x'+'ab'.repeat(32)},finalized:null,health:{peers:0,isSyncing:true},
+            latency:12,requests:4,notifications:1,stream:'Live',errors:['chain_getFinalizedHead'],
+            rows:[{height:9,hash:'0x'+'cd'.repeat(32),status:'Competing'}]});
+        return ()=>{};
+    }});
+}
+
+if(location.search==='?playground'){
+    const {mountPlayground}=await import('../lib/playground-view.js');
+    const api={isConnected:true,genesisHash:fixture.genesisHash,rpc:{chain:{subscribeFinalizedHeads:async()=>()=>{}}}};
+    mountPlayground(document.querySelector('main'),{getApi:()=>api,watch:()=>()=>{}});
+
+}
+
+if(location.search==='?offline-codecs'){
+    const {mountCodecs}=await import('../lib/offline-codecs.js');
+    mountCodecs(document.querySelector('main'));
+}
+
+if(location.search==='?settings'){
+    const {mountSettings}=await import('../lib/explorer-settings.js');
+    mountSettings(document.querySelector('main'),{storage:localStorage,sources:{},current:()=>({}),refresh:()=>{}});
+}
+
+if(location.search==='?runtime-tools'){
+    const {mountRuntimeTools}=await import('../lib/runtime-tools.js');
+    const section=document.createElement('section');
+    document.querySelector('main').prepend(section);
+    const api={registry,runtimeVersion:fixture,rpc:{chain:{getFinalizedHead:async()=>fixture.blockHash,
+        getHeader:async()=>({number:fixture.blockNumber})}},at:async()=>({registry,query:{
+        safeMode:{enteredUntil:async()=>({isNone:true})},txPause:{pausedCalls:async()=>({isNone:false})},
+        multiBlockMigrations:{cursor:async()=>({isNone:true})},system:{events:async()=>[]}
+    }})};
+    mountRuntimeTools(section,{getApi:()=>api,editor});
+}
+
 if(location.search==='?staking-tools'){
     const {mountStakingTools}=await import('../lib/staking-maintenance-view.js');
     const api={rpc:{chain:{getFinalizedHead:async()=>100,getHeader:async()=>({number:100})}}};

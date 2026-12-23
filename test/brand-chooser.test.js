@@ -14,6 +14,7 @@
 //    relay line on the pairing view, the support block.
 // 4. The privacy and cookie pages (texts A to F, dates, names).
 
+import {pageConfig} from './helpers/document-csp.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readRepo } from './helpers/source.js';
@@ -633,10 +634,11 @@ describe('privacy and cookie pages (audit section 4)', () => {
         assert.ok(!t.includes('the relay is never contacted unless you choose it'), 'the old sentence (false for returning users) is still there');
     });
 
-    test('B: the short version names the one exception', () => {
-        assert.ok(text(PRIVACY).includes('One exception to "nothing leaves this site": if you connect a phone wallet, your browser talks to the WalletConnect relay, run by Reown. It carries encrypted messages and sees your IP address. It is off unless you choose it. See section 4.'));
+    test('B: the short version names both optional connections', () => {
+        assert.ok(text(PRIVACY).includes('If you choose a direct RPC endpoint, its operator receives your IP address and queries. If you connect a phone wallet, your browser talks to the WalletConnect relay, run by Reown. It carries encrypted messages and sees your IP address. It is off unless you choose it. See section 4.'));
         const short = PRIVACY.slice(PRIVACY.indexOf('Short version'), PRIVACY.indexOf('1. Who we are'));
-        assert.match(short, /One exception/);
+        assert.match(short, /direct RPC endpoint/);
+        assert.match(text(PRIVACY), /The optional direct RPC worker connects only when you select a node and choose Connect/);
     });
 
     test('C: section 3 does not assume an extension', () => {
@@ -650,7 +652,7 @@ describe('privacy and cookie pages (audit section 4)', () => {
 
     test('D agrees with the CSP: connect-src admits exactly those two outside hosts', () => {
         const conf = readRepo('nginx.conf', import.meta.url);
-        const policies = [...conf.matchAll(/add_header Content-Security-Policy "[^"]*connect-src ([^;]+);/g)];
+        const policies = [...pageConfig(conf).matchAll(/add_header Content-Security-Policy "[^"]*connect-src ([^;]+);/g)];
         assert.ok(policies.length >= 2, 'the two server blocks');
         for (const m of policies) {
             const hosts = [...new Set(m[1].trim().split(/\s+/).filter(s => /^(https?|wss?):/.test(s)).map(s => s.replace(/^\w+:\/\//, '')))].sort();

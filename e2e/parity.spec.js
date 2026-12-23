@@ -204,3 +204,79 @@ test('pure proxy import rejects invalid JSON by keyboard without contacting a wa
     await expect(page.locator('[data-pure-saved]')).toBeHidden();
     await fits(page);
 });
+
+test('offline signer selection stays separate from the wallet and unsigned paths',async({page})=>{
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('System');
+    await page.getByRole('combobox',{name:'Call',exact:true}).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x12');
+    await page.getByRole('button',{name:'Encode call',exact:true}).press('Enter');
+    const device=page.getByRole('combobox',{name:'Sign with',exact:true});
+    await device.selectOption('offline');
+    const account=page.getByLabel('Offline signer address');
+    await account.fill('invalid');await account.focus();
+    await expect(account).toBeFocused();await fits(page);
+    await device.selectOption('hardware');
+    await expect(account).toBeHidden();
+    await expect(page.locator('[data-device-note]')).toContainText('device account');
+    await page.getByLabel('Send as').selectOption('unsigned');
+    await expect(device).toBeHidden();
+    await fits(page);
+});
+
+test('Spanish review keeps long call bytes exact and forgets approval on Back',async({page})=>{
+    await page.goto('/e2e/fixture.html?settings');
+    await page.locator('[data-settings-panel] > summary').press('Enter');
+    await page.locator('[data-settings-language]').selectOption('es');
+    await page.goto('/e2e/fixture.html');
+    await page.waitForFunction(()=>!!window.parity);
+    const bytes='0x'+'ab'.repeat(20000);
+    await page.evaluate(model=>window.parity.setReview(model),{...reviews.direct,callHex:bytes});
+    const open=page.getByRole('button',{name:'Review fixture transaction'});
+    await open.press('Enter');
+    const form=page.getByRole('form',{name:'Revisar transacción'});
+    await expect(form.getByRole('heading',{name:'Revisar transacción'})).toBeFocused();
+    await expect(form.getByLabel('Bytes de la llamada revisada')).toHaveValue(bytes);
+    await form.getByRole('checkbox').first().press('Space');
+    await expect(form.getByRole('button',{name:'Aprobar y abrir la billetera'})).toBeEnabled();
+    await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+    await fits(page);
+    await page.goto('/e2e/fixture.html?settings');
+    await page.goBack();
+    await expect(open).toBeVisible();
+    await expect(page.locator('[data-review-confirm]')).toHaveCount(0);
+    await page.evaluate(model=>window.parity.setReview(model),reviews.direct);
+    await open.press('Enter');
+    await expect(form.getByRole('button',{name:'Aprobar y abrir la billetera'})).toBeDisabled();
+    await page.evaluate(()=>window.parity.invalidateReview());
+    await expect(open).toBeFocused();
+});
+
+test('Spanish editor focuses the first invalid field and links its error',async({page})=>{
+    await page.goto('/e2e/fixture.html?settings');
+    await page.locator('[data-settings-panel] > summary').press('Enter');
+    await page.locator('[data-settings-language]').selectOption('es');
+    await page.goto('/e2e/fixture.html');
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('Balances');
+    await page.getByRole('combobox',{name:'Llamada',exact:true}).selectOption('transfer_keep_alive');
+    await page.getByRole('button',{name:'Codificar llamada',exact:true}).press('Enter');
+    const invalid=page.locator('[aria-invalid="true"]:focus');
+    await expect(invalid).toHaveCount(1);
+    expect(await invalid.evaluate(el=>!!document.getElementById(el.getAttribute('aria-describedby'))?.textContent)).toBe(true);
+    await fits(page);
+});
+
+test('Polkadex inspector reads a paused call and focuses its existing editor without submitting',async({page})=>{
+    await page.goto('/e2e/fixture.html?runtime-tools');
+    await page.locator('[data-tools-panel] > summary').press('Enter');
+    await page.locator('[data-tools-pallet]').selectOption('HyperFungibleToken');
+    await expect(page.locator('[data-tools-hint]')).toContainText('settlement');
+    await page.locator('[data-tools-pallet]').selectOption('TxPause');
+    await page.locator('[data-tools-call]').selectOption('pause');
+    await page.getByRole('button',{name:'Check latest finalized block'}).press('Enter');
+    await expect(page.locator('[data-tools-status]')).toContainText('Call paused');
+    await page.getByRole('button',{name:'Open in composer'}).press('Enter');
+    await expect(page.locator('[data-scale-method]')).toBeFocused();
+    await expect(page.locator('[data-scale-method]')).toHaveValue('pause');
+    await expect(page.locator('[data-scale-output]')).toHaveValue('');
+    await fits(page);
+});

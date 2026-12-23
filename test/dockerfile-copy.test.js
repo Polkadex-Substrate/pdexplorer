@@ -1,3 +1,4 @@
+import {pageConfig} from './helpers/document-csp.js';
 // Does the backend image actually contain the files the backend imports?
 //
 // This test exists because of a real outage on 2026-08-22. server.js gained
@@ -152,7 +153,7 @@ describe('vendored browser scripts (F-029)', () => {
 
     test('the nginx CSP exists in BOTH server blocks and allows the chain RPC (F-039, F-041)', () => {
         const conf = read('nginx.conf');
-        const csps = [...conf.matchAll(/add_header Content-Security-Policy "([^"]+)"/g)].map(m => m[1]);
+        const csps = [...pageConfig(conf).matchAll(/add_header Content-Security-Policy "([^"]+)"/g)].map(m => m[1]);
         assert.equal(csps.length, 2,
             `expected the CSP on both server blocks (:8080 serves content on the Cloudflare Flexible path — F-041), found ${csps.length}`);
         for (const policy of csps) {

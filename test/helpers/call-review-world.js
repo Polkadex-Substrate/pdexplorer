@@ -27,7 +27,10 @@ export function reviewWorld(chain) {
     const header = () => registry.createType('Header', { number: state.height });
     const api = { registry, runtimeMetadata: chain.runtimeMetadata, runtimeVersion: chain.runtimeVersion, genesisHash: chain.genesisHash,
         isConnected: true, extrinsicType: 4, hasSubscriptions: true, consts: chain.consts,
-        query: { system: { account: async () => ({ nonce: state.nonce, data: { free: '999999999999999999999', reserved: '0', frozen: '0' } }) },
+        at: async () => ({runtimeVersion:api.runtimeVersion,query:api.query}),
+        query: { safeMode:{enteredUntil:async()=>({isNone:true})}, txPause:{pausedCalls:async()=>({isNone:true})},
+            multiBlockMigrations:{cursor:async()=>({isNone:true})},
+            system: { account: async () => ({ nonce: state.nonce, data: { free: '999999999999999999999', reserved: '0', frozen: '0' } }) },
             proxy: { proxies: async () => [state.proxies, 0] }, council: { members: async () => [] },
             multisig: { multisigs: async () => ({ isNone: !state.pending, unwrap: () => state.pending }) } },
         derive: { tx: { signingInfo: () => of({ header: header(), mortalLength: 64, nonce: registry.createType('Index', state.nonce) }),
