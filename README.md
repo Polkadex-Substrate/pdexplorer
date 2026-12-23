@@ -818,6 +818,9 @@ wallet-signed session (`401` without one) — see "Authenticated" below.
 - `GET /api/technical-committee` — technical committee members (with prime), open motions with live votes, and full motion history
 - `GET /api/treasury` — treasury balance, proposals (open + historical)
 - `GET /api/treasury/spends` - approved treasury spends live from the node (amount in planck, beneficiary, valid-from and expiry blocks, status) with the action each allows in the next block (payout, checkStatus or none; no payout when the treasury `pot` cannot cover the amount or in the last block before expiry), and `pot` (free balance and `available` = free less max(existential deposit, frozen), planck strings); at most 500, `truncated` when more exist; short tier, `?fresh=1` no-store
+- `GET /api/democracy/referendums` returns SubSquare V1 title previews in descending index order. Set page (default 1) and page_size (1–1000, default 100). Each entry in items has a numeric referendumIndex and a nullable title.
+- `GET /api/democracy/referendums/:index` returns the indexed title. Author and content are null and onchainData.timeline is empty. Use the singular referendum endpoint for full governance history.
+- `GET /api/assets/bridged` returns up to 256 finalized mainnet registrations with blockHash, genesisHash and specVersion. Each item includes the destination, contract, decimal string assetId, name, symbol, local decimals and remoteDecimals. Match by destination and contract. Token symbols are display labels only. An unavailable or inconsistent registry returns 503.
 - `GET /api/democracy` — referenda + public proposals
 - `GET /api/governance/latest` — most-recent OPEN referendum / proposal (drives homepage banner; only ongoing events)
 - `GET /api/governance/calendar` — unified timeline across referenda + motions + treasury for `/calendar`
