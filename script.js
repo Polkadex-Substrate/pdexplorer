@@ -121,7 +121,8 @@ import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf
 import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
-import { createWalletSections, actionBarHtml, bindWalletActions, WALLET_ACTIONS_CLOSED, PRICE_COLLECTING, clipboardWrite } from './lib/wallet-sections.js';
+import { earningsRole, earningsText } from './lib/validator-earnings.js';
+import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, PRICE_COLLECTING, clipboardWrite } from './lib/wallet-sections.js';
 import { advancedShellHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
@@ -7376,6 +7377,8 @@ function renderWalletAprCard() {
     const periodsHost = document.getElementById('wallet-apr-periods');
     const body = document.getElementById('wallet-apr-body');
     if (!periodsHost || !body) return;
+    const title = document.getElementById('wallet-apr-title');
+    if (title) title.textContent = 'Average APR';
 
     // Always paint the pill row first so the user sees the affordance even
     // when data is still loading or the rewards endpoint failed.
@@ -7408,6 +7411,14 @@ function renderWalletAprCard() {
         return;
     }
 
+    const periodLabel = (WALLET_APR_PERIODS.find(p => p.days === walletAprDays) || {}).label || `${walletAprDays}d`;
+    // A validator's payouts can include commission: the sum, never a rate (lib/validator-earnings.js).
+    const staking = (currentWalletData || {}).staking || {}, address = walletAprData.address || (currentWalletData || {}).address;
+    const about = { address, claimed, days: walletAprDays, same: isSameAddress, label: periodLabel, bonded: bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
+    const role = earningsRole({ ...about, unclaimed: walletAprData.unclaimed, validates: !!staking.isValidator || (!!walletValidates && isSameAddress(walletValidates, address)), nominates: !!staking.isNominator });
+    const sum = role === 'nominator' ? null : earningsText({ ...about, role });
+    if (title && sum) title.textContent = sum.title;
+
     // For windows the server already precomputed (30/90/all), prefer the
     // server's value so users see a single canonical number across the
     // /wallet and /staking-rewards pages. For 7/180/365 we compute client-
@@ -7436,13 +7447,16 @@ function renderWalletAprCard() {
         }
     }
 
-    const periodLabel = (WALLET_APR_PERIODS.find(p => p.days === walletAprDays) || {}).label || `${walletAprDays}d`;
-
     // No rewards in window → tell the user explicitly which window we
     // looked at, so they know to pick a longer one.
     if (aprPct == null || !Number.isFinite(aprPct)) {
         body.innerHTML = `<p class="ui-empty">No claimed rewards in the last ${stakingEscapeHtml(periodLabel)} window.</p>
             <p class="ui-empty">Pick a longer period above, or pay out unclaimed rewards from the action bar.</p>`;
+        return;
+    }
+
+    if (sum) {
+        body.innerHTML = `<p class="wallet-earnings"><strong>${stakingEscapeHtml(sum.heading)}: ${stakingEscapeHtml(sum.amount)}</strong> (${stakingEscapeHtml(sum.payouts)}). ${stakingEscapeHtml(sum.note)}</p>`;
         return;
     }
 
@@ -7471,7 +7485,7 @@ function renderWalletAprCard() {
 // can sanity-check that the % is being computed against the stake they
 // expect. Distinct empty states for each failure mode (no RPC, no stake,
 // no recent rewards) so a dash never appears without an explanation.
-function renderStakingAprCard(apr) {
+function renderStakingAprCard(apr, data = {}) {
     // RPC-unreachable case — apr.bondedAmount is null because we couldn't
     // query staking.bonded. Showing the card with "—" plus a hint that the
     // bonded read failed is better than hiding it (the user might wonder
@@ -7493,13 +7507,25 @@ function renderStakingAprCard(apr) {
         </div>`;
     }
     const fmtPct = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(2) + '%';
+    // The shortest period with rewards leads. A validator's payouts can include commission: the sum, never a rate.
+    const lead = apr.apr30d != null ? 30 : apr.apr90d != null ? 90 : apr.aprAll != null ? 0 : 30;
+    const about = { address: data.address, claimed: data.claimed, same: isSameAddress, bonded: apr.bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
+    const roleIn = (days) => earningsRole({ ...about, unclaimed: data.unclaimed, days });
+    const role = roleIn(lead), sum = earningsText({ ...about, role, days: lead, label: lead ? lead + 'd' : 'all-time' });
+    if (role === 'validator' || (role === 'unknown' && sum.count)) {
+        return `<div class="staking-summary-card">
+            <div class="label">${stakingEscapeHtml(sum.heading)}</div>
+            <div class="value">${stakingEscapeHtml(sum.amount)}</div>
+            <div class="ui-caption">${stakingEscapeHtml(sum.payouts)}. ${stakingEscapeHtml(sum.note)}</div>
+        </div>`;
+    }
     const headline = fmtPct(apr.apr30d);
     // Subtitle layout: "90d 4.45% · all 4.32% · 5,000 PDEX bonded"
     // Each component omitted when null/zero so the line stays clean for
     // accounts with sparse history.
     const subParts = [];
-    if (apr.apr90d != null && Number.isFinite(apr.apr90d)) subParts.push('90d ' + fmtPct(apr.apr90d));
-    if (apr.aprAll != null && Number.isFinite(apr.aprAll)) subParts.push('all ' + fmtPct(apr.aprAll));
+    if (apr.apr90d != null && Number.isFinite(apr.apr90d) && roleIn(90) === 'nominator') subParts.push('90d ' + fmtPct(apr.apr90d));
+    if (apr.aprAll != null && Number.isFinite(apr.aprAll) && roleIn(0) === 'nominator') subParts.push('all ' + fmtPct(apr.aprAll));
     subParts.push(stakingFormatPDEX(apr.bondedAmount) + ' PDEX bonded');
     // If 30d is unavailable but longer windows exist, surface the longest
     // available number in the headline so the card isn't a useless dash.
@@ -7591,7 +7617,7 @@ function renderStakingRewards(data) {
             <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
             <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>
-            ${renderStakingAprCard(data.apr)}
+            ${renderStakingAprCard(data.apr, data)}
         </div>
         <div class="staking-chart-wrap"><canvas id="staking-rewards-chart"></canvas></div>
         ${computingNote}
@@ -8743,6 +8769,7 @@ function repaintWalletPriceCard(price) {
 //   walletAprDays     — currently selected period in days (0 = all-time)
 let walletAprData = null;
 let walletAprDays = 30;
+let walletValidates = null;   // the account the chain says validates now (readWalletValidator)
 // Recent transactions loaded past the first 10, kept outside the render so a re-render does not drop them.
 const walletRecentStore = { address: null, rows: [], next: null };
 
@@ -8815,7 +8842,7 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
     if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
         bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     // Design 5.1: a Validator card only for an account that validates or has session keys.
-    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); });
+    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) { s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); walletValidates = v.validating ? v.address : null; renderWalletAprCard(); } });
     refreshWalletMultisigs();
     // Average APR card — runs after the rest of the dashboard so the
     // ranked widget order on slow connections is: balance/staking →
@@ -8996,12 +9023,14 @@ function scheduleWalletSigningRechecks(data) {
         const needsCallout = !hasInjection && hasBar;
         if (needsBar) {
             slot.innerHTML = buildWalletActionBarMarkup(data);
+            syncIdentityButton(document, data);
             bindWalletActionHandlers();
             // F-068: a late-injecting wallet must not hand back armed buttons
             // when the balances behind them could not be refreshed.
             applyWalletActionBlock();
         } else if (needsCallout) {
             slot.innerHTML = buildViewOnlyCallout();
+            syncIdentityButton(document, data);
             bindViewOnlyCalloutHandlers();
         }
         if (i < delays.length) {
