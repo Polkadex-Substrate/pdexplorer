@@ -26,7 +26,7 @@ import { summarizeRewards, buildClaimedIndex, claimedRewardKey } from './lib/rew
 import { attributeBatchRewards, isBatchDelimiter, isAttributableBatch } from './lib/reward-attribution.js';
 import { resolveClientIp } from './lib/client-ip.js';
 import { planReorgSweep, hashesDiffer, heightsToVerify } from './lib/reorg.js';
-import { planTxPage, cursorPage, parseCursor } from './lib/tx-paging.js';
+import { planTxPage, readBlocksWithin, cutAtUnread, cursorPage, parseCursor } from './lib/tx-paging.js';
 import { parseHistoryLimit, walletRecentFields } from './lib/wallet-recent-tx.js';
 import { buildTxRowFromEventRow, eventTxId, rewardId } from './lib/tx-from-event.js';
 import { attachAccounts, backfillAccountLinks, LINKS_STATE } from './lib/account-links.js';
@@ -510,6 +510,10 @@ const TOTAL_UNLOCKING_TTL_MS = readPositiveInteger(process.env.TOTAL_UNLOCKING_T
 const TX_CACHE_LIMIT = readPositiveInteger(process.env.TX_CACHE_LIMIT, 500);
 const TX_INITIAL_SCAN_BLOCKS = readPositiveInteger(process.env.TX_INITIAL_SCAN_BLOCKS, 20000);
 const TX_OLDER_SCAN_BLOCKS = readPositiveInteger(process.env.TX_OLDER_SCAN_BLOCKS, TX_INITIAL_SCAN_BLOCKS);
+// The same scan in time: the proxy gives up after 60 s, so the head and the scan together answer within 30 s. A page cut
+// short carries the cursor of what it did read.
+const TX_OLDER_HEAD_MS = 5_000;
+const TX_OLDER_SCAN_MS = 25_000;
 // F-008: how many blocks of the LOCAL events table the transactions backfill
 // derives per tick. Zero RPC — this is a range read over events plus INSERT OR
 // IGNORE — so it can be generous; 5000/tick walks the full 12.8M-block history
@@ -1656,8 +1660,9 @@ function deferTransientScan(indexer, blockNumber, short) {
 // from scanFinancialTransactions's inline Promise.all so the gap-fill
 // retry phase in syncTransactions can share the same logic. Returns
 // { blockNumber, transactions, ok } — see scanBlockForRewards for the
-// rationale on the two-field shape.
-async function scanBlockForTransactions(blockNumber) {
+// rationale on the two-field shape. record: false for a visitor's request: the
+// failure queue belongs to the indexer, and only its own reads count there.
+async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
     let why = null;
     try {
         const blockHash = await getBlockHashCached(blockNumber);
@@ -1681,7 +1686,7 @@ async function scanBlockForTransactions(blockNumber) {
         if (!events) {
             if (isRpcUnavailableError(why)) throw why;
             if (!EVENTS_STRICT) return { blockNumber, transactions: [], ok: true };
-            db.recordScanFailure('transactions', blockNumber,
+            if (record) db.recordScanFailure('transactions', blockNumber,
                 'events could not be decoded at this height (F-006)' + eventsReason(why));
             return { blockNumber, transactions: [], ok: false };
         }
@@ -1690,7 +1695,7 @@ async function scanBlockForTransactions(blockNumber) {
         // matches on (rpc/websocket/disconnected/socket/econn…), or an amnesty
         // pass would reset the attempt counter forever.
         if (timestamp === null) {
-            db.recordScanFailure('transactions', blockNumber,
+            if (record) db.recordScanFailure('transactions', blockNumber,
                 'block timestamp unavailable at this height (F-114)');
             return { blockNumber, transactions: [], ok: false };
         }
@@ -1706,11 +1711,11 @@ async function scanBlockForTransactions(blockNumber) {
         // retry attempts on the node being down (see lib/rpc-errors.js).
         if (isRpcUnavailableError(err)) {
             console.warn(`Financial transaction scan deferred block ${blockNumber} (node unavailable, attempt not counted): ${short}`);
-            deferTransientScan('transactions', blockNumber, short);
+            if (record) deferTransientScan('transactions', blockNumber, short);
             return { blockNumber, transactions: [], ok: false, transient: true };
         }
         console.warn(`Financial transaction scan skipped block ${blockNumber}: ${short}`);
-        db.recordScanFailure('transactions', blockNumber, short);
+        if (record) db.recordScanFailure('transactions', blockNumber, short);
         return { blockNumber, transactions: [], ok: false };
     }
 }
@@ -1727,7 +1732,11 @@ async function scanFinancialTransactions({
     skipBlock = -1,
     skipCount = 0,
     cancelled = () => false,       // true: stop before the next batch
-    failOnUnread = false           // a block the node could not answer for fails the scan instead of counting as empty
+    // A page for a reader, not the indexer: nothing is written to the failure queue, and the page ends above the first
+    // block that could not be read or did not answer by `deadline` (epoch ms). When that is its very first block, the
+    // scan throws with `unreadBlock`.
+    forReader = false,
+    deadline = Infinity
 }) {
     const transactions = [];
     let scannedBlocks = 0;
@@ -1738,7 +1747,7 @@ async function scanFinancialTransactions({
     let resumeInBlock = null;
     const skipInBlock = { block: Number(skipBlock) || -1, count: Number(skipCount) || 0 };
 
-    for (let nextBlock = startBlock; nextBlock >= stopBlock && transactions.length < limit && scannedBlocks < maxBlocks && !cancelled();) {
+    for (let nextBlock = startBlock; nextBlock >= stopBlock && transactions.length < limit && scannedBlocks < maxBlocks && !cancelled() && (scannedBlocks === 0 || Date.now() < deadline);) {
         const blockNumbers = [];
         while (nextBlock >= stopBlock && blockNumbers.length < TX_SCAN_BATCH_SIZE && scannedBlocks + blockNumbers.length < maxBlocks) {
             blockNumbers.push(nextBlock);
@@ -1748,11 +1757,17 @@ async function scanFinancialTransactions({
 
         // Per-block scan logic now lives in scanBlockForTransactions —
         // shared with the gap-fill retry phase in syncTransactions.
-        const batchResults = await Promise.all(blockNumbers.map(scanBlockForTransactions));
-        if (failOnUnread && batchResults.some(b => b.transient)) throw new Error('The node did not answer for every block of the scan.');
+        let batchResults, unread = null;
+        if (forReader) {
+            const answered = await readBlocksWithin(blockNumbers, n => scanBlockForTransactions(n, { record: false }), deadline - Date.now());
+            ({ blocks: batchResults, unread } = cutAtUnread(answered));
+            if (unread === startBlock) throw Object.assign(new Error(`Block ${unread} could not be read.`), { unreadBlock: unread });
+        } else {
+            batchResults = await Promise.all(blockNumbers.map(n => scanBlockForTransactions(n)));
+        }
 
-        scannedBlocks += blockNumbers.length;
-        lastScannedBlock = blockNumbers[blockNumbers.length - 1];
+        scannedBlocks += batchResults.length;
+        if (batchResults.length) lastScannedBlock = blockNumbers[batchResults.length - 1];
         // Audit F-078: the cursor used to be the oldest height in the BATCH,
         // regardless of where the `limit` cut the results. If the limit filled
         // mid-batch, every remaining tx in the batch's older blocks was
@@ -1786,6 +1801,7 @@ async function scanFinancialTransactions({
             resumeInBlock = page.resumeInBlock;
             break;
         }
+        if (unread !== null) break;
 
         if (onProgress && (scannedBlocks % progressInterval === 0 || transactions.length >= limit)) {
             await onProgress({
@@ -3992,7 +4008,7 @@ app.get('/api/transactions', (req, res) => {
     } catch (err) { /* F-084 */ console.error('[api] /api/transactions failed:', err && err.stack ? err.stack : err); res.status(500).json({ transactions: [], status: 'Error', error: 'Internal error.' }); }
 });
 // Per IP: a minute's allowance for each of the two routes that scan the chain, and how many scans run at once.
-const chainScans = createScanLimits({ limiter: createKeyCheckLimiter, workers: () => WORKERS, clientIp, env: process.env });
+const chainScans = createScanLimits({ limiter: createKeyCheckLimiter, workers: () => WORKERS, clientIp });
 app.get('/api/transactions/older', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit || '100', 10) || 100, 100);
     // One request scans at most the configured window; a client may ask for less.
@@ -4013,7 +4029,7 @@ app.get('/api/transactions/older', async (req, res) => {
     const release = chainScans.older(req, res);
     if (!release) return;
     try {
-        const latestBlock = (await globalApi.rpc.chain.getHeader()).number.toNumber();
+        const latestBlock = (await withTimeout(globalApi.rpc.chain.getHeader(), TX_OLDER_HEAD_MS, 'older transfers head')).number.toNumber();
         const beforeBlock = Math.min(asked, latestBlock + 1);
         // F-078: when the previous page stopped mid-block it returned
         // resumeInBlock; the client echoes it as ?resumeBlock=&resumeCount= so
@@ -4031,7 +4047,8 @@ app.get('/api/transactions/older', async (req, res) => {
             skipBlock: hasResume ? resumeBlock : -1,
             skipCount: hasResume ? resumeCount : 0,
             cancelled: () => !!res.destroyed,   // the client has gone
-            failOnUnread: true
+            forReader: true,
+            deadline: Date.now() + TX_OLDER_SCAN_MS
         });
 
         res.json({
@@ -4048,6 +4065,12 @@ app.get('/api/transactions/older', async (req, res) => {
             status: 'Synced'
         });
     } catch (err) {
+        // Nothing could be returned: the block at the cursor is the one the node refused. The client asks again, or goes
+        // on below it with ?beforeBlock=<block>.
+        if (err && err.unreadBlock !== undefined) {
+            res.set('Cache-Control', 'no-store');
+            return res.status(503).json({ error: `Block ${err.unreadBlock} could not be read.`, code: 'BLOCK_UNREAD', block: err.unreadBlock });
+        }
         serverError(res, err, req.path);
     } finally { release(); }
 });

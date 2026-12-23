@@ -3383,6 +3383,7 @@ async function fetchApiJson(url, options) {
         const err = new Error((data && data.error) || (res.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `HTTP ${res.status}`));
         err.status = res.status;
         if (data && data.code) err.code = data.code;
+        if (data && data.block !== undefined) err.block = data.block;   // the block a scan could not read
         // A refused request's Retry-After (seconds), for a live refresh that backs off (createValidatorPayoutRefresh).
         const retryAfter = res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : null;
         if (retryAfter != null) err.retryAfter = retryAfter;
