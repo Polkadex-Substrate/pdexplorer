@@ -337,12 +337,12 @@
     },
     {
       "id": "route:staking",
-      "status": "partial",
-      "issues": [
-        149
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "staking"
+      ]
     },
     {
       "id": "route:staking-async",
@@ -1521,6 +1521,48 @@
         "e2e/scheduler.spec.js"
       ],
       "signing": false
+    },
+    {
+      "id": "staking",
+      "delivery": "public",
+      "features": [
+        "route:staking"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/staking-maintenance.test.js",
+        "test/mainnet-394.test.js",
+        "test/validator-manage.test.js",
+        "test/lock-actions.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/staking-tools.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
     }
   ]
 }

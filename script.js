@@ -13,6 +13,7 @@ import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
 import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
 import { mountIdentityEditor } from './lib/identity-editor-view.js';
+import { bindStakingTools } from './lib/staking-maintenance-view.js';
 import { bindWalletIndices } from './lib/account-indices-view.js';
 import { bindWalletRecovery } from './lib/recovery-view.js';
 import { mountRuntimeApis } from './lib/runtime-apis-view.js';
@@ -4784,6 +4785,7 @@ function routeTo(target) {
                 fetchTxDetails(detailId, detailId2);
             } else if (mainTarget === 'staking-rewards') {
                 initStakingRewardsPage(detailId);
+                bindStakingTools(document.getElementById('staking-maintenance'), () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
             } else if (mainTarget === 'validate') {
                 initValidatePage(detailId);
             } else if (mainTarget === 'wallet') {
