@@ -254,16 +254,16 @@ describe('I12, I14, I23, I24, I25, I26, I27, I28, P5, P10, P15, P16: the transac
     test('I14: a failed transaction is the chip "Failed" (is-error)', () => {
         assert.equal(text(need('tx-failed', '#tx-details-container table.ui-kv .ui-chip.is-error')), 'Failed');
     });
-    test('I25, P5, P10: the not-found card: the icon is a neutral tile, the sentence is .ui-lede, names are code.ui-code, the status line is .ui-lede', () => {
+    test('I25, P5, P10: the not-found card: the icon is a neutral tile, the sentence is .ui-lede, the status line is .ui-lede and announced', () => {
         const c = need('tx-notfound', '#tx-details-container');
         assert.ok(c.querySelector('.ui-tile.is-lg.is-neutral .bx-search-alt'));
         assert.ok(c.querySelector('p.ui-lede'));
-        assert.ok(c.querySelectorAll('code.ui-code').length >= 1);
-        assert.ok(c.querySelector('#tx-recover-status.ui-lede'));
+        assert.ok(c.querySelector('#tx-recover-status.ui-lede[role="status"]'));
         assert.equal(written(c).length, 0);
     });
-    test('P10: every name in the invalid-format card is code.ui-code', () => {
-        assert.ok(all('tx-badhash', '#tx-details-container code.ui-code').length >= 2);
+    test('P10: the invalid-format card says it in words: no code names, none of another style', () => {
+        assert.equal(all('tx-badhash', '#tx-details-container p.ui-lede').length, 1);
+        assert.equal(all('tx-badhash', '#tx-details-container code.ui-code').length, 0);
         assert.equal(all('tx-badhash', '#tx-details-container code:not(.ui-code)').length, 0);
     });
     test('P15, P6: the block page head is .is-ruled; the date is .ui-quiet', () => {

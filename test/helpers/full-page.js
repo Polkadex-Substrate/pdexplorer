@@ -17,11 +17,13 @@
 //            { setScroll: y } (the reader scrolled to y), { back: true } (history.back()) ]
 //   scrollLog: true                  window.scrollTo is recorded (happy-dom has no layout, so scrollY is a stub
 //                                    that scrollTo sets); result.scroll = { restoration, atLoad }, steps[i].scrollCalls
-//   api: { 'url substring': json }   answers for fetch, first match wins (else {}); a canned object with __status answers that HTTP status, with __hang never answers, with __throw fails like a dropped network
+//   api: { 'url substring': json }   answers for fetch, first match wins (else {}); a canned object with __status answers that HTTP status, with __hang never answers, with __throw fails like a dropped network,
+//                                    with __seq: [answer] gives each request the next one (the last repeats), with __headers adds response headers, with __html answers that markup as text/html
 //   tagStatic: true                  marks index.html's elements (data-static, data-static-style) before script.js runs
 //   clipboard: true                  navigator.clipboard.writeText answers
 //   probe: [selector]                per selector: how many, how many not hidden, the first one's text
-//   steps may also hold { type: selector, value } (an input's value is set; with input: true its 'input' event fires, as typing does), { dump: selector }: the first match's outerHTML is appended to result.dumps (null if none)
+//   steps may also hold { type: selector, value } (an input's value is set; with input: true its 'input' event fires, as typing does), { dump: selector }: the first match's outerHTML is appended to result.dumps (null if none), { focus: selector },
+//            { active: true }: what holds the focus ('BUTTON.js-older-btn') is appended to result.dumps
 // }
 // The result also carries every URL fetched, every WebSocket URL and the data-page on screen.
 // Prints one line: RESULT {"first": header, "steps": [header...], "final": {...}}.
@@ -31,7 +33,9 @@
 import { Window } from 'happy-dom';
 import { readFileSync } from 'node:fs';
 
-const scenario = JSON.parse(process.argv[2] || '{}');
+// '@/path' names a file holding the scenario (one too long for a command line).
+const arg = process.argv[2] || '{}';
+const scenario = JSON.parse(arg.startsWith('@') ? readFileSync(arg.slice(1), 'utf8') : arg);
 const SCRIPT_URL = new URL('../../script.js', import.meta.url);
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const body = html.slice(html.indexOf('<body'), html.lastIndexOf('</body>') + 7).replace(/<script[\s\S]*?<\/script>/g, '');
@@ -88,11 +92,15 @@ g.fetch = win.fetch = async (url) => {
     fetched.push(String(url));
     const m = /\/api\/wallet\/([^/?]+)/.exec(String(url));
     const canned = Object.entries(scenario.api || {}).find(([k]) => String(url).includes(k));
-    const data = canned ? canned[1] : m ? walletPayload(decodeURIComponent(m[1])) : {};
+    const next = canned && canned[1] && canned[1].__seq;   // __seq: each request takes the next answer
+    const picked = next ? (next.length > 1 ? next.shift() : next[0]) : canned && canned[1];
+    const data = canned ? picked : m ? walletPayload(decodeURIComponent(m[1])) : {};
     if (data && data.__throw) throw new TypeError('Failed to fetch');   // __throw: the request fails as a dropped network does
     if (data && data.__hang) await new Promise(() => {});   // a canned answer may carry __hang: the request never answers (a loading state stays drawn)
     const status = (data && data.__status) || 200;   // a canned answer may carry __status to fail the request
-    return { ok: status < 400, status, json: async () => data, text: async () => JSON.stringify(data), headers: new Map(canned ? [['content-type', 'application/json']] : []) };
+    const html = data && data.__html, extra = Object.entries((data && data.__headers) || {});
+    return { ok: status < 400, status, json: async () => data, text: async () => html || JSON.stringify(data),
+        headers: new Map([...(canned ? [['content-type', html ? 'text/html' : 'application/json']] : []), ...extra]) };
 };
 
 if (scenario.clipboard) Object.defineProperty(win.navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true });
@@ -159,6 +167,12 @@ for (const step of scenario.steps || []) {
         const el = document.querySelectorAll(step.click)[step.nth || 0];
         if (!el) errors.push('no element for ' + step.click);
         else el.click();
+    } else if (step.focus) {
+        const el = document.querySelector(step.focus);
+        if (!el) errors.push('no element for ' + step.focus); else el.focus();
+    } else if (step.active) {
+        const a = document.activeElement;
+        dumps.push(a ? a.tagName + (a.className ? '.' + a.className.split(' ').pop() : '') : null);
     } else if (step.event) {
         document.dispatchEvent(new win.Event(step.event));
     } else if (step.go) {

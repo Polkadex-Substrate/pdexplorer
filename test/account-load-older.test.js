@@ -4,6 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mountAccountLoadOlder, loadedMessage, emptyFilteredMessage, progressMessage, stuckMessage, searchAll } from '../lib/account-load-older.js';
+import * as older from '../lib/account-load-older.js';
 import { readRepo, stripComments } from './helpers/source.js';
 
 describe('message wording', () => {
@@ -450,6 +451,31 @@ describe('plain Load older stops when a page does not advance', () => {
         for (let i = 0; i < 6; i++) await ui.click();
         const shown = Number(ui.el('.js-older-count').textContent.match(/Showing ([\d,]+)/)[1].replace(/,/g, ''));
         assert.ok(shown <= 600, 'shown ' + shown);
+    });
+});
+
+describe('a refresh while a page is on its way', () => {
+    test('only the rows of the page are counted as older', async () => {
+        const rows = [{ id: 5 }, { id: 4 }];
+        let land, api;
+        const els = {}, el = () => ({ textContent: '', innerHTML: '', style: {}, setAttribute() {}, addEventListener(t, f) { this[t] = f; }, focus() {}, remove() {} });
+        const tab = { isConnected: true, insertAdjacentHTML() {}, querySelector: s => els[s] || (els[s] = el()) };
+        api = mountAccountLoadOlder(tab, { list: 'transactions', noun: 'transfers', table: { setData() {} }, rows, next: '4', total: 90, scan: true, searchAll: false,
+            fetchPage: () => new Promise(r => { land = r; }) });
+        const run = els['.js-older-btn'].click();
+        api.update({ rows: [{ id: 7 }, { id: 6 }, ...rows], total: 92 });
+        land({ rows: [{ id: 3 }], next: '3' });
+        await run;
+        assert.equal(els['.js-older-status'].textContent, 'Loaded 1 older transfer (5 of 92)');
+    });
+});
+
+describe('a block that was passed over', () => {
+    test('the wording', () => {
+        assert.equal(typeof older.skippedMessage, 'function', 'no wording for a skipped block');
+        assert.equal(older.skippedMessage(1234567), 'Block #1,234,567 could not be read. Skipped.');
+        assert.equal(emptyFilteredMessage({ loaded: 600, total: 1462, noun: 'transfers', complete: true, skipped: 1 }), 'No matching transfers in the 600 loaded; 1 block could not be read');
+        assert.equal(emptyFilteredMessage({ loaded: 600, total: 1462, noun: 'transfers', complete: true, skipped: 2 }), 'No matching transfers in the 600 loaded; 2 blocks could not be read');
     });
 });
 

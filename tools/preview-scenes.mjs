@@ -1026,7 +1026,7 @@ const SITE_SCENES = [
     { id: 'treasury-failed', build: () => headsWorld({ path: 'treasury', api: { '/api/treasury': { error: 'Request failed (503)' } }, seed: { pdex_tour_seen_v1: '1' } }) },
     { id: 'account-labels-signed-out', connected: SITE_ME, build: () => siteWorld({ path: 'account/' + SITE_ME, api: { ...headsApi.account, '/api/labels/': SITE_LABELS }, steps: [{ wait: 300 }] }) },
     { id: 'watchlist-items', build: () => headsWorld({ path: 'watchlist', api: {}, seed: { pdex_tour_seen_v1: '1', pdex_watchlist_v1: JSON.stringify({ ['address:' + SITE_ME]: { kind: 'address', id: SITE_ME, label: 'Alice', addedAt: 1700000000000 }, ['validator:' + P1]: { kind: 'validator', id: P1, label: 'Validator A', addedAt: 1700000500000 } }) } }) },
-    { id: 'tx-not-found', build: () => headsWorld({ path: 'tx/123/not-a-hash', api: {}, seed: { pdex_tour_seen_v1: '1' } }) },
+    { id: 'tx-not-found', build: () => headsWorld({ path: 'tx/123/' + SITE_H, api: { '/api/extrinsic/': { __status: 404, error: 'Extrinsic not found in block' } }, seed: { pdex_tour_seen_v1: '1' } }) },
     // WP3 (spec 6.3): the rest of the site set, the REAL page each time.
     { id: 'validators-syncing', build: () => headsWorld({ path: 'validators', api: { '/api/validators': { status: 'Syncing', validators: [] } }, seed: SITE_SEEN }) },
     { id: 'transactions-failed', build: () => headsWorld({ path: 'transactions', api: { '/api/transactions': { __throw: true } }, seed: SITE_SEEN }) },

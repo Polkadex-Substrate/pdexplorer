@@ -212,6 +212,26 @@ describe('the recorded reason', () => {
     });
 });
 
+describe('a scan for a reader', () => {
+    test('records nothing, whatever went wrong, and leaves a queued block as it was', async () => {
+        for (const queued of [false, true]) {
+            if (queued) db.recordScanFailure('transactions', N, 'a real reason');
+            const was = row('transactions');
+            for (const error of [DECODE, AWAY, 'No response received from RPC endpoint in 60s']) {
+                assert.equal((await world({ error }).transactions(N, { record: false })).ok, false);
+                assert.deepEqual(row('transactions'), was, error.slice(0, 40));
+            }
+        }
+        await world({ error: DECODE }).transactions(N);
+        assert.equal(row('transactions').attempts, 2, 'the indexer still counts');
+    });
+    test('every write of the block scan is behind the flag', () => {
+        const writes = bodyOf(SERVER, 'scanBlockForTransactions').split('\n').filter(l => /db\.recordScanFailure|deferTransientScan/.test(l));
+        assert.equal(writes.length, 4);
+        for (const l of writes) assert.match(l, /if \(record\)/);
+    });
+});
+
 describe('the chain index', () => {
     test('an undecodable block is stored, and its failure row says why', async () => {
         const w = world(), r = await w.raw.chain(N, N, 1);

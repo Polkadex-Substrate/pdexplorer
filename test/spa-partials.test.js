@@ -270,9 +270,9 @@ describe('F-132 — the Show More scaffolding is gone', () => {
             "makeTable's own sort binding was deleted with the dead ones");
     });
 
-    test('the live load-older button is untouched', () => {
-        assert.match(src, /getElementById\('load-older-financial-tx-btn'\)/);
-        assert.match(src, /addEventListener\('click', loadOlderFinancialTransactions\)/);
+    test('the transactions list loads older rows through the shared bar, not a button of its own', () => {
+        assert.match(src, /mountTransactionsOlder\(/);
+        assert.doesNotMatch(src + readRepo('index.html', import.meta.url), /load-older-financial-tx-btn|loadOlderFinancialTransactions|older-tx-note/);
     });
 
     test('sortTransactions survives — it has live callers', () => {
