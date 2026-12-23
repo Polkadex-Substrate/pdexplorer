@@ -19,7 +19,7 @@ function world(){
         approvals:async()=>state.approvals,
         spends:async n=>Number(n)===8&&state.spend?some(api.registry.createType('Lookup'+chain.query.treasury.spends.meta.type.asMap.value,state.spend)):{isSome:false},
         proposals:async n=>Number(n)===7?some(state.local):{isSome:false}};
-    api.at=async hash=>{state.block=hash;return {query:api.query};};
+    api.at=async hash=>{state.block=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     const build=(action,args={})=>maintenanceMotion(api,address,{action,id:'8',...args});
     return {...w,state,address,build};
 }

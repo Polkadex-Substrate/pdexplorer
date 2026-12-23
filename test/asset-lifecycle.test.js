@@ -13,7 +13,7 @@ function world(){
     const account={status:'Liquid',balance:500};
     const q=api.query.assets=api.query.poolAssets={asset:async()=>({isSome:true,unwrap:()=>asset}),
         metadata:async()=>({deposit:'10000000000000'}),account:async()=>({isSome:true,unwrap:()=>account})};
-    api.at=async hash=>{w.state.block=hash;return {query:api.query};};
+    api.at=async hash=>{w.state.block=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     const build=(action,args)=>prepareLifecycle(api,address,{pallet:'assets',id:'7',action,...args});
     return {...w,address,asset,account,build,q};
 }
