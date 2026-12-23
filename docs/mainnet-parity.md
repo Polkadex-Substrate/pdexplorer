@@ -138,3 +138,23 @@ Foundations and quality: [#116](https://github.com/Polkadex-Substrate/pdexplorer
 Keep strict Red → Green → Refactor evidence for behavior changes. The current capability tests cover wrong genesis, finalized-hash binding, unavailable metadata/methods, privileged/member origins, runtime changes, disconnects, timeout/no-partial-write behavior and signing integration. The broader mobile, accessibility, wallet and finality acceptance matrix remains tracked in #119 and #156; this inventory does not claim that those future workflows have shipped.
 
 The [PAR-04 acceptance contract and release checklist](parity-acceptance.md) now track every row above. Foundation component tests and legacy coverage exceptions remain distinct from public-route delivery; manual device and screen-reader evidence remains required.
+
+### Polkadex runtime tools
+
+In **Runtime & RPC → Polkadex pallets**, choose a call to edit its typed arguments,
+follow a storage link to Chain State or inspect matching events from the latest
+finalized block. The [catalog](../lib/runtime-tools.js) reads the active registry.
+Origin hints apply only to spec 394, checked against polkadex-node commit
+`2070425d1f905c66a2a2e9806ba933f1d78f55c8`. The wallet policy remains independent.
+
+| Pallets | Interpretation |
+| --- | --- |
+| AssetConversion, PoolAssets | Amounts use each asset's raw units. Only the conversion account creates LP assets. Use Polkapool for swaps and liquidity. |
+| Ismp, IsmpGrandpa, IsmpParams, HyperFungibleToken | Inspect exact commitments and request nonces. Check destination execution separately. The bridge flow is in Polkapool. |
+| SafeMode, TxPause, MultiBlockMigrations | Public safe mode entry is disabled. Pauses use exact metadata pallet and call names. An active migration blocks submission. |
+| Beefy, Mixnet | Inspect proof and registration types. Unsigned calls require external transaction validation. |
+
+The shared [dispatch checks](../lib/runtime-dispatch.js) run on the reviewed signed
+and unsigned submission paths. The composer remains available for encoding while
+dispatch is paused. [Runtime tests](../test/runtime-tools.test.js) include a nested
+pause call and bridge event with a large token amount.

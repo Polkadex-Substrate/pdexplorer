@@ -23,7 +23,7 @@ function world(){
     for(const kind of ['assets','poolAssets'])api.query[kind]={
         asset:{keysPaged:async()=>[{args:[7],toHex:()=>'0x12'}]},
         account:async (id,who)=>state.asset===kind&&who===pure?{isSome:true,unwrap:()=>({balance:23})}:{isSome:false}};
-    api.at=async hash=>{state.block=hash;return {query:api.query};};
+    api.at=async hash=>{state.block=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     const build=opts=>preparePure(api,spawner,{action:'retire',definition,...opts});
     return {...w,definition,spawner,pure,build,state};
 }

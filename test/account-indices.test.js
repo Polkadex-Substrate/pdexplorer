@@ -18,7 +18,7 @@ function world(){
         return [...items].map(([n,value])=>[{args:[n],toHex:()=>'0x'+n},some(value)]);
     }})};
     api.rpc.chain.getFinalizedHead=async()=>'0x'+'aa'.repeat(32);
-    api.at=async hash=>{state.block=hash;return {query:api.query};};
+    api.at=async hash=>{state.block=hash;return {runtimeVersion:api.runtimeVersion,query:api.query};};
     return {...w,state,owner,items,build:(action,opts)=>prepareIndex(api,owner,{action,index:'42',...opts})};
 }
 test('owned records are read in bounded finalized pages and resolve Index without confusing AccountId',async()=>{

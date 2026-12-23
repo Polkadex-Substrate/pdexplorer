@@ -22,6 +22,7 @@ import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { mountPlayground } from './lib/playground-view.js';
+import { mountRuntimeTools } from './lib/runtime-tools.js';
 import { mountDirectRpc } from './lib/rpc-direct-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
 import { oldRuntimeTypes } from './lib/old-runtime-types.js';
@@ -5934,6 +5935,7 @@ async function renderRuntimePage() {
             <div id="rt-direct"></div>
         </div>
         <div id="rt-playground" class="cs-panel glass"></div>
+        <div id="rt-polkadex" class="cs-panel glass"></div>
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
@@ -5945,6 +5947,9 @@ async function renderRuntimePage() {
         transactionVersion: String(globalApi.runtimeVersion.transactionVersion), error: capabilitySession.error()
     } : null;
     const editor = mountScaleCallWorkspace(root.querySelector('#rt-fields'), { getContext: getRuntime });
+    pageScope.add(mountRuntimeTools(root.querySelector('#rt-polkadex'), {
+        editor, getApi:()=>capabilitySession.error()?null:globalApi, watch:fn=>capabilitySession.subscribe(fn)
+    }));
     const workspace = mountExtrinsicWorkspace(root.querySelector('#rt-submit'), {
         editor, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
             revision: walletSession.revision(), source: walletSession.source() }),

@@ -264,3 +264,19 @@ test('Spanish editor focuses the first invalid field and links its error',async(
     expect(await invalid.evaluate(el=>!!document.getElementById(el.getAttribute('aria-describedby'))?.textContent)).toBe(true);
     await fits(page);
 });
+
+test('Polkadex inspector reads a paused call and focuses its existing editor without submitting',async({page})=>{
+    await page.goto('/e2e/fixture.html?runtime-tools');
+    await page.locator('[data-tools-panel] > summary').press('Enter');
+    await page.locator('[data-tools-pallet]').selectOption('HyperFungibleToken');
+    await expect(page.locator('[data-tools-hint]')).toContainText('settlement');
+    await page.locator('[data-tools-pallet]').selectOption('TxPause');
+    await page.locator('[data-tools-call]').selectOption('pause');
+    await page.getByRole('button',{name:'Check latest finalized block'}).press('Enter');
+    await expect(page.locator('[data-tools-status]')).toContainText('Call paused');
+    await page.getByRole('button',{name:'Open in composer'}).press('Enter');
+    await expect(page.locator('[data-scale-method]')).toBeFocused();
+    await expect(page.locator('[data-scale-method]')).toHaveValue('pause');
+    await expect(page.locator('[data-scale-output]')).toHaveValue('');
+    await fits(page);
+});
