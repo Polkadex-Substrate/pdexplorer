@@ -84,19 +84,20 @@ if (location.search === '?contacts') {
     startInputActionsObserver(document, { pick: () => pickContact(document, book) });
 }
 
-if (location.search === '?assets' || location.search === '?asset-admin') {
+if (['?assets','?asset-admin','?asset-controls'].includes(location.search)) {
+    const cleanup=location.search==='?asset-controls';
     const {mountAssetDirectory} = await import('../lib/asset-directory-view.js');
     const root = document.querySelector('main');
     const account = registry.createType('AccountId', new Uint8Array(32).fill(8)).toString();
-    const some = value => ({isNone:false, unwrap:()=>value});
+    const some = value => ({isNone:false, isSome:true, unwrap:()=>value});
     const asset = Object.assign(async id => id === '7'
-        ? some({owner:account,issuer:account,admin:account,freezer:account,status:'Live',supply:'9999999999999999999999999',minBalance:'10'})
+        ? some({owner:account,issuer:account,admin:account,freezer:account,status:cleanup?'Destroying':'Live',accounts:1500,approvals:2,supply:'9999999999999999999999999',minBalance:'10'})
         : {isNone:true}, {entriesPaged:async()=>[]});
     const metadata = Object.assign(async()=>({symbol:new TextEncoder().encode('ABC'),decimals:4}),{size:async()=>1});
     const query = {assets:{asset,metadata,account:async()=>null},poolAssets:{asset,metadata,account:async()=>some({balance:'9007199254740993123456789',status:'Liquid'})}};
-    const api = {rpc:{chain:{getFinalizedHead:async()=>'0x01'}}, at:async()=>({query})};
+    const api = {query,consts:{poolAssets:{removeItemsLimit:1000}},rpc:{chain:{getFinalizedHead:async()=>'0x01'}}, at:async()=>({query})};
     const navigate = path => mountAssetDirectory(root,{search:new URL(path,location.href).search,getApi:async()=>api,navigate,
-        signing:{getContext:()=>({api}),multisigs:()=>[]}});
+        signing:{getContext:()=>({api,address:cleanup?account:null}),multisigs:()=>[]}});
     await navigate(location.search==='?asset-admin'?'/assets':'/assets?pool=1&id=7&account='+account);
 }
 

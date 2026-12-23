@@ -69,6 +69,11 @@ const CALLS = (call) => [
     ['recovery','cancelRecovered',['account'],[A],'lib/recovery-attempt.js'],
     ['recovery','asRecovered',['account','call'],[A,call],'lib/recovery-attempt.js'],
     ['recovery', 'pokeDeposit', ['maybeAccount'], [null], 'lib/recovery-config.js'],
+    ...['assets','poolAssets'].flatMap(p=>[
+        ...['freeze','thaw','block'].map(m=>[m,['id','who'],[7,A]]),
+        ['setMinBalance',['id','minBalance'],[7,10n]],
+        ...['freezeAsset','thawAsset','startDestroy','destroyAccounts','destroyApprovals','finishDestroy'].map(m=>[m,['id'],[7]])
+    ].map(args=>[p,...args,'lib/asset-lifecycle.js'])),
     ['assets','create',['id','admin','minBalance'],[7,A,10n],'lib/asset-admin.js'],
     ...['assets','poolAssets'].flatMap(p => [
         ['setTeam',['id','issuer','admin','freezer'],[7,A,B,A]],
@@ -274,7 +279,7 @@ function staticTxNames(sources = sourceFiles().map(f => [f, readRepo(f, import.m
 //   tools/link-motion-threads.mjs const d = api.tx.democracy; d[method] (same three external calls)
 // If you add a call by one of these forms, add the calls to CALLS. If a NEW file
 // uses one of these forms, add the calls to CALLS and then the file to this list.
-const KNOWN_DYNAMIC_FILES = new Set(['lib/asset-admin.js','lib/asset-actions.js', 'script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
+const KNOWN_DYNAMIC_FILES = new Set(['lib/asset-lifecycle.js','lib/asset-admin.js','lib/asset-actions.js', 'script.js', 'lib/council-candidacy.js', 'lib/lock-actions.js', 'lib/treasury-spend.js',
     'lib/treasury-payout.js', 'lib/validator-manage.js', 'lib/wallet-safety.js', 'server.js', 'tools/link-motion-threads.mjs']);
 const DYNAMIC_ACCESS = /[aA]pi\.tx\[|[aA]pi\.tx\.[a-zA-Z]+\[|=[^=;\n]*[aA]pi\.tx\.[a-zA-Z]+\s*;/;
 function unknownDynamicFiles(sources, known = KNOWN_DYNAMIC_FILES) {
