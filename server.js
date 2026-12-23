@@ -83,6 +83,7 @@ import {
 // Audit F-154/F-155 — the /developers route list and the RPC-outage envelope
 // live in ONE module that both this file and script.js render from. See the
 // header of lib/api-reference.js for what four hand-maintained copies cost.
+import { walletReferenda, walletReferendum, bridgeRegistry } from './lib/mobile-wallet-api.js';
 import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READY, rpcNotReadyExample } from './lib/api-reference.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { OG_CARDS } from './lib/og-images.js';
@@ -5118,6 +5119,32 @@ function withReferendumThreads(rows) {
     try { keys = new Set(db.getThreadRefKeys('referendum').map(String)); } catch (e) { return rows; }
     return rows.map(r => keys.has(String(r.refIndex)) ? { ...r, threadId: referendumThreadId(r.refIndex) } : r);
 }
+function sendWalletTitles(res, read) {
+    try {
+        const value=read();
+        if (!value) return res.status(404).json({error:'Unknown referendum.'});
+        cacheShort(res);
+        return res.json(value);
+    } catch (error) {
+        if (error instanceof RangeError) return res.status(400).json({error:error.message});
+        return res.status(503).json({error:'Referendum index unavailable.'});
+    }
+}
+app.get('/api/democracy/referendums', (req,res) => sendWalletTitles(res,()=>walletReferenda(db,req.query)));
+app.get('/api/democracy/referendums/:index', (req,res) => sendWalletTitles(res,()=>walletReferendum(db,req.params.index)));
+const readBridgeRegistry=bridgeRegistry();
+app.get('/api/assets/bridged', async (req,res) => {
+    if (!requireRpc(res)) return;
+    try {
+        const result=await readBridgeRegistry(globalApi);
+        cacheShort(res);
+        res.json(result);
+    } catch {
+        res.set('Cache-Control','no-store');
+        res.status(503).json({error:'Bridge registry unavailable.'});
+    }
+});
+
 app.get('/api/democracy', (req, res) => {
     try {
         const meta = db.getKv('democracy_meta') || {};
