@@ -4777,6 +4777,33 @@ function validatorBonded(stash) {
     });
 }
 
+// Whether an account validates or nominates now, for /api/staking-rewards and /api/wallet. A page polls the rewards route
+// every 6 s while a list is computed, so each fact is read once a minute at most, one read at a time, and the session's
+// validators are one read for every account. Bounded like the bond read; a failed or slow one is null, kept ROLE_RETRY_MS
+// so that a stalled node does not hold every poll. None of these ever rejects.
+const ROLE_RETRY_MS = 15_000, roleSeen = new Map();
+function roleRead(key, read) {
+    const seen = roleSeen.get(key);
+    if (seen && (seen.pending || Date.now() < seen.until)) return seen.pending || Promise.resolve(seen.value);
+    if (roleSeen.size > 5000) roleSeen.clear();
+    const keep = (value, ms) => { roleSeen.set(key, { value, until: Date.now() + ms }); return value; };
+    const pending = withTimeout(Promise.resolve().then(read), BONDED_READ_TIMEOUT_MS, key).then((v) => keep(v, BONDED_TTL_MS), () => keep(null, ROLE_RETRY_MS));
+    roleSeen.set(key, { pending });
+    return pending;
+}
+// A validator is an account in the session's set, or one that asks to validate and waits for a seat (Staking.Validators).
+function validatorIntent(address) {
+    return roleRead('staking.validators ' + address, async () => Number(String(await globalApi.query.staking.validators.size(address))) > 0);
+}
+// Both null when any of the three could not be read: half an answer would give a validator a nominator's rate.
+async function stakingRole(address) {
+    const [intent, seats, nominates] = await Promise.all([validatorIntent(address),
+        roleRead('session.validators', async () => new Set(Array.from(await globalApi.query.session.validators(), String))),
+        roleRead('staking.nominators ' + address, async () => !!(await globalApi.query.staking.nominators(address)).isSome)]);
+    if (intent === null || seats === null || nominates === null) return { isValidator: null, isNominator: null };
+    return { isValidator: intent || seats.has(address), isNominator: nominates };
+}
+
 app.get('/api/staking-rewards-status', (req, res) => {
     try {
         const s = db.getSyncState('staking_rewards');
@@ -4817,6 +4844,7 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
 
     try {
         const freshHead = await freshnessHead();   // before the state queries (R2, lib/freshness.js)
+        const role = stakingRole(address);   // runs beside the reads below; at most BONDED_READ_TIMEOUT_MS, never rejects
         const claimed = db.getStakingRewards(address).map(r => ({
             era: r.era, amount: r.amount, validator: r.validator, block: r.block,
             blockHash: r.blockHash, eventIndex: r.eventIndex, timestamp: r.timestamp, status: 'claimed'
@@ -4907,12 +4935,7 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
         } catch (_e) { /* keep bondedAmount null */ }
         // Whether it validates or nominates now, as /api/wallet and My Account say it: a validator's rewards get no rate
         // (lib/validator-earnings.js). isValidator also covers one waiting for a seat. null: could not be read, claims nothing.
-        const staking = { isValidator: null, isNominator: null };
-        try {
-            const [prefs, session, nominators] = await Promise.all([globalApi.query.staking.validators.size(address), globalApi.query.session.validators(), globalApi.query.staking.nominators(address)]);
-            staking.isValidator = Number(String(prefs)) > 0 || Array.from(session).some(v => String(v) === address);
-            staking.isNominator = !!(nominators && nominators.isSome);
-        } catch (_e) { /* keep null */ }
+        const staking = await role;
 
         const newest = claimed.length ? claimed[0] : null;
         const oldest = claimed.length ? claimed[claimed.length - 1] : null;
@@ -7118,6 +7141,7 @@ app.get('/api/wallet/:address', async (req, res) => {
 
     try {
         const freshHead = await freshnessHead();   // before the state queries: a lower bound of what they read
+        const intent = validatorIntent(address);   // as /api/staking-rewards: a validator waiting for a seat counts
         const [accountInfo, identity, bondedOpt, nominatorsOpt, activeEraOpt, sessionValidators] = await Promise.all([
             globalApi.query.system.account(address),
             getIdentity(globalApi, address),
@@ -7235,7 +7259,7 @@ app.get('/api/wallet/:address', async (req, res) => {
                 transferableAllowDeath: balanceToPDEX(spendable.transferableAllowDeath) },
             staking: {
                 isStaker: totalStaked > 0,
-                isValidator: sessionValAddrs.includes(address),
+                isValidator: sessionValAddrs.includes(address) || (await intent) === true,
                 isNominator: nominating.length > 0,
                 totalStaked,
                 activeStaked,

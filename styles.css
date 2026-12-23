@@ -5138,6 +5138,8 @@ a.ui-action { text-decoration: none; }
 .wallet-advanced-sub { margin: 0; flex: 1 1 100%; font-size: 0.82rem; color: var(--text-secondary); }
 .wallet-advanced-subtitle { display: block; margin: 16px 0 8px; font-size: 0.9rem; font-weight: 600; }
 #adv-pending-section:has(#wallet-multisig-pending:empty) { display: none; }
+#wallet-public-section[hidden], #wallet-public-section .ui-section[hidden] { display: none; }
+#wallet-public-section .ui-section[hidden] + .ui-section { border-top: 0; }
 .wallet-advanced .ui-form { margin-bottom: 12px; justify-items: start; }
 .wallet-advanced .ui-form .ui-field { width: 100%; }
 .wallet-advanced .api-error, .api-error { display: grid; gap: 12px; justify-items: start; }

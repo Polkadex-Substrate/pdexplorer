@@ -126,7 +126,7 @@ import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib
 import { earningsRole, earningsText } from './lib/validator-earnings.js';
 import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, clipboardWrite } from './lib/wallet-sections.js';
 import { walletEntryQuery, pickerHash } from './lib/wallet-tabs.js';
-import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
+import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, publicShellHtml, showPublicPart, pendingFrame, pendingHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
@@ -7834,7 +7834,8 @@ function multisigUIDeps() { return {
     accounts: getInjectedAccounts, selected: getStoredWallet, select: selectWallet,
     canAskWallets: canAskWalletsForSigners, askWallets: askWalletsForSigners,
     submit: submitSignedTx, fetchJson: fetchApiJson,
-    revision: () => walletSession.revision(), post: () => postAction, onPending: (address, n) => walletSections.waiting(address, n),
+    revision: () => walletSession.revision(), post: () => postAction, onPending: (address, count) => walletSections.waiting(address, count),
+    knownAccounts: () => walletSources.accounts(walletSources.enabledKeys()),   // the wallets connected this visit: none is asked
     // A multisig stash's validator change: the Sprint 3 and 4 rules again at the approval that runs it.
     callGuard: (api, call, m) => validatorCallGuard(api, call, m.address),
     callNote: (api, call, m) => validatorCallNote(api, call, m.address)
@@ -8040,7 +8041,7 @@ async function askWalletsForSigners(signers) {
 
 function connectWallet() {
     const stored = getStoredWallet();
-    navigateTo(stored ? ('wallet/' + stored) : 'wallet');
+    navigateTo(stored ? ('wallet/' + stored) : 'wallet' + walletEntryQuery(window.location.search, window.location.pathname));
 }
 // Open the account picker WITHOUT dropping the current selection. /wallet used to
 // redirect to the stored dashboard, so the picker was unreachable until the user
@@ -8067,7 +8068,7 @@ function selectWallet(address, source = '') {
         navigateTo(returnTo.replace(/^\/+/, ''));
         return;
     }
-    navigateTo('wallet/' + pdex);
+    navigateTo('wallet/' + pdex + walletEntryQuery(window.location.search, window.location.pathname));   // picked on /wallet?tab=...: that tab, and ?proxy=
 }
 
 // Build the "Please connect your wallet" prompt with an actionable link
@@ -8800,7 +8801,7 @@ function refreshWalletMultisigs() {
     const address = currentWalletData?.address;
     if (!slot || !address || !isSameAddress(getStoredWallet(), address)) return;
     const multisig = multisigStore.find(address);
-    if (multisig) multisigUI.mountPending(slot, multisig);   // at once: its waiting approvals are the count on the tab
+    if (multisig) multisigUI.mountPending(slot, multisig);   // at once: its pending calls are the count on the tab
     else if (walletSections.tabs.opened('multisig')) multisigUI.mountAccounts(slot, { address, relatedOnly: true });   // the search starts with its tab
 }
 
@@ -12764,21 +12765,28 @@ function secondPublicProposal(idx, seconds) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function renderWalletAdvancedSection(address, isOwnWallet) {
-    const slot = document.getElementById('wallet-advanced-section');
+    // Another account's page: its proxies and pending multisig calls, read-only, shown only when there are any.
+    const slot = document.getElementById(isOwnWallet ? 'wallet-advanced-section' : 'wallet-public-section');
     if (!slot || !address) return;
+    if (!isOwnWallet) {
+        if (!slot.firstElementChild) slot.innerHTML = publicShellHtml();
+        renderProxyList(address, false);
+        renderMultisigPending(address, false);
+        return;
+    }
     // The two cards once per frame (lib/wallet-advanced-view.js); a repaint re-reads the lists and leaves the forms alone.
     const tools = document.getElementById('wallet-multisig-tools');
     if (!slot.firstElementChild) {
-        slot.innerHTML = advancedShellHtml({ isOwn: isOwnWallet });
+        slot.innerHTML = advancedShellHtml({ isOwn: true });
         if (tools) tools.innerHTML = multisigToolsHtml();
         renderMultisigCalculator();
     }
 
-    renderProxyList(address, isOwnWallet);
+    renderProxyList(address, true);
     // R3: the list re-reads itself after a proxy action, on evidence (its rows only; the add form is never repainted)
-    walletSections.watch('proxies', () => document.getElementById('wallet-proxy-list'), address, (ctx) => renderProxyList(address, isOwnWallet, ctx));
-    if (isOwnWallet && !document.getElementById('proxy-add-submit')) renderAddProxyForm(address);
-    if (!multisigStore.find(address)) renderMultisigPending(address);
+    walletSections.watch('proxies', () => document.getElementById('wallet-proxy-list'), address, (ctx) => renderProxyList(address, true, ctx));
+    if (!document.getElementById('proxy-add-submit')) renderAddProxyForm(address);
+    if (!multisigStore.find(address)) renderMultisigPending(address, true);
 }
 
 // ── Proxies ─────────────────────────────────────────────────────────────────
@@ -12789,6 +12797,11 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
     const expectedRevision = walletSession.revision();   // the session this list is drawn for, with address (#70)
     try {
         const data = await fetchApiJson('/api/proxies/' + encodeURIComponent(address));
+        if (!isOwnWallet) {
+            const any = Array.isArray(data.proxies) && data.proxies.length > 0;
+            showPublicPart(el, any);
+            if (!any) { walletSections.forgetProxies(el); return null; }
+        }
         // Drawn in place (lib/wallet-sections.js): an unchanged list is not touched; a row a block proved removed settles, then leaves.
         // Remove handlers on the rows drawn: each fires proxy.removeProxy(delegate, type, delay).
         walletSections.paintProxies(el, { address, isOwn: isOwnWallet, payload: data, ctx, bind: (list) => { if (isOwnWallet) {
@@ -12815,8 +12828,10 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
         walletSections.forgetProxies(el);   // a settle hold ending later draws nothing over what is drawn here
         // 501 from the backend when the runtime has no proxy pallet → hide
         // gracefully rather than rendering a scary error.
-        if (e && e.status === 501) {
-            el.innerHTML = proxyUnavailableHtml();
+        const off = !!e && e.status === 501;
+        if (!isOwnWallet) showPublicPart(el, !off);
+        if (off) {
+            if (isOwnWallet) el.innerHTML = proxyUnavailableHtml();
         } else {
             renderApiError(el, e, () => renderProxyList(address, isOwnWallet));
         }
@@ -12897,21 +12912,25 @@ function renderMultisigCalculator() {
 
 // ── Multisig pending approvals (read-only viewer) ───────────────────────────
 
-async function renderMultisigPending(address) {
+// Drawn only when a call is pending. A failed read is said on another account's page, where nothing else would show it; on
+// the own page, which is a multisig only rarely, it claims nothing and leaves what is drawn.
+async function renderMultisigPending(address, isOwnWallet) {
     const el = document.getElementById('wallet-multisig-pending');
     if (!el) return;
-    el.innerHTML = pendingLoadingHtml();
     try {
         const data = await fetchApiJson('/api/multisigs/' + encodeURIComponent(address));
         const list = Array.isArray(data.pending) ? data.pending : [];
-        walletSections.waiting(address, list.length);
-        el.innerHTML = pendingHtml(list, { esc: stakingEscapeHtml, short: stakingShortAddress, number: stakingFormatNumber });
+        if (isOwnWallet) walletSections.waiting(address, { total: list.length, waiting: null });   // its signers are not known here
+        const html = pendingHtml(list, { esc: stakingEscapeHtml, short: stakingShortAddress, number: stakingFormatNumber, saved: !!multisigStore.find(address) });
+        if (el.innerHTML !== html) el.innerHTML = html;
+        showPublicPart(el, list.length > 0);
     } catch (e) {
-        if (e && e.status === 501) {
-            el.innerHTML = pendingUnavailableHtml();
-        } else {
-            renderApiError(el.querySelector('.adv-pending-body') || el, e, () => renderMultisigPending(address));
-        }
+        if (isOwnWallet) return;
+        const off = !!e && e.status === 501;   // no multisig pallet: nothing to show
+        showPublicPart(el, !off);
+        if (off) return;
+        el.innerHTML = pendingFrame();
+        renderApiError(el.querySelector('.adv-pending-body'), e, () => renderMultisigPending(address, false));
     }
 }
 
