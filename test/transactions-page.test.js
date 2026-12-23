@@ -78,7 +78,7 @@ describe('GET /api/transactions', () => {
 });
 
 test('GET /api/transactions/older: rows read from the chain get the same two fields from the stored events', async () => {
-    const body = await callRoute('/api/transactions/older', { db, chainScans: { older: () => () => {} }, requireRpc: () => true, readPositiveInteger: (v, d) => Number(v) || d, TX_OLDER_SCAN_BLOCKS: 100,
+    const body = await callRoute('/api/transactions/older', { db, chainScans: { older: () => () => {} }, requireRpc: () => true, readPositiveInteger: (v, d) => Number(v) || d, TX_OLDER_SCAN_BLOCKS: 100, TX_OLDER_SCAN_MS: 1000, TX_OLDER_HEAD_MS: 1000, withTimeout: (p) => p,
         globalApi: { rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 50 } }) } } }, serverError: (res, e) => { throw e; },
         scanFinancialTransactions: async () => ({ transactions: [row(8, 1), row(7, 3)], nextBeforeBlock: 7, scannedBlocks: 2 }) }, { before: '9' });
     assert.deepEqual(body.transactions.map(t => [t.hash, t.txHash || null, t.extrinsicIndex]), [[`event-${h32(8)}-1`, null, null], [`event-${h32(7)}-3`, BATCH, 1]]);

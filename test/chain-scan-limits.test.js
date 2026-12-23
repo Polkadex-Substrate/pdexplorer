@@ -10,17 +10,17 @@ import { readRepo, bodyOf } from './helpers/source.js';
 const SERVER = readRepo('server.js', import.meta.url);
 const limits = await import('../lib/scan-limits.js').catch(() => ({}));
 const HASH = '0x' + 'ab'.repeat(32);
-const BUSY = 'Too many requests. Wait a minute, then try again.';
+const BUSY = 'Too many requests. Wait a minute, then try again.', BUSY_NOW = 'Too many requests. Wait a few seconds, then try again.';
 const slice = (p) => { const s = SERVER.indexOf(`app.get('${p}'`); assert.ok(s !== -1, p); return SERVER.slice(s, SERVER.indexOf('\n});', s) + 4); };
 
 // One server, closed when the test ends. `block(n)` answers a block read; `scan(options)` answers the older scan.
-async function serve(t, { env = {}, workers = 1, rpc = () => true, block = async () => null, scan = async () => ({ transactions: [], nextBeforeBlock: 5, scannedBlocks: 10 }) } = {}) {
+async function serve(t, { workers = 1, rpc = () => true, block = async () => null, scan = async () => ({ transactions: [], nextBeforeBlock: 5, scannedBlocks: 10 }) } = {}) {
     const app = express(), scans = [], blocks = [];
     let heads = 0;
     const names = {
-        app, chainScans: limits.createScanLimits && limits.createScanLimits({ limiter: createKeyCheckLimiter, workers: () => workers, clientIp: (req) => req.get('x-test-ip') || 'a', env }),
+        app, chainScans: limits.createScanLimits && limits.createScanLimits({ limiter: createKeyCheckLimiter, workers: () => workers, clientIp: (req) => req.get('x-test-ip') || 'a' }),
         requireRpc: (res) => { if (rpc()) return true; res.status(503).json({ code: 'RPC_NOT_READY' }); return false; },
-        readPositiveInteger: (v, d) => (Number.parseInt(v, 10) > 0 ? Number.parseInt(v, 10) : d), TX_OLDER_SCAN_BLOCKS: 20000, db: { withEventExtrinsic: (r) => r },
+        readPositiveInteger: (v, d) => (Number.parseInt(v, 10) > 0 ? Number.parseInt(v, 10) : d), TX_OLDER_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_MS: 1000, TX_OLDER_HEAD_MS: 1000, withTimeout: (p) => p, db: { withEventExtrinsic: (r) => r },
         globalApi: { rpc: { chain: { getHeader: async () => { heads++; return { number: { toNumber: () => 9000 } }; } } } },
         scanFinancialTransactions: async (o) => { scans.push(o); return scan(o); },
         findExtrinsicInBlock: async (n) => { blocks.push(Number(n)); return block(Number(n)); },
@@ -41,8 +41,8 @@ const refused = (r) => assert.deepEqual([r.status, r.body, r.retryAfter, r.cache
 const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(ok(), 'timed out'); };
 
 describe('each route has its own allowance a minute per IP', () => {
-    for (const [name, url, key] of [['older transfers', OLDER, 'TX_OLDER_PER_MIN'], ['hash lookup', LOOKUP, 'TX_HASH_LOOKUP_PER_MIN']]) {
-        test(`${name}: 60 by default, then 429 as JSON with Retry-After and no-store; another IP is not affected`, async (t) => {
+    for (const [name, url] of [['older transfers', OLDER], ['hash lookup', LOOKUP]]) {
+        test(`${name}: 60, then 429 as JSON with Retry-After and no-store; another IP is not affected`, async (t) => {
             const w = await serve(t);
             for (let i = 0; i < 60; i++) assert.equal((await w.get(url)).status, 200);
             const reads = w.heads();
@@ -50,24 +50,26 @@ describe('each route has its own allowance a minute per IP', () => {
             assert.equal(w.heads(), reads, 'a refused request reads nothing from the node');
             assert.equal((await w.get(url, { ip: 'b' })).status, 200);
         });
-        test(`${name}: ${key} changes it, and it is divided across the workers`, async (t) => {
-            const w = await serve(t, { env: { [key]: '4' }, workers: 2 });
+        test(`${name}: divided across the workers`, async (t) => {
+            const w = await serve(t, { workers: 30 });
             assert.deepEqual([(await w.get(url)).status, (await w.get(url)).status, (await w.get(url)).status], [200, 200, 429]);
         });
     }
     test('one route does not spend the other one\'s allowance', async (t) => {
-        const w = await serve(t, { env: { TX_OLDER_PER_MIN: '1', TX_HASH_LOOKUP_PER_MIN: '1' } });
+        const w = await serve(t, { workers: 60 });
         assert.deepEqual([(await w.get(OLDER)).status, (await w.get(LOOKUP)).status, (await w.get(OLDER)).status], [200, 200, 429]);
     });
-    test('server.js passes the real client address, worker count and environment', () => {
-        assert.match(SERVER, /const chainScans = createScanLimits\(\{ limiter: createKeyCheckLimiter, workers: \(\) => WORKERS, clientIp, env: process\.env \}\);/);
+    test('server.js passes the real client address and worker count; the allowances are constants, not settings', () => {
+        assert.match(SERVER, /const chainScans = createScanLimits\(\{ limiter: createKeyCheckLimiter, workers: \(\) => WORKERS, clientIp \}\);/);
+        assert.doesNotMatch(SERVER + readRepo('lib/scan-limits.js', import.meta.url), /TX_OLDER_PER_MIN|TX_HASH_LOOKUP_PER_MIN/);
+        assert.equal(limits.SCANS_PER_MIN, 60);
     });
 });
 
 describe('what is refused before it costs anything', () => {
     test('a bad hash is 400 INVALID_HASH with the node down, and spends nothing', async (t) => {
         let up = false;
-        const w = await serve(t, { env: { TX_HASH_LOOKUP_PER_MIN: '1' }, rpc: () => up });
+        const w = await serve(t, { workers: 60, rpc: () => up });
         for (let i = 0; i < 3; i++) {
             const r = await w.get('/api/extrinsic-by-hash/abc');
             assert.deepEqual([r.status, r.body], [400, { error: 'Not a transaction hash.', code: 'INVALID_HASH', txHash: 'abc', hint: 'invalid-format' }]);
@@ -83,7 +85,7 @@ describe('what is refused before it costs anything', () => {
     });
     test('a bad cursor is 400 and block 0 is the end, neither spending the allowance nor needing the node', async (t) => {
         let up = false;
-        const w = await serve(t, { env: { TX_OLDER_PER_MIN: '1' }, rpc: () => up });
+        const w = await serve(t, { workers: 60, rpc: () => up });
         assert.equal((await w.get('/api/transactions/older?beforeBlock=-4')).status, 400);
         const end = await w.get('/api/transactions/older?beforeBlock=0');
         assert.deepEqual([end.status, end.body.endOfChain], [200, true]);
@@ -96,12 +98,12 @@ describe('how much one client can have running', () => {
     test('three scans at once per IP, shared by both routes; one more is 429 with a short Retry-After and spends nothing', async (t) => {
         let go;
         const gate = new Promise(r => { go = r; });
-        const w = await serve(t, { env: { TX_OLDER_PER_MIN: '4' }, scan: async () => { await gate; return { transactions: [], nextBeforeBlock: 5, scannedBlocks: 1 }; }, block: async () => { await gate; return null; } });
+        const w = await serve(t, { workers: 15, scan: async () => { await gate; return { transactions: [], nextBeforeBlock: 5, scannedBlocks: 1 }; }, block: async () => { await gate; return null; } });
         const running = [w.get(OLDER), w.get(OLDER), w.get(LOOKUP)];
         try {
             await until(() => w.scans.length === 2 && w.blocks.length === 8);
             const r = await Promise.race([w.get(OLDER), new Promise((_, no) => setTimeout(() => no(new Error('a fourth scan was started')), 500))]);
-            assert.deepEqual([r.status, r.body.code, r.retryAfter, r.cache], [429, 'RATE_LIMITED', '5', 'no-store']);
+            assert.deepEqual([r.status, r.body, r.retryAfter, r.cache], [429, { error: BUSY_NOW, code: 'RATE_LIMITED' }, '5', 'no-store']);
         } finally { go(); }
         for (const r of await Promise.all(running)) assert.equal(r.status, 200);
         assert.deepEqual([(await w.get(OLDER)).status, (await w.get(OLDER)).status, (await w.get(OLDER)).status], [200, 200, 429], 'two ran before: two are left of four');
@@ -140,10 +142,20 @@ describe('how much one client can have running', () => {
     });
 });
 
-test('the API reference, README and llms.txt name both limits', async () => {
+test('a scan for the indexer keeps recording what it could not read', async () => {
+    const asked = [];
+    const scan = new Function('scanBlockForTransactions', 'planTxPage', 'TX_SCAN_BATCH_SIZE', 'TX_CACHE_LIMIT', 'TX_INITIAL_SCAN_BLOCKS',
+        'return async ' + bodyOf(SERVER, 'scanFinancialTransactions'))(async (n, o = {}) => { asked.push(o.record !== false); return { blockNumber: n, transactions: [], ok: false }; }, () => ({ emitted: [], nextBeforeBlock: null, resumeInBlock: null }), 10, 100, 1000);
+    assert.equal((await scan({ startBlock: 30, maxBlocks: 20 })).scannedBlocks, 20, 'an unread block does not stop the indexer');
+    assert.deepEqual(asked, Array(20).fill(true));
+});
+
+test('the API reference, README and llms.txt give the limit and the codes, and name no setting for it', async () => {
     const { API_SECTIONS } = await import('../lib/api-reference.js');
     const flat = JSON.stringify(API_SECTIONS);
     for (const [name, src] of [['api-reference', flat], ['README.md', readRepo('README.md', import.meta.url)], ['llms.txt', readRepo('public/llms.txt', import.meta.url)]]) {
-        for (const key of ['TX_OLDER_PER_MIN', 'TX_HASH_LOOKUP_PER_MIN', 'INVALID_HASH']) assert.ok(src.includes(key), `${name}: no ${key}`);
+        for (const key of ['INVALID_HASH', 'BLOCK_UNREAD']) assert.ok(src.includes(key), `${name}: no ${key}`);
+        assert.equal((src.replace(/\s+/g, ' ').match(/60 a minute per IP/g) || []).length >= 2, true, `${name}: no allowance`);
+        assert.doesNotMatch(src, /TX_OLDER_PER_MIN|TX_HASH_LOOKUP_PER_MIN/, name);
     }
 });

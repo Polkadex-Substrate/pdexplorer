@@ -6,11 +6,12 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { encodeAddress } from '@polkadot/util-crypto';
-import { planTxPage } from '../lib/tx-paging.js';
+import * as paging from '../lib/tx-paging.js';
 import { mergeRows, txRank, txIdentity } from '../lib/merge-rows.js';
 import { readRepo, bodyOf } from './helpers/source.js';
 import { runPage } from './helpers/head-page.js';
 
+const lib = await import('../lib/transactions-older.js').catch(() => ({}));
 const A = encodeAddress(new Uint8Array(32).fill(31), 88), B = encodeAddress(new Uint8Array(32).fill(32), 88);
 const C = encodeAddress(new Uint8Array(32).fill(33), 88);
 const NOW = 1790000000000;
@@ -23,6 +24,7 @@ const text = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : null);
 const list = (rows, over = {}) => ({ status: 'Synced', backfillComplete: true, totalCount: 82268, transactions: rows, ...over });
 const older = (rows, nextBeforeBlock, over = {}) => ({ transactions: rows, nextBeforeBlock, resumeInBlock: null, scannedBlocks: 5000, ...over });
 const api = (o, l) => ({ '/api/transactions/older': o, '/api/transactions': l });
+const REFUSED = { __status: 503, error: 'Block 95 could not be read.', code: 'BLOCK_UNREAD', block: 95 };
 // The bar as a person meets it.
 const bar = (html) => {
     const d = docOf(html), b = d.querySelector('.js-older-btn');
@@ -54,6 +56,9 @@ describe('the page', () => {
             limitedHtml: { api: api({ __status: 429, __html: '<html><body>Too Many Requests</body></html>' }, list(span(100, 5))), steps: [{ click: BTN }, { dump: BAR }] },
             limitedLong: { api: api({ __status: 429, error: 'x', __headers: { 'Retry-After': '86400' } }, list(span(100, 5))), steps: [{ click: BTN }, { dump: BAR }] },
             end: { api: api(older([row(2)], 0, { endOfChain: true }), list(span(100, 5))), steps: [{ focus: BTN }, { click: BTN }, { dump: BAR }, { active: true }, { dump: TABLE }] },
+            // Block 95 is refused three times; then the reader goes on below it.
+            refused: { api: api({ __seq: [REFUSED, REFUSED, REFUSED, older([row(90)], 90), older([], 0, { endOfChain: true })] }, list(span(100, 5))), steps: [{ focus: BTN }, { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR },
+                { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR }] },
             // The list is read again every 12 s: the page's rows stay and the next cursor is the one after them.
             refresh: { api: api({ __seq: [older([row(90), row(89)], 89), older([row(80)], 80)] }, { __seq: [list(span(100, 5)), list(span(102, 5), { totalCount: 82270 })] }),
                 steps: [{ click: BTN }, { wait: 12600 }, { dump: BAR }, { dump: TABLE }, { click: BTN }, { dump: BAR }, { dump: TABLE }] }
@@ -97,6 +102,11 @@ describe('the page', () => {
         assert.equal(olderUrls(P.empty)[0].beforeBlock, '700');
         assert.deepEqual([at('empty', 1).button, at('empty', 1).done], [null, 'All transfers loaded']);
     });
+    test('a live row fills up a very small total: no bar, and no error', () => {
+        const d = docOf('<div></div>'), live = { hash: '0xlive', from: A, to: C, block: 101, amount: '9 PDEX', unconfirmed: true };
+        assert.equal(lib.mountTransactionsOlder({ host: d.body.firstChild, table: { setData() {} }, rows: [live, row(100)], total: 2, toRows: (r) => r, fetchJson: async () => ({}) }), null);
+        assert.equal(d.querySelector('.js-older-bar'), null);
+    });
     test('every transfer is shown already: no bar', () => assert.equal(P.nothingOlder.dumps[0], null));
     test('loading: disabled, busy, Loading...; a second click asks for nothing', () => {
         const b = at('busy', 0);
@@ -133,6 +143,13 @@ describe('the page', () => {
         assert.equal(P.end.dumps[1], 'SPAN.ui-caption');
         assert.ok(blocks(P.end.dumps[2]).includes(2), 'the last page is shown');
     });
+    test('a block the node keeps refusing: Retry twice, then it is passed over and the page says so, up to the end', () => {
+        for (const i of [0, 1]) assert.deepEqual([at('refused', i).alert, at('refused', i).button, at('refused', i).status], ['Could not load older transfers.', 'Retry', '']);
+        assert.deepEqual([at('refused', 2).alert, at('refused', 2).button, at('refused', 2).status], ['', 'Load older', 'Block #95 could not be read. Skipped.']);
+        assert.equal(at('refused', 3).status, 'Loaded 1 older transfer (6 of 82,268)');
+        assert.deepEqual([at('refused', 4).button, at('refused', 4).done], [null, 'No older transfers. 1 block could not be read.']);
+        assert.deepEqual(olderUrls(P.refused).map(q => q.beforeBlock), ['97', '97', '97', '95', '90']);
+    });
     test('the 12 s refresh keeps the loaded rows and the cursor', () => {
         const kept = [102, 101, 100, 99, 98, 97, 96, 90, 89];
         assert.ok(P.refresh.fetched.filter(u => /\/api\/transactions$/.test(u)).length >= 2, 'fixture: the list was read again');
@@ -146,28 +163,65 @@ describe('the page', () => {
 
 // ── the whole walk: the bar, the route and the scan ──
 const SERVER = readRepo('server.js', import.meta.url);
-const lib = await import('../lib/transactions-older.js').catch(() => ({}));
 
-// The route's handler with the real scan over `chain`: Map(height -> rows). `flaky(n)` true: that block's read fails.
-function route(chain, head, { flaky = () => false } = {}) {
+// The route's handler with the real scan over `chain`: Map(height -> rows). `fault(n)` says how this read of a block
+// ends: 'refused' (the node said no), 'hangs' (no answer ever comes), else it is read.
+const SCAN_MS = 20;
+function route(chain, head, { fault = () => null, header = async () => ({ number: { toNumber: () => head } }) } = {}) {
     const start = SERVER.indexOf("app.get('/api/transactions/older'"), end = SERVER.indexOf('\n});', start) + 4;
     let handler = null;
     const names = {
-        app: { get: (_, f) => { handler = f; } }, planTxPage, TX_SCAN_BATCH_SIZE: 25, TX_CACHE_LIMIT: 500, TX_INITIAL_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_BLOCKS: 20000,
+        ...paging,
+        app: { get: (_, f) => { handler = f; } }, TX_SCAN_BATCH_SIZE: 25, TX_CACHE_LIMIT: 500, TX_INITIAL_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_MS: SCAN_MS, TX_OLDER_HEAD_MS: SCAN_MS,
         requireRpc: () => true, chainScans: { older: () => () => {} }, readPositiveInteger: (v, d) => (Number(v) > 0 ? Number(v) : d), db: { withEventExtrinsic: (r) => r },
-        globalApi: { rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => head } }) } } },
-        scanBlockForTransactions: async (n) => (flaky(n) ? { blockNumber: n, transactions: [], ok: false, transient: true } : { blockNumber: n, transactions: chain.get(n) || [], ok: true }),
-        serverError: (res, e) => res.status(500).json({ error: 'Internal error.' })
+        globalApi: { rpc: { chain: { getHeader: header } } }, DEV_API_TIMEOUT_MS: 20000,
+        scanBlockForTransactions: async (n, { record = true } = {}) => {
+            assert.equal(record, false, 'a page for a reader writes to the failure queue');
+            const f = fault(n);
+            if (f === 'hangs') await new Promise(() => {});
+            return f ? { blockNumber: n, transactions: [], ok: false, transient: n % 2 === 0 } : { blockNumber: n, transactions: chain.get(n) || [], ok: true };
+        },
+        serverError: (res, e) => { if (e && e.code === 'ERR_ASSERTION') wrong.push(e); return res.status(500).json({ error: 'Internal error.' }); }
     };
-    new Function(...Object.keys(names), 'async ' + bodyOf(SERVER, 'scanFinancialTransactions') + '\n' + SERVER.slice(start, end))(...Object.values(names));
+    const wrong = [];
+    new Function(...Object.keys(names), [bodyOf(SERVER, 'withTimeout'), 'async ' + bodyOf(SERVER, 'scanFinancialTransactions'), SERVER.slice(start, end)].join('\n'))(...Object.values(names));
     return async (url) => {
         let code = 200, body = null;
         const res = { status(c) { code = c; return res; }, set: () => res, json(b) { body = JSON.parse(JSON.stringify(b)); return res; } };
         await handler({ query: Object.fromEntries(new URL(url, 'http://x').searchParams), path: '/api/transactions/older' }, res);
-        if (code !== 200) throw Object.assign(new Error(body.error), { status: code });
+        if (wrong.length) throw wrong[0];
+        if (code !== 200) throw Object.assign(new Error(body.error), { status: code, code: body.code, block: body.block });
         return body;
     };
 }
+const soon = (p, ms = 3000) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer')), ms); })]).finally(() => clearTimeout(t)); };
+
+describe('what a page answers when blocks cannot be read', () => {
+    const chain = new Map([[100, [row(100)]], [95, [row(95)]], [90, [row(90)]], [40, [row(40)]]]);
+    const ask = (read, q) => soon(read('/api/transactions/older?' + q));
+    test('it ends above the first block it could not read, and the next page starts at that block', async () => {
+        for (const kind of ['refused', 'hangs']) {
+            const read = route(chain, 200, { fault: (n) => (n === 92 || n === 85 ? kind : null) });
+            const a = await ask(read, 'beforeBlock=101');
+            assert.deepEqual([a.transactions.map(r => r.block), a.nextBeforeBlock, a.scannedBlocks, a.resumeInBlock], [[100, 95], 93, 8, null], kind);
+            await assert.rejects(ask(read, 'beforeBlock=93'), (e) => e.status === 503 && e.code === 'BLOCK_UNREAD' && e.block === 92, kind);
+            assert.deepEqual((await ask(read, 'beforeBlock=92')).transactions.map(r => r.block), [90], 'going on below it');
+        }
+    });
+    test('the time runs out between batches: the cursor is after the last block read', async () => {
+        const read = route(chain, 200, { fault: (n) => { if (n === 60) { const t = Date.now(); while (Date.now() - t < SCAN_MS + 5); } return null; } });
+        const a = await ask(read, 'beforeBlock=101');
+        assert.deepEqual([a.transactions.map(r => r.block), a.nextBeforeBlock, a.scannedBlocks], [[100, 95, 90], 51, 50]);
+        assert.deepEqual((await ask(read, 'beforeBlock=51')).transactions.map(r => r.block), [40]);
+    });
+    test('a head that never comes ends the request too, blaming no block', async () => {
+        await assert.rejects(ask(route(chain, 200, { header: () => new Promise(() => {}) }), 'beforeBlock=101'), (e) => e.status === 500 && !e.code);
+    });
+    test('the head and the scan together stay within 30 s, half of what the proxy waits', () => {
+        const ms = ['TX_OLDER_HEAD_MS', 'TX_OLDER_SCAN_MS'].map(k => { const m = new RegExp(`const ${k} = ([\\d_]+);`).exec(SERVER); assert.ok(m, `no ${k}`); return Number(m[1].replace(/_/g, '')); });
+        assert.ok(ms[0] + ms[1] <= 30000, String(ms));
+    });
+});
 
 describe('the cursor neither skips nor repeats a transfer', () => {
     const HEAD = 400;
@@ -181,37 +235,66 @@ describe('the cursor neither skips nor repeats a transfer', () => {
         m.set(0, [row(0, 1)]);
         return m;
     };
-    async function walk(t, { failOnce = false, flaky } = {}) {
+    // `never`: the blocks no read ever answers for. Their rows, and only theirs, are missing at the end, each named once.
+    async function walk(t, { m = chain(), listed = 5, failOnce = false, fault, never = new Set(), midway = () => false } = {}) {
         assert.equal(typeof lib.mountTransactionsOlder, 'function', 'the page has no mount for the transactions list');
         const win = new Window({ url: 'http://localhost/' });
         t.after(() => win.happyDOM.close());
         const host = win.document.createElement('div');
         win.document.body.appendChild(host);
-        const m = chain(), all = [...m.keys()].sort((a, b) => b - a).flatMap(n => m.get(n));
-        const read = route(m, HEAD, { flaky });
-        // The list holds the newest 5 rows: it cuts block 395 after its first twin.
-        const snapshot = all.slice(0, 5);
-        assert.equal(snapshot[4].hash, row(395, 2).hash);
+        const all = [...m.keys()].sort((a, b) => b - a).flatMap(n => m.get(n));
+        const read = route(m, HEAD, { fault });
+        const snapshot = all.slice(0, listed);
         let rows = snapshot.slice(), calls = 0, bar;
         const table = { setData() {}, setHooks() {} };
         const refresh = () => { rows = mergeRows({ local: rows, snapshot, keyOf: r => r.hash, rankOf: txRank, identityOf: txIdentity }); bar.update({ rows, total: null }); };
         bar = lib.mountTransactionsOlder({ host, table, rows, total: null, toRows: (r) => r, onRows: (r) => { rows = r; },
             fetchJson: async (url) => { calls++; if (failOnce && calls % 2) throw Object.assign(new Error('x'), { status: 500 }); return read(url); } });
-        const button = host.querySelector('.js-older-btn');
-        for (let i = 0; i < 60 && button.style.display !== 'none'; i++) {
+        const button = host.querySelector('.js-older-btn'), named = [];
+        for (let i = 0; i < 400 && button.style.display !== 'none'; i++) {
             button.click();
-            await new Promise(r => setTimeout(r, 5));
+            if (midway()) refresh();
+            for (let k = 0; k < 600 && button.getAttribute('aria-busy') === 'true'; k++) await new Promise(r => setTimeout(r, 2));
+            assert.equal(button.getAttribute('aria-busy'), 'false', 'the page never answered');
+            const said = /Block #([\d,]+) could not be read\. Skipped\./.exec(host.querySelector('.js-older-status').textContent);
+            if (said) named.push(Number(said[1].replace(/,/g, '')));
             refresh();
         }
         assert.equal(button.style.display, 'none', 'the walk reached the end');
-        assert.deepEqual(rows.map(r => r.hash).sort(), all.map(r => r.hash).sort());
+        const kept = new Set(snapshot.map(r => r.hash));
+        assert.deepEqual(rows.map(r => r.hash).sort(), all.filter(r => kept.has(r.hash) || !never.has(r.block)).map(r => r.hash).sort());
+        const lowest = snapshot[snapshot.length - 1].block;
+        assert.deepEqual(named, [...never].filter(n => n <= lowest).sort((a, b) => b - a), 'each block passed over is named once');
+        const done = host.querySelector('.js-older-done').textContent;
+        assert.equal(done, named.length ? `No older transfers. ${named.length} block${named.length === 1 ? '' : 's'} could not be read.` : 'All transfers loaded');
     }
-    test('from the list down to block 0, with a refresh after every page', (t) => walk(t));
+    test('from the list down to block 0, with a refresh after every page (the list cuts block 395 after its first twin)', (t) => walk(t));
     test('the same when every other request fails', (t) => walk(t, { failOnce: true }));
     test('a block the node could not read is asked for again, not passed over', (t) => {
         const seen = new Set();
-        return walk(t, { flaky: (n) => n % 50 === 3 && !seen.has(n) && !!seen.add(n) });
+        return walk(t, { fault: (n) => (n % 50 === 3 && !seen.has(n) && !!seen.add(n) ? 'refused' : null) });
     });
+    test('blocks refused for ever, block 0 and neighbours among them, are passed over by name', (t) => {
+        const never = new Set([395, 200, 101, 100, 0]);
+        return walk(t, { never, fault: (n) => (never.has(n) ? 'refused' : null) });
+    });
+    for (let seed = 1; seed <= 12; seed++) {
+        test(`a random chain with refused, slow and dead blocks, and refreshes midway (seed ${seed})`, (t) => {
+            let x = seed * 2654435761 >>> 0;
+            const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+            const m = new Map(), left = new Map(), never = new Set(), kind = new Map();
+            for (let n = HEAD; n >= 0; n--) {
+                const c = rnd();
+                if (c < 0.3) m.set(n, Array.from({ length: c < 0.01 ? 100 + Math.floor(rnd() * 150) : 1 + Math.floor(rnd() * 4) }, (_, i) => row(n, i, rnd() < 0.3 ? { amount: '1.5 PDEX' } : {})));
+                const f = rnd();
+                if (f < 0.06) kind.set(n, rnd() < 0.4 ? 'hangs' : 'refused');
+                if (f < 0.02) never.add(n); else if (f < 0.06) left.set(n, 1 + Math.floor(rnd() * 2));   // once or twice, then it is read
+            }
+            // A block is read once in the page that stops at or above it and again in the next, so its faults are spent page by page.
+            const fault = (n) => { if (never.has(n)) return kind.get(n); const k = left.get(n) || 0; if (!k) return null; left.set(n, k - 1); return kind.get(n); };
+            return walk(t, { m, listed: 1 + Math.floor(rnd() * 8), never, fault, midway: () => rnd() < 0.5 });
+        });
+    }
 });
 
 test('rows paged in are never trimmed: the shared cap lifts once paging starts', () => {
