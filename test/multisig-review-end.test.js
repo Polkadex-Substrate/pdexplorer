@@ -17,6 +17,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMultisigUI } from '../lib/multisig-view.js';
 import { normalizeMultisig } from '../lib/multisig.js';
+import { buildTxModel } from '../lib/tx-status.js';
 import { A, B, C } from './helpers/wallet-world.js';
 
 const CALL = '0x0400';
@@ -145,7 +146,7 @@ describe('the multisig review reports how it ended', () => {
         await w.close();
         assert.deepEqual(w.ends.map(e => e.outcome), ['closed']);
     });
-    for (const stage of ['unconfirmed', 'waiting', 'stalled']) test(`${stage}, then closed: closed, and the text says the submission is not confirmed`, async () => {
+    for (const stage of ['unconfirmed', 'waiting', 'stalled', 'processed', 'unverified']) test(`${stage}, then closed: closed, and the text says the submission is not confirmed`, async () => {
         const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
         const w = world();
         await w.open();
@@ -160,6 +161,46 @@ describe('the multisig review reports how it ended', () => {
         await v.close();
         v.last().onStage(stage, {});
         assert.deepEqual(v.ends.map(e => [e.outcome, e.model.text]), [['closed', NOT_CONFIRMED]], 'closed while in flight');
+    });
+    // utility.forceBatch in a multisig: the call ran and paid some items, one failed. The status card calls that failed.
+    const ev = (section, method, data = []) => ({ event: { section, method, data } });
+    const moduleError = { isModule: false, type: 'Other', toString: () => 'Other' };
+    const RAN = ev('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: false, isOk: true }]);
+    const DONE = ev('utility', 'ItemCompleted'), BAD = ev('utility', 'ItemFailed', [moduleError]), PAID = ev('staking', 'PayoutStarted', [1293, C]);
+    const failedModel = (events) => { const m = buildTxModel({ key: 'multisig.transaction', params: { kind: 'execute', threshold: 2 } }, 'inBlock', events, null, { registry: {} }); assert.equal(m.stage, 'failed'); return m; };
+    const PAYOUT = { key: 'staking.payout', params: { k: 2 } };
+    const SOME_PAID = 'Some rewards were paid. Check the status card.';
+    const PART_RAN = 'The multisig call ran, but not all of it succeeded. Check the status card.';
+    const partial = [
+        ['a payout batch with one item paid and one failed', PAYOUT, [PAID, DONE, BAD, RAN], SOME_PAID],
+        ['the same from a threshold-1 multisig, which emits no MultisigExecuted', PAYOUT, [PAID, DONE, BAD], SOME_PAID],
+        ['a payout batch in which every item failed: it ran, and nothing is said to be paid', PAYOUT, [BAD, BAD, RAN], PART_RAN],
+        ['a batch that is not a payout', { key: 'balances.transfer', params: {} }, [DONE, BAD, RAN], PART_RAN],
+        ['no action given', null, [DONE, BAD, RAN], PART_RAN]
+    ];
+    for (const [name, inner, events, text] of partial) test(`${name}: the review ends at once with the truth, and this call cannot be signed again from it`, async () => {
+        for (const closedBefore of [false, true]) {
+            const w = world();
+            await w.open({ inner });
+            await w.sign();
+            if (closedBefore) await w.close();
+            const m = failedModel(events);
+            w.last().onStage('failed', m);
+            w.last().onError(m.text, m);
+            await new Promise(r => setTimeout(r, 0));
+            assert.deepEqual(w.ends.map(e => [e.outcome, e.model.text]), [['closed', text]], closedBefore ? 'closed while in flight' : 'still open');
+            assert.equal(w.modal.style.display, 'none', 'the review of a call that ran is still open');
+            assert.equal(w.successes.length, 0);
+        }
+    });
+    test('the call ran and failed as a whole: nothing took effect, so the review stays and closing it claims nothing', async () => {
+        const w = world();
+        await w.open({ inner: PAYOUT });
+        await w.sign();
+        w.last().onStage('failed', failedModel([ev('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: true, asErr: moduleError }])]));
+        assert.deepEqual(w.ends, []);
+        await w.close();
+        assert.deepEqual(w.ends.map(e => [e.outcome, e.model.text]), [['closed', '']]);
     });
     test('a new review replacing an idle one ends the old one', async () => {
         const w = world();

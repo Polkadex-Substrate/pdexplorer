@@ -23,6 +23,9 @@ import { createWalletSession } from '../lib/wallet-session.js';
 import { createSourceRegistry, signingKeys, findSigner } from '../lib/wallet-sources.js';
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
 import { buildTxModel, BUTTON_STAGE_TEXT } from '../lib/tx-status.js';
+import { createMultisigUI } from '../lib/multisig-view.js';
+import { normalizeMultisig } from '../lib/multisig.js';
+import { A, B, C } from './helpers/wallet-world.js';
 
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
 const signWait = await load('../lib/sign-wait.js');
@@ -740,6 +743,107 @@ for (const mode of ['validator', 'own']) {
         });
     });
 }
+// The same with the real review (lib/multisig-view.js): only the signer transaction is a stand-in, told each way
+// lib/tx-submit.js can end one.
+const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+const NOTHING_PAID = 'Review closed. Nothing was paid.';
+const SOME_PAID = 'Some rewards were paid. Check the status card.';
+const ev = (section, method, data = []) => ({ event: { section, method, data } });
+const RAN = ev('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: false, isOk: true }]);
+const PARTLY = [ev('staking', 'PayoutStarted', [1293, VAL]), ev('utility', 'ItemCompleted'), ev('utility', 'ItemFailed', [{ isModule: false, toString: () => 'Other' }]), RAN];
+const TERMINAL = {
+    failed: { notice: NOTHING_PAID, then: 'onError' }, cancelled: { notice: NOTHING_PAID, then: 'onError' },
+    waiting: { notice: NOT_CONFIRMED }, stalled: { notice: NOT_CONFIRMED }, unconfirmed: { notice: NOT_CONFIRMED },
+    processed: { notice: NOT_CONFIRMED }, unverified: { notice: NOT_CONFIRMED },
+    confirmed: { then: 'onSuccess' }, finalized: { then: 'onSuccess' }
+};
+function realReview(w) {
+    const multisig = normalizeMultisig({ signers: [A, B, C], threshold: 2, name: 'Team' });
+    const tx = { method: { toHex: () => '0xabcd' }, paymentInfo: async () => ({ partialFee: { toString: () => '15000000000' } }) };
+    const api = {
+        genesisHash: { toHex: () => '0x' + '00'.repeat(32) }, runtimeVersion: { specVersion: { toString: () => '392' } },
+        registry: { createType: (_t, hex) => ({ toHex: () => hex, toU8a: () => new Uint8Array([0]), section: 'utility', method: 'forceBatch', toHuman: () => ({}) }) },
+        query: { multisig: { multisigs: async () => ({ isNone: true }) } }, consts: { multisig: { maxSignatories: 100, depositBase: '1', depositFactor: '1' } }
+    };
+    api.tx = Object.assign(() => ({ paymentInfo: async () => ({ weight: { refTime: 1000, proofSize: 100 } }) }), { multisig: { asMulti: () => tx, asMultiThreshold1: () => tx, approveAsMulti: () => tx } });
+    const submits = [], modal = w.doc.getElementById('multisig-review-modal');
+    const saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver };
+    let watch = null;
+    globalThis.document = w.doc;
+    globalThis.MutationObserver = class { constructor(cb) { this.cb = cb; } observe() { watch = this; } disconnect() { if (watch === this) watch = null; } };
+    const ui = createMultisigUI({ store: { find: () => multisig }, storage: { getItem: () => null, setItem() {} }, api: () => api, accounts: async () => [{ address: A, name: 'Alice', source: 'talisman' }],
+        selected: () => multisig.address, select() {}, submit: async (o) => { submits.push(o); }, refresh() {}, fetchJson: async () => ({}) });
+    w.ctx.multisigUI = { review: (o) => { w.st.reviews.push(o); return ui.review({ ...o, multisig, callHex: '0x0400' }); } };
+    return { submits, modal, restore: () => Object.assign(globalThis, saved),
+        sign: async () => { const b = w.doc.getElementById('multisig-review-sign'); assert.ok(b && !b.disabled, 'the review cannot be signed: ' + norm(modal.textContent)); b.click(); await flush(); },
+        close: async () => { modal.style.display = 'none'; if (watch) watch.cb(); await flush(); },
+        // What lib/tx-submit.js does at the end of a transaction: the stage, then onError or onSuccess.
+        finish: async (stage, then, model = { stage }) => { const o = submits[submits.length - 1]; o.onStage(stage, model); if (then) o[then](model.text || 'It ended.', model); await flush(); } };
+}
+test('TERMINAL names every end lib/tx-submit.js can report', () => {
+    const src = readFileSync(new URL('../lib/tx-submit.js', import.meta.url), 'utf8');
+    const card = readFileSync(new URL('../lib/tx-status-card.js', import.meta.url), 'utf8');
+    const shown = new Set([...src.matchAll(/show\(action, '(\w+)'/g), ...src.matchAll(/stage\('(\w+)'/g)].map(m => m[1]));
+    for (const on of ['signing', 'broadcast', 'inBlock', 'resent']) assert.ok(shown.delete(on), on);
+    shown.add('cancelled');   // failed(m) passes the model's own stage: a declined signature
+    assert.deepEqual([...shown].sort(), Object.keys(TERMINAL).sort());
+    const finished = /const FINISHED = new Set\(\[([^\]]*)\]/.exec(card)[1].match(/\w+/g).filter(s => s !== 'notice');
+    assert.deepEqual(finished.sort(), Object.keys(TERMINAL).sort(), 'the status card knows another end');
+});
+for (const mode of ['validator', 'own']) {
+    const opts = { mode, multisig: true, entry: true };
+    const off = (w) => (mode === 'own' ? w.entry().getAttribute('aria-disabled') === 'true' : w.entry().disabled);
+    const real = (name, fn) => scene(name, opts, async (w) => {
+        const r = realReview(w);
+        try {
+            await w.page(); await w.press(); w.click(); await flush();
+            assert.equal(w.st.reviews.length, 1);
+            assert.equal(off(w), true);
+            await r.sign();
+            assert.equal(r.submits.length, 1);
+            await fn(w, r);
+        } finally { r.restore(); }
+    });
+    const released = (w) => {
+        assert.equal(w.rowBusy(), false, 'the page still thinks a payout is in flight');
+        assert.ok(w.entry(), 'the entry is gone');
+        assert.equal(off(w), false, 'the entry is still disabled');
+        assert.doesNotMatch(w.entry().textContent, /In review/);
+    };
+    // The next try: only what the chain says is unpaid now.
+    const freshNext = async (w) => {
+        await w.press();
+        assert.equal(w.shown(), true);
+        assert.match(w.text(), /This signature pays out 1 /, 'the part was not read from the chain again');
+        w.click(); await flush();
+        assert.equal(w.st.reviews.length, 2);
+    };
+    describe(`${mode === 'own' ? 'own-account' : 'validator'} Pay out from a multisig, the real review: every end gives the entry back`, () => {
+        for (const [stage, { notice, then }] of Object.entries(TERMINAL)) for (const first of [true, false]) real(`${stage}, the review closed ${first ? 'while it was on its way' : 'afterwards'}`, async (w, r) => {
+            if (first) { await r.close(); assert.equal(off(w), true, 'given back while the transaction is on its way'); }
+            if (stage === 'finalized') await r.finish('inBlock', 'onSuccess', { stage: 'inBlock', outcome: { approvalRecorded: true } });
+            await r.finish(stage, stage === 'finalized' ? null : then);
+            if (!first) await r.close();
+            released(w);
+            assert.deepEqual(w.st.notices, notice ? [notice] : []);
+            if (notice !== NOT_CONFIRMED) return;
+            assert.equal(r.submits.length, 1, 'something was sent again');
+            w.st.claimed.add(1293);   // it did land, partly
+            await freshNext(w);
+        });
+        for (const first of [true, false]) real(`it ran, one reward paid and one not, the review ${first ? 'closed before' : 'still open'}: said so, and the next part is read from the chain`, async (w, r) => {
+            if (first) await r.close();
+            w.st.claimed.add(1293);
+            await r.finish('failed', 'onError', buildTxModel({ key: 'multisig.transaction', params: { kind: 'execute', threshold: 2 } }, 'inBlock', PARTLY, null, { registry: {} }));
+            released(w);
+            assert.equal(r.modal.style.display, 'none');
+            assert.deepEqual(w.st.notices, [SOME_PAID]);
+            assert.equal(r.submits.length, 1);
+            await freshNext(w);
+        });
+    });
+}
+
 describe('validator Pay out from a multisig', () => {
     scene('executed: view.paid once, with the part that ran', { mode: 'validator', multisig: true, parts: 2 }, async (w) => {
         const paid = [];
