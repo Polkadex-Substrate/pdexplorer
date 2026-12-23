@@ -76,11 +76,11 @@ import { ApiPromise } from '@polkadot/api';
 import { loadFixture } from '../test/helpers/extrinsic-builders.js';
 import { mockProvider } from '../test/helpers/mock-provider.js';
 import { FEE_MARGIN } from '../lib/fee-preflight.js';
-import { createStakeRefresh, stakeButtonHtml, stakedTileHtml, myValidatorsHtml, stakeIntentNoteHtml } from '../lib/stake-refresh.js';
+import { createStakeRefresh, stakeButtonHtml, stakedTileHtml, stakeIntentNoteHtml } from '../lib/stake-refresh.js';
 import { classifyThrownError } from '../lib/tx-status.js';
 import { createWalletSections, actionBarHtml, headHtml } from '../lib/wallet-sections.js';
 import { REFRESH_UI } from '../lib/refresh-ui.js';
-import { advancedShellHtml, proxyAddFormHtml, calculatorHtml, bindCalculator, pendingHtml } from '../lib/wallet-advanced-view.js';
+import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, calculatorHtml, bindCalculator, pendingHtml } from '../lib/wallet-advanced-view.js';
 import { createMultisigUI } from '../lib/multisig-view.js';
 import { createSpendMotionUI } from '../lib/treasury-spend-view.js';
 import { createCouncilCandidacyUI } from '../lib/council-candidacy-view.js';
@@ -691,9 +691,7 @@ function stake4dashboard(data, { readOnly = false } = {}) {
         <div class="staking-summary-grid"><div class="staking-summary-card"><div class="label">Total Balance</div><div class="value accent" id="wallet-total-value">${s4fmt.pdex(data.balance.total)} PDEX</div><div class="value-usd" data-pdex-amount="${data.balance.total}"></div></div>
         ${stakedTileHtml(data, s4fmt)}<div class="staking-summary-card"><div class="label">Claimed Rewards</div><div class="value">0.0000 PDEX</div></div><div class="staking-summary-card" id="wallet-unpaid-tile"><div class="label" id="wallet-unpaid-label">Unpaid Rewards</div><div class="value" id="wallet-unpaid-value" style="color:var(--brand-primary);">0.0000 PDEX</div></div></div>
     </div>
-    <div id="wallet-actions-slot">${bar}</div>
-    <div class="wallet-grid"><div class="list-container glass"><div class="list-header"><h2>My Validators</h2><span id="wallet-my-validators-count" style="color:var(--text-secondary);font-size:0.78rem;">${(data.staking.nominating || []).length} nominated</span></div>
-        <div id="wallet-my-validators" style="padding: 8px 24px 20px;">${myValidatorsHtml(data.staking.nominating, s4fmt)}</div></div></div>`;
+    <div id="wallet-actions-slot">${bar}</div>`;
 }
 // My Account as a first-time staker, then the stake of 250 PDEX in block #4,210,377: the REAL stake refresh, told by a
 // core stand-in exactly as lib/post-action.js tells it (reload with reason inBlock), reads a fake chain and paints.
@@ -753,8 +751,9 @@ const secFmt = { ...r1fmt, duration: sdur };
 const SEC_PROXIES = [{ delegate: P1, proxyType: 'Staking', delay: 0 }, { delegate: P2, proxyType: 'Governance', delay: 0 }];
 // The markup makeTable draws with stacked: true (sprint 11 spec 4.1): .is-stacked, a data-label per body cell, the cell class.
 const secTable = (head, rows, cells = []) => `<div class="table-responsive"><table class="data-table is-stacked"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${cells[i] ? ` class="${cells[i]}"` : ''} data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-async function sectionsWorld({ steps = null } = {}) {
-    const window = new Window({ url: 'https://explorer.test/wallet' });
+// tab: the tab the page is opened on (lib/wallet-tabs.js); Overview without one.
+async function sectionsWorld({ steps = null, tab = '' } = {}) {
+    const window = new Window({ url: 'https://explorer.test/wallet' + (tab ? '?tab=' + tab : '') });
     const doc = window.document;
     doc.body.innerHTML = shellHtml('wallet', '#nav-my-account');
     let data = secPayload();
@@ -771,9 +770,11 @@ async function sectionsWorld({ steps = null } = {}) {
         fetchWallet: async () => ({ ok: true, status: 200, json: async () => next }), setTimer, clearTimer, now: () => 10_000_000,
         parts: { bar: (d) => actionBarHtml(d, { esc: escapeHtml, stakeable: 1, payoutButton: pr.buttonHtml(d) }) } });
     doc.querySelector('#wallet-dashboard').innerHTML = sections.frameHtml(data, { bar: actionBarHtml(data, { esc: escapeHtml, stakeable: 1, payoutButton: pr.buttonHtml(data) }),
-        price: { history: [], configured: true }, isOwn: true, canSwitch: true, help: helpIcon('my-account', 'About My Account') });
-    // The REAL Advanced card (lib/wallet-advanced-view.js), as script.js renderWalletAdvancedSection draws it for the own wallet.
+        isOwn: true, canSwitch: true, help: helpIcon('my-account', 'About My Account') });
+    // The REAL Security and Multisig tools cards (lib/wallet-advanced-view.js), as script.js renderWalletAdvancedSection draws them for the own wallet.
     doc.getElementById('wallet-advanced-section').innerHTML = advancedShellHtml({ isOwn: true });
+    doc.getElementById('wallet-multisig-tools').innerHTML = multisigToolsHtml();
+    sections.tabs.drawn(doc.getElementById('wallet-dashboard'));
     doc.getElementById('wallet-proxy-add').innerHTML = proxyAddFormHtml(['Any', 'Governance', 'Staking'], escapeHtml);
     const calc = doc.getElementById('wallet-multisig-calc');
     calc.innerHTML = calculatorHtml();
@@ -784,7 +785,7 @@ async function sectionsWorld({ steps = null } = {}) {
     doc.getElementById('wallet-recent-rewards-table').innerHTML = secTable(['Era', 'Amount', 'Date'], data.rewards.recentClaimed.map(r => [String(r.era), `<span class="staking-amount">${r1fmt.pdex(r.amount)} PDEX</span>`, '2026-11-23']), ['is-lead', '', 'is-end']);
     doc.getElementById('wallet-recent-tx-table').innerHTML = secTable(['Hash', 'Direction', 'Amount', 'Date'], data.recentTransactions.map(r => [`<a href="#" class="item-link">${shortAddr(r.hash)}</a>`, `<span class="reward-badge claimed">${r.direction}</span>`, escapeHtml(r.amount), '2026-11-23']), ['is-lead', 'is-tag', '', 'is-end']);
     doc.getElementById('wallet-apr-periods').innerHTML = ['7D', '30D', '90D', 'All'].map((l, i) => `<button type="button" class="reward-filter-btn${i === 1 ? ' active' : ''}">${l}</button>`).join('');
-    doc.getElementById('wallet-apr-body').innerHTML = `<div class="wallet-stat"><span>Average APR (30 days)</span><strong>17.42%</strong></div>`;
+    doc.getElementById('wallet-apr-body').innerHTML = '<p class="wallet-earnings"><strong>Average APR, 30d: 17.42%</strong>. 41.2000 PDEX in 28 payouts on 1,150.0000 PDEX bonded.</p>';
     const proxyEl = doc.getElementById('wallet-proxy-list');
     sections.paintProxies(proxyEl, { address: ME, isOwn: true, payload: { proxies: SEC_PROXIES, deposit: 5.02, freshness: data.freshness }, ctx: {} });
     const say = async (domain, state, info = {}) => { for (const x of subs) if (x.domains.includes(domain) && typeof x.o.state === 'function') x.o.state(state, { block: SEC_BLOCK, domains: [domain], gaveUp: state === 'could-not-refresh' ? [domain] : [], ...info }); await tick(5); };
@@ -796,10 +797,13 @@ async function sectionsWorld({ steps = null } = {}) {
     return w;
 }
 const SECTIONS_SCENES = [
-    // The page as it opens (sprint 11 spec 4.1, 6.3): Recent Transactions stacked on a phone; also drawn at 320.
-    { id: 'default', primary: 1, need: '#wallet-recent-tx-table table.data-table.is-stacked', widths: [1280, 375, 320], build: () => sectionsWorld({}) },
+    // Each tab as it opens (sprint 11 spec 4.1, 6.3; tabs spec 2026-12-23, section 3), also drawn at 320: Activity with Recent
+    // Transactions stacked on a phone, then Overview and Security (Multisig: the advanced and multisig scenes below).
+    { id: 'default', primary: 1, need: '#wallet-recent-tx-table table.data-table.is-stacked', widths: [1280, 375, 320], build: () => sectionsWorld({ tab: 'activity' }) },
+    { id: 'overview', primary: 1, need: '#wallet-apr-body .wallet-earnings', widths: [1280, 375, 320], build: () => sectionsWorld({}) },
+    { id: 'security', primary: 1, need: '#proxy-add-submit', widths: [1280, 375, 320], build: () => sectionsWorld({ tab: 'security' }) },
     // A send of 120 PDEX in block #4,210,377: the chain read has it (Total Balance, washed), the transactions index not yet.
-    { id: 'send-included', primary: 1, need: '#wsec-recent-tx .list-header .ui-chip.is-wait', build: () => sectionsWorld({ steps: async (w) => {
+    { id: 'send-included', primary: 1, need: '#wsec-recent-tx .list-header .ui-chip.is-wait', build: () => sectionsWorld({ tab: 'activity', steps: async (w) => {
         const was = w.data();
         w.serve({ ...was, balance: { ...was.balance, free: 984.53, total: 2134.53, transferable: 983.53, transferableAllowDeath: 984.53 },
             freshness: { v: 1, chainHead: SEC_BLOCK, indexed: { chain: SEC_BLOCK, rewards: SEC_BLOCK - 10, tx: SEC_BLOCK - 10 }, pending: [] } });
@@ -808,17 +812,17 @@ const SECTIONS_SCENES = [
         await w.t1();
     } }) },
     // The proxy P1 removed in block #4,210,377: its row holds "Removed in block #N" (T3) while the server still lists it.
-    { id: 'proxy-removed', primary: 1, need: '#wallet-proxy-list .ui-chip.is-positive', build: () => sectionsWorld({ steps: async (w) => {
+    { id: 'proxy-removed', primary: 1, need: '#wallet-proxy-list .ui-chip.is-positive', build: () => sectionsWorld({ tab: 'security', steps: async (w) => {
         w.store.add([{ account: ME, domain: 'proxies', op: 'remove', key: `${P1}:Staking:0`, block: SEC_BLOCK, txHash: '0x' + '12'.repeat(32) }]);
         w.sections.paintProxies(w.proxyEl, { address: ME, isOwn: true, payload: { proxies: SEC_PROXIES, deposit: 5.02, freshness: w.data().freshness }, ctx: { reason: 'inBlock', block: SEC_BLOCK } });
         await tick(5);
     } }) },
     // A payout and a send in a block, both indexes behind for longer than T1.
-    { id: 'updating', primary: 1, need: '#wallet-claimed-label .ui-chip.is-bare', build: () => sectionsWorld({ steps: async (w) => {
+    { id: 'updating', primary: 1, need: '#wallet-claimed-label .ui-chip.is-bare', build: () => sectionsWorld({ tab: 'activity', steps: async (w) => {
         await w.say('tx.recent', 'updating'); await w.say('rewards.claimed', 'updating'); await w.t1();
     } }) },
     // The same, past the 180 s deadline: the core gave up on both indexes.
-    { id: 'could-not-refresh', primary: 1, need: '#wsec-recent-tx > .ui-panel.is-warn.is-line', build: () => sectionsWorld({ steps: async (w) => {
+    { id: 'could-not-refresh', primary: 1, need: '#wsec-recent-tx > .ui-panel.is-warn.is-line', build: () => sectionsWorld({ tab: 'activity', steps: async (w) => {
         await w.say('tx.recent', 'updating'); await w.say('rewards.claimed', 'updating'); await w.t1();
         await w.say('tx.recent', 'could-not-refresh'); await w.say('rewards.claimed', 'could-not-refresh');
     } }) }
@@ -827,7 +831,7 @@ const SECTIONS_SCENES = [
 // colour, background or border written in markup in the cards or the head; no .staking-download-btn anywhere on the page.
 const INLINE_COLOUR = /(^|;)\s*(color|background|border)/i;
 function checkWalletPageRules(w, err) {
-    for (const slot of ['#wallet-multisig-slot', '#wallet-advanced-section']) {
+    for (const slot of ['#wallet-multisig-slot', '#wallet-multisig-tools', '#wallet-advanced-section']) {
         const el = w.q(slot);
         if (!el) { err.push(`no ${slot}`); continue; }
         if (el.querySelector('.validate-primary, .wallet-action-btn.primary')) err.push(`a primary inside ${slot}`);
@@ -854,7 +858,7 @@ function checkSectionsScene(w, s, err) {
 const MS_TEAM = () => normalizeMultisig({ signers: [ME, P1, P2], threshold: 2, name: 'Team wallet' });
 const MS_TREASURY = () => normalizeMultisig({ signers: [ME, P1, P3], threshold: 2, name: 'Treasury' });
 async function advancedWorld({ discover = async () => ({ wallets: [], scannedEvents: 412 }), steps = null } = {}) {
-    return sectionsWorld({ steps: async (w) => {
+    return sectionsWorld({ tab: 'multisig', steps: async (w) => {
         const api = {};   // one node handle for the card's life (the card ignores a search answered for another one)
         const ui = createMultisigUI({ store: { list: () => [], find: () => null, save: (v) => v }, storage: {}, api: () => api, accounts: async () => [], selected: () => ME, select() {},
             submit: async () => {}, refresh() {}, fetchJson: async () => ({}), discover });
@@ -865,11 +869,11 @@ async function advancedWorld({ discover = async () => ({ wallets: [], scannedEve
     } });
 }
 const ADVANCED_SCENES = [
-    { id: 'advanced-default', need: ['#multisig-calc-go.ui-action'], scroll: '#wallet-advanced-section', build: () => advancedWorld() },
-    { id: 'advanced-derived', need: ['#multisig-result .ui-panel.is-ok [data-address]'], scroll: '#wallet-advanced-section', build: () => advancedWorld({ steps: async (w) => {
+    { id: 'advanced-default', need: ['#multisig-calc-go.ui-action'], scroll: '#wallet-multisig-tools', build: () => advancedWorld() },
+    { id: 'advanced-derived', need: ['#multisig-result .ui-panel.is-ok [data-address]'], scroll: '#wallet-multisig-tools', build: () => advancedWorld({ steps: async (w) => {
         w.q('#multisig-signers').value = [ME, P1, P2].join('\n'); w.q('#multisig-threshold').value = '2'; w.q('#multisig-calc-go').click();
     } }) },
-    { id: 'advanced-invalid', need: ['#multisig-signers[aria-invalid="true"]', '#multisig-signers-error .bx-error-circle'], scroll: '#wallet-advanced-section', build: () => advancedWorld({ steps: async (w) => {
+    { id: 'advanced-invalid', need: ['#multisig-signers[aria-invalid="true"]', '#multisig-signers-error .bx-error-circle'], scroll: '#wallet-multisig-tools', build: () => advancedWorld({ steps: async (w) => {
         w.q('#multisig-signers').value = ME; w.q('#multisig-calc-go').click();
     } }) },
     { id: 'multisig-discovering', need: ['.multisig-discover[disabled]', '.multisig-discovery-status .bx-spin'], scroll: '#wallet-multisig-slot', build: () => advancedWorld({ discover: () => new Promise(() => {}) }) },
@@ -880,7 +884,7 @@ const ADVANCED_SCENES = [
 ].map(s => ({ ...s, primary: 1, connected: ME, widths: [1280, 375] }));
 function checkAdvancedScene(w, s, err) {
     checkSectionsScene(w, s, err);
-    if (!w.q('#wallet-advanced-section .wallet-advanced')) err.push('not the real Advanced card');
+    if (!w.q('#wallet-multisig-tools .wallet-advanced')) err.push('not the real Multisig tools card');
     if (!w.q('#wallet-multisig-slot .multisig-panel')) err.push('not the real Multisig wallets card');
     if (s.id === 'multisig-found' && w.qa('.multisig-saved-list [data-multisig]').length !== 2) err.push('the found scene does not list two wallets');
 }

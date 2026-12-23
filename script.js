@@ -105,7 +105,7 @@ import { createServerRefresh, applyAddressLabel } from './lib/server-refresh.js'
 import { effectsFor } from './lib/action-effects.js';
 import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
-import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
+import { pricePageChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
 import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
 import { createPayoutReview } from './lib/payout-review.js';
@@ -124,8 +124,9 @@ import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
 import { earningsRole, earningsText } from './lib/validator-earnings.js';
-import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, PRICE_COLLECTING, clipboardWrite } from './lib/wallet-sections.js';
-import { advancedShellHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
+import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, clipboardWrite } from './lib/wallet-sections.js';
+import { walletEntryQuery, pickerHash } from './lib/wallet-tabs.js';
+import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
@@ -957,6 +958,7 @@ function adoptChainApi(api) {
             && currentWalletData && currentWalletData.address) {
             refreshWithdrawableUnbonded(currentWalletData.address);
             refreshWalletMultisigs();
+            mountWalletSecurity();
         }
     } catch (e) { /* best effort — the dashboard is already usable */ }
 }
@@ -1164,7 +1166,7 @@ function readWalletCache(address) {
 }
 function writeWalletCache(address, patch) {
     const current = readWalletCache(address) || {};
-    const merged = { ...current, ...patch, savedAt: Date.now() };
+    const merged = { ...current, ...patch, price: undefined, savedAt: Date.now() };   // no price history here any more: an older snapshot drops it
     safeSetItem(WALLET_CACHE_KEY_PREFIX + address, JSON.stringify(merged), {
         // The wallet snapshot is the single biggest thing we store and the
         // most disposable — if quota is tight, drop other addresses' stale
@@ -4275,7 +4277,7 @@ function drawChart(slot, canvas, subject, build) {
 function releasePageCharts() {
     const vbox = document.getElementById('validator-details-container');
     if (vbox) { vbox.shownFor = vbox.shownKey = null; }   // its canvas has no chart now: the next visit must paint, not skip
-    releaseCharts([pricePageSlot, validatorChartSlot, walletPriceSlot, ...Object.values(democracySlots), ...Object.values(analyticsSlots)]);
+    releaseCharts([pricePageSlot, validatorChartSlot, ...Object.values(democracySlots), ...Object.values(analyticsSlots)]);
 }
 
 // Bumped on every route change, so async work started for one page can tell it is no longer on screen.
@@ -6741,7 +6743,6 @@ let stakingRewardsChart = null;
 // makeTable via the `pagination` config on the staking-rewards table.)
 let stakingRewardFilter = 'all';
 let stakingUnclaimedPolls = 0;
-const walletPriceSlot = newChartSlot();
 
 // ─── /email/preferences ─────────────────────────────────────────────────────
 //
@@ -7277,7 +7278,6 @@ function computeWalletApr(claimed, bondedAmount, nowTs, windowDays) {
     return {
         apr: ((totalRewards / spanDays) * 365 / bondedAmount) * 100,
         rewards: totalRewards,
-        spanDays,
         rewardCount: inWindow.length
     };
 }
@@ -7324,7 +7324,7 @@ function renderWalletAprCard() {
     // A validator's payouts can include commission: the sum, never a rate (lib/validator-earnings.js).
     const staking = (currentWalletData || {}).staking || {}, address = walletAprData.address || (currentWalletData || {}).address;
     const about = { address, claimed, days: walletAprDays, same: isSameAddress, label: periodLabel, bonded: bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
-    const role = earningsRole({ ...about, unclaimed: walletAprData.unclaimed, validates: !!staking.isValidator || (!!walletValidates && isSameAddress(walletValidates, address)), nominates: !!staking.isNominator });
+    const role = earningsRole({ ...about, unclaimed: walletAprData.unclaimed, validates: !!staking.isValidator || !!(walletAprData.staking || {}).isValidator || (!!walletValidates && isSameAddress(walletValidates, address)), nominates: !!staking.isNominator || !!(walletAprData.staking || {}).isNominator });
     const sum = role === 'nominator' ? null : earningsText({ ...about, role });
     if (title && sum) title.textContent = sum.title;
 
@@ -7332,26 +7332,25 @@ function renderWalletAprCard() {
     // server's value so users see a single canonical number across the
     // /wallet and /staking-rewards pages. For 7/180/365 we compute client-
     // side using the same formula.
-    let aprPct, rewards = null, spanDays = null, rewardCount = 0;
+    let aprPct, rewards = null, rewardCount = 0;
     const nowTs = Date.now();
     if (walletAprDays === 30 && apr.apr30d != null) {
         aprPct = apr.apr30d;
         const computed = computeWalletApr(claimed, bondedAmount, nowTs, 30);
-        if (computed) { rewards = computed.rewards; spanDays = computed.spanDays; rewardCount = computed.rewardCount; }
+        if (computed) { rewards = computed.rewards; rewardCount = computed.rewardCount; }
     } else if (walletAprDays === 90 && apr.apr90d != null) {
         aprPct = apr.apr90d;
         const computed = computeWalletApr(claimed, bondedAmount, nowTs, 90);
-        if (computed) { rewards = computed.rewards; spanDays = computed.spanDays; rewardCount = computed.rewardCount; }
+        if (computed) { rewards = computed.rewards; rewardCount = computed.rewardCount; }
     } else if (walletAprDays === 0 && apr.aprAll != null) {
         aprPct = apr.aprAll;
         const computed = computeWalletApr(claimed, bondedAmount, nowTs, 0);
-        if (computed) { rewards = computed.rewards; spanDays = computed.spanDays; rewardCount = computed.rewardCount; }
+        if (computed) { rewards = computed.rewards; rewardCount = computed.rewardCount; }
     } else {
         const computed = computeWalletApr(claimed, bondedAmount, nowTs, walletAprDays);
         if (computed) {
             aprPct = computed.apr;
             rewards = computed.rewards;
-            spanDays = computed.spanDays;
             rewardCount = computed.rewardCount;
         }
     }
@@ -7369,23 +7368,8 @@ function renderWalletAprCard() {
         return;
     }
 
-    const spanSentence = spanDays != null
-        ? `over ${Math.round(spanDays)} day${Math.round(spanDays) === 1 ? '' : 's'} of activity`
-        : '';
-    const rewardSentence = rewards != null
-        ? `${stakingFormatPDEX(rewards)} PDEX rewarded (${stakingFormatNumber(rewardCount)} payout${rewardCount === 1 ? '' : 's'})`
-        : '';
-    const bondedSentence = `${stakingFormatPDEX(bondedAmount)} PDEX bonded`;
-
-    body.innerHTML = `
-        <div class="wallet-apr-figure">
-            <div class="wallet-apr-period">${stakingEscapeHtml(periodLabel)} average</div>
-            <div class="wallet-apr-value">${aprPct.toFixed(2)}<span class="wallet-apr-unit">%</span></div>
-            <div class="wallet-apr-detail">
-                ${spanSentence ? stakingEscapeHtml(spanSentence) + ' · ' : ''}${stakingEscapeHtml(rewardSentence)}<br>
-                <span class="wallet-apr-bonded">${stakingEscapeHtml(bondedSentence)}</span>
-            </div>
-        </div>`;
+    const paid = rewards != null ? `${stakingFormatPDEX(rewards)} PDEX in ${stakingFormatNumber(rewardCount)} payout${rewardCount === 1 ? '' : 's'} on ` : 'On ';
+    body.innerHTML = `<p class="wallet-earnings"><strong>Average APR, ${stakingEscapeHtml(periodLabel.toLowerCase())}: ${aprPct.toFixed(2)}%</strong>. ${stakingEscapeHtml(paid + stakingFormatPDEX(bondedAmount))} PDEX bonded.</p>`;
 }
 
 // Render the APR summary card for the staking-rewards page. Headline is the
@@ -7419,7 +7403,8 @@ function renderStakingAprCard(apr, data = {}) {
     // The shortest period with rewards leads. A validator's payouts can include commission: the sum, never a rate.
     const lead = apr.apr30d != null ? 30 : apr.apr90d != null ? 90 : apr.aprAll != null ? 0 : 30;
     const about = { address: data.address, claimed: data.claimed, same: isSameAddress, bonded: apr.bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
-    const roleIn = (days) => earningsRole({ ...about, unclaimed: data.unclaimed, days });
+    const live = data.staking || {};   // the facts My Account goes by, so both pages show a rate for the same accounts
+    const roleIn = (days) => earningsRole({ ...about, unclaimed: data.unclaimed, days, validates: live.isValidator === true, nominates: live.isNominator === true });
     const role = roleIn(lead), sum = earningsText({ ...about, role, days: lead, label: lead ? lead + 'd' : 'all-time' });
     if (role === 'validator' || (role === 'unknown' && sum.count)) {
         return `<div class="staking-summary-card">
@@ -7849,7 +7834,7 @@ function multisigUIDeps() { return {
     accounts: getInjectedAccounts, selected: getStoredWallet, select: selectWallet,
     canAskWallets: canAskWalletsForSigners, askWallets: askWalletsForSigners,
     submit: submitSignedTx, fetchJson: fetchApiJson,
-    revision: () => walletSession.revision(), post: () => postAction,
+    revision: () => walletSession.revision(), post: () => postAction, onPending: (address, n) => walletSections.waiting(address, n),
     // A multisig stash's validator change: the Sprint 3 and 4 rules again at the approval that runs it.
     callGuard: (api, call, m) => validatorCallGuard(api, call, m.address),
     callNote: (api, call, m) => validatorCallNote(api, call, m.address)
@@ -8225,7 +8210,7 @@ function initWalletPage(address) {
         if (isValidPolkadexAddress(address)) {
             const pdex = toPolkadexAddress(address);
             if (pdex && pdex !== address) {
-                try { history.replaceState(history.state, '', '/wallet/' + pdex); } catch (e) { /* ignore */ }
+                try { history.replaceState(history.state, '', '/wallet/' + pdex + (window.location.search || '')); } catch (e) { /* ignore */ }
                 address = pdex;
             }
         }
@@ -8255,7 +8240,7 @@ function initWalletPage(address) {
     const wantPicker = new URLSearchParams(window.location.search || '').get('switch') === '1';
     const stored = getStoredWallet();
     if (!wantPicker && stored && isValidPolkadexAddress(stored)) {
-        navigateTo('wallet/' + stored, { replace: true });
+        navigateTo('wallet/' + stored + walletEntryQuery(window.location.search), { replace: true });   // ?tab= and ?proxy= go along
         return;
     }
 
@@ -8349,7 +8334,7 @@ function renderWalletConnectPanel(root) {
     pageScope.add(() => markWalletChooserOpen(false));   // the router leaves the page
     const currentUrl = (typeof location !== 'undefined') ? location.href : 'https://explorer.polkadex.ee/wallet';
     return mountWalletPicker(root, {
-        current: getStoredWallet(), currentSource: walletSession.source(), onMobile: isMobileDevice(), hash: window.location.hash || '',
+        current: getStoredWallet(), currentSource: walletSession.source(), onMobile: isMobileDevice(), hash: pickerHash(window.location),
         lastSource: walletSession.lastSource(), getSources: () => detectSources(window.injectedWeb3), enableSource: (k) => walletSources.enableSource(k),
         readSource: (k) => walletSources.read(k), enabledKeys: () => walletSources.enabledKeys(), select: selectWallet, disconnect: disconnectWallet,
         isSame: isSameAddress, isValid: isValidPolkadexAddress, esc: stakingEscapeHtml, shortAddr: stakingShortAddress,
@@ -8538,7 +8523,7 @@ async function fetchWalletDashboard(address, opts) {
     let didPaintFromCache = !!onScreen;
     if (!onScreen && cached && cached.wallet) {
         try {
-            renderWalletDashboard(cached.wallet, cached.price || { history: [], configured: false }, cached.rewards || null, { live: false });
+            renderWalletDashboard(cached.wallet, cached.rewards || null, { live: false });
             didPaintFromCache = true;
             // Audit F-068: the cache paint was visually indistinguishable from
             // live data. A user could look at a balance that was up to
@@ -8548,22 +8533,14 @@ async function fetchWalletDashboard(address, opts) {
     }
     const stopLoading = didPaintFromCache ? () => {} : renderWalletLoading(root, address);
 
-    // ─── Three fetches in parallel, each settles independently ─────────
-    // Previously `Promise.all([wallet, price, rewards])` blocked the entire
-    // dashboard render on the slowest of the three. On a cold first load
-    // with chain RPC contention, that could be 30-60s. Now each promise
-    // updates its part of the dashboard as it lands; the user sees the
-    // balance + nominations as soon as /api/wallet returns (typically
-    // 1-3s), and the chart + APR card fill in moments later.
+    // ─── Two fetches in parallel, each settles independently ─────────
+    // The balance and the nominations show as soon as /api/wallet returns (typically 1-3s); the rewards line fills in when
+    // its own read lands. Neither waits for the other.
     let latestWallet = null;
-    let latestPrice  = { history: [], configured: false };
     let latestRewards = null;
 
     const walletPromise = fetch('/api/wallet/' + encodeURIComponent(address))
         .then(async r => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }));
-    const pricePromise = fetch('/api/price-history?days=30')
-        .then(r => r.json())
-        .catch(() => ({ history: [], configured: false }));
     const rewardsPromise = fetch('/api/staking-rewards/' + encodeURIComponent(address))
         .then(r => r.json())
         .catch(() => null);
@@ -8595,11 +8572,9 @@ async function fetchWalletDashboard(address, opts) {
         stopLoading();
         clearWalletStaleBanner(root);
         clearWalletActionBlock();
-        // Re-render with the live wallet payload and whichever of price/
-        // rewards has already landed. Anything still in-flight will paint
-        // into the rendered DOM via the targeted handlers below.
-        renderWalletDashboard(latestWallet, latestPrice, latestRewards, { live: true });
-        writeWalletCache(address, { wallet: latestWallet, price: latestPrice, rewards: latestRewards });
+        // The live payload goes into the page on screen (or a new frame), with the rewards if they have landed.
+        renderWalletDashboard(latestWallet, latestRewards, { live: true });
+        writeWalletCache(address, { wallet: latestWallet, rewards: latestRewards });
         // Live data is on screen — safe to open a shortcut's modal now.
         maybeRunWalletEntryIntent();
         return latestWallet.freshness || null;
@@ -8617,19 +8592,6 @@ async function fetchWalletDashboard(address, opts) {
         }
     });
 
-    // Price-history payload — repaint just the price chart slot.
-    pricePromise.then(price => {
-        if (stale()) return;
-        latestPrice = price || { history: [], configured: false };
-        // Only do the targeted repaint if the wallet payload has already
-        // rendered the dashboard (otherwise the chart slot doesn't exist
-        // yet — the upcoming wallet render will pick up latestPrice).
-        if (latestWallet) {
-            repaintWalletPriceCard(latestPrice);
-            writeWalletCache(address, { wallet: latestWallet, price: latestPrice, rewards: latestRewards });
-        }
-    });
-
     // Staking-rewards payload — repaint just the APR card.
     rewardsPromise.then(rewards => {
         if (stale()) return;
@@ -8637,7 +8599,7 @@ async function fetchWalletDashboard(address, opts) {
         walletAprData = rewards || null;
         if (latestWallet) {
             renderWalletAprCard();
-            writeWalletCache(address, { wallet: latestWallet, price: latestPrice, rewards: latestRewards });
+            writeWalletCache(address, { wallet: latestWallet, rewards: latestRewards });
         }
     });
     return { painted };   // not awaited by callers that only start the load; resolves to the payload's freshness
@@ -8647,30 +8609,6 @@ async function fetchWalletDashboard(address, opts) {
 function walletRefreshFailed(root, savedAt, msg) {
     showWalletStaleBanner(root, savedAt, 'error', msg);
     disableWalletActions(WALLET_ACTIONS_CLOSED);
-}
-
-// Targeted repaint for just the PDEX price chart slot inside the wallet
-// dashboard. Lets us render the rest of the dashboard immediately (while
-// /api/price-history is still in flight) and slot the chart in later.
-function repaintWalletPriceCard(price) {
-    const wrap = document.getElementById('wallet-price-chart-wrap');
-    if (!wrap) return;
-    const history = (price && price.history) || [];
-    const configured = !!(price && price.configured);
-    if (history.length) {
-        if (!wrap.querySelector('#wallet-price-chart')) wrap.innerHTML = '<canvas id="wallet-price-chart"></canvas>';   // the canvas in place keeps its chart
-    } else {
-        wrap.innerHTML = `<div class="wallet-chart-empty">${configured ? PRICE_COLLECTING : 'Price feed not configured.'}</div>`;
-    }
-    renderWalletPriceChart(history);   // updates in place, or releases the chart when the card went empty
-    // Refresh the headline price badge in the list-header too.
-    const headerPrice = document.getElementById('wallet-price-header-price');
-    const latest = price && price.latest;
-    if (headerPrice && latest && typeof latest.price === 'number') {
-        headerPrice.textContent = '$' + Number(latest.price).toLocaleString('en-US', { maximumFractionDigits: 4 });
-    } else if (headerPrice) {
-        headerPrice.textContent = '';
-    }
 }
 
 // State for the wallet-dashboard APR period selector.
@@ -8700,34 +8638,34 @@ function paintWalletViewingSlot() {
 }
 
 // `live` is false on the cache paint (its cursor may be old): the Load 50 more bar mounts on live renders only.
-// The frame, once per account and entry; after an action the sections patch themselves (lib/wallet-sections.js).
-function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}) {
+// The frame, once per account, session and entry (walletSections.draw): a later copy lands in the frame on screen, so typed input
+// stays and the figures are the new ones; after an action the sections patch themselves (lib/wallet-sections.js).
+function renderWalletDashboard(data, rewardsPayload, { live = true } = {}) {
     const root = document.getElementById('wallet-dashboard');
     if (!root) return;
     data = walletSections.overlay(stakeRefresh.overlay(data), { frame: true, live });   // a chain read or a proven name newer than this copy wins (lib/stake-refresh.js, lib/wallet-sections.js)
-    currentWalletData = data;
-    // Stash the staking-rewards payload so the APR card's period pills
-    // can recompute against the cached claimed array without re-fetching
-    // every time the user clicks a different period.
-    walletAprData = rewardsPayload || null;
+    // Kept so the period pills can recompute without another read. A repaint before the new read lands keeps what is on screen.
+    walletAprData = rewardsPayload || (walletAprData && isSameAddress(walletAprData.address, data.address) ? walletAprData : null);
     const isOwnWallet = isSameAddress(getStoredWallet(), data.address);
-    const latestPrice = data.price || (price && price.latest) || null;
-    const total = (data.balance || {}).total;
-    root.innerHTML = walletSections.frameHtml(data, { isOwn: isOwnWallet, help: helpIcon('switching-wallets', 'About the wallet dashboard'), historyLink: rewardHistoryLinkHtml(data.address),
-        canSwitch: !!getStoredWallet(), viewing: walletViewingSlotHtml(data.address), usd: renderUsdSubscript(total, latestPrice && latestPrice.price), price, latestPrice,
+    const prev = currentWalletData;
+    currentWalletData = data;
+    const { isNew, barNew } = walletSections.draw(root, data, { prev, isOwn: isOwnWallet, help: helpIcon('switching-wallets', 'About the wallet dashboard'), historyLink: rewardHistoryLinkHtml(data.address),
+        canSwitch: !!getStoredWallet(), viewing: walletViewingSlotHtml(data.address), usd: renderUsdSubscript((data.balance || {}).total, data.price && data.price.price),
         bar: isOwnWallet ? (hasInjectedWalletNow() ? buildWalletActionBarMarkup(data) : buildViewOnlyCallout()) : null });
     payoutRefresh.paint({ reason: 'render' });
     mountWalletRewardsTable(data);
     mountWalletTxTable(data, live);
 
-    const switchBtn = document.getElementById('wallet-switch-btn');
-    if (switchBtn) switchBtn.addEventListener('click', openWalletPicker);   // keeps the current wallet until another is chosen
-    const disconnectBtn = document.getElementById('wallet-disconnect-btn');
-    if (disconnectBtn) disconnectBtn.addEventListener('click', disconnectWallet);
-    walletSections.bindHead();   // Copy address: text only (lib/wallet-sections.js)
+    if (isNew) {
+        const switchBtn = document.getElementById('wallet-switch-btn');
+        if (switchBtn) switchBtn.addEventListener('click', openWalletPicker);   // keeps the current wallet until another is chosen
+        const disconnectBtn = document.getElementById('wallet-disconnect-btn');
+        if (disconnectBtn) disconnectBtn.addEventListener('click', disconnectWallet);
+        walletSections.bindHead();   // Copy address: text only (lib/wallet-sections.js)
+    }
     if (isOwnWallet) {
         bindWalletActionHandlers();
-        bindViewOnlyCalloutHandlers();
+        if (barNew) bindViewOnlyCalloutHandlers();
         // F-068: renderWalletDashboard is also called from the CACHE paint, so
         // a still-blocked state must survive a re-render here too.
         applyWalletActionBlock();
@@ -8739,26 +8677,31 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
         // while the page is open, swap the action bar out for the callout.
         scheduleWalletSigningRechecks(data);
     }
-    renderWalletPriceChart((price && price.history) || []);
     mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', touch: () => countdownTick.touch(),
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
-    const indexRoot = isOwnWallet && document.getElementById('wallet-indices');
-    if (indexRoot && globalApi?.query?.indices && !multisigStore.find(data.address))
-        bindWalletIndices(indexRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
-    const recoveryRoot = isOwnWallet && document.getElementById('wallet-recovery');
-    if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
-        bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     // Design 5.1: a Validator card only for an account that validates or has session keys.
-    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) { s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); walletValidates = v.validating ? v.address : null; renderWalletAprCard(); } });
+    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) { s.innerHTML = walletSections.cardTitle(walletValidatorCard(v, stakingEscapeHtml)); walletValidates = v.validating ? v.address : null; renderWalletAprCard(); } });
     refreshWalletMultisigs();
-    // Average APR card — runs after the rest of the dashboard so the
-    // ranked widget order on slow connections is: balance/staking →
-    // validators/recent → APR. The renderer reads `walletAprData`
-    // populated by fetchWalletDashboard and tolerates a null payload
-    // (renders an unavailable state).
+    // The rewards line reads walletAprData and says so when there is none yet.
     renderWalletAprCard();
+    if (isNew) walletSections.tabs.drawn(root);   // last: the open tab starts its parts (walletTabOpened)
+}
+
+// A tab of My Account shown for the first time: the multisig search and the recovery and indices parts wait for theirs.
+function walletTabOpened(key) {
+    if (key === 'multisig') refreshWalletMultisigs();
+    if (key === 'security') mountWalletSecurity();
+}
+// Also when the node link comes up with the tab open. Mounted once per frame: a repaint leaves their fields alone.
+function mountWalletSecurity() {
+    const address = currentWalletData?.address;
+    if (!address || !globalApi || !walletSections.tabs.opened('security') || !isSameAddress(getStoredWallet(), address) || multisigStore.find(address)) return;
+    for (const [id, on, bind] of [['wallet-indices', globalApi.query?.indices, bindWalletIndices], ['wallet-recovery', globalApi.query?.recovery, bindWalletRecovery]]) {
+        const root = document.getElementById(id);
+        if (root && on && !root.firstChild) bind(root, address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
+    }
 }
 
 // Recent Staking Rewards, built alone (a section rebuild carries the sort and filters over).
@@ -8857,8 +8800,8 @@ function refreshWalletMultisigs() {
     const address = currentWalletData?.address;
     if (!slot || !address || !isSameAddress(getStoredWallet(), address)) return;
     const multisig = multisigStore.find(address);
-    if (multisig) multisigUI.mountPending(slot, multisig);
-    else multisigUI.mountAccounts(slot, { address, relatedOnly: true });
+    if (multisig) multisigUI.mountPending(slot, multisig);   // at once: its waiting approvals are the count on the tab
+    else if (walletSections.tabs.opened('multisig')) multisigUI.mountAccounts(slot, { address, relatedOnly: true });   // the search starts with its tab
 }
 
 // The action bar's one delegated listener on the dashboard, bound once (lib/wallet-sections.js): a patched or swapped
@@ -8954,12 +8897,6 @@ function buildWalletActionBarMarkup(data) {
     return actionBarHtml(data, { esc: stakingEscapeHtml, stakeable: getStakeableBalance(data), payoutButton: payoutRefresh.buttonHtml(data) });
 }
 
-function renderWalletPriceChart(history) {
-    const canvas = document.getElementById('wallet-price-chart');
-    if (!canvas || !history.length || typeof Chart === 'undefined') { releaseChart(walletPriceSlot); return; }
-    drawChart(walletPriceSlot, canvas, currentWalletData ? currentWalletData.address : '', a => walletPriceChartConfig(history, a));
-}
-
 // --- Wallet staking actions: stake more, pay out rewards, unstake ---
 // `currentWalletData` is the most recently rendered wallet payload; it's the
 // data backing each modal so users see live numbers without an extra fetch.
@@ -8978,7 +8915,7 @@ const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, 
 // After a stake (lib/stake-refresh.js): the figures, the Stake button and the card follow a chain read at inclusion, in place.
 const stakeRefresh = createStakeRefresh({ doc: document, post: postAction, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, read: (a) => readStakeFigures(globalApi, a), same: isSameAddress, fmt: { pdex: stakingFormatPDEX, esc: stakingEscapeHtml, short: stakingShortAddress, usd: (n) => renderUsdSubscript(n) }, onData: (d, tracked) => { if (stakeCard) stakeCard.refreshed(d, tracked); }, nominations: (a) => mountWalletNominations(a, true) });   // Send and Unstake: the bar's delegated listener
 // R3: My Account in sections (lib/wallet-sections.js): after an action each section follows the server's copy in place, the name follows the block.
-const walletSections = createWalletSections({ doc: document, win: window, post: postAction, known: knownResults, same: isSameAddress, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, fetchWallet: (a) => fetch('/api/wallet/' + encodeURIComponent(a)), refetch: (a) => refreshWalletDashboardFor(a, true), stake: stakeRefresh, payout: payoutRefresh, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, esc: stakingEscapeHtml, short: stakingShortAddress, duration: (ms) => formatDuration(ms) }, multisigName: (a) => (multisigStore.find(a) || {}).name || null, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), now: () => Date.now(), parts: { bar: (d) => buildWalletActionBarMarkup(d), gen: () => walletFetchGen, block: () => applyWalletActionBlock(), ok: () => { clearWalletStaleBanner(document.getElementById('wallet-dashboard')); clearWalletActionBlock(); }, failed: (a, msg) => walletRefreshFailed(document.getElementById('wallet-dashboard'), (readWalletCache(a) || {}).savedAt, msg), cache: (a, w) => writeWalletCache(a, { wallet: w }), nominations: (a) => mountWalletNominations(a, isSameAddress(getStoredWallet(), a)), rewards: (d) => mountWalletRewardsTable(d), tx: (d) => mountWalletTxTable(d, true), apr: (a) => fetch('/api/staking-rewards/' + encodeURIComponent(a)).then(r => r.json()).then(r => { if (r && currentWalletData && isSameAddress(currentWalletData.address, a)) { walletAprData = r; renderWalletAprCard(); } }).catch(() => {}) } });
+const walletSections = createWalletSections({ doc: document, win: window, post: postAction, known: knownResults, same: isSameAddress, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, fetchWallet: (a) => fetch('/api/wallet/' + encodeURIComponent(a)), refetch: (a) => refreshWalletDashboardFor(a, true), stake: stakeRefresh, payout: payoutRefresh, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, esc: stakingEscapeHtml, short: stakingShortAddress }, multisigName: (a) => (multisigStore.find(a) || {}).name || null, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), now: () => Date.now(), parts: { route: () => routeGeneration, session: () => walletSession.revision(), opened: (key) => walletTabOpened(key), bar: (d) => buildWalletActionBarMarkup(d), gen: () => walletFetchGen, block: () => applyWalletActionBlock(), ok: () => { clearWalletStaleBanner(document.getElementById('wallet-dashboard')); clearWalletActionBlock(); }, failed: (a, msg) => walletRefreshFailed(document.getElementById('wallet-dashboard'), (readWalletCache(a) || {}).savedAt, msg), cache: (a, w) => writeWalletCache(a, { wallet: w }), nominations: (a) => mountWalletNominations(a, isSameAddress(getStoredWallet(), a)), rewards: (d) => mountWalletRewardsTable(d), tx: (d) => mountWalletTxTable(d, true), apr: (a) => fetch('/api/staking-rewards/' + encodeURIComponent(a)).then(r => r.json()).then(r => { if (r && currentWalletData && isSameAddress(currentWalletData.address, a)) { walletAprData = r; renderWalletAprCard(); } }).catch(() => {}) } });
 const govRefresh = createGovRefresh({ doc: document, post: postAction, known: knownResults, same: isSameAddress, nameOf: (a) => { const d = currentWalletData, n = d && d.address && isSameAddress(d.address, a) && d.identity && d.identity !== 'Unknown' ? d.identity : null; return n || (multisigStore.find(a) || {}).name || null; }, short: (a) => stakingShortAddress(a), selected: () => getStoredWallet(), api: () => globalApi, onPage: (p) => readRouteFromLocation() === p, caughtUp, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), pages: { council: (o) => Promise.all([fetchCouncilData(o), fetchTechnicalCommitteeData(o)]), democracy: (o) => fetchDemocracyData({ ...o, quiet: true }), treasury: (o) => fetchTreasuryData(o) } });
 let validatorsCache = null;
 let validatorsCacheAt = 0;
@@ -12829,15 +12766,18 @@ function secondPublicProposal(idx, seconds) {
 async function renderWalletAdvancedSection(address, isOwnWallet) {
     const slot = document.getElementById('wallet-advanced-section');
     if (!slot || !address) return;
-    // The static shell first (lib/wallet-advanced-view.js, spec 2026-11-25 section 4.1): three titled sections; the
-    // proxy and multisig reads fill them.
-    slot.innerHTML = advancedShellHtml({ isOwn: isOwnWallet });
+    // The two cards once per frame (lib/wallet-advanced-view.js); a repaint re-reads the lists and leaves the forms alone.
+    const tools = document.getElementById('wallet-multisig-tools');
+    if (!slot.firstElementChild) {
+        slot.innerHTML = advancedShellHtml({ isOwn: isOwnWallet });
+        if (tools) tools.innerHTML = multisigToolsHtml();
+        renderMultisigCalculator();
+    }
 
     renderProxyList(address, isOwnWallet);
     // R3: the list re-reads itself after a proxy action, on evidence (its rows only; the add form is never repainted)
     walletSections.watch('proxies', () => document.getElementById('wallet-proxy-list'), address, (ctx) => renderProxyList(address, isOwnWallet, ctx));
-    if (isOwnWallet) renderAddProxyForm(address);
-    renderMultisigCalculator();
+    if (isOwnWallet && !document.getElementById('proxy-add-submit')) renderAddProxyForm(address);
     if (!multisigStore.find(address)) renderMultisigPending(address);
 }
 
@@ -12894,6 +12834,7 @@ async function renderAddProxyForm(address) {
         try { const data = await fetchApiJson('/api/proxy-types'); cachedProxyTypes = Array.isArray(data.types) && data.types.length ? data.types : null; } catch (_) { cachedProxyTypes = null; }
         if (!cachedProxyTypes && globalApi) cachedProxyTypes = proxyTypesOf(globalApi);
     }
+    if (el.querySelector('#proxy-add-submit')) return;   // another paint drew it while this one read
     if (!cachedProxyTypes) { el.textContent = 'The proxy types of this network could not be read. Reload the page to try again.'; return; }
     el.innerHTML = proxyAddFormHtml(cachedProxyTypes, stakingEscapeHtml);
 
@@ -12902,6 +12843,7 @@ async function renderAddProxyForm(address) {
     if (pre && cachedProxyTypes.includes(pre.type)) {
         document.getElementById('proxy-add-type').value = pre.type; document.getElementById('proxy-add-delay').value = String(pre.delay);
         el.insertAdjacentHTML('beforeend', `<p class="validate-setup-note">${stakingEscapeHtml(pre.note)}</p>`);
+        walletSections.tabs.reveal(el);
         if (el.scrollIntoView) el.scrollIntoView({ block: 'center' });
     }
     const submitBtn = document.getElementById('proxy-add-submit');
@@ -12961,7 +12903,9 @@ async function renderMultisigPending(address) {
     el.innerHTML = pendingLoadingHtml();
     try {
         const data = await fetchApiJson('/api/multisigs/' + encodeURIComponent(address));
-        el.innerHTML = pendingHtml(Array.isArray(data.pending) ? data.pending : [], { esc: stakingEscapeHtml, short: stakingShortAddress, number: stakingFormatNumber });
+        const list = Array.isArray(data.pending) ? data.pending : [];
+        walletSections.waiting(address, list.length);
+        el.innerHTML = pendingHtml(list, { esc: stakingEscapeHtml, short: stakingShortAddress, number: stakingFormatNumber });
     } catch (e) {
         if (e && e.status === 501) {
             el.innerHTML = pendingUnavailableHtml();

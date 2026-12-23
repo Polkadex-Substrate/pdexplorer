@@ -4905,6 +4905,14 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
                 }
             }
         } catch (_e) { /* keep bondedAmount null */ }
+        // Whether it validates or nominates now, as /api/wallet and My Account say it: a validator's rewards get no rate
+        // (lib/validator-earnings.js). isValidator also covers one waiting for a seat. null: could not be read, claims nothing.
+        const staking = { isValidator: null, isNominator: null };
+        try {
+            const [prefs, session, nominators] = await Promise.all([globalApi.query.staking.validators.size(address), globalApi.query.session.validators(), globalApi.query.staking.nominators(address)]);
+            staking.isValidator = Number(String(prefs)) > 0 || Array.from(session).some(v => String(v) === address);
+            staking.isNominator = !!(nominators && nominators.isSome);
+        } catch (_e) { /* keep null */ }
 
         const newest = claimed.length ? claimed[0] : null;
         const oldest = claimed.length ? claimed[claimed.length - 1] : null;
@@ -4951,6 +4959,7 @@ app.get('/api/staking-rewards/:address', async (req, res) => {
             unclaimed,
             // #192: unpaid but not payable (reason validator-not-bonded); in no figure but summary.unclaimable*.
             unclaimable,
+            staking,
             apr,
             summary: {
                 // claimedTotal / unclaimedTotal / totalAmount / eraCount all
