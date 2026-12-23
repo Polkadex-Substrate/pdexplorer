@@ -111,7 +111,7 @@ test('explicit save and call-only link restore editable fields without wallet st
 test('unsigned mode needs explicit confirmation and never requests wallet signing',async () => {
     const x=setup();
     try {
-        x.w.api.at=async()=>({runtimeVersion:x.w.api.runtimeVersion,call:{taggedTransactionQueue:{validateTransaction:async()=>({isOk:true})}}});
+        x.w.api.at=async()=>({query:x.w.api.query,runtimeVersion:x.w.api.runtimeVersion,call:{taggedTransactionQueue:{validateTransaction:async()=>({isOk:true})}}});
         x.w.state.address=null;
         x.encode(); x.field('[data-origin]','unsigned'); x.q('[data-review-call]').focus(); x.q('[data-review-call]').click();
         const cancel=await x.wait('[data-unsigned-cancel]');
