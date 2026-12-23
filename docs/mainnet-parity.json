@@ -17,19 +17,17 @@
   "routes": [
     {
       "module": "accounts",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "System, Balances; optional pallets per account action",
-      "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
-      "issues": [
-        123,
-        143,
-        153,
-        158
-      ],
+      "evidence": "Account activity, indices, wallet-backed signing and offline approvals are available. Account secrets and backups stay in supported wallets.",
+      "issues": [],
       "code": [
         "script.js",
         "lib/wallet-session.js",
-        "lib/wallet-sources.js"
+        "lib/wallet-sources.js",
+        "lib/offline-signing.js",
+        "lib/offline-signing-view.js",
+        "lib/extrinsic-workspace.js"
       ],
       "route": "accounts"
     },
@@ -910,15 +908,16 @@
     {
       "id": "offline-hardware",
       "name": "Offline QR and hardware signing",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet capabilities and metadata-hash support vary",
-      "evidence": "External wallets can provide supported signers; direct offline payload/QR and hardware flows remain.",
-      "issues": [
-        153
-      ],
+      "evidence": "The runtime editor supports mortal JSON requests, multipart sr25519 QR and compatible extension hardware. See the [device guide](offline-signing.md).",
+      "issues": [],
       "code": [
         "lib/walletconnect-signer.js",
-        "lib/metadata-hash.js"
+        "lib/metadata-hash.js",
+        "lib/offline-signing.js",
+        "lib/offline-signing-view.js",
+        "lib/extrinsic-workspace.js"
       ]
     },
     {
