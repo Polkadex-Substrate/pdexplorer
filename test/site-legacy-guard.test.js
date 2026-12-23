@@ -66,9 +66,9 @@ describe('G2: colour written in markup (ceilings per bucket, may only go down)',
         assert.ok(!errs.some(e => /^G2 /.test(e)), errs.filter(e => /^G2 /.test(e)).join('\n'));
     });
     test('(e) an exemption entry that matches nothing fails (no stale exemptions)', () => {
-        const stale = need('EXEMPT').concat([{ file: 'script.js', fn: 'renderBrandPage', match: /no-such-swatch/, guards: ['G2'], why: 'a test entry' }]);
+        const stale = need('EXEMPT').concat([{ file: 'lib/brand-page.js', fn: 'renderBrandPage', match: /no-such-swatch/, guards: ['G2'], why: 'a test entry' }]);
         const errs = errorsOf(fixture(() => {}), { g2: big, g3: big, g4: 1e9, exempt: stale });
-        assert.ok(errs.some(e => /script\.js renderBrandPage: the exemption matches nothing \(a stale exemption\)/.test(e)), errs.slice(-3).join('\n'));
+        assert.ok(errs.some(e => /lib\/brand-page\.js renderBrandPage: the exemption matches nothing \(a stale exemption\)/.test(e)), errs.slice(-3).join('\n'));
     });
     test('on this repository every exemption matches a line (no stale exemption)', () => {
         const errs = errorsOf(fixture(() => {}), { g2: big, g3: big, g4: 1e9 });

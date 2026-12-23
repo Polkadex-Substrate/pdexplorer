@@ -69,9 +69,8 @@ describe('F-055 — the cap is disclosed before signing', () => {
     test('the submit path still restates it', () => {
         // Belt and braces: the modal can be left open while the dashboard
         // refreshes and the entry count changes underneath it.
-        // #206 adds the validator run's lines at the top of the function: the window grew with them.
-        const submit = src.slice(src.indexOf('async function submitPayoutTx('),
-                                 src.indexOf('async function submitPayoutTx(') + 3200);
+        // The whole function, not a fixed window: it grows with every step added before the call.
+        const submit = bodyOf(src, 'submitPayoutTx');
         assert.match(submit, /truncated/);
         assert.match(submit, /label: 'Payout rewards'/);
     });

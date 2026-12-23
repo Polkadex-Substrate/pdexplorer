@@ -40,7 +40,7 @@ export const G4_SOURCE_CEILING = 0;
 export const EXEMPT = Object.freeze([
     { file: 'lib/validator-alerts.js', fn: 'frame', guards: ['G2', 'G3'], why: 'Email markup: mail clients need inline styles; it is not a page' },
     { file: 'server.js', guards: ['G2', 'G3'], why: 'Mail server.js sends: mail clients need inline styles; it is not a page' },
-    { file: 'script.js', fn: 'renderBrandPage', guards: ['G2', 'G3'], why: 'Brand page swatches and the light logo card: the colour is the content' },
+    { file: 'lib/brand-page.js', fn: 'renderBrandPage', guards: ['G2', 'G3'], why: 'Brand page swatches and the light logo card: the colour is the content' },
     { file: 'script.js', fn: 'initDonatePage', match: /colorDark|colorLight/, guards: ['G3'], why: 'QR code colours: a QR code is black on white by function' },
     { file: 'lib/walletconnect-view.js', fn: 'drawQr', match: /colorDark|colorLight/, guards: ['G3'], why: 'QR code colours: a QR code is black on white by function' },
     { file: 'lib/help-topics.js', match: /<code>#[0-9A-Fa-f]{6}<\/code>/, guards: ['G3'], why: 'Hex shown as text in help: prose inside code, not a style' },

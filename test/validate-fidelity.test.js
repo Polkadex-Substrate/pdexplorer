@@ -457,7 +457,7 @@ describe('16, 17: chip icons', () => {
         assert.equal(STEP_CHIPS.later.icon, 'bx-dots-horizontal-rounded');
     });
     test('17: /brand draws "Pink acts" with the brand tile and plain text, not a violet step chip', () => {
-        const src = stripComments(readRepo('script.js', import.meta.url));
+        const src = stripComments(readRepo('lib/brand-page.js', import.meta.url));
         assert.ok(!/\['Pink', 'acts[^\]]*'is-step'/.test(src), 'Pink is not an is-step chip');
         assert.match(src, /ui-tile is-brand[^`]*Pink/);
     });

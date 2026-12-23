@@ -28,6 +28,9 @@ import { ApiPromise } from '@polkadot/api';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import * as payoutSplit from '../lib/payout-split.js';
+
+const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
+const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
 // WP4: the dashboard's stake parts and the in-place stake refresh (absent before WP4: the dashboard then draws them inline).
 const stakeRefreshModule = await import('../lib/stake-refresh.js').then((m) => m, () => ({}));
 // R3: the dashboard's frame and sections (absent before R3: the dashboard then draws them inline).
@@ -78,7 +81,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev, err, ex) => buildTxModel(act, st, ev, err, ex),
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule,
-        ...payoutSplit, payoutWeigher, setPayoutModalMode: () => {},
+        ...payoutSplit, ...signWait, payoutWeigher, setPayoutModalMode: () => {},
         batchTx: (_api, list) => { calls.built.push(list); return tx; },
         buildPayoutCall: (_api, validator, era) => ({ era, validator }),
         refreshWalletDashboardFor: (address) => { calls.refresh.push(address); },
@@ -176,6 +179,7 @@ describe('the payout glue in script.js, executed', () => {
         p.ctx.renderWalletDashboard(dashboard(walletWith(entries)), { history: [], configured: false }, null);
         p.q('#wallet-act-payout').click();
         assert.deepEqual(p.rows(), entries.slice(0, 2).map(keyOf));
+        await flush();   // the review is drawn before the time passes (its check has 15 s)
         mock.timers.tick(p.glue.knownResults.holdMs + 1);   // silent expiry: the bound passes, nothing repaints the modal
         assert.equal(p.glue.payoutRefresh.signable(p.glue.data()).length, 3, 'the scenario needs a signable set larger than the list');
         await p.ctx.submitPayoutTx();
