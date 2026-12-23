@@ -49,7 +49,7 @@ const ROWS = [
     // Amended in sprint 11 WP3b (Q3, spec 5.1 row 11): as row 4.
     [7, 'static', '#treasury-spend-sign', 'validate-primary', null, 'Sign and table motion', [], (el) => { assert.equal(el.hasAttribute('disabled'), true, 'row 7 keeps disabled'); assert.ok(!el.classList.contains('is-solid'), 'row 7: .is-solid is gone (Q3)'); }],
     [8, 'static', '#onboarding-tour-back', 'validate-secondary', false, 'Back', [], (el) => assert.equal(el.hasAttribute('style'), false, 'row 8: the inline padding and size go')],
-    [9, 'static', '#cookies-reset-btn', 'ui-action', 'bx-refresh', 'Reset all preferences', [], (el) => { assert.equal(el.hasAttribute('style'), false, 'row 9: the inline style goes'); assert.ok(el.closest('.legal-page'), 'row 9 sits in .legal-page (its margin comes from .legal-page .ui-action)'); }],
+    [9, 'static', '#cookies-reset-btn', 'ui-action', 'bx-refresh', 'Reset saved data', [], (el) => { assert.equal(el.hasAttribute('style'), false, 'row 9: the inline style goes'); assert.ok(el.closest('.legal-page'), 'row 9 sits in .legal-page (its margin comes from .legal-page .ui-action)'); }],
     [10, 'static', '#storage-notice-banner a[href="/privacy"]', 'validate-text-btn', null, 'Learn more', [], (el) => assert.equal(el.tagName, 'A')],
     [11, 'static', '#storage-notice-dismiss', 'validate-secondary', null, 'OK, got it'],
     [12, 'cs', '#cs-dl-json', 'validate-secondary', 'bx-download', 'JSON', [], (el) => assert.equal(el.getAttribute('title'), 'Full result with provenance')],

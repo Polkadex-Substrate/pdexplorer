@@ -145,6 +145,22 @@ describe('the multisig review reports how it ended', () => {
         await w.close();
         assert.deepEqual(w.ends.map(e => e.outcome), ['closed']);
     });
+    for (const stage of ['unconfirmed', 'waiting', 'stalled']) test(`${stage}, then closed: closed, and the text says the submission is not confirmed`, async () => {
+        const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const w = world();
+        await w.open();
+        await w.sign();
+        w.last().onStage(stage, {});
+        assert.deepEqual(w.ends, []);
+        await w.close();
+        assert.deepEqual(w.ends.map(e => [e.outcome, e.model.text]), [['closed', NOT_CONFIRMED]]);
+        const v = world();
+        await v.open();
+        await v.sign();
+        await v.close();
+        v.last().onStage(stage, {});
+        assert.deepEqual(v.ends.map(e => [e.outcome, e.model.text]), [['closed', NOT_CONFIRMED]], 'closed while in flight');
+    });
     test('a new review replacing an idle one ends the old one', async () => {
         const w = world();
         const first = [];

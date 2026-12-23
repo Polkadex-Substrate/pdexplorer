@@ -127,7 +127,7 @@ function walletPage({ realBlock = false } = {}) {
         globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
         walletSession: { signingCheck: () => () => true, revision: () => 1 },
         getStoredWallet: () => srv.connected, isSameAddress: (x, y) => x === y, readRouteFromLocation: () => 'wallet',
-        multisigStore: { find: () => null }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
+        payoutReview: { look: () => null }, multisigStore: { find: () => null }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (a, s, e, err, x) => buildTxModel(a, s, e, err, x),
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule, ...advancedModule,

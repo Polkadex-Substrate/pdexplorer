@@ -44,7 +44,7 @@ function page({ connected = ME, injected = true } = {}) {
         globalApi: null, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0, walletRecentStore: { address: null, rows: [], next: null },
         walletActionsBlockedReason: null,
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule,
-        getStoredWallet: () => connected, isSameAddress: (x, y) => x === y, multisigStore: { find: () => null },
+        getStoredWallet: () => connected, isSameAddress: (x, y) => x === y, payoutReview: { look: () => null }, multisigStore: { find: () => null },
         hasInjectedWalletNow: () => injected,
         stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => (n == null ? '-' : String(n)),
         stakingShortAddress: (x) => String(x).slice(0, 6) + '...', stakingEscapeHtml: escapeHtml,

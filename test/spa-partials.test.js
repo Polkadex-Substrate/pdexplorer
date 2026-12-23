@@ -156,7 +156,7 @@ describe('F-120 — the cookies Reset button revokes server-side', () => {
     });
 
     test('it revokes AFTER the confirm, so cancelling changes nothing', () => {
-        const confirmAt = fn.indexOf('if (!confirm(');
+        const confirmAt = fn.search(/if \(!\(?await ask\(/);
         assert.ok(confirmAt !== -1 && confirmAt < fn.indexOf('revokeDiscussSession()'));
     });
 

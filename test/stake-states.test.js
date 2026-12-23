@@ -168,7 +168,7 @@ async function card({ data, payee = { kind: 'staked', account: '' }, view = 'sim
         readStakePayee: async () => payee,
         globalApi: { tx: api.tx, registry: api.registry, genesisHash: api.genesisHash, runtimeVersion: api.runtimeVersion, query: chain.query, consts: { balances: { existentialDeposit: PDEX } } },
         liveRuntimeError: () => null,
-        multisigStore: { find: () => null, list: () => [] }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
+        payoutReview: { look: () => null }, multisigStore: { find: () => null, list: () => [] }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
         showTxStatus: () => ({ stage: 'failed' }),
         postAction: post, knownResults: known,
         trackSignedTx: (o) => ({ start() {}, buildFailed() {}, send: async (tx, who) => { sent.push({ tx, who, action: o.action }); jobs.push(o); } }),
