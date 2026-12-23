@@ -37,6 +37,7 @@ const drawn = (el) => { for (let e = el; e && e.nodeType === 1; e = e.parentElem
 const inlineColour = (root) => Array.from(root.querySelectorAll('[style]')).concat(root.hasAttribute && root.hasAttribute('style') ? [root] : [])
     .filter(e => COLOUR.test(';' + e.getAttribute('style'))).map(e => `<${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''} style="${e.getAttribute('style')}">`);
 
+const OLD_TX = '0x' + 'ab'.repeat(32);
 // [row, where, selector, tier, icon (null: none required, false: none allowed), label, extra classes, more checks]
 const ROWS = [
     [1, 'static', '#council-withdraw-copy-address', 'validate-secondary', 'bx-copy', 'Copy address'],
@@ -56,8 +57,8 @@ const ROWS = [
     [13, 'cs', '#cs-dl-csv', 'validate-secondary', 'bx-download', 'CSV', [], (el) => assert.equal(el.getAttribute('title'), 'Flattened rows')],
     [14, 'cs', '#cs-copy-val', 'validate-secondary', 'bx-copy', 'Copy value', [], (el) => assert.equal(el.getAttribute('title'), 'Copy the decoded value to the clipboard')],
     [15, 'dec', '#dec-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
-    [16, 'tx', '#tx-recover-btn', 'ui-action', 'bx-globe', 'Try a deep search'],
-    [17, 'tx', '#tx-details-container a[href="/search?q=not-a-hash"]', 'validate-secondary', 'bx-globe', 'Deep network search', [], (el) => assert.equal(el.tagName, 'A')],
+    [16, 'tx', '#tx-recover-btn', 'ui-action', 'bx-search', 'Search for it'],
+    [17, 'txold', `#tx-details-container a[href="/search?q=${OLD_TX}"]`, 'validate-secondary', 'bx-globe', 'Deep network search', [], (el) => assert.equal(el.tagName, 'A')],
     [18, 'rew', '#staking-dl-csv', 'validate-secondary', 'bx-download', 'CSV'],
     [19, 'rew', '#staking-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
     [20, 'rew', '#staking-dl-tax', 'validate-secondary', 'bx-receipt', 'Tax (year…)', [], (el) => assert.equal(el.getAttribute('title'), 'Annual rewards summary with PDEX→USD price at era close')],
@@ -89,6 +90,7 @@ const SCENARIOS = {
     cs: { path: 'chain-state' },
     dec: { path: 'decode' },
     tx: { path: 'tx/123/not-a-hash' },
+    txold: { path: 'tx/123/' + OLD_TX, api: { '/api/extrinsic/': { __status: 404, error: 'Extrinsic not found in block' } } },
     rew: { path: 'staking-rewards/' + ME, api: { '/api/staking-rewards/': { address: ME, identity: 'Alice', summary: { claimedTotal: 12.5, unclaimedTotal: 0, totalRewards: 12.5 }, index: { backfillComplete: true },
         claimed: [{ era: 100, validator: O1, amount: 1.25, blockNumber: 10, timestamp: 1700000000000, claimed: true }], unclaimed: [] } } },
     disc: { path: 'discussions', api: { '/api/discussions': { error: 'Indexer offline' } }, steps: [{ click: '#discussions-retry-btn' }] },

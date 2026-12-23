@@ -66,7 +66,7 @@ export const ALLOW = [
     { file: 'script.js', has: /validatorsFetched = false; fetchValidators\(\)/, why: 'retry: the validators list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /holdersFetched = false; fetchHolders\(\)/, why: 'retry: the holders list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /txFetched = false; fetchTransactions\(\)/, why: 'retry: the transactions list waits for the indexer to initialise (page load, not an action)' },
-    { file: 'script.js', has: /errEl\.remove\(\)/, why: 'ui: a load error line fades' },
+    { file: 'lib/account-load-older.js', has: /button\.disabled = false;\s+button\.textContent = 'Retry'/, why: 'ui: the Load older button is pressable again once Retry-After has passed (it reads nothing)' },
     { file: 'script.js', has: /blocksFetched = false; fetchBlocks\(\)/, why: 'retry: the blocks list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /eventsFetched = false; fetchEvents\(\)/, why: 'retry: the events list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /inputEl\.focus\(\)/, why: 'ui: the search box takes focus after layout' },
