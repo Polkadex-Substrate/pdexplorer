@@ -473,11 +473,11 @@ describe('one model per card update', () => {
         assert.equal(m.tone, 'warn');
         assert.match(m.next, /Still waiting for finality.*block #5/);
     });
-    test('all 28 action keys have success copy and a pending title, with no hex', () => {
-        assert.equal(ACTION_KEYS.length, 28);   // 27th: validator.manage (Sprint 4); 28th: validator.setupStep (separate steps)
+    test('all 31 action keys have success copy and a pending title, with no hex', () => {
+        assert.equal(ACTION_KEYS.length, 31);   // Includes preimage management, split voting and delegation.
         for (const k of ACTION_KEYS) {
             assert.ok(PENDING_TITLE[k], `no pending title for ${k}`);
-            const c = successCopy(k, { id: 1, idx: 1, n: 2, amount: '1', to: 'e' + 'x'.repeat(47), delegate: 'e' + 'y'.repeat(47), beneficiary: 'e' + 'z'.repeat(47), type: 'Any', stake: '1', ref: 1, conviction: 'Locked1x', lockPeriodDays: 30 }, {});
+            const c = successCopy(k, { target:'e'+'d'.repeat(47), balance:'3', aye:'1', nay:'2', id: 1, idx: 1, n: 2, amount: '1', to: 'e' + 'x'.repeat(47), delegate: 'e' + 'y'.repeat(47), beneficiary: 'e' + 'z'.repeat(47), type: 'Any', stake: '1', ref: 1, conviction: 'Locked1x', lockPeriodDays: 30 }, {});
             assert.ok(c.title && c.body, k);
             assert.ok(!HEX.test(c.title + c.body + c.next), k);
         }

@@ -12,11 +12,7 @@
       "status": "partial",
       "issues": [
         123,
-        125,
-        127,
-        129,
         143,
-        130,
         153,
         158
       ],
@@ -54,25 +50,22 @@
     },
     {
       "id": "route:assets",
-      "status": "missing",
-      "issues": [
-        130,
-        132,
-        144,
-        145
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "assets-directory",
+        "asset-actions"
+      ]
     },
     {
       "id": "route:bounties",
-      "status": "missing",
-      "issues": [
-        137,
-        147
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "bounty-actions"
+      ]
     },
     {
       "id": "route:broker",
@@ -85,12 +78,12 @@
     },
     {
       "id": "route:calendar",
-      "status": "partial",
-      "issues": [
-        148
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "scheduler"
+      ]
     },
     {
       "id": "route:claims",
@@ -130,22 +123,22 @@
     },
     {
       "id": "route:council",
-      "status": "partial",
-      "issues": [
-        136
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "collective-proposals"
+      ]
     },
     {
       "id": "route:democracy",
-      "status": "partial",
-      "issues": [
-        134,
-        135
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "democracy-voting",
+        "public-proposals"
+      ]
     },
     {
       "id": "route:explorer",
@@ -257,12 +250,12 @@
     },
     {
       "id": "route:preimages",
-      "status": "missing",
-      "issues": [
-        133
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "preimage-directory"
+      ]
     },
     {
       "id": "route:ranked",
@@ -293,21 +286,23 @@
     },
     {
       "id": "route:runtime",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         139
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "runtime-apis"
+      ]
     },
     {
       "id": "route:scheduler",
-      "status": "missing",
-      "issues": [
-        148
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "scheduler"
+      ]
     },
     {
       "id": "route:settings",
@@ -322,12 +317,14 @@
     },
     {
       "id": "route:signing",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         140
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "message-signing"
+      ]
     },
     {
       "id": "route:society",
@@ -340,12 +337,12 @@
     },
     {
       "id": "route:staking",
-      "status": "partial",
-      "issues": [
-        149
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "staking"
+      ]
     },
     {
       "id": "route:staking-async",
@@ -377,12 +374,12 @@
     },
     {
       "id": "route:storage",
-      "status": "partial",
-      "issues": [
-        138
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "storage-workspace"
+      ]
     },
     {
       "id": "route:sudo",
@@ -395,12 +392,12 @@
     },
     {
       "id": "route:techcomm",
-      "status": "partial",
-      "issues": [
-        136
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "collective-proposals"
+      ]
     },
     {
       "id": "route:teleport",
@@ -413,22 +410,21 @@
     },
     {
       "id": "route:transfer",
-      "status": "partial",
-      "issues": [
-        131,
-        132
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "asset-actions"
+      ]
     },
     {
       "id": "route:treasury",
-      "status": "partial",
-      "issues": [
-        146
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "treasury"
+      ]
     },
     {
       "id": "route:utilities",
@@ -472,21 +468,25 @@
     },
     {
       "id": "account:signing-options",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         131
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "signing-options"
+      ]
     },
     {
       "id": "account:transaction-history",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         123
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "transaction-activity"
+      ]
     },
     {
       "id": "account:address-book",
@@ -501,12 +501,12 @@
     },
     {
       "id": "account:multisig-discovery",
-      "status": "partial",
-      "issues": [
-        125
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "multisig-portability"
+      ]
     },
     {
       "id": "account:multisig-execution",
@@ -521,12 +521,12 @@
     },
     {
       "id": "account:multisig-backup",
-      "status": "missing",
-      "issues": [
-        125
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "multisig-portability"
+      ]
     },
     {
       "id": "account:proxy",
@@ -539,57 +539,59 @@
     },
     {
       "id": "account:pure-proxy",
-      "status": "missing",
-      "issues": [
-        141
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "pure-proxy"
+      ]
     },
     {
       "id": "account:identity",
-      "status": "partial",
-      "issues": [
-        129
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "identity-editor"
+      ]
     },
     {
       "id": "account:sub-identities",
-      "status": "partial",
-      "issues": [
-        142
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "sub-identities"
+      ]
     },
     {
       "id": "account:recovery-setup",
-      "status": "missing",
-      "issues": [
-        127
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "recovery-config"
+      ]
     },
     {
       "id": "account:recovery-execution",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         128
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "recovery-attempts"
+      ]
     },
     {
       "id": "account:indices",
-      "status": "missing",
-      "issues": [
-        143
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "indices"
+      ]
     },
     {
       "id": "account:local-keyring",
@@ -611,33 +613,33 @@
     },
     {
       "id": "account:message-signing",
-      "status": "missing",
+      "status": "implemented",
       "issues": [
         140
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "message-signing"
+      ]
     },
     {
       "id": "account:democracy-delegation",
-      "status": "partial",
-      "issues": [
-        135
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "democracy-voting"
+      ]
     },
     {
       "id": "account:asset-balances",
-      "status": "partial",
-      "issues": [
-        130,
-        132,
-        144,
-        145
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "assets-directory",
+        "asset-actions"
+      ]
     }
   ],
   "workflows": [
@@ -684,6 +686,7 @@
       "fixture": "test/fixtures/metadata-mainnet-394.json",
       "tests": [
         "test/call-review.test.js",
+        "test/utility-batches.test.js",
         "test/call-review-view.test.js",
         "test/reviewed-call-submit.test.js",
         "test/reviewed-call-outcome.test.js",
@@ -745,6 +748,801 @@
         "test/extrinsic-workspace.test.js"
       ],
       "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "assets-directory",
+      "delivery": "public",
+      "features": [
+        "route:assets",
+        "account:asset-balances"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/asset-directory.test.js",
+        "test/runtime-capabilities.test.js"
+      ],
+      "browserTests": [
+        "e2e/assets.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "signing-options",
+      "delivery": "public",
+      "features": [
+        "account:signing-options"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/signing-options.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "transaction-activity",
+      "delivery": "public",
+      "features": [
+        "account:transaction-history"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/transaction-activity.test.js",
+        "test/activity-submission.test.js",
+        "test/extrinsic-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "asset-actions",
+      "delivery": "public",
+      "features": [
+        "route:assets",
+        "route:transfer",
+        "account:asset-balances"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/asset-actions.test.js",
+        "test/mainnet-394.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/asset-admin.test.js",
+        "test/asset-lifecycle.test.js"
+      ],
+      "browserTests": [
+        "e2e/assets.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "message-signing",
+      "delivery": "public",
+      "features": [
+        "route:signing",
+        "account:message-signing"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/message-signing.test.js",
+        "test/wallet-sources.test.js",
+        "test/call-review.test.js",
+        "test/utility-batches.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/messages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution",
+        "raw",
+        "wrapped",
+        "unsupported",
+        "no-broadcast"
+      ]
+    },
+    {
+      "id": "runtime-apis",
+      "delivery": "public",
+      "features": [
+        "route:runtime"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/runtime-apis.test.js",
+        "test/scale-workspace-wiring.test.js"
+      ],
+      "browserTests": [
+        "e2e/runtime-apis.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "recovery-config",
+      "delivery": "public",
+      "features": [
+        "account:recovery-setup"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/recovery-config.test.js",
+        "test/mainnet-394.test.js"
+      ],
+      "browserTests": [
+        "e2e/recovery-config.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "recovery-attempts",
+      "delivery": "public",
+      "features": [
+        "account:recovery-execution"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/recovery-attempt.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/recovery-config.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig",
+        "recovered"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "identity-editor",
+      "delivery": "public",
+      "features": [
+        "account:identity"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/identity-editor.test.js",
+        "test/mainnet-394.test.js",
+        "test/site-sweep-signing.test.js"
+      ],
+      "browserTests": [
+        "e2e/identity-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "democracy-voting",
+      "delivery": "public",
+      "features": [
+        "route:democracy",
+        "account:democracy-delegation"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/democracy-editor.test.js",
+        "test/democracy-live.test.js",
+        "test/democracy-overlock.test.js",
+        "test/mainnet-394.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/call-review.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/democracy-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "storage-workspace",
+      "delivery": "public",
+      "features": [
+        "route:storage"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/storage-workspace.test.js"
+      ],
+      "browserTests": [
+        "e2e/storage-workspace.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "multisig-portability",
+      "delivery": "public",
+      "features": [
+        "account:multisig-discovery",
+        "account:multisig-backup"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/multisig-backup.test.js",
+        "test/multisig-backup-view.test.js",
+        "test/multisig-draft.test.js",
+        "test/multisig-wallet.test.js"
+      ],
+      "browserTests": [
+        "e2e/multisig-backup.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "preimage-directory",
+      "delivery": "public",
+      "features": [
+        "route:preimages"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/preimage-directory.test.js",
+        "test/mainnet-394.test.js",
+        "test/gov-detail.test.js",
+        "test/call-review.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/preimages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "public-proposals",
+      "delivery": "public",
+      "features": [
+        "route:democracy"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/public-proposal.test.js",
+        "test/preimage-directory.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/preimages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "collective-proposals",
+      "delivery": "public",
+      "features": [
+        "route:council",
+        "route:techcomm"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/collective-proposal.test.js",
+        "test/tx-status.test.js",
+        "test/preimage-directory.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/preimages.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "bounty-actions",
+      "delivery": "public",
+      "features": [
+        "route:bounties"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/bounty.test.js",
+        "test/collective-proposal.test.js",
+        "test/tx-status.test.js",
+        "test/preimage-directory.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js",
+        "test/child-bounty.test.js"
+      ],
+      "browserTests": [
+        "e2e/bounties.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "pure-proxy",
+      "delivery": "public",
+      "features": [
+        "account:pure-proxy"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/pure-proxy.test.js",
+        "test/extrinsic-workspace.test.js",
+        "test/proxy-review.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "sub-identities",
+      "delivery": "public",
+      "features": [
+        "account:sub-identities"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/identity-links.test.js",
+        "test/identity-editor.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/identity-editor.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "indices",
+      "delivery": "public",
+      "features": [
+        "account:indices"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/account-indices.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/indices.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "treasury",
+      "delivery": "public",
+      "features": [
+        "route:treasury"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/treasury-maintenance.test.js",
+        "test/treasury-spend-motion.test.js",
+        "test/treasury-payout.test.js",
+        "test/gov-refresh-glue.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/treasury.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "scheduler",
+      "features": [
+        "route:calendar",
+        "route:scheduler"
+      ],
+      "delivery": "public",
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/scheduler-agenda.test.js",
+        "test/preimage-directory.test.js",
+        "test/gov-detail.test.js"
+      ],
+      "browserTests": [
+        "e2e/scheduler.spec.js"
+      ],
+      "signing": false
+    },
+    {
+      "id": "staking",
+      "delivery": "public",
+      "features": [
+        "route:staking"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/staking-maintenance.test.js",
+        "test/mainnet-394.test.js",
+        "test/validator-manage.test.js",
+        "test/lock-actions.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/staking-tools.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,

@@ -32,7 +32,11 @@ function setup() {
 }
 test('unsigned validates exact bytes at the current head twice and tracks actual finality', async () => {
     const {w, state, args} = setup();
-    const result = await submitUnsignedCall(args);
+    const refs=[];
+    const result = await submitUnsignedCall({...args,onReference:value=>refs.push(value)});
+    assert.equal(refs.length,1);
+    assert.match(refs[0].txHash,/^0x[0-9a-f]{64}$/);
+    assert.equal(refs[0].block,256);
     assert.equal(state.checks.length, 2);
     assert.equal(state.reviews.length, 1);
     assert.equal(state.reviews[0].callHex, args.callHex);

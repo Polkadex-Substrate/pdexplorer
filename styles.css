@@ -205,6 +205,10 @@ h1, h2, h3 { font-weight: 600; }
 
 /* Metadata argument editors use native controls at every viewport width. */
 #rt-call-editor { margin-top: 18px; scroll-margin-top: 96px; overflow-wrap: anywhere; }
+.tx-activity { margin-top: 18px; overflow-wrap: anywhere; }
+.tx-activity-entry { min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.tx-activity-entry h3 { font-size: 1rem; }
+.tx-activity-entry p, .tx-activity-entry a { overflow-wrap: anywhere; }
 #rt-call-editor summary { padding: 12px 0; cursor: pointer; }
 #rt-call-editor [hidden] { display: none; }
 [data-call-result] { overflow-wrap: anywhere; }
@@ -212,6 +216,7 @@ h1, h2, h3 { font-weight: 600; }
 .scale-workspace, .scale-fields, .scale-field, .scale-group { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .scale-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .scale-field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; overflow-wrap: anywhere; }
+.scale-field[hidden] { display: none; }
 .scale-field label, .scale-field > span { color: var(--text-secondary); font-size: .85rem; }
 .scale-field input, .scale-field select, .scale-field textarea {
     box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px;
@@ -6401,3 +6406,45 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 @media (prefers-reduced-motion: reduce) {
     .cd-clock, .cd-clock * { transition: none; animation: none; }
 }
+
+.asset-directory { padding: 0 var(--page-gutter) 20px; overflow-wrap: anywhere; min-width: 0; }
+.asset-directory .ui-page-head { padding-inline: 0; }
+.asset-directory [data-action-fields] { display: grid; gap: 12px; padding-block: 12px; grid-template-columns: minmax(0,1fr); }
+.asset-directory [data-action-fields] [hidden] { display: none; }
+.asset-directory form:not(.call-review) { display: grid; grid-template-columns: 1fr 1.4fr 2fr auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.asset-directory .scale-field { margin: 0; }
+.asset-directory summary { padding-block: 14px; cursor: pointer; }
+.asset-directory summary span { display: inline-block; margin-inline-start: 12px; font-variant-numeric: tabular-nums; }
+.asset-directory details { border-top: 1px solid var(--border-color); padding-block: 4px; }
+.asset-directory dl { display: grid; grid-template-columns: minmax(120px, 1fr) 3fr; gap: 10px; }
+.asset-directory dt { color: var(--text-secondary); }
+.asset-directory dd { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.asset-directory a { display: inline-block; max-width: 100%; white-space: normal; padding-block: 6px; }
+.asset-directory .asset-pager { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+@media (max-width: 840px) {
+    .asset-directory form:not(.call-review), .asset-directory dl { grid-template-columns: minmax(0, 1fr); }
+    .asset-directory dl { gap: 4px; }
+    .asset-directory dd { margin-bottom: 10px; }
+    .asset-directory summary span { display: block; margin-inline-start: 0; margin-top: 6px; }
+}
+.wallet-assets-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+.preimage-page { min-width: 0; overflow-wrap: anywhere; }
+.preimage-page summary { cursor: pointer; padding-block: 14px; }
+.preimage-page a { white-space: normal; overflow-wrap: anywhere; }
+.preimage-page article { padding-block: 16px; border-top: 1px solid var(--border-color); }
+.preimage-page [data-schedule] a { display: block; padding-block: 10px; }
+.preimage-page pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
+.preimage-page h3 { overflow-wrap: anywhere; white-space: normal; }
+.preimage-page [data-review]:not(:empty) { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+#cs-workspace { overflow-wrap: anywhere; min-width: 0; }
+#cs-workspace summary { cursor: pointer; padding-block: 14px; }
+#cs-workspace .scale-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#cs-workspace [data-pin] { min-width: 0; max-width: 100%; box-sizing: border-box; }
+#cs-workspace [data-pin] h3 { white-space: normal; overflow-wrap: anywhere; }
+#cs-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
+.voting-editor { min-width: 0; overflow-wrap: anywhere; padding: 12px 0; }
+.voting-editor summary { cursor: pointer; padding-block: 12px; }
+.voting-editor [data-controls] { max-width: 560px; }
+.voting-editor [data-current] .ui-action { white-space: normal; max-width: 100%; }
+.voting-editor [data-status]:not(:empty) { margin-block: 12px; }

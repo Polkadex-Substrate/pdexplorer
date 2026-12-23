@@ -115,6 +115,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         SPEND_RULE_TEXT: '', governanceIndexNote: noop, tryOpenFromQueryString() {},
         renderTreasuryOverview: (d) => `<div id="treasury-pot">${d.spendableFunds}</div>`, renderTreasuryProposals: noop, renderTreasuryApproved: noop, renderTreasuryHistory: noop,
         mountTreasuryProposalsTable() {}, mountTreasuryApprovedTable() {}, mountTreasuryHistoryTable() {},
+        bindTreasuryControls: el => { world.controls=el; },
         spendMotionUI: { mount() {} }, spendPayoutUI: { mount: (el) => { world.mounts.push(el); } },
         // democracy
         democracyView: { fetchRest: (fresh) => fakeFetch(fresh ? '/api/democracy?fresh=1' : '/api/democracy'), update: () => { world.demUpdates = (world.demUpdates || 0) + 1; } },
@@ -385,6 +386,7 @@ describe('R4 treasury: the overview follows a payout, the Spends tab is kept (ro
         p.q('[data-treastab="spends"]').click();
         assert.equal(p.glue.treasuryTab(), 'spends');
         assert.equal(p.world.mounts.length, 1);
+        assert.ok(p.world.controls && p.world.controls===p.q('#treasury-controls'));
     };
     test('16 a payout in block on the Spends tab: the overview is re-read until it reaches the block; the tab and the spends table stay', async () => {
         const p = govPage({ route: 'treasury' });

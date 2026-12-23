@@ -22,11 +22,7 @@
       "evidence": "My Account supports injected wallets, WalletConnect, native balances and selected account actions; account subfeatures are listed separately.",
       "issues": [
         123,
-        125,
-        127,
-        129,
         143,
-        130,
         153,
         158
       ],
@@ -82,32 +78,31 @@
     },
     {
       "module": "assets",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Assets and PoolAssets present; holders/owners/admin/freezer origins",
-      "evidence": "Some asset information appears in account data; directory, portfolio, transfers and administration remain.",
-      "issues": [
-        130,
-        132,
-        144,
-        145
-      ],
+      "evidence": "Search assets, manage transfers and roles, freeze or thaw, set minimums and resume bounded destruction with finalized counters.",
+      "issues": [],
       "code": [
-        "server.js",
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/asset-directory.js",
+        "lib/asset-directory-view.js",
+        "lib/asset-admin.js",
+        "lib/asset-admin-view.js",
+        "lib/asset-lifecycle.js",
+        "lib/asset-lifecycle-view.js"
       ],
       "route": "assets"
     },
     {
       "module": "bounties",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Bounties and ChildBounties present; proposer/curator/governance roles",
-      "evidence": "No dedicated bounty list or lifecycle action UI.",
-      "issues": [
-        137,
-        147
-      ],
+      "evidence": "Parent details include child records, role checks, deposits, fee allocation and finalized payout verification.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/bounty.js",
+        "lib/bounty-view.js",
+        "lib/child-bounty.js",
+        "lib/child-bounty-view.js"
       ],
       "route": "bounties"
     },
@@ -126,16 +121,16 @@
     },
     {
       "module": "calendar",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Scheduler, Democracy and governance-derived events",
-      "evidence": "Governance calendar exists; scheduler coverage and full upstream event sources remain.",
-      "issues": [
-        148
-      ],
+      "evidence": "Calendar includes the finalized agenda, execution history, session and era estimates and election blocks.",
+      "issues": [],
       "code": [
         "server.js",
         "script.js",
-        "lib/gov-chain-read.js"
+        "lib/gov-chain-read.js",
+        "lib/scheduler-agenda.js",
+        "lib/scheduler-agenda-view.js"
       ],
       "route": "calendar"
     },
@@ -193,13 +188,12 @@
     },
     {
       "module": "council",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Council and Elections present; election actions signed, motions require membership",
-      "evidence": "Council reads, votes, closes, submit/withdraw candidacy exist; arbitrary motions and membership workflows remain.",
-      "issues": [
-        136
-      ],
+      "evidence": "Election actions, motion proposal, member execution, votes, closing, proposal hold release and majority proposals for Technical Membership.",
+      "issues": [],
       "code": [
+        "lib/collective-proposal.js",
         "lib/council-candidacy.js",
         "lib/collective-motions.js",
         "script.js"
@@ -208,17 +202,16 @@
     },
     {
       "module": "democracy",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy present; signed voter/proposer/delegator origins",
-      "evidence": "Referenda, voting and seconding exist; complete proposal/preimage, delegation and split-vote lifecycle remains.",
-      "issues": [
-        134,
-        135
-      ],
+      "evidence": "Referenda, seconding, split votes, delegation and public proposals with owner-checked metadata are available.",
+      "issues": [],
       "code": [
         "lib/democracy-view.js",
         "lib/democracy-patch.js",
-        "lib/lock-actions.js"
+        "lib/lock-actions.js",
+        "lib/democracy-editor.js",
+        "lib/public-proposal.js"
       ],
       "route": "democracy"
     },
@@ -241,7 +234,7 @@
       "module": "extrinsics",
       "status": "partial",
       "runtime": "RuntimeCall metadata; origin differs for every method",
-      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. The transaction queue remains.",
+      "evidence": "Runtime & RPC supports editable call links, tab drafts, reviewed direct, proxy and multisig submission and runtime-validated unsigned calls. Decode supports raw calls, extrinsics and signing payloads with metadata checks and JSON/hex exchange. Utility batches include nested imports, ordering, fee and weight estimates and event-based item results. Transaction activity tracks pending references and finalized results. Advanced fee options remain.",
       "issues": [
         117,
         118,
@@ -257,6 +250,7 @@
         "lib/composer-draft.js",
         "lib/raw-decoder.js",
         "lib/raw-decoder-view.js",
+        "lib/utility-batches.js",
         "lib/unsigned-call.js",
         "lib/extrinsic-workspace.js",
         "lib/tx-submit.js",
@@ -392,15 +386,14 @@
     },
     {
       "module": "preimages",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Preimage present",
-      "evidence": "Preimages can be read by governance internals; standalone list, note/unnote and deposit lifecycle UI remain.",
-      "issues": [
-        133
-      ],
+      "evidence": "Finalized current and legacy records, proposal and scheduler links, raw or composed note, owner removal and legacy updates. Manager actions require root.",
+      "issues": [],
       "code": [
-        "lib/gov-chain-read.js",
-        "lib/gov-detail-api.js"
+        "lib/preimage-directory.js",
+        "lib/preimage-directory-view.js",
+        "lib/gov-detail-view.js"
       ],
       "route": "preimages"
     },
@@ -447,29 +440,31 @@
     },
     {
       "module": "runtime",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Runtime APIs and metadata version-specific codecs",
-      "evidence": "Runtime details and a bounded transaction-payment query exist; arbitrary typed runtime API calls remain.",
+      "evidence": "Runtime & RPC discovers typed read-only calls from v15 or v16 metadata at a finalized or historical block. Links pin the block and schema.",
       "issues": [
         139
       ],
       "code": [
         "lib/rpc-methods.js",
-        "server.js"
+        "server.js",
+        "lib/runtime-apis.js",
+        "lib/runtime-apis-view.js"
       ],
       "route": "runtime"
     },
     {
       "module": "scheduler",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Scheduler present; scheduled calls require configured dispatch origin",
-      "evidence": "Governance schedules are displayed indirectly; scheduler agenda, inspection and origin-aware management remain.",
-      "issues": [
-        148
-      ],
+      "evidence": "Inspect calls, preimages, origins, timing, retries and dispatch results in Calendar. Scheduling, cancellation and retry changes require Root.",
+      "issues": [],
       "code": [
         "server.js",
-        "lib/gov-chain-read.js"
+        "lib/gov-chain-read.js",
+        "lib/scheduler-agenda.js",
+        "lib/scheduler-agenda-view.js"
       ],
       "route": "scheduler"
     },
@@ -492,16 +487,17 @@
     },
     {
       "module": "signing",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet signRaw capability; independent of an on-chain dispatch origin",
-      "evidence": "Signature verification exists under Utilities; consent-based arbitrary message signing is missing.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "script.js",
         "lib/wallet-sources.js",
-        "lib/walletconnect-signer.js"
+        "lib/walletconnect-signer.js",
+        "lib/message-signing.js"
       ],
       "route": "signing"
     },
@@ -520,16 +516,16 @@
     },
     {
       "module": "staking",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Staking and Session present",
-      "evidence": "Nomination, bonding, payouts, validator setup/manage and proxy stashes exist; remaining staking/slashing views need coverage.",
-      "issues": [
-        149
-      ],
+      "evidence": "Staking Rewards adds guarded maintenance, finalized events by block and deferred slashes by era with Council cancellation. Paged payouts, validator and nominator flows use the captured metadata. Pools and bags remain unavailable.",
+      "issues": [],
       "code": [
         "lib/stake-plan.js",
         "lib/validator-manage.js",
-        "lib/stashes-chain.js"
+        "lib/stashes-chain.js",
+        "lib/staking-maintenance.js",
+        "lib/staking-maintenance-view.js"
       ],
       "route": "staking"
     },
@@ -577,15 +573,15 @@
     },
     {
       "module": "storage",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Metadata storage and constants, historical API",
-      "evidence": "Single queries and bounded first map page exist; persistent multi-query workspace, pagination and historical parity remain.",
-      "issues": [
-        138
-      ],
+      "evidence": "Pin labeled queries, decode raw keys, page through map prefixes at one block and poll current values on demand.",
+      "issues": [],
       "code": [
         "script.js",
-        "server.js"
+        "server.js",
+        "lib/storage-workspace.js",
+        "lib/storage-workspace-view.js"
       ],
       "route": "chainstate"
     },
@@ -604,13 +600,12 @@
     },
     {
       "module": "techcomm",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "TechnicalCommittee and TechnicalMembership present; member/privileged origins",
-      "evidence": "Technical committee is displayed within Council with voting/closing; arbitrary motions and authority-aware membership management remain.",
-      "issues": [
-        136
-      ],
+      "evidence": "Technical Committee motions, voting, closing and direct key changes. Other membership and prime actions require a strict Council majority or Root.",
+      "issues": [],
       "code": [
+        "lib/collective-proposal.js",
         "lib/collective-motions.js",
         "lib/gov-actions.js",
         "script.js"
@@ -632,30 +627,29 @@
     },
     {
       "module": "transfer",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Balances present; Assets and PoolAssets present",
-      "evidence": "PDEX transfer and keep-alive handling exist; fungible-asset transfer, approvals and advanced transaction options remain.",
-      "issues": [
-        131,
-        132
-      ],
+      "evidence": "PDEX, Assets and LP tokens support transfers. Asset details include allowances and account deposits. Advanced signing is available in Runtime & RPC.",
+      "issues": [],
       "code": [
         "lib/wallet-safety.js",
-        "script.js"
+        "script.js",
+        "lib/asset-actions.js",
+        "lib/signing-options.js"
       ],
       "route": "transfer"
     },
     {
       "module": "treasury",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Treasury present; spend approval requires governance origin",
-      "evidence": "Spends, payout/status and selected proposals exist; remaining maintenance and deposit lifecycle need parity.",
-      "issues": [
-        146
-      ],
+      "evidence": "Council proposes spend or spendLocal at three fifths within the cap. A strict majority can removeApproval or voidSpend. Signed accounts use payout or checkStatus.",
+      "issues": [],
       "code": [
         "lib/treasury-spend.js",
-        "lib/treasury-payout.js"
+        "lib/treasury-payout.js",
+        "lib/treasury-maintenance.js",
+        "lib/treasury-maintenance-view.js"
       ],
       "route": "treasury"
     },
@@ -715,9 +709,9 @@
     {
       "id": "signing-options",
       "name": "Nonce, era, tip and fee asset",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Transaction extensions depend on metadata and runtime version",
-      "evidence": "Automatic safe signing exists; explicit advanced signing options remain.",
+      "evidence": "Runtime & RPC offers optional nonce, lifetime, tip and quoted fee assets on signed calls.",
       "issues": [
         131
       ],
@@ -729,16 +723,18 @@
     {
       "id": "transaction-history",
       "name": "Transaction history and persistent queue",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Indexed history plus signed transaction lifecycle",
-      "evidence": "History and current status cards exist; durable queue/recovery across reloads remains.",
+      "evidence": "Runtime & RPC shows composer drafts, pending and completed transactions with read-only recovery, retry and reviewed nonce replacement.",
       "issues": [
         123
       ],
       "code": [
         "lib/tx-submit.js",
         "lib/known-results.js",
-        "lib/wallet-recent-tx.js"
+        "lib/wallet-recent-tx.js",
+        "lib/transaction-activity.js",
+        "lib/transaction-activity-view.js"
       ]
     },
     {
@@ -761,14 +757,13 @@
     {
       "id": "multisig-discovery",
       "name": "Find or import multisig wallets",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Multisig present; bounded indexed signer participation",
-      "evidence": "Discovery, derivation and manual import exist. Older activity, unused multisigs and signers with no participation may need manual import; definition backups remain.",
-      "issues": [
-        125
-      ],
+      "evidence": "Bounded discovery, manual import and portable definitions cover saved wallets. Older or unused wallets may need manual import.",
+      "issues": [],
       "code": [
         "lib/multisig-discovery.js",
+        "lib/multisig-view.js",
         "docs/multisig-wallets.md"
       ]
     },
@@ -787,14 +782,14 @@
     {
       "id": "multisig-backup",
       "name": "Back up multisig definitions and drafts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Off-chain, scoped by mainnet genesis",
-      "evidence": "Browser definitions persist; portable validated backup/import/export remains.",
-      "issues": [
-        125
-      ],
+      "evidence": "Mainnet JSON backups, name conflict previews and runtime-checked drafts reuse the existing approval flow.",
+      "issues": [],
       "code": [
-        "lib/multisig.js"
+        "lib/multisig-backup.js",
+        "lib/multisig-draft.js",
+        "lib/multisig-backup-view.js"
       ]
     },
     {
@@ -814,85 +809,80 @@
     {
       "id": "pure-proxy",
       "name": "Pure proxy accounts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Proxy createPure/killPure and derivation parameters",
-      "evidence": "No dedicated pure-proxy creation, import and removal lifecycle.",
-      "issues": [
-        141
-      ],
+      "evidence": "Create an immediate Any proxy, import or copy a public definition, use the proxy composer and verify empty-account retirement.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/pure-proxy.js",
+        "lib/pure-proxy-view.js",
+        "lib/extrinsic-workspace.js"
       ]
     },
     {
       "id": "identity",
       "name": "Identity fields and registrar judgements",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Identity present; account/registrar roles and deposits",
-      "evidence": "Basic set/clear and display exist; full fields and judgement lifecycle remain.",
-      "issues": [
-        129
-      ],
+      "evidence": "The identity editor preserves untouched bytes, calculates the encoded reserve and checks registrar roles, fees and judgement targets.",
+      "issues": [],
       "code": [
-        "lib/identity.js",
-        "script.js"
+        "lib/identity-editor.js",
+        "lib/identity-editor-view.js",
+        "lib/call-review.js"
       ]
     },
     {
       "id": "sub-identities",
       "name": "Sub-identities and usernames",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Identity present; parent ownership and metadata-gated username methods",
-      "evidence": "Parent/sub display exists; management and username lifecycle remain.",
-      "issues": [
-        142
-      ],
+      "evidence": "Manage sub-accounts, replace one linked key, leave a parent and manage supported names with ownership and grace checks.",
+      "issues": [],
       "code": [
-        "lib/identity.js",
-        "script.js"
+        "lib/identity-links.js",
+        "lib/identity-links-view.js",
+        "lib/identity-editor-view.js"
       ]
     },
     {
       "id": "recovery-setup",
       "name": "Configure recoverable accounts",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; owner/friends/threshold/delay/deposits",
-      "evidence": "No recovery configuration UI.",
-      "issues": [
-        127
-      ],
+      "evidence": "My Account reviews guardians, threshold, delay, active attempts and deposits, then checks finalized settings.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/recovery-config.js",
+        "lib/recovery-view.js",
+        "lib/call-review.js"
       ]
     },
     {
       "id": "recovery-execution",
       "name": "Initiate and complete account recovery",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Recovery present; recovery roles, delay and deposits",
-      "evidence": "No initiation, vouch, claim, recovered-call or closure workflow.",
+      "evidence": "My Account checks recovery attempts and access. Runtime & RPC reviews calls from the recovered account.",
       "issues": [
         128
       ],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "lib/tx-submit.js"
+        "lib/recovery-attempt.js",
+        "lib/recovery-attempt-view.js",
+        "lib/call-review.js"
       ]
     },
     {
       "id": "indices",
       "name": "Account indices",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Indices present; owner/reservation rules",
-      "evidence": "No claim, transfer, free or freeze index workflow.",
-      "issues": [
-        143
-      ],
+      "evidence": "Look up owners, claim, transfer, release, adjust deposits or permanently freeze an index. Force transfer requires Root.",
+      "issues": [],
       "code": [
-        "test/fixtures/metadata-mainnet-394.json",
-        "script.js"
+        "lib/account-indices.js",
+        "lib/account-indices-view.js"
       ]
     },
     {
@@ -931,46 +921,45 @@
     {
       "id": "message-signing",
       "name": "Sign arbitrary messages",
-      "status": "missing",
+      "status": "implemented",
       "runtime": "Wallet signRaw permission, explicit bytes/account review",
-      "evidence": "Transaction signing and verification do not supply a standalone message-signing tool.",
+      "evidence": "Utilities reviews text or exact bytes, signs with the selected wallet, verifies raw or wrapped bytes locally and exports JSON.",
       "issues": [
         140
       ],
       "code": [
         "lib/wallet-sources.js",
-        "script.js"
+        "script.js",
+        "lib/message-signing.js"
       ]
     },
     {
       "id": "democracy-delegation",
       "name": "Delegate/undelegate democracy votes",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Democracy; signed voter/delegator and lock rules",
-      "evidence": "Lock release helpers exist; full delegation and split-vote UX remains.",
-      "issues": [
-        135
-      ],
+      "evidence": "Delegate or update votes and edit split amounts on Democracy. Manage existing votes, undelegate and unlock in My Account.",
+      "issues": [],
       "code": [
         "lib/lock-actions.js",
-        "lib/democracy-lock-projection.js"
+        "lib/democracy-lock-projection.js",
+        "lib/democracy-editor.js"
       ]
     },
     {
       "id": "asset-balances",
       "name": "Asset balances and management",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Assets/PoolAssets; holder and administrative roles",
-      "evidence": "Account data exposes selected assets; portfolio, transfer/approval and administration remain.",
-      "issues": [
-        130,
-        132,
-        144,
-        145
-      ],
+      "evidence": "Search assets, manage transfers and roles, freeze or thaw, set minimums and resume bounded destruction with finalized counters.",
+      "issues": [],
       "code": [
-        "server.js",
-        "test/fixtures/metadata-mainnet-394.json"
+        "lib/asset-directory.js",
+        "lib/asset-directory-view.js",
+        "lib/asset-admin.js",
+        "lib/asset-admin-view.js",
+        "lib/asset-lifecycle.js",
+        "lib/asset-lifecycle-view.js"
       ]
     }
   ],

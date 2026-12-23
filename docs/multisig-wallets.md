@@ -9,6 +9,14 @@
 
 The first approval includes full call data in `multisig.asMulti`. Other browsers try to recover that data from its originating block and verify its hash. For older hash-only proposals or unavailable historical blocks, use **Copy call data for other signers** or obtain the full encoded call from the proposer and paste it into the review. A call hash alone is insufficient. Each signer must inspect the decoded call before approving it.
 
+## Wallet backups and shared drafts
+
+Open **Back up or restore wallets** to export public definitions or preview a mainnet JSON backup. Check the full addresses before saving. Duplicate wallets stay unchanged. Select a replacement only if you want to change a saved name.
+
+On the selected wallet, open **Start a transaction from encoded call data**. Paste the original call and choose **Export draft**. Another signer can use **Open draft** on the same wallet. Review the decoded call and fee before signing. A changed runtime, hash, pending timepoint or depositor requires a fresh draft.
+
+Share these files privately. They contain wallet names, signer addresses and, for drafts, all call arguments. They contain no signing keys.
+
 ## Automatic discovery limits
 
 The chain does not store a complete signer-to-multisig registry. Discovery checks up to 1,000 recent indexed account events (five pages) and 20 associated blocks. It reads the original calls, reconstructs their effective signer through supported batch/proxy/multisig wrappers, and verifies the derived address against the indexed multisig event. Results must include the selected account in their full signer list. Discovered definitions are saved only when opened; existing wallet names are preserved. Repeated dashboard refreshes share the current search and cache successful results in memory for one minute.

@@ -196,6 +196,7 @@
             </div>
             <nav class="sidebar-nav">
                 <a href="/" class="nav-item active" data-target="home"><i class='bx bx-grid-alt'></i> Home</a>
+                <a href="/assets" class="nav-item" data-target="assets"><i class='bx bx-coin-stack'></i> Assets</a>
                 <a href="/holders" class="nav-item" data-target="holders"><i class='bx bx-user-pin'></i> Top Holders</a>
                 <a href="/transactions" class="nav-item" data-target="transactions"><i class='bx bx-transfer'></i> Transactions</a>
                 <a href="/blocks" class="nav-item" data-target="blocks"><i class='bx bx-cube'></i> Blocks</a>
@@ -219,6 +220,8 @@
                 <a href="/validate" class="nav-item" data-target="validate" id="nav-validate" hidden><i class='bx bx-server'></i> Validate</a>
 
                 <div class="nav-section-title">Governance</div>
+                <a href="/bounties" class="nav-item" data-target="bounties"><i class='bx bx-award'></i> Bounties</a>
+                <a href="/preimages" class="nav-item" data-target="preimages"><i class='bx bx-file'></i> Preimages</a>
                 <a href="/democracy" class="nav-item" data-target="democracy"><i class='bx bx-book-content'></i> Democracy</a>
                 <a href="/council" class="nav-item" data-target="council"><i class='bx bx-group'></i> Council</a>
                 <a href="/treasury" class="nav-item" data-target="treasury"><i class='bx bx-wallet'></i> Treasury</a>
@@ -470,6 +473,7 @@
                         </div>
                         <div id="staking-rewards-error" class="staking-error" style="display: none;"></div>
                         <div id="staking-rewards-wallet-note" aria-live="polite"></div>
+                        <div id="staking-maintenance"></div>
                     </div>
                 </div>
                 <div class="list-container glass" id="staking-rewards-results" style="display: none; margin-top: 20px;"></div>
@@ -1019,7 +1023,26 @@
 
                     <div class="ui-field"><label class="ui-field-label" for="identity-riot">Matrix / Element</label><input type="text" id="identity-riot" data-input-kind="text" maxlength="32" placeholder="@you:matrix.org" autocomplete="off" aria-describedby="identity-riot-hint" class="ui-input"><p class="ui-field-hint" id="identity-riot-hint">For example @you:matrix.org.</p></div>
 
-                    <p class="ui-field-hint">Each field is limited to 32 bytes by the runtime. Leave any field blank to omit it; you must fill at least one.</p>
+                    <details class="validate-disclosure">
+                        <summary>Image, PGP and additional fields</summary>
+                        <label class="scale-field">Image<input id="identity-image" data-input-kind="text" autocomplete="off"></label>
+                        <label class="scale-field">PGP fingerprint<input id="identity-pgpFingerprint" data-input-kind="hex" autocomplete="off"></label>
+                        <div data-identity-extra></div><button type="button" class="ui-action" data-add-extra>Add field</button>
+                    </details>
+                    <p class="ui-field-hint">Up to 32 bytes per text field. Unedited binary data stays unchanged.</p>
+                    <div data-identity-links></div>
+                    <details class="validate-disclosure" data-judgements>
+                        <summary>Registrar judgements</summary>
+                        <label class="scale-field">Registrar<select data-registrar></select></label>
+                        <p data-registrar-info class="multisig-address"></p>
+                        <label class="scale-field">Action<select data-judgement-action></select></label>
+                        <label class="scale-field" hidden>New fee in planck<input data-registrar-fee data-input-kind="integer" inputmode="numeric"></label>
+                        <label class="scale-field" hidden>Field mask<input data-registrar-fields data-input-kind="integer" inputmode="numeric"></label>
+                        <label class="scale-field" hidden>Target account<input data-registrar-address data-input-kind="address" autocomplete="off"></label>
+                        <label class="scale-field" hidden>Judgement<select data-decision></select></label>
+                        <button type="button" data-judgement-review class="ui-action">Review action</button>
+                        <p role="status" data-judgement-status></p><div data-judgement-confirm></div>
+                    </details>
                     </div>
 
                     <div id="identity-modal-error" class="staking-error" style="display: none; margin-bottom: 12px;"></div>
@@ -1254,8 +1277,18 @@
                 <div id="decode-page-content"></div>
             </div>
 
+            <div class="page-section" data-page="assets" style="display: none;">
+                <div id="asset-directory"></div>
+            </div>
+
+            <div class="page-section" data-page="bounties" style="display: none;">
+                <div id="bounty-directory"></div>
+            </div>
             <!-- /runtime — runtime version, constants browser and the
                  allowlisted read-only RPC console. -->
+            <div class="page-section" data-page="preimages" style="display: none;">
+                <div id="preimage-directory"></div>
+            </div>
             <div class="runtime-page page-section" data-page="runtime" style="display: none;">
                 <div id="runtime-page-content"></div>
             </div>
@@ -1390,6 +1423,9 @@
                                     <tr><td style="padding: 10px 12px;"><code>pdex_wc_session</code></td><td style="padding: 10px 12px;">A flag set when you connect a phone wallet with WalletConnect, removed when the connection ends.</td><td style="padding: 10px 12px;">So the explorer reconnects to your phone wallet when you come back. Without it no WalletConnect code is loaded.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>wc@2:*</code></td><td style="padding: 10px 12px;">Written by the WalletConnect library, in IndexedDB or local storage, only after you choose the Phone wallet option: the encrypted pairing and session with your phone wallet and its keys for the relay. No private key of your account; that stays in your wallet.</td><td style="padding: 10px 12px;">So the connection to your phone wallet survives a reload. The library may keep some entries after the connection ends; clearing this site's data in your browser removes them ("Reset preferences" clears only the <code>pdex_</code> keys).</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_watchlist_v1</code></td><td style="padding: 10px 12px;">Addresses, validators, and governance items you've starred.</td><td style="padding: 10px 12px;">So your watchlist follows you across sessions.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex.storage.queries.v1</code></td><td style="padding: 10px 12px;">Pinned storage keys, labels and block references.</td><td style="padding: 10px 12px;">Restore public queries on Chain state. Remove a pin to forget it.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex.pure.v1</code></td><td style="padding: 10px 12px;">Public pure proxy addresses and creation details.</td><td style="padding: 10px 12px;">Reuse, back up and retire pure proxies.</td></tr>
+                                    <tr><td style="padding: 10px 12px;"><code>pdex.activity.v1</code></td><td style="padding: 10px 12px;">Recent transaction references and statuses.</td><td style="padding: 10px 12px;">Resume activity checks. Saved call drafts use separate tab storage.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex.contacts.v1</code></td><td style="padding: 10px 12px;">Private names, addresses, groups, tags and notes.</td><td style="padding: 10px 12px;">Choose saved recipients on this device. Forget individual contacts on Watchlist.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_discuss_session</code></td><td style="padding: 10px 12px;">Signed bearer tokens for posting on the discussion board, one per wallet account you have posted with, each with its expiry (7 days, matching the server-side session TTL). <strong>These are credentials</strong> - anyone with one can post as that address until it expires. Disconnect or Reset clears them and signs them out on the server.</td><td style="padding: 10px 12px;">So you don't have to re-sign for every post, or after switching accounts.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_tour_seen_v1</code></td><td style="padding: 10px 12px;">A boolean flag once you've completed the onboarding tour.</td><td style="padding: 10px 12px;">So we don't pop the tour up again every visit.</td></tr>

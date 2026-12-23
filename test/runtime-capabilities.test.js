@@ -32,7 +32,9 @@ test('signing is closed until verified mainnet metadata is available', () => {
 test('route gates require both metadata and the callable read API; history and off-chain pages stay available', () => {
     const gate = session();
     for (const route of ['council', 'democracy/referendum/1', 'treasury', 'validators', 'validate/setup', 'stake', 'wallet']) assert.equal(gate.routeError(route), null, route);
-    assert.match(gate.routeError('assets'), /not yet implemented/i);
+    assert.equal(gate.routeError('assets'), null);
+    assert.equal(session(api({query:{...real.query,assets:null}})).routeError('assets?pool=1'),null);
+    assert.match(session(api({query:{...real.query,assets:null,poolAssets:null}})).routeError('assets'), /not available/i);
     assert.match(gate.routeError('sudo'), /not available/i);
     assert.match(gate.routeError('staking/pools'), /not available/i);
     assert.match(session(api({ query: { ...real.query, council: {} } })).routeError('council'), /not available/i);
@@ -133,4 +135,11 @@ test('capability observers follow readiness, disconnects and versions, and unsub
     assert.match(seen.at(-1), /reload/i);
     stop(); const count = seen.length;
     gate.observeVersion(a.runtimeVersion); assert.equal(seen.length, count);
+});
+
+test('deferred slash cancellation and ledger repair stay out of direct signing',async()=>{
+    const {signedOriginPolicy}=await import('../lib/runtime-capabilities.js');
+    for(const method of ['cancelDeferredSlash','restoreLedger','deprecateControllerBatch','manualSlash'])
+        assert.equal(signedOriginPolicy({section:'staking',method}),'restricted',method);
+    assert.equal(signedOriginPolicy({section:'staking',method:'kick'}),'signed');
 });

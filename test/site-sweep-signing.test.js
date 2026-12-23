@@ -75,6 +75,8 @@ before(async () => {
     api = await ApiPromise.create({ provider: mockProvider({ metadataHex: fx.metadata, specVersion: fx.specVersion, specName: fx.specName, transactionVersion: fx.transactionVersion }).provider, noInitWarn: true });
 });
 after(async () => { await api?.disconnect(); });
+import { mountIdentityEditor } from '../lib/identity-editor-view.js';
+import { reviewWorld } from './helpers/call-review-world.js';
 const callOf = async (opts, a = api) => {
     const tx = await opts.buildTx(a);
     const m = tx.method;
@@ -501,14 +503,20 @@ describe('Unstake (SIGNING VIEW, WP3b row 5): the call is unchanged (spy)', () =
 
 describe('Identity (SIGNING VIEW, WP3b row 6): the call is unchanged (spy)', () => {
     test('identity.setIdentity with the typed fields; the label, the action, the button', async () => {
-        const w = page({ path: '/wallet', fns: ['submitSetIdentity', 'hideIdentityError', 'showIdentityError', 'toIdData'],
+        const w = page({ path: '/wallet', fns: ['submitSetIdentity', 'hideIdentityError', 'showIdentityError'],
             prelude: "const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'riot']; const IDENTITY_FIELD_MAX_BYTES = 32;\n",
             ctx: { TextEncoder, TextDecoder, isSameAddress: (a, b) => a === b, currentWalletData: { address: ME, identity: 'Unknown' } } });
+        const world=reviewWorld(api);
+        world.state.address=ME;
+        world.api.query.identity={identityOf:async()=>({isNone:true}),registrars:async()=>[]};
+        const modal=w.get('identity-modal');modal.style.display='flex';
+        modal.identityEditor=await mountIdentityEditor(modal,{getContext:world.context});
         w.get('identity-display').value = 'Alice';
         w.get('identity-email').value = 'alice@example.com';
         await w.fn('submitSetIdentity')();
         assert.equal(w.calls.length, 1, norm(w.get('identity-modal-error').textContent));
-        same('identity.call', await callOf(w.calls[0]));
+        same('identity.call', await callOf(w.calls[0],world.api));
+        modal.identityEditor.destroy();world.drop();
     });
 });
 

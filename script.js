@@ -3,8 +3,20 @@ import { ApiPromise, WsProvider } from '@polkadot/api';
 import { TypeRegistry, GenericExtrinsic } from '@polkadot/types';
 import { installPolkadotFixes, checkAssetFeeExtension, describeAssetFeeCheck } from './lib/tx-extensions.js';
 import { liveRuntimeStatus, liveRuntimeStatusForVersion, liveRuntimeError, describeLiveRuntime, followRuntimeVersion } from './lib/live-runtime.js';
+import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
+import { mountAgenda } from './lib/scheduler-agenda-view.js';
+import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { mountBounties } from './lib/bounty-view.js';
+import { mountPreimages } from './lib/preimage-directory-view.js';
+import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
+import { mountVoting } from './lib/democracy-editor-view.js';
 import { decoderPageHtml, mountRawDecoder } from './lib/raw-decoder-view.js';
+import { mountIdentityEditor } from './lib/identity-editor-view.js';
+import { bindStakingTools } from './lib/staking-maintenance-view.js';
+import { bindWalletIndices } from './lib/account-indices-view.js';
+import { bindWalletRecovery } from './lib/recovery-view.js';
+import { mountRuntimeApis } from './lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from './lib/extrinsic-workspace.js';
 import { mountScaleCallWorkspace } from './lib/scale-call-view.js';
 import { canonicalRpc } from './lib/rpc-methods.js';
@@ -111,6 +123,7 @@ import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
 import { SPEND_RULE_TEXT } from './lib/treasury-spend.js';
 import { ss58PrefixOf, sendRecipientProblem, proxyDelegateProblem, renderRecipientRefusal, chainDelegate } from './lib/recipient-network.js';
+import { mountTreasuryMaintenance } from './lib/treasury-maintenance-view.js';
 import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
@@ -3637,6 +3650,9 @@ const ROUTE_SEO = {
                             description: 'Read any Polkadex Mainnet runtime storage item at the current head or any historical block. Pallet and storage dropdowns from live runtime metadata, typed keys, and Human/JSON/Hex output for reproducible on-chain verification.' },
     'decode':             { title: 'Extrinsic Decoder — Decode Any Polkadex Block',
                             description: 'Decode every extrinsic in a Polkadex Mainnet block argument by argument: names, declared SCALE types, decoded values and raw hex, plus the full encoded call. Read-only chain forensics.' },
+    'assets':             { title: 'Assets - Polkadex Mainnet Explorer', description: 'Browse fungible assets, LP tokens and account balances on Polkadex.' },
+    'bounties':           { title: 'Bounties - Polkadex Mainnet Explorer', description: 'Browse treasury bounties and manage proposals, awards and payouts.' },
+    'preimages':          { title: 'Preimages - Polkadex Mainnet Explorer', description: 'Find governance call data by hash and manage preimages.' },
     'runtime':            { title: 'Runtime & RPC — Polkadex Mainnet Explorer',
                             description: 'Polkadex runtime spec version at any block, on-chain constants browser, and an allowlisted read-only RPC console.' },
     'utilities':          { title: 'Developer Utilities — SS58, Hashing & Signature Verification',
@@ -4155,7 +4171,7 @@ function navigateTo(target, { replace = false } = {}) {
     if (!target || target === 'home') target = '';
     // Don't push duplicate history entries for the same URL.
     const newPath = '/' + target.replace(/^\/+/, '');
-    const currentPath = window.location.pathname + window.location.hash;
+    const currentPath = window.location.pathname + (window.location.search || '') + window.location.hash;
     if (newPath !== currentPath || window.location.hash) {
         const fn = replace ? 'replaceState' : 'pushState';
         const state = scrollMemory.beforeNavigate({ replace });
@@ -4502,6 +4518,7 @@ function routeTo(target) {
                 fetchTxDetails(detailId, detailId2);
             } else if (mainTarget === 'staking-rewards') {
                 initStakingRewardsPage(detailId);
+                bindStakingTools(document.getElementById('staking-maintenance'), () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
             } else if (mainTarget === 'validate') {
                 initValidatePage(detailId);
             } else if (mainTarget === 'wallet') {
@@ -4575,25 +4592,38 @@ function routeTo(target) {
                 // wherever the user came from via the close (X) button.
                 renderPricePage();
             } else if (mainTarget === 'developers') {
-                // /developers — API reference for external apps (mobile,
-                // server-side proxies, third-party web apps). Static content,
-                // SEO-indexable, no data fetch.
                 renderDevelopersPage();
+            } else if (mainTarget === 'assets') {
+                mountAssetDirectory(document.getElementById('asset-directory'), { getApi: waitGlobalApi,
+                    signing: {
+                        getContext: () => ({api:globalApi,address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),error:capabilitySession.error()}),
+                        multisigs: () => multisigStore.list(),
+                        watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
+                        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
+                    },
+                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
+            } else if (mainTarget === 'preimages' || mainTarget === 'bounties') {
+                const options = {
+                    search: window.location.search, waitApi: waitGlobalApi,
+                    getSigner: async () => (await resolveWalletSigner(message=>{throw new Error(message);})).signer,
+                    watch: reset=>{pageScope.add(walletSession.onActiveAccountChange(reset));pageScope.add(capabilitySession.subscribe(reset));pageScope.add(reset);},
+                    getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(),
+                        error: capabilitySession.error() || (readRouteFromLocation() !== mainTarget ? 'Page closed.' : null) }),
+                    send: (options, params) => submitSignedTx({ ...options, action: { key: 'preimage.manage', params } })
+                };
+                if (mainTarget === 'preimages') mountPreimages(document.getElementById('preimage-directory'), options);
+                else mountBounties(document.getElementById('bounty-directory'), options);
             } else if (mainTarget === 'runtime') {
                 // /runtime — runtime version, constants, read-only RPC console.
                 renderRuntimePage();
             } else if (mainTarget === 'utilities') {
-                // /utilities — offline helpers; no chain calls, so these keep
-                // working even when the RPC is down.
+                // Offline utilities.
                 renderUtilitiesPage();
             } else if (mainTarget === 'chain-state') {
-                // /chain-state — generic runtime storage inspector
-                // (polkadot.js "Chain state" parity). Loads metadata once,
-                // then queries on demand; supports ?pallet=&item=&args=&at=
-                // deep links so a finding can be shared and re-verified.
+                // Storage inspector supports ?pallet=&item=&args=&at= deep links.
                 renderChainStatePage();
             } else if (mainTarget === 'email-preferences') {
                 // /email/preferences?token=<t> — audit F-066. Reads its token
@@ -4654,11 +4684,14 @@ async function renderCalendarPage() {
                 </button>
             </div>
         </div>
+        <div id="calendar-agenda"></div>
         <div id="calendar-body" class="calendar-body">
             <div class="calendar-loading">Loading governance events…</div>
         </div>
     `;
 
+    const agenda = mountAgenda(container.querySelector('#calendar-agenda'), { getApi: waitGlobalApi, watch: reset => capabilitySession.subscribe(reset) });
+    pageScope.add(() => agenda.destroy());
     // Wire pills.
     container.querySelectorAll('[data-cal-filter]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -5108,10 +5141,13 @@ async function renderChainStatePage() {
             <div id="cs-docs" class="cs-docs"></div>
         </div>
         <div id="cs-result" class="cs-result"></div>
+        <div id="cs-workspace" class="cs-panel glass"></div>
     `;
 
     const $ = id => document.getElementById(id);
     const palletSel = $('cs-pallet'), itemSel = $('cs-item');
+    const storageWorkspace = mountStorage($('cs-workspace'), storageBindings(root, () => globalApi, capabilitySession));
+    pageScope.add(() => storageWorkspace.destroy());
 
     // ---- load metadata (cached across visits) ----
     try {
@@ -5609,6 +5645,9 @@ async function renderRuntimePage() {
         </div>
 
         <div class="cs-panel glass" style="margin-top:18px;">
+            <div class="scale-workspace call-review" id="rt-query-browser"></div>
+        </div>
+        <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">RPC console <span class="cs-echo">read-only</span></h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Method</span><select id="rpc-method"><option>Loading…</option></select></label>
@@ -5626,6 +5665,7 @@ async function renderRuntimePage() {
         <div id="rt-call-editor" class="cs-panel glass"><div id="rt-fields"></div><div id="rt-submit"></div></div>
     `;
 
+    pageScope.add(mountRuntimeApis(root.querySelector('#rt-query-browser'), { getApi:waitGlobalApi, watch:cb=>capabilitySession.subscribe(cb) }));
     const getRuntime = () => globalApi ? {
         registry: globalApi.registry, metadata: globalApi.runtimeMetadata,
         genesisHash: globalApi.genesisHash.toHex(), specVersion: String(globalApi.runtimeVersion.specVersion),
@@ -5639,6 +5679,10 @@ async function renderRuntimePage() {
             const stopRuntime = capabilitySession.subscribe(() => { editor.refresh(); refresh(); });
             const stopWallet = walletSession.onActiveAccountChange(refresh);
             return () => { stopRuntime(); stopWallet(); };
+        },
+        locate: async hash => {
+            const result = await fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(hash));
+            return result?.found && result.txHash === hash ? Number(result.block) : null;
         },
         multisigs: () => multisigStore.list(),
         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
@@ -5746,7 +5790,7 @@ function renderUtilitiesPage() {
     root.innerHTML = `
         <div class="cs-hero">
             <h1>Utilities</h1>
-            <p class="cs-tagline">Address conversion, hashing and signature verification. Runs entirely in your browser — nothing is sent to the server.</p>
+            <p class="cs-tagline">Verify locally. Signing shares the message with your wallet.</p>
         </div>
 
         <div class="cs-panel glass">
@@ -5779,6 +5823,9 @@ function renderUtilitiesPage() {
         </div>
 
         <div class="cs-panel glass" style="margin-top:18px;">
+            <div id="ut-sign"></div>
+        </div>
+        <div class="cs-panel glass" style="margin-top:18px;">
             <h2 class="rt-h2">Verify signature</h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Signer address</span><input id="ut-vf-addr" data-input-kind="address" type="text" autocomplete="off"></label>
@@ -5792,6 +5839,13 @@ function renderUtilitiesPage() {
     `;
 
     const $ = id => document.getElementById(id);
+    pageScope.add(mountMessageSigning($('ut-sign'), {
+        getContext: () => ({address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),
+            origin:location.origin,genesis:globalApi?.genesisHash?.toHex()}),
+        watch: refresh => walletSession.onActiveAccountChange(refresh),
+        resolve: draft => findSigner(walletSources,{keys:[draft.source],address:draft.address,isSame:isSameAddress,needs:'signRaw'}),
+        save: result => downloadStakingBlob('message-signature.json',JSON.stringify(result,null,2),'application/json')
+    }));
     // Accept either a text string or 0x-prefixed raw bytes, matching what
     // wallets and runtime code actually hand you.
     const toBytes = v => (isHex(v) ? hexToU8a(v) : stringToU8a(v));
@@ -5846,12 +5900,17 @@ function renderUtilitiesPage() {
         const sig = $('ut-vf-sig').value.trim();
         try {
             const res = signatureVerify(toBytes(msg), sig, addr);
+            let encoding;
+            if (res.isValid) {
+                try { encoding = verifyMessage(u8aToHex(toBytes(msg)),sig,addr); }
+                catch { encoding = 'Unclassified signature format'; }
+            }
             $('ut-vf-status').textContent = '';
             $('ut-vf-result').innerHTML =
                 `<div class="cs-result-head">${res.isValid
                     ? '<span class="cs-count">Signature is VALID</span>'
                     : '<span class="cs-err">Signature is NOT valid</span>'}</div>
-                 <pre>${stakingEscapeHtml(JSON.stringify({ isValid: res.isValid, crypto: res.crypto }, null, 2))}</pre>`;
+                 <pre>${stakingEscapeHtml(JSON.stringify({ isValid: res.isValid, crypto: res.crypto, encoding }, null, 2))}</pre>`;
         } catch (e) {
             $('ut-vf-status').innerHTML = `<span class="cs-err">${stakingEscapeHtml(e.message)}</span>`;
             $('ut-vf-result').innerHTML = '';
@@ -7830,7 +7889,7 @@ const multisigStore = createMultisigStore(localStorage);
 const multisigUI = createMultisigUI(multisigUIDeps());
 // The review's wiring; revision() is the live wallet-session revision the review takes when it opens (#70).
 function multisigUIDeps() { return {
-    store: multisigStore, storage: localStorage, api: () => globalApi,
+    store: multisigStore, storage: localStorage, download: (...args) => downloadStakingBlob(...args), api: () => globalApi,
     accounts: getInjectedAccounts, selected: getStoredWallet, select: selectWallet,
     canAskWallets: canAskWalletsForSigners, askWallets: askWalletsForSigners,
     submit: submitSignedTx, fetchJson: fetchApiJson,
@@ -8724,14 +8783,16 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
         scheduleWalletSigningRechecks(data);
     }
     renderWalletPriceChart((price && price.history) || []);
-    // Mount the Advanced section (proxies + multisig). Fires regardless of
-    // ownership — proxies that delegate FROM this address are public chain
-    // state, and the multisig calculator works without an active session.
-    // Add/Remove proxy buttons are gated on isOwnWallet inside the renderer.
     mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', touch: () => countdownTick.touch(),
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
+    const indexRoot = isOwnWallet && document.getElementById('wallet-indices');
+    if (indexRoot && globalApi?.query?.indices && !multisigStore.find(data.address))
+        bindWalletIndices(indexRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
+    const recoveryRoot = isOwnWallet && document.getElementById('wallet-recovery');
+    if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
+        bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     // Design 5.1: a Validator card only for an account that validates or has session keys.
     if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); });
     refreshWalletMultisigs();
@@ -9689,27 +9750,7 @@ function decodeUnstakeError(rawErr, ctx, friendly) {
 }
 
 // --- Set / Clear on-chain identity -----------------------------------------
-// pallet_identity lets an account register a display name, email, twitter
-// handle, etc. Setting identity locks a refundable deposit (basicDeposit +
-// fieldDeposit * fields-set). Clearing identity returns the deposit.
-//
-// Each field is a `Data` enum on chain — { Raw: bytes } for filled, { None }
-// for empty. We coerce in `toIdData()` below. The 32-byte field-length cap
-// is enforced both client-side (maxlength on the input) and by the runtime.
-const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'riot'];
-const IDENTITY_FIELD_MAX_BYTES = 32;
-
-function toIdData(rawStr) {
-    const s = (rawStr == null ? '' : String(rawStr)).trim();
-    if (!s) return { None: null };
-    // Truncate at the byte-length the runtime accepts. UTF-8 bytes !== chars,
-    // so we use TextEncoder and truncate by byte count.
-    const encoded = new TextEncoder().encode(s);
-    if (encoded.length <= IDENTITY_FIELD_MAX_BYTES) return { Raw: s };
-    // Truncate to the byte limit and decode back, dropping any partial codepoint.
-    const truncated = encoded.slice(0, IDENTITY_FIELD_MAX_BYTES);
-    return { Raw: new TextDecoder().decode(truncated) };
-}
+const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'riot', 'image', 'pgpFingerprint'];
 
 function showIdentityError(msg) {
     const el = document.getElementById('identity-modal-error');
@@ -9747,102 +9788,52 @@ async function openIdentityModal() {
 
     modal.style.display = 'flex';
 
-    // Fetch current identity + deposit constants. Pre-fill if the address
-    // already has one set.
+    modal.identityEditor?.destroy();
+    modal.identityEditor = null;
+    const token = modal.identityLoad = {};
+    submitBtn.disabled = true;
     try {
-        const data = await fetchApiJson('/api/identity/' + encodeURIComponent(address));
-        // Cache for the deposit calculator
-        window._identityDeposit = {
-            basicDeposit: Number(data.basicDeposit) || 0,
-            fieldDeposit: Number(data.fieldDeposit) || 0,
-            existingDeposit: Number(data.deposit) || 0
-        };
-        // Status pill
+        const editor = await mountIdentityEditor(modal, {
+            getContext: () => ({api:globalApi,address:getStoredWallet(),revision:walletSession.revision(),
+                source:walletSession.source(),error:capabilitySession.error()}),
+            getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
+            valid: () => modal.identityLoad === token
+        });
+        if (modal.identityLoad !== token) { editor.destroy(); return; }
+        modal.identityEditor = editor;
+        submitBtn.disabled = false;
         if (pill) {
-            pill.className = data.hasIdentity ? 'ui-chip is-positive' : 'ui-chip is-neutral';
-            pill.innerHTML = data.hasIdentity ? '<i class="bx bx-check" aria-hidden="true"></i>Identity set' : 'Not set';
+            pill.className = editor.hasIdentity ? 'ui-chip is-positive' : 'ui-chip is-neutral';
+            pill.innerHTML = editor.hasIdentity ? '<i class="bx bx-check" aria-hidden="true"></i>Identity set' : 'Not set';
         }
-        // Pre-populate fields from existing identity.
-        if (data.hasIdentity && data.info) {
-            IDENTITY_FIELD_KEYS.forEach(k => {
-                const el = document.getElementById('identity-' + k);
-                if (el && data.info[k]) el.value = data.info[k];
-            });
+        if (editor.hasIdentity) {
             if (clearBtn) clearBtn.style.display = 'inline-block';
-            if (submitBtn) submitBtn.textContent = 'Update identity';
+            submitBtn.textContent = 'Update identity';
         }
-        // Sub-identity warning (rare but real).
-        if (data.hasParent && parentWarn) {
+        if (editor.hasParent && parentWarn) {
             parentWarn.style.display = 'flex';
-            parentWarn.innerHTML = '<i class="bx bx-error" aria-hidden="true"></i><span class="ui-panel-body"><b>This account is a sub-identity</b> of a parent. Setting a fresh identity here will overwrite the sub-link, and your address will no longer inherit the parent\'s display name.</span>';
+            parentWarn.innerHTML = '<i class="bx bx-error" aria-hidden="true"></i><span class="ui-panel-body"><b>This account is a sub-identity.</b> Setting an identity replaces the parent link.</span>';
         }
-        // Initial deposit estimate.
-        updateIdentityDepositEstimate();
     } catch (e) {
-        showIdentityError('Could not read current identity: ' + (e && e.message ? e.message : 'unknown error'));
+        if (modal.identityLoad !== token) return;
+        if (pill) pill.textContent = 'Unavailable';
+        showIdentityError(e.message || 'Could not load identity.');
     }
-}
-
-function updateIdentityDepositEstimate() {
-    const meta = window._identityDeposit;
-    const depositLine = document.getElementById('identity-modal-deposit');
-    if (!meta || !depositLine) return;
-    // Substrate's identity pallet calculates the deposit as:
-    //   basicDeposit + fieldDeposit * (additional-fields-count)
-    // Here "additional" specifically means fields beyond display. The pallet
-    // also treats each non-empty struct field as adding to the byte cost — we
-    // approximate by counting non-empty fields beyond display.
-    let extraFields = 0;
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        if (k === 'display') return;
-        const el = document.getElementById('identity-' + k);
-        if (el && el.value.trim()) extraFields++;
-    });
-    const estimate = meta.basicDeposit + meta.fieldDeposit * extraFields;
-    const verb = meta.existingDeposit > 0 ? 'Currently locked' : 'Deposit';
-    depositLine.textContent = `${verb}: ${stakingFormatPDEX(meta.existingDeposit || estimate)} PDEX (refundable on clear)`;
 }
 
 async function submitSetIdentity() {
     hideIdentityError();
     const data = currentWalletData;
-    if (!data) return showIdentityError('Wallet data is not loaded.');
-    if (!isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this wallet to set its identity.');
-
-    // Build the info object. The pallet rejects an all-None info object, so we
-    // require at least one filled field.
-    const info = {};
-    let anyFilled = false;
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        const el = document.getElementById('identity-' + k);
-        const val = el ? el.value : '';
-        const enc = toIdData(val);
-        if (enc.Raw !== undefined) anyFilled = true;
-        info[k] = enc;
-    });
-    // pallet_identity also requires `image` and `additional` (we always send None / []).
-    info.image = { None: null };
-    info.additional = [];
-    if (!anyFilled) return showIdentityError('Fill at least one field — a display name is the most useful.');
-
-    // Light client-side validation on the formats people most often get wrong.
-    const email = document.getElementById('identity-email')?.value?.trim();
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showIdentityError("That doesn't look like a valid email address.");
-    const web = document.getElementById('identity-web')?.value?.trim();
-    if (web && !/^https?:\/\//i.test(web)) return showIdentityError('Website should start with http:// or https://');
-
-    // Normalise the twitter handle: strip a leading "@" because the convention
-    // varies; chain consumers usually expect the handle without it.
-    const twitterEl = document.getElementById('identity-twitter');
-    if (twitterEl && twitterEl.value) {
-        const v = twitterEl.value.trim().replace(/^@+/, '');
-        info.twitter = toIdData(v);
-    }
-
+    if (!data || !isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this account to set its identity.');
+    const editor = document.getElementById('identity-modal')?.identityEditor;
+    if (!editor) return showIdentityError('Reopen the identity dialog and try again.');
+    let change;
+    try { change = editor.save(); }
+    catch (e) { return showIdentityError(e.message); }
     await submitSignedTx({
-        buildTx: (api) => api.tx.identity.setIdentity(info),
+        buildTx: change.buildTx, beforeBroadcast: change.beforeBroadcast, expectedRevision: change.revision,
         label: 'Set identity',
-        action: { key: 'identity.set', params: { display: info.display && info.display.Raw ? info.display.Raw : null } },   // the name signed: shown at inclusion (R3)
+        action: { key: 'identity.set', params: { display: change.display } },
         button: document.getElementById('submit-identity-tx-btn'),
         busyText: 'Signing…',
         idleText: data && data.identity && data.identity !== 'Unknown' ? 'Update identity' : 'Save identity',
@@ -9889,11 +9880,6 @@ function wireIdentityModalHandlers() {
     if (submitBtn) submitBtn.addEventListener('click', submitSetIdentity);
     const clearBtn = document.getElementById('clear-identity-tx-btn');
     if (clearBtn) clearBtn.addEventListener('click', submitClearIdentity);
-    // Recalc the deposit estimate as the user types.
-    IDENTITY_FIELD_KEYS.forEach(k => {
-        const el = document.getElementById('identity-' + k);
-        if (el) el.addEventListener('input', updateIdentityDepositEstimate);
-    });
 }
 // Wire once at module load so the modal works even before the user opens it.
 if (document.readyState === 'loading') {
@@ -10840,7 +10826,7 @@ function renderDemocracy() {
     const d = democracyView.data() || democracyData;
     let body;
     if (democracyTab === 'referenda') body = renderDemocracyReferenda(d);
-    else if (democracyTab === 'proposals') body = renderDemocracyProposals(d);
+    else if (democracyTab === 'proposals') body = '<a class="item-link" href="/preimages?propose=1">New proposal or metadata</a>' + renderDemocracyProposals(d);
     else if (democracyTab === 'statistics') body = renderDemocracyStatisticsBody(d);
     else body = renderDemocracyOverview(d);
 
@@ -10856,9 +10842,15 @@ function renderDemocracy() {
                 { key: 'overview', label: 'Overview' }, { key: 'referenda', label: 'Referenda' },
                 { key: 'proposals', label: 'Public Proposals' }, { key: 'statistics', label: 'Statistics' }
             ], democracyTab, 'data-demtab', { label: 'Democracy sections' })}
-            <div class="ui-page-body">${body}</div>
+            <div class="ui-page-body"><div data-voting-editor></div>${body}</div>
         </div>`;
     revealActiveTab(root);
+    mountVoting(root.querySelector('[data-voting-editor]'), {
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), revision: walletSession.revision(),
+            error: capabilitySession.error() || (readRouteFromLocation() !== 'democracy' ? 'Voting page closed.' : null) }),
+        submitSplit: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.splitVote', params } }),
+        submitDelegation: (opts, params) => submitSignedTx({ ...opts, action: { key: 'democracy.delegate', params } })
+    });
 
     // Mount the sortable tables for the active tab now that the placeholder
     // div is in the DOM.
@@ -11346,6 +11338,7 @@ function renderCollectiveMotions(view, data = view.getData()) {
         ? `<div style="margin-bottom:14px;">${linePanelHtml('is-warn', 'bx-time-five', stakingEscapeHtml(`Recovering history: ${stakingFormatNumber(historyCount)} of ${stakingFormatNumber(Number(data.proposalCount))} motions indexed so far. Older motions appear as the indexer locates them.`))}</div>`
         : '';
     const summary = recoveringNote + `
+        <a class="item-link" href="/preimages?motion=${view.key}">Collective motions and membership</a>
         <div class="staking-summary-grid" style="margin-bottom:20px;">
             <div class="staking-summary-card"><div class="label">Active Motions</div><div class="value accent">${stakingFormatNumber(motions.length)}</div></div>
             <div class="staking-summary-card"><div class="label">${stakingEscapeHtml(view.seatLabel)}</div><div class="value">${stakingFormatNumber(members.length)}</div></div>
@@ -12204,7 +12197,7 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // model) drives the motion cards. No alert popup anywhere on this path.
 // wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
 // onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
     const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
@@ -12256,7 +12249,7 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
         await assertCallableTransaction(globalApi, tx, w.account.address);
         if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
         // stillValid: asked again after the fee check and after the wallet signs, so every caller gets it.
-        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason });   // never throws
+        await run.send(tx, w.account.address, w.signer, { stillValid, invalidReason, beforeBroadcast });   // never throws
     } catch (e) {
         // Only buildTx gets here: the explorer's own guard (the keep-alive
         // refusal, "treasury pallet not available"), shown as written.
@@ -12266,6 +12259,17 @@ async function submitSignedTx({ buildTx, label, button, busyText, idleText, onEr
 
 // --- Treasury Module Logic ---
 let treasuryData = null;
+function bindTreasuryControls(root) {
+    const ui = mountTreasuryMaintenance(root, {
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), source: walletSession.source(), revision: walletSession.revision(), error: capabilitySession.error() }),
+        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
+        watch: reset => {
+            const offWallet = walletSession.onActiveAccountChange(reset), offRuntime = capabilitySession.subscribe(reset);
+            return () => { offWallet(); offRuntime(); };
+        }
+    });
+    pageScope.add(() => ui.destroy());
+}
 let treasuryTab = 'overview';
 
 // o.fresh: the post-action poll (R4): ?fresh=1, the tab the user is on is kept, no loading paint, and the
@@ -12307,7 +12311,7 @@ function renderTreasury() {
     if (treasuryTab === 'proposals') body = renderTreasuryProposals(openProposals);
     else if (treasuryTab === 'approved') body = renderTreasuryApproved(approvedProposals);
     else if (treasuryTab === 'history') body = renderTreasuryHistory(historyProposals);
-    else if (treasuryTab === 'spends') body = '<div id="treasury-spends"></div>';
+    else if (treasuryTab === 'spends') body = '<div id="treasury-controls"></div><div id="treasury-spends"></div>';
     else body = renderTreasuryOverview(d, openProposals.length, approvedProposals.length, historyProposals);
 
     root.innerHTML = `
@@ -12334,7 +12338,10 @@ function renderTreasury() {
     if (treasuryTab === 'proposals')      mountTreasuryProposalsTable(openProposals);
     else if (treasuryTab === 'approved')  mountTreasuryApprovedTable(approvedProposals);
     else if (treasuryTab === 'history')   mountTreasuryHistoryTable(historyProposals);
-    else if (treasuryTab === 'spends')    spendPayoutUI.mount(root.querySelector('#treasury-spends'));
+    else if (treasuryTab === 'spends') {
+        spendPayoutUI.mount(root.querySelector('#treasury-spends'));
+        bindTreasuryControls(root.querySelector('#treasury-controls'));
+    }
 
     root.querySelectorAll('[data-treastab]').forEach(btn => {
         btn.addEventListener('click', () => { treasuryTab = btn.getAttribute('data-treastab'); renderTreasury(); });
@@ -12685,9 +12692,7 @@ async function submitReferendumVote() {
     const refIndex = pendingReferendumVote.refIndex;
 
     await submitSignedTx({
-        // democracy.vote takes a Compact<u32> referendum index and an
-        // AccountVote enum. We always emit the Standard variant — Split votes
-        // (separate aye/nay balances) are an advanced feature for v2.
+        // The standard vote dialog stays separate from the split vote editor.
         buildTx: api => api.tx.democracy.vote(refIndex, {
             Standard: {
                 vote: { aye, conviction },

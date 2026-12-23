@@ -6,18 +6,19 @@ import { Window } from 'happy-dom';
 import { bodyOf } from './helpers/source.js';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { loadFixture, registryFromMetadata } from './helpers/extrinsic-builders.js';
+import { mountRuntimeApis } from '../lib/runtime-apis-view.js';
 import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 const script = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const fixture = loadFixture('metadata-mainnet-394.json');
 test('Runtime & RPC mounts the real composer with live identity and cleans up on route leave', async () => {
     const win = new Window(); win.document.body.innerHTML = '<div id="runtime-page-content"></div>';
-    const registry = registryFromMetadata(fixture.metadata), cleanup = []; let context, notify, watches = 0;
+    const registry = registryFromMetadata(fixture.metadata), cleanup = []; let context; const watches = new Set();
     const api = { registry, runtimeMetadata: registry.metadata, genesisHash: { toHex: () => fixture.genesisHash },
         runtimeVersion: { specVersion: 394, transactionVersion: 3 } };
     const sandbox = vm.createContext({
-        document: win.document, globalApi: api, mountExtrinsicWorkspace,
+        document: win.document, globalApi: api, mountExtrinsicWorkspace, mountRuntimeApis, waitGlobalApi:async()=>api,
         walletSession: { revision: () => 1, source: () => null, onActiveAccountChange: () => () => {} },
-        getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { notify = fn; watches++; return () => { watches--; }; } },
+        getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { watches.add(fn); return () => watches.delete(fn); } },
         pageScope: { add: fn => cleanup.push(fn) }, chainStateMeta: { pallets: [] },
         stakingEscapeHtml: x => String(x), fetch: async () => ({ ok: true, json: async () => ({}) }),
         mountScaleCallWorkspace: (root, options) => {
@@ -34,11 +35,13 @@ test('Runtime & RPC mounts the real composer with live identity and cleans up on
         assert.equal(context.registry, registry);
         assert.equal(context.genesisHash, fixture.genesisHash);
         assert.equal(Number(context.specVersion), 394);
-        assert.equal(watches, 1, 'page subscribes to capability events');
-        api.runtimeVersion.specVersion = 395; notify();
+        assert.ok(win.document.querySelector('[data-api-load]'));
+        assert.equal(watches.size, 2, 'API browser and composer subscribe to capability events');
+        api.runtimeVersion.specVersion = 395; for (const notify of watches) notify();
         assert.equal(win.document.querySelector('[data-scale-pallet]').disabled, true, 'runtime events invalidate the editor immediately');
         for (const fn of cleanup) fn();
-        assert.equal(watches, 0);
+        assert.equal(watches.size, 0);
+        assert.equal(win.document.querySelector('[data-api-load]'),null);
         assert.equal(win.document.querySelector('[data-scale-pallet]'), null);
         assert.equal(win.document.querySelector('[data-review-call]'), null);
     } finally { for (const fn of cleanup) fn(); await win.happyDOM.close(); }

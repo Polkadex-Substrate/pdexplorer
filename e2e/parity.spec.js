@@ -107,9 +107,39 @@ test('restore editable arguments, switch origin and fail closed offline', async 
     await expect(delegate).toBeFocused();
     await expect(page.getByLabel('Proxied account')).toBeHidden();
     await fits(page);
+    await page.getByText('Signing options', { exact:true }).press('Enter');
+    await page.getByLabel('Nonce', {exact:true}).fill('4294967295');
+    await page.getByRole('combobox', {name:'Lifetime'}).selectOption('128');
+    await page.getByLabel('Tip (PDEX)').fill('0.000000000001');
+    await expect(page.getByRole('combobox',{name:'Pay fees in'})).toHaveValue('');
+    await expect(page.locator('[data-next]')).toHaveText('Connect a signing account.');
+    await fits(page);
     await origin.selectOption('unsigned');
+    await expect(page.getByLabel('Tip (PDEX)')).toBeHidden();
     await page.getByRole('button', { name: 'Review unsigned call' }).press('Enter');
     await expect(page.locator('[data-call-result]')).toContainText('Connect to mainnet');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await fits(page);
+});
+test('batch import, keyboard ordering and fresh bytes after a change', async ({ page }) => {
+    await page.getByRole('combobox', {name:'Pallet',exact:true}).selectOption('Utility');
+    await page.getByRole('combobox', {name:'Call',exact:true}).selectOption('batch_all');
+    await expect(page.locator('[data-batch-mode]')).toContainText('Rolls back');
+    await page.getByText('Import a call',{exact:true}).press('Enter');
+    for (const hex of ['0x000004ab','0x000004cd']) {
+        await page.getByLabel('Call hex or exported call JSON').fill(hex);
+        await page.getByRole('button',{name:'Insert call',exact:true}).press('Enter');
+    }
+    const encode = page.getByRole('button',{name:'Encode call',exact:true});
+    await encode.click();
+    const output = page.getByLabel('Encoded call (hex)', {exact:true});
+    await expect(output).toHaveValue(/000004ab000004cd$/);
+    await page.getByRole('button',{name:'Move item 2 up'}).press('Enter');
+    await expect(output).toHaveValue('');
+    await expect(page.locator('[data-scale-path="args.calls[0].pallet"]')).toBeFocused();
+    await encode.click();
+    await expect(output).toHaveValue(/000004cd000004ab$/);
+    await fits(page);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await fits(page);
 });
@@ -136,6 +166,24 @@ test('raw decoder accepts a file, keeps only call bytes in the editor link and c
     await input.fill('0x0000');
     await expect(page.locator('[data-raw-output]')).toBeEmpty();
 });
+test('activity restores tab drafts without signing and forgets references', async ({ page }) => {
+    await page.getByRole('combobox',{name:'Pallet',exact:true}).selectOption('System');
+    await page.getByRole('combobox',{name:'Call',exact:true}).selectOption('remark');
+    await page.locator('[data-scale-path="args.remark"]').fill('0x1234');
+    await page.getByRole('button',{name:'Encode call',exact:true}).click();
+    await page.getByText('Draft and sharing',{exact:true}).press('Enter');
+    await page.getByRole('button',{name:'Save draft'}).click();
+    await page.reload();
+    await page.getByText('Transaction activity',{exact:true}).press('Enter');
+    const list = page.locator('[data-activity-list]');
+    await expect(list).toContainText('Polkadex mainnet');
+    await list.getByRole('button',{name:'Load draft'}).press('Enter');
+    await expect(page.locator('[data-scale-path="args.remark"]')).toHaveValue('0x1234');
+    await expect(page.locator('[data-scale-output]')).toHaveValue('');
+    await fits(page);
+    await list.getByRole('button',{name:'Forget'}).press('Enter');
+    await expect(list).toContainText('No activity');
+});
 test('shared review and editor expose accessible names and pass automated WCAG checks', async ({ page }) => {
     await review(page, 'multisig');
     await page.getByRole('combobox', { name: 'Pallet', exact: true }).selectOption('System');
@@ -145,4 +193,14 @@ test('shared review and editor expose accessible names and pass automated WCAG c
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] }
     }));
     expect(result.violations).toEqual([]);
+});
+
+test('pure proxy import rejects invalid JSON by keyboard without contacting a wallet', async ({page})=>{
+    await page.getByText('Pure proxies',{exact:true}).press('Enter');
+    await page.getByText('Import public definition',{exact:true}).press('Enter');
+    await page.getByLabel('Definition (JSON)',{exact:true}).fill('{');
+    await page.getByRole('button',{name:'Import',exact:true}).press('Enter');
+    await expect(page.locator('[data-pure-status]')).toContainText('Check the definition JSON');
+    await expect(page.locator('[data-pure-saved]')).toBeHidden();
+    await fits(page);
 });
