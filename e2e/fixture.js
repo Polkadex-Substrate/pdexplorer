@@ -233,3 +233,8 @@ if(location.search==='?playground'){
     mountPlayground(document.querySelector('main'),{getApi:()=>api,watch:()=>()=>{}});
 
 }
+
+if(location.search==='?offline-codecs'){
+    const {mountCodecs}=await import('../lib/offline-codecs.js');
+    mountCodecs(document.querySelector('main'));
+}
