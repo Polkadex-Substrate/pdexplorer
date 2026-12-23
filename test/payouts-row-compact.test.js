@@ -39,7 +39,7 @@ async function page({ answer = route(), payouts = health(1, 34, 1240), account =
         fetchApiJson: async () => answer,
         walletSession: { getActiveAccount: () => account, onActiveAccountChange: () => () => {} }, pageScope: { add: () => {} },
         isSameAddress: (a, b) => String(a) === String(b), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: pdex, stakingShortAddress: (a) => String(a).slice(0, 8),
-        openValidatorPayoutModal: (v) => opened.push(v), startValidatorPayoutLive: () => {}, ...VP });
+        openValidatorPayoutModal: (v) => opened.push(v), startValidatorPayoutLive: () => {}, payoutReview: { look: () => null, row: () => null }, ...VP });
     const at = SCRIPT.indexOf('function mountValidatorPayout(');
     assert.ok(at >= 0, 'script.js has no mountValidatorPayout()');
     vm.runInContext(['let validatorPayoutSlot = null;', bodyOf(SCRIPT, 'mountValidatorPayout'), 'globalThis.__m = mountValidatorPayout;'].join('\n'), ctx);

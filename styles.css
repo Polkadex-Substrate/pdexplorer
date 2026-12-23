@@ -1749,7 +1749,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 #wallet-dashboard {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
 }
 .wallet-grid {
     display: grid;
@@ -1787,7 +1787,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .wallet-validator-row:hover { color: var(--brand-secondary); }
 .wallet-validator-row i { color: var(--text-muted); }
 /* The wallet Validator card (validator design 5.1): only for an account that validates or has session keys. */
-.wallet-validator-card { margin-top: 20px; padding: 18px 24px; border-left: 3px solid var(--brand-primary); }
+.wallet-validator-card { margin: 0; padding: 16px 24px; border-left: 3px solid var(--brand-primary); }
 .wallet-validator-card h3 { margin: 0 0 8px; font-size: 0.95rem; color: var(--text-primary); }
 .wallet-validator-card p { margin: 0; font-size: 0.86rem; line-height: 1.6; color: var(--text-secondary); }
 .wallet-account-btn {
@@ -2764,6 +2764,8 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     text-overflow: ellipsis;
     display: block;
 }
+/* Awaiting signers, after a multisig approval (lib/payout-review.js): its own line under the count, wrapped when narrow. */
+.wallet-action-btn .ui-chip { align-self: flex-start; height: auto; min-height: 24px; margin-top: 4px; padding: 4px 8px; white-space: normal; }
 /* My Account Send (sprint 11 Q3, 5.1 row 18): a gradient border on a neutral fill, as the chooser's lead row. */
 .wallet-action-btn.primary {
     border-color: transparent;
@@ -5142,7 +5144,7 @@ a.ui-action { text-decoration: none; }
 }
 
 /* The Advanced card (spec 2026-11-25, section 4): a kit card with three titled sections; violet marks the section. */
-.wallet-advanced { margin-top: 24px; }
+.wallet-advanced { margin: 0; }
 .wallet-advanced .list-header { flex-wrap: wrap; row-gap: 4px; }
 .wallet-advanced .list-header h2 .bx { color: var(--accent-violet-text); vertical-align: middle; }
 .wallet-advanced-sub { margin: 0; flex: 1 1 100%; font-size: 0.82rem; color: var(--text-secondary); }
@@ -5173,6 +5175,46 @@ a.ui-action { text-decoration: none; }
     .ms-pending-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--border-color); }
     .ms-pending-table tbody td { display: block; min-width: 0; padding: 0; border-bottom: 0; text-align: left; }
     .ms-pending-table tbody td::before { content: attr(data-label); display: block; font-size: 0.82rem; color: var(--text-secondary); }
+}
+
+/* My Account's rhythm (spec 2026-12-23-account-page-spec.md, section 2): 24 px between the blocks, from the page's gap
+   alone. Every rule is scoped to #wallet-dashboard: the parts are shared with other pages, which keep theirs. */
+#wallet-dashboard > div:empty { display: none; }
+#wallet-dashboard .wallet-grid { gap: 24px; align-items: start; }
+#wallet-dashboard .wallet-action-bar, #wallet-dashboard .balance-locks, #wallet-dashboard .nom-status, #wallet-multisig-slot > .multisig-panel { margin: 0; }
+#wallet-dashboard .staking-summary-grid { padding: 24px; gap: 12px; }
+#wallet-dashboard .wallet-head-actions { flex-wrap: wrap; justify-content: flex-end; }
+#wallet-dashboard .wallet-earnings { margin: 0; font-size: 0.9rem; line-height: 1.6; color: var(--text-secondary); }
+#wallet-dashboard .wallet-earnings strong { color: var(--text-primary); }
+/* Its disclosures: a 44 px row with its own mark (display: flex drops the browser's), and a form body on the 16 px gap.
+   Nothing in the body has a margin; an empty part takes no gap (an empty live region stays in the page, out of the grid). */
+.wallet-advanced .ui-section:has(> #wallet-recovery:empty), .wallet-advanced .ui-section:has(> #wallet-indices:empty) { display: none; }
+#wallet-dashboard :is(.wallet-advanced, .multisig-panel) .validate-disclosure > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; list-style: none; }
+#wallet-dashboard :is(.wallet-advanced, .multisig-panel) .validate-disclosure > summary::-webkit-details-marker { display: none; }
+#wallet-dashboard :is(.wallet-advanced, .multisig-panel) .validate-disclosure > summary::before { content: ''; flex: none; width: 0; height: 0; border-style: solid; border-width: 4px 0 4px 8px; border-color: transparent transparent transparent var(--accent-violet-text); }
+#wallet-dashboard :is(.wallet-advanced, .multisig-panel) .validate-disclosure[open] > summary::before { transform: rotate(90deg); }
+#wallet-dashboard .validate-disclosure .ui-form { position: relative; margin: 0; justify-items: start; }
+#wallet-dashboard .validate-disclosure > .ui-form { padding: 8px 0; }
+#wallet-dashboard .validate-disclosure .ui-form > :is(div, form, details) { width: 100%; min-width: 0; }
+#wallet-dashboard .multisig-new-form > .ui-form { width: 100%; }
+#wallet-dashboard .validate-disclosure .ui-form > :is(p, span) { margin: 0; }
+#wallet-dashboard .validate-disclosure .ui-form > div:empty { display: none; }
+#wallet-dashboard .validate-disclosure .ui-form > [role="status"]:empty { position: absolute; }
+#wallet-dashboard .validate-disclosure [hidden] { display: none; }
+[data-index-controls][hidden], [data-index-recipient][hidden] { display: none; }
+.wallet-index-owned { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+    /* the card itself pads 16 px here (.glass), so the parts inside add nothing at the sides */
+    .wallet-advanced > .ui-section { padding: 16px 0; }
+    .wallet-validator-card { padding: 16px; }
+    #wallet-dashboard .staking-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px 0; }
+    #wallet-dashboard :is(#wsec-head, .wallet-advanced, .balance-locks) > .list-header { padding: 0 0 16px; }
+    #wallet-dashboard .wallet-head-address { padding: 12px 0 0; }
+    #wallet-dashboard .lock-groups { padding: 16px 0 0; }
+    #wallet-dashboard .balance-locks :is(.lock-note, .lock-summary) { margin-left: 0; margin-right: 0; }
+}
+@media (max-width: 359px) {
+    #wallet-dashboard .staking-summary-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* The wallet page body (spec 2026-11-25, sweep rows 5 to 15): classes, not colours written in markup. */
@@ -6242,6 +6284,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .legal-body li { margin: 0 0 8px; }
 .legal-body td.legal-note { padding: 14px 12px; font-size: 0.85rem; font-style: italic; }
 .legal-body .legal-after-action { margin-top: 8px; }
+#cookies-multisig-note .validate-text-btn { display: inline-flex; align-items: center; }
 
 /* Q3 (CEO yes 2026-11-26): a dialog's sign button is the gradient primary, full width (spec 5.1). */
 .ui-modal-card > .validate-primary { width: 100%; justify-content: center; margin-top: 16px; min-height: 48px; }

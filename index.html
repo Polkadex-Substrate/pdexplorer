@@ -1147,9 +1147,6 @@
                     <div id="full-transactions-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching transactions…</div>
                     </div>
-                    <div style="text-align: center; padding: 20px;">
-                        <button id="load-older-financial-tx-btn" class="ui-action" style="display: none; margin-right: 10px;"><i class='bx bx-down-arrow-alt' aria-hidden="true"></i>Load Older 100 Financial Tx</button>
-                    </div>
                 </div>
             </div>
 
@@ -1365,7 +1362,7 @@
 
                         <h2>6. Your rights (GDPR / UK GDPR / CCPA)</h2>
                         <p>You have the right to (a) know what personal data we hold about you, (b) request a copy, (c) request correction or deletion, and (d) object to processing. For the explorer specifically:</p>
-                        <p class="legal-indent">- <em>Local storage:</em> "Reset all preferences" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys. To remove everything, clear this site's data in your browser.</p>
+                        <p class="legal-indent">- <em>Local storage:</em> "Reset saved data" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys. To remove everything, clear this site's data in your browser.</p>
                         <p class="legal-indent">— <em>Community labels, votes, discussion messages:</em> message us with the wallet that signed them (we'll verify via a fresh signature) and we'll delete them.</p>
                         <p class="legal-indent">— <em>Server access logs:</em> we don't have a way to identify you within them unless you tell us your IP and time-window, but if you do, we'll delete matching entries on request.</p>
                         <p class="legal-indent">— <em>On-chain data:</em> we cannot delete this. It's on the blockchain, not on our server.</p>
@@ -1385,7 +1382,7 @@
             <!-- Cookies & Local Storage Notice Page -->
             <!-- Plain-English description of every localStorage key the
                  explorer writes, so a privacy-conscious user knows exactly
-                 what is on their device. Lives at /cookies. The "Reset all"
+                 what is on their device. Lives at /cookies. The "Reset saved"
                  button clears every pdex_* key and reloads the page. -->
             <div class="legal-page page-section" data-page="cookies" style="display: none;">
                 <div class="list-container glass" style="max-width: 860px; margin: 0 auto;">
@@ -1457,8 +1454,9 @@
                         <h2>Reset preferences</h2>
                         <p>The button below removes every key that starts with <code>pdex_</code> and reloads the page: your display and page choices, cached views, wallet connection, discussion sign-ins, watchlist, and saved multisigs with their call data.</p>
                         <p>It keeps private contacts, transaction activity, saved pure proxies, saved storage queries, playground snippets, WalletConnect's own session data, and this tab's drafts and scroll positions.</p>
+                        <p id="cookies-multisig-note" class="ui-caption" hidden></p>
                         <button type="button" id="cookies-reset-btn" class="ui-action">
-                            <i class='bx bx-refresh'></i> Reset all preferences
+                            <i class='bx bx-refresh'></i> Reset saved data
                         </button>
                         <p class="ui-caption legal-after-action">To remove everything, clear this site's data in your browser.</p>
 

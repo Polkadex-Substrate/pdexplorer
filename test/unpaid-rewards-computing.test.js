@@ -51,6 +51,7 @@ import { rewardsFrom, stashRowModel, STASH_COPY } from '../lib/stashes.js';
 import * as chartUpdate from '../lib/chart-update.js';
 import { REFRESH_UI } from '../lib/refresh-ui.js';
 import { createLatest } from '../lib/wallet-aware.js';
+const validatorEarnings = await import('../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));   // the earnings rule the lifted card calls
 
 const SERVER = readRepo('server.js', import.meta.url);
 const at88 = (a) => encodeAddress(decodeAddress(a), 88);
@@ -366,7 +367,7 @@ describe('B: a list never computed does not read as zero', () => {
         class FakeChart { constructor(ctx, cfg) { this.canvas = ctx.canvas; this.config = cfg; this.data = cfg.data; this.options = cfg.options; } update() {} destroy() {} }
         const ctx = {
             console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
-            window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI,
+            window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b,
             stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
             createLatest, setTimeout: () => 0, formatLocalDateTime: () => 'now', downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
             makeTable: (o) => { o.container.innerHTML = '<table><tr><td>' + o.rows.length + '</td></tr></table>'; }

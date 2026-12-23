@@ -77,7 +77,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         setTimeout: (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; }, clearTimeout: (t) => { if (t) t.live = false; },
         globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE,
         walletSession: { signingCheck: () => () => true }, getStoredWallet: () => ME, isSameAddress: (x, y) => x === y,
-        multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
+        payoutReview: { look: () => null }, multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev, err, ex) => buildTxModel(act, st, ev, err, ex),
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule,

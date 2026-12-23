@@ -37,6 +37,7 @@ const drawn = (el) => { for (let e = el; e && e.nodeType === 1; e = e.parentElem
 const inlineColour = (root) => Array.from(root.querySelectorAll('[style]')).concat(root.hasAttribute && root.hasAttribute('style') ? [root] : [])
     .filter(e => COLOUR.test(';' + e.getAttribute('style'))).map(e => `<${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''} style="${e.getAttribute('style')}">`);
 
+const OLD_TX = '0x' + 'ab'.repeat(32);
 // [row, where, selector, tier, icon (null: none required, false: none allowed), label, extra classes, more checks]
 const ROWS = [
     [1, 'static', '#council-withdraw-copy-address', 'validate-secondary', 'bx-copy', 'Copy address'],
@@ -49,15 +50,15 @@ const ROWS = [
     // Amended in sprint 11 WP3b (Q3, spec 5.1 row 11): as row 4.
     [7, 'static', '#treasury-spend-sign', 'validate-primary', null, 'Sign and table motion', [], (el) => { assert.equal(el.hasAttribute('disabled'), true, 'row 7 keeps disabled'); assert.ok(!el.classList.contains('is-solid'), 'row 7: .is-solid is gone (Q3)'); }],
     [8, 'static', '#onboarding-tour-back', 'validate-secondary', false, 'Back', [], (el) => assert.equal(el.hasAttribute('style'), false, 'row 8: the inline padding and size go')],
-    [9, 'static', '#cookies-reset-btn', 'ui-action', 'bx-refresh', 'Reset all preferences', [], (el) => { assert.equal(el.hasAttribute('style'), false, 'row 9: the inline style goes'); assert.ok(el.closest('.legal-page'), 'row 9 sits in .legal-page (its margin comes from .legal-page .ui-action)'); }],
+    [9, 'static', '#cookies-reset-btn', 'ui-action', 'bx-refresh', 'Reset saved data', [], (el) => { assert.equal(el.hasAttribute('style'), false, 'row 9: the inline style goes'); assert.ok(el.closest('.legal-page'), 'row 9 sits in .legal-page (its margin comes from .legal-page .ui-action)'); }],
     [10, 'static', '#storage-notice-banner a[href="/privacy"]', 'validate-text-btn', null, 'Learn more', [], (el) => assert.equal(el.tagName, 'A')],
     [11, 'static', '#storage-notice-dismiss', 'validate-secondary', null, 'OK, got it'],
     [12, 'cs', '#cs-dl-json', 'validate-secondary', 'bx-download', 'JSON', [], (el) => assert.equal(el.getAttribute('title'), 'Full result with provenance')],
     [13, 'cs', '#cs-dl-csv', 'validate-secondary', 'bx-download', 'CSV', [], (el) => assert.equal(el.getAttribute('title'), 'Flattened rows')],
     [14, 'cs', '#cs-copy-val', 'validate-secondary', 'bx-copy', 'Copy value', [], (el) => assert.equal(el.getAttribute('title'), 'Copy the decoded value to the clipboard')],
     [15, 'dec', '#dec-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
-    [16, 'tx', '#tx-recover-btn', 'ui-action', 'bx-globe', 'Try a deep search'],
-    [17, 'tx', '#tx-details-container a[href="/search?q=not-a-hash"]', 'validate-secondary', 'bx-globe', 'Deep network search', [], (el) => assert.equal(el.tagName, 'A')],
+    [16, 'tx', '#tx-recover-btn', 'ui-action', 'bx-search', 'Search for it'],
+    [17, 'txold', `#tx-details-container a[href="/search?q=${OLD_TX}"]`, 'validate-secondary', 'bx-globe', 'Deep network search', [], (el) => assert.equal(el.tagName, 'A')],
     [18, 'rew', '#staking-dl-csv', 'validate-secondary', 'bx-download', 'CSV'],
     [19, 'rew', '#staking-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
     [20, 'rew', '#staking-dl-tax', 'validate-secondary', 'bx-receipt', 'Tax (year…)', [], (el) => assert.equal(el.getAttribute('title'), 'Annual rewards summary with PDEX→USD price at era close')],
@@ -89,6 +90,7 @@ const SCENARIOS = {
     cs: { path: 'chain-state' },
     dec: { path: 'decode' },
     tx: { path: 'tx/123/not-a-hash' },
+    txold: { path: 'tx/123/' + OLD_TX, api: { '/api/extrinsic/': { __status: 404, error: 'Extrinsic not found in block' } } },
     rew: { path: 'staking-rewards/' + ME, api: { '/api/staking-rewards/': { address: ME, identity: 'Alice', summary: { claimedTotal: 12.5, unclaimedTotal: 0, totalRewards: 12.5 }, index: { backfillComplete: true },
         claimed: [{ era: 100, validator: O1, amount: 1.25, blockNumber: 10, timestamp: 1700000000000, claimed: true }], unclaimed: [] } } },
     disc: { path: 'discussions', api: { '/api/discussions': { error: 'Indexer offline' } }, steps: [{ click: '#discussions-retry-btn' }] },

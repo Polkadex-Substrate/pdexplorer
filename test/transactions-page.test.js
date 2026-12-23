@@ -78,7 +78,7 @@ describe('GET /api/transactions', () => {
 });
 
 test('GET /api/transactions/older: rows read from the chain get the same two fields from the stored events', async () => {
-    const body = await callRoute('/api/transactions/older', { db, requireRpc: () => true, readPositiveInteger: (v, d) => Number(v) || d, TX_OLDER_SCAN_BLOCKS: 100,
+    const body = await callRoute('/api/transactions/older', { db, chainScans: { older: () => () => {} }, requireRpc: () => true, readPositiveInteger: (v, d) => Number(v) || d, TX_OLDER_SCAN_BLOCKS: 100, TX_OLDER_SCAN_MS: 1000, TX_OLDER_HEAD_MS: 1000, withTimeout: (p) => p,
         globalApi: { rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 50 } }) } } }, serverError: (res, e) => { throw e; },
         scanFinancialTransactions: async () => ({ transactions: [row(8, 1), row(7, 3)], nextBeforeBlock: 7, scannedBlocks: 2 }) }, { before: '9' });
     assert.deepEqual(body.transactions.map(t => [t.hash, t.txHash || null, t.extrinsicIndex]), [[`event-${h32(8)}-1`, null, null], [`event-${h32(7)}-3`, BATCH, 1]]);
@@ -100,7 +100,7 @@ describe('the page', () => {
     before(async () => {
         P.list = await runPage({ path: 'transactions', api: api({ totalCount: 82268 }), steps: [{ dump: HEAD }, { dump: TABLE },
             { type: `${PAGE} .table-global-search`, value: BATCH, input: true }, { dump: TABLE }, { dump: HEAD }, { type: `${PAGE} .table-global-search`, value: '', input: true },
-            { click: '#load-older-financial-tx-btn' }, { wait: 60 }, { dump: HEAD }, { dump: TABLE }] });
+            { click: `${PAGE} .js-older-btn` }, { wait: 60 }, { dump: HEAD }, { dump: TABLE }] });
         P.all = await runPage({ path: 'transactions', api: api({ totalCount: 5 }), steps: [{ dump: HEAD }] });
         P.one = await runPage({ path: 'transactions', api: api({ totalCount: 1, transactions: LIST.slice(0, 1) }), steps: [{ dump: HEAD }] });
         P.none = await runPage({ path: 'transactions', api: api({}), steps: [{ dump: HEAD }] });
@@ -115,7 +115,7 @@ describe('the page', () => {
         assert.equal(count('one'), '1 transfer');
         assert.equal(count('none'), '5 transfers');
     });
-    test('the count ignores the search and grows with Load Older', () => {
+    test('the count ignores the search and grows with Load older', () => {
         assert.equal(count('list', 3), 'Latest 5 of 82,268');
         assert.equal(count('list', 4), 'Latest 7 of 82,268');
     });

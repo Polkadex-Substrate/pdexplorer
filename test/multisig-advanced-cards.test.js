@@ -29,6 +29,7 @@ import { readRepo, bodyOf } from './helpers/source.js';
 import { declsAt, declsIn, declared, RULES, STYLES } from './helpers/phone-width.js';
 
 const tool = await import('../tools/preview-scenes.mjs');
+const validatorEarnings = await import('../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));   // the earnings rule the lifted card calls
 const V = await import('../lib/wallet-advanced-view.js').then((m) => m, () => ({}));
 const need = (name) => { assert.equal(typeof V[name], 'function', `lib/wallet-advanced-view.js does not export ${name}`); return V[name]; };
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -487,14 +488,15 @@ describe('T5: the Advanced card markup', () => {
         assert.doesNotMatch(src, /^\s*import\b/m, 'lib/wallet-advanced-view.js imports something');
     });
     const shell = (isOwn) => page(need('advancedShellHtml')({ isOwn })).doc;
-    test('the shell: a kit card, three titled sections, every id kept; the add form only for the own wallet', () => {
+    test('the shell: a kit card, three titled sections and one each for recovery and indices, every id kept; the add form only for the own wallet', () => {
         const doc = shell(true);
         const card = doc.querySelector('.list-container.glass.wallet-advanced');
         assert.ok(card);
         assert.ok(card.querySelector('.list-header h2 .bx-shield-quarter'));
         assert.equal(t(card.querySelector('.list-header h2')), 'Advanced');
         assert.equal(t(card.querySelector('.wallet-advanced-sub')), 'Let another account sign for this one, and work with multisig wallets');
-        const secs = Array.from(card.querySelectorAll('section.ui-section'));
+        const all = Array.from(card.querySelectorAll('section.ui-section')), secs = all.filter(s => s.hasAttribute('aria-labelledby'));
+        assert.deepEqual(all.filter(s => !secs.includes(s)).map(s => s.firstElementChild.id), ['wallet-recovery', 'wallet-indices']);   // titled by their own summary
         assert.deepEqual(secs.map(s => s.getAttribute('aria-labelledby')), ['adv-proxies-title', 'adv-calc-title', 'adv-pending-title']);
         assert.equal(secs[2].id, 'adv-pending-section');
         assert.equal(t(doc.getElementById('adv-proxies-title')), 'Proxies');
@@ -1015,7 +1017,7 @@ describe('sweep rows 1 to 8: the wallet frame (lib/wallet-sections.js)', () => {
 
 describe('sweep rows 11 and 12: the APR body when the history failed or nothing is staked (renderWalletAprCard)', () => {
     const apr = (data) => {
-        const w = scriptWorld({ names: ['renderWalletAprCard', 'computeWalletApr'], extra: { walletAprData: data } });
+        const w = scriptWorld({ names: ['renderWalletAprCard', 'computeWalletApr'], extra: { walletAprData: data, currentWalletData: { address: ME, staking: {} }, walletValidates: null, isSameAddress: (a, b) => a === b, ...validatorEarnings } });
         const at = SCRIPT.indexOf('const WALLET_APR_PERIODS = [');
         vm.runInContext(SCRIPT.slice(at, SCRIPT.indexOf('];', at) + 2), w.ctx);
         w.ctx.renderWalletAprCard();
@@ -1036,7 +1038,7 @@ describe('sweep rows 11 and 12: the APR body when the history failed or nothing 
     });
     test('a figure and an empty window draw no inline colour either', () => {
         const now = Date.now();
-        const figure = apr({ apr: { bondedAmount: 1000, apr30d: 12.5 }, claimed: [{ amount: 1, timestamp: now - 86400000 }] });
+        const figure = apr({ apr: { bondedAmount: 1000, apr30d: 12.5 }, claimed: [{ amount: 1, validator: B, timestamp: now - 86400000 }] });
         assert.match(t(figure), /12\.50%/);
         assert.deepEqual(colourStyles(figure), []);
         const empty = apr({ apr: { bondedAmount: 1000 }, claimed: [] });

@@ -447,7 +447,7 @@ describe('review fixes: the late page answer, the skipped health read, focus, an
             mountValidatorManageLink: (d) => mounted.push(d.address), stateLine: () => '', mountValidatorAddControl() {}, renderValidatorChart() {}, copyToClipboard() {},
             renderApiError: (el, e) => { errors.push(e.message); el.textContent = 'ERR ' + e.message; },
             walletSession: { getActiveAccount: () => null, onActiveAccountChange: () => () => {} }, isSameAddress: (a, b) => a === b, openValidatorPayoutModal() {}, payoutRun: null,
-            pageScope: { add() {} }, createValidatorPayoutSlot: VP.createValidatorPayoutSlot,
+            pageScope: { add() {} }, payoutReview: { look: () => null, row: () => null }, createValidatorPayoutSlot: VP.createValidatorPayoutSlot,
             createValidatorPayoutRefresh: (o) => VP.createValidatorPayoutRefresh({ ...o, setTimer: c.setTimer, clearTimer: c.clearTimer, now: c.now }),
             VALIDATOR_PAYOUT_REFRESH_MS: PH.VALIDATOR_PAYOUT_REFRESH_MS, VALIDATOR_PAYOUT_HEALTH_REFRESH_MS: PH.VALIDATOR_PAYOUT_HEALTH_REFRESH_MS, VALIDATOR_PAYOUT_BACKOFF_MAX_MS: PH.VALIDATOR_PAYOUT_BACKOFF_MAX_MS });
         vm.runInContext(['let routeGeneration = 0;', 'let validatorPayoutSlot = null;', 'async ' + bodyOf(SCRIPT, 'fetchValidatorDetails'),

@@ -156,7 +156,7 @@ describe('F-120 — the cookies Reset button revokes server-side', () => {
     });
 
     test('it revokes AFTER the confirm, so cancelling changes nothing', () => {
-        const confirmAt = fn.indexOf('if (!confirm(');
+        const confirmAt = fn.search(/if \(!\(?await ask\(/);
         assert.ok(confirmAt !== -1 && confirmAt < fn.indexOf('revokeDiscussSession()'));
     });
 
@@ -270,9 +270,9 @@ describe('F-132 — the Show More scaffolding is gone', () => {
             "makeTable's own sort binding was deleted with the dead ones");
     });
 
-    test('the live load-older button is untouched', () => {
-        assert.match(src, /getElementById\('load-older-financial-tx-btn'\)/);
-        assert.match(src, /addEventListener\('click', loadOlderFinancialTransactions\)/);
+    test('the transactions list loads older rows through the shared bar, not a button of its own', () => {
+        assert.match(src, /mountTransactionsOlder\(/);
+        assert.doesNotMatch(src + readRepo('index.html', import.meta.url), /load-older-financial-tx-btn|loadOlderFinancialTransactions|older-tx-note/);
     });
 
     test('sortTransactions survives — it has live callers', () => {

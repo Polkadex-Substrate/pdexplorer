@@ -52,6 +52,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
+import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
@@ -107,11 +108,14 @@ import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartCon
 import { pricePageChartConfig, walletPriceChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
 import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
+import { createPayoutReview } from './lib/payout-review.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
+import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
+import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
 import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf, planckToPdexText, stakeCopy, STAKE_FEE_RESERVE_PLANCK, stakeResultParams, planFullUnbond,
@@ -119,7 +123,8 @@ import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf
 import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
-import { createWalletSections, actionBarHtml, bindWalletActions, WALLET_ACTIONS_CLOSED, PRICE_COLLECTING, clipboardWrite } from './lib/wallet-sections.js';
+import { earningsRole, earningsText } from './lib/validator-earnings.js';
+import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, PRICE_COLLECTING, clipboardWrite } from './lib/wallet-sections.js';
 import { advancedShellHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, pendingLoadingHtml, pendingHtml, pendingUnavailableHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
@@ -740,7 +745,7 @@ function makeTable(config) {
         // (refreshRecentViews, on a setInterval) calls setData on the
         // transactions/blocks/events tables every cycle, so anyone reading
         // page 3 was yanked back to page 1 a few seconds later — and clicking
-        // "Load Older 100 Financial Tx" scrolled you to the top instead of
+        // Load older scrolled you to the top instead of
         // showing what you just loaded. Pagination looked broken because it
         // effectively was.
         //
@@ -827,13 +832,8 @@ let fullBlocks = [];
 let blocksFetched = false;
 let transactions = [];
 let txFetched = false;
-let olderTxBeforeBlock = null;
-// F-078 / F-079 paging state: where to resume inside a partially-returned
-// height, and whether the server has told us there is nothing older.
-let olderTxResume = null;
-let olderTxReachedGenesis = false;
+let olderTxBar = null;   // the Load older bar, which holds the paging cursor (lib/transactions-older.js)
 let transactionCacheMeta = {};
-let isLoadingOlderTx = false;
 let fullEvents = [];
 let eventsFetched = false;
 let validatorsFetched = false;
@@ -846,13 +846,15 @@ const RECENT_REFRESH_MS = 12000;
 // WebSocket handler popped at 500, the /transactions merge capped at 2000, and
 // the home-page merge capped at 500 — all writing the same module-level array.
 // A user who paged in 1,200 rows on /transactions and then visited home got
-// truncated to 500 on the next 12s tick, while `olderTxBeforeBlock` kept its
-// old watermark: clicking "Load Older 100" again resumed below the truncation
+// truncated to 500 on the next 12s tick, while the paging cursor kept its
+// old watermark: clicking Load older again resumed below the truncation
 // and left a HOLE in the middle of the list. Divergent caps on shared state is
 // how that happens, so there is only one.
 //
-// 2000 is ~20 pages of "Load Older 100" and a few MB at most.
+// 2000 is a few MB at most. Once older pages are being loaded nothing is trimmed (olderTxRoom): the trim takes the
+// oldest rows, and the cursor is already below them.
 const TX_ROW_CAP = 2000;
+let olderTxRoom = 0;
 
 // How long the first paint waits on the WebSocket before continuing without it
 // (F-063). Not a give-up: the provider keeps retrying and adoptChainApi picks
@@ -985,7 +987,7 @@ function markNodeLinkOffline() {
 // /transactions view. Whichever fetch was slower would land after the WS had
 // delivered a head or two and wipe them — audit F-017, reintroduced by the fix
 // for F-063 — and on a deep link to /transactions it would truncate the array
-// while leaving `olderTxBeforeBlock` untouched, which is the mid-list hole that
+// while leaving the paging cursor untouched, which is the mid-list hole that
 // TX_ROW_CAP exists to prevent.
 //
 // refreshDashboardLists() already merges correctly, honours TX_ROW_CAP and the
@@ -1923,7 +1925,7 @@ function subscribeNewBlocks(api) {
                 };
                 if (!transactions.find(existing => existing.hash === tx.hash)) transactions.unshift(tx);
                 if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
-                if (transactions.length > TX_ROW_CAP) transactions.pop();
+                if (transactions.length > TX_ROW_CAP + olderTxRoom) transactions.pop();
             });
             renderTransactions();
             if (document.querySelector('.transactions-page').style.display === 'flex') {
@@ -2443,7 +2445,7 @@ async function fetchTransactions(force = false) {
 
         // F-017: merge, don't replace. refreshRecentViews calls this with
         // force=true every 12s, so a plain assignment discarded both the WS
-        // heads and every row paged in by "Load Older 100".
+        // heads and every row paged in by Load older.
         transactions = mergeRows({
             local: transactions,
             snapshot: financialTransactionRows(data.transactions),
@@ -2451,7 +2453,7 @@ async function fetchTransactions(force = false) {
             rankOf: txRank,
             // F-186 — see the /transactions merge.
             identityOf: txIdentity,
-            cap: TX_ROW_CAP
+            cap: TX_ROW_CAP + olderTxRoom
         });
         transactionCacheMeta = {
             latestScannedBlock: data.latestScannedBlock,
@@ -2553,10 +2555,25 @@ function renderFullTransactions() {
                 }
             ]
         });
+        syncOlderTxBar(rows);
     } else {
+        syncOlderTxBar(rows);
         transactionsTableApi.setData(rows);
     }
+    paintTxCount(rows.length);
+}
 
+// While the index is still being filled its count is not the number of transfers there are.
+const knownTxTotal = () => (transactionCacheMeta.backfillComplete ? transactionCacheMeta.totalCount : null);
+
+function syncOlderTxBar(rows) {
+    if (olderTxBar) { olderTxBar.update({ rows, total: knownTxTotal() }); return; }
+    olderTxBar = mountTransactionsOlder({ host: fullTransactionsListEl.parentElement, table: transactionsTableApi, rows, total: knownTxTotal(),
+        oldestScanned: transactionCacheMeta.oldestScannedBlock, fetchJson: fetchApiJson, toRows: financialTransactionRows,
+        onStart: () => { olderTxRoom = Infinity; }, onRows: (list, added) => { transactions = addOlder(transactions, added); sortTransactions(); paintTxCount(list.length); } });
+}
+
+function paintTxCount(shown) {
     if (txCountEl) {
         // F-008's UI half: while the genesis-ward backfill is still walking,
         // say so instead of letting a bare record count imply all-time
@@ -2567,30 +2584,8 @@ function renderFullTransactions() {
             : (meta.oldestScannedBlock
                 ? ` · history before block ${Number(meta.oldestScannedBlock).toLocaleString('en-US')} still indexing`
                 : '');
-        txCountEl.innerText = transferCountText(rows.length, meta.totalCount) + coverage;
+        txCountEl.innerText = transferCountText(shown, meta.totalCount) + coverage;
     }
-    updateOlderFinancialTxButton(rows.length === 0);
-    // makeTable's filter bar replaces the need for client-side "Show More" —
-    // all loaded rows are shown unless the user filters them out. Hide the
-    // legacy button so it doesn't sit there with nothing to do.
-}
-
-function updateOlderFinancialTxButton(show) {
-    const loadOlderBtn = document.getElementById('load-older-financial-tx-btn');
-    if (!loadOlderBtn) return;
-    // F-079: once the server reports end-of-chain there is nothing older —
-    // keep the button visible but inert and say why, rather than leaving a
-    // button that silently does nothing (which is what a reset cursor felt
-    // like from the outside).
-    if (olderTxReachedGenesis) {
-        loadOlderBtn.style.display = 'inline-block';
-        loadOlderBtn.disabled = true;
-        loadOlderBtn.innerHTML = icon('bx-down-arrow-alt') + 'Reached the start of the chain';
-        return;
-    }
-    loadOlderBtn.style.display = show ? 'inline-block' : 'none';
-    loadOlderBtn.disabled = isLoadingOlderTx;
-    loadOlderBtn.innerHTML = icon('bx-down-arrow-alt') + (isLoadingOlderTx ? 'Loading older financial tx...' : 'Load Older 100 Financial Tx');
 }
 
 function normalizeTransactionRow(tx) {
@@ -2617,79 +2612,6 @@ function isFinancialTransactionRow(tx) {
 
 function financialTransactionRows(rows) {
     return (rows || []).map(normalizeTransactionRow).filter(isFinancialTransactionRow);
-}
-
-async function loadOlderFinancialTransactions() {
-    if (isLoadingOlderTx) return;
-    isLoadingOlderTx = true;
-    updateOlderFinancialTxButton(true);
-    try {
-        const currentFinancialTx = financialTransactionRows(transactions);
-        const oldestLoadedBlock = currentFinancialTx.length > 0 ? Math.min(...currentFinancialTx.map(tx => tx.block)) : null;
-        // F-079 client half: `||` treats a legitimate 0 as absent. Genesis is
-        // block 0, so the old chain reset the cursor to the head there.
-        const firstDefined = (...vals) => vals.find(v => v !== null && v !== undefined && Number.isFinite(Number(v)));
-        const beforeBlock = firstDefined(olderTxBeforeBlock, oldestLoadedBlock, transactionCacheMeta.oldestScannedBlock);
-        const query = new URLSearchParams({ limit: '100' });
-        if (beforeBlock !== undefined) query.set('beforeBlock', String(beforeBlock));
-        // F-078: resume inside a height the previous page only partly returned.
-        if (olderTxResume && Number.isFinite(Number(olderTxResume.block))) {
-            query.set('resumeBlock', String(olderTxResume.block));
-            query.set('resumeCount', String(olderTxResume.count));
-        }
-
-        const response = await fetch(`/api/transactions/older?${query.toString()}`);
-        const data = await parseJsonResponse(response);
-        if (data.error) throw new Error(data.error);
-
-        // End of chain: stop, and say so, instead of wrapping to the head.
-        if (data.endOfChain) {
-            olderTxReachedGenesis = true;
-        }
-        if (data.nextBeforeBlock !== null && data.nextBeforeBlock !== undefined) {
-            olderTxBeforeBlock = data.nextBeforeBlock;
-        }
-        olderTxResume = data.resumeInBlock || null;
-        const existingHashes = new Set(transactions.map(tx => tx.hash));
-        const olderRows = financialTransactionRows(data.transactions).filter(tx => !existingHashes.has(tx.hash));
-        // Append is right here (these rows are strictly older than what we
-        // hold), but the next 12s poll used to undo it — see the merge in
-        // fetchTransactions, which now keeps anything below the snapshot's
-        // oldest block.
-        transactions = financialTransactionRows([...transactions, ...olderRows]);
-        sortTransactions();
-        renderFullTransactions();
-
-        if (olderRows.length === 0) {
-            // No new rows came back — surface a transient message above the table
-            // without nuking the existing rendered table (makeTable owns it now).
-            const note = document.getElementById('older-tx-note');
-            if (!note) {
-                const n = document.createElement('div');
-                n.id = 'older-tx-note';
-                n.className = 'ui-state';
-                n.textContent = `No financial transactions found in the last ${data.scannedBlocks || 0} older blocks.`;
-                if (fullTransactionsListEl && fullTransactionsListEl.parentNode) {
-                    fullTransactionsListEl.parentNode.insertBefore(n, fullTransactionsListEl);
-                }
-            }
-            updateOlderFinancialTxButton(true);
-        }
-    } catch (err) {
-        console.error("Error loading older financial transactions:", err);
-        // Show the error as a toast-style note rather than wiping the table.
-        const errEl = document.createElement('div');
-        errEl.className = 'ui-state is-failed';
-        errEl.setAttribute('role', 'alert');
-        errEl.innerHTML = icon('bx-error') + stakingEscapeHtml('Error loading older financial transactions: ' + (err.message || String(err)));
-        if (fullTransactionsListEl && fullTransactionsListEl.parentNode) {
-            fullTransactionsListEl.parentNode.insertBefore(errEl, fullTransactionsListEl);
-            setTimeout(() => { try { errEl.remove(); } catch (e) {} }, 6000);
-        }
-    } finally {
-        isLoadingOlderTx = false;
-        updateOlderFinancialTxButton(financialTransactionRows(transactions).length === 0);
-    }
 }
 
 async function fetchBlocks(force = false) {
@@ -2847,7 +2769,7 @@ async function refreshDashboardLists() {
                     // alone showed the same transfer twice (or dropped the
                     // live one as reorged). Identity is what it DID.
                     identityOf: txIdentity,
-                    cap: TX_ROW_CAP
+                    cap: TX_ROW_CAP + olderTxRoom
                 });
                 transactionCacheMeta = {
                     latestScannedBlock: txData.latestScannedBlock,
@@ -3021,10 +2943,6 @@ function renderFullEvents() {
 // pairing is not optional: under ESM strict mode, removing a declaration while
 // an increment survives turns dead code into a ReferenceError inside a live
 // click handler.
-const loadOlderFinancialTxBtn = document.getElementById('load-older-financial-tx-btn');
-if (loadOlderFinancialTxBtn) {
-    loadOlderFinancialTxBtn.addEventListener('click', loadOlderFinancialTransactions);
-}
 
 // Search Logic
 const searchInput = document.getElementById('search-input');
@@ -3462,11 +3380,13 @@ function renderApiError(container, err, retryFn) {
 // straight into renderApiError().
 async function fetchApiJson(url, options) {
     const res = await fetch(url, options);
-    const data = await parseJsonResponse(res);
+    // A 429 can come from the proxy as a page: it still means "too many requests".
+    const data = await parseJsonResponse(res).catch(e => { if (res.status !== 429) throw e; return null; });
     if (!res.ok || (data && data.error)) {
-        const err = new Error((data && data.error) || `HTTP ${res.status}`);
+        const err = new Error((data && data.error) || (res.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `HTTP ${res.status}`));
         err.status = res.status;
         if (data && data.code) err.code = data.code;
+        if (data && data.block !== undefined) err.block = data.block;   // the block a scan could not read
         // A refused request's Retry-After (seconds), for a live refresh that backs off (createValidatorPayoutRefresh).
         const retryAfter = res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : null;
         if (retryAfter != null) err.retryAfter = retryAfter;
@@ -3800,13 +3720,19 @@ function injectLegalPageJsonLd(target) {
 // Wire the Reset button on /cookies. Clears every pdex_* key from
 // localStorage + sessionStorage (both window-scoped) and reloads the page so
 // the user sees a clean state. We don't try to be cute about which keys to
-// keep — the user clicked Reset, so we honour that exactly.
+// keep: the user confirmed Reset (lib/saved-data-reset.js has the words), so we honour that exactly.
 function wireCookiesResetButton() {
     const btn = document.getElementById('cookies-reset-btn');
+    const saved = () => multisigStore.list().length;
+    paintResetNote(document.getElementById('cookies-multisig-note'), saved());
     if (!btn || btn.dataset.wired === '1') return;
     btn.dataset.wired = '1';
-    btn.addEventListener('click', () => {
-        if (!confirm('Clear all explorer preferences? You will need to reconnect your wallet and re-confirm dismissed notices.')) return;
+    const ask = createConfirmDialog(document, RESET_DIALOG);
+    let asking = false;   // one question at a time
+    btn.addEventListener('click', async () => {
+        if (asking) return;
+        asking = true;
+        if (!(await ask(resetBody(saved())).finally(() => { asking = false; }))) return;
         // Audit F-120 (round 2). Round 1 made disconnectWallet revoke the
         // discussion session server-side; this button was missed, and it is the
         // one a privacy-minded visitor reaches for. `pdex_discuss_session`
@@ -4746,37 +4672,39 @@ function paintCalendarBody() {
 }
 
 function paintCalendarList(body, events) {
-    // Active first (already sorted server-side), then time-descending.
+    // The server's order (active first, then newest), with undated events last.
     body.innerHTML = '<div id="calendar-table-mount"></div>';
+    const text = key => (a, b) => String(a[key] || '').localeCompare(String(b[key] || ''));
     makeTable({
-        mount: '#calendar-table-mount',
-        rows: events,
+        container: document.getElementById('calendar-table-mount'),
+        rows: undatedLast(events),
+        emptyMessage: 'No governance events to show yet.',
+        summarySuffix: 'events',
+        stacked: true,
+        pagination: { pageSize: 25, showMoreMax: 100 },
         columns: [
-            { key: 'kind', label: 'Kind', sortable: true,
-                render: (v) => `<span class="calendar-kind-badge kind-${v}">${stakingEscapeHtml(calendarKindLabel(v))}</span>` },
-            { key: 'title', label: 'Item', sortable: true,
-                render: (v, row) => `<a href="${row.link}" data-spa-link="true">${stakingEscapeHtml(v)}</a>` },
-            { key: 'status', label: 'Status', sortable: true,
-                render: (v, row) => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(v || '—')}</span>` },
-            { key: 'startTime', label: 'Tabled', sortable: true,
-                render: (v) => v ? formatLocalDate(new Date(v)) : '—' },
-            { key: 'endTime', label: 'Ends / Ended', sortable: true,
-                render: (v, row) => {
-                    if (!v) return '—';
-                    const when = formatLocalDate(new Date(v));
+            { key: 'kind', label: 'Kind', sort: text('kind'),
+                format: row => `<span class="calendar-kind-badge kind-${stakingEscapeHtml(row.kind)}">${stakingEscapeHtml(calendarKindLabel(row.kind))}</span>` },
+            { key: 'title', label: 'Item', searchable: true, sort: (a, b) => String(a.title).localeCompare(String(b.title), 'en', { numeric: true }),
+                format: row => `<a href="${stakingEscapeHtml(row.link)}" class="item-link">${stakingEscapeHtml(row.title)}</a>` },
+            { key: 'status', label: 'Status', searchable: true, sort: text('status'),
+                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(row.status || '\u2014')}</span>` },
+            { key: 'startTime', label: 'Tabled', directional: true, sort: byTime('startTime'),
+                format: row => row.startTime ? formatLocalDate(new Date(row.startTime)) : '\u2014' },
+            { key: 'endTime', label: 'Ends / Ended', directional: true, sort: byTime('endTime'),
+                format: row => {
+                    if (!row.endTime) return noEndText(row);
+                    const when = formatLocalDate(new Date(row.endTime));
                     if (!row.isActive) return when;
                     // Active — add a countdown.
-                    const remaining = v - Date.now();
+                    const remaining = row.endTime - Date.now();
                     if (remaining <= 0) return when + ' <span class="calendar-countdown soon">(closing)</span>';
                     const days = Math.floor(remaining / 86400000);
                     const hours = Math.floor((remaining % 86400000) / 3600000);
                     const label = days >= 1 ? `${days}d ${hours}h` : `${hours}h`;
                     return when + ` <span class="calendar-countdown">(${label} left)</span>`;
                 } }
-        ],
-        defaultSort: { col: 'endTime', dir: 'desc' },
-        pageSize: 25,
-        filterPlaceholder: 'Filter by ID, status, proposer…'
+        ]
     });
 }
 
@@ -4833,6 +4761,7 @@ function paintCalendarMonth(body, events) {
             </div>`;
     }
 
+    const caption = undatedCaption(events);
     body.innerHTML = `
         <div class="calendar-month-header">
             <button type="button" class="pill" data-cal-month-nav="-1" aria-label="Previous month">
@@ -4847,6 +4776,7 @@ function paintCalendarMonth(body, events) {
             ${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div>${d}</div>`).join('')}
         </div>
         <div class="calendar-grid">${cells}</div>
+        ${caption ? `<p class="ui-caption">${caption}</p>` : ''}
     `;
 
     body.querySelectorAll('[data-cal-month-nav]').forEach(btn => {
@@ -6344,11 +6274,11 @@ async function fetchTxDetails(block, hash) {
             renderTxNotFoundCard(block, hash);
             return;
         }
-        // Matches the server's `hint: 'invalid-format'` 400 — same UX as the
-        // client-side looksLikeTxHash guard above. Defensive: if a future
+        // The server's code for a bad hash: same card as the client-side
+        // looksLikeTxHash guard above. Defensive: if a future
         // call path bypasses the route-level guard, the recovery card still
         // shows instead of a red error line.
-        if (e && e.status === 400 && /doesn't look like a transaction hash/i.test(e.message || '')) {
+        if (e && e.code === 'INVALID_HASH') {
             renderTxNotFoundCard(block, hash, { reason: 'invalid-format' });
             return;
         }
@@ -6363,39 +6293,28 @@ async function fetchTxDetails(block, hash) {
 function renderTxNotFoundCard(block, hash, opts) {
     if (!txDetailsContainer) return;
     const reason = (opts && opts.reason) || 'not-found';
-    const shortHash = (hash || '').substring(0, 12);
     const blockSafe = stakingEscapeHtml(String(block));
-    const hashSafe = stakingEscapeHtml(shortHash);
-    const hashIsEventId = typeof hash === 'string' && /^event-/i.test(hash);
 
-    // Compose the headline / body / primary CTA based on why we landed here.
-    // Three cases:
-    //   1. invalid-format + event-id  → URL came from a misrouted event row.
-    //      Best action: take the user to the block, where the event lives.
-    //   2. invalid-format + other     → hand-edited URL or garbled clipboard.
-    //      Best action: deep search, no point scanning recent blocks.
-    //   3. not-found                   → server's ±2 fallback already failed.
-    //      Best action: scan recent blocks for the hash (chain reorg fallback).
+    // Why we landed here, and the one useful way on:
+    //   1. an event id: its block, where the event lives.
+    //   2. not a hash (hand-edited or cut short): the search, with what was typed.
+    //   3. not in the block (the server also tried two either side): scan recent blocks for it.
+    const badHash = reason === 'invalid-format', eventId = badHash && /^event-/i.test(String(hash));
     let headline, body, primaryButtonHtml, primaryAction;
-    if (reason === 'invalid-format' && hashIsEventId) {
-        headline = `Looking for an event, not a transaction`;
-        body = `This link points to an event identifier (<code class="ui-code">${hashSafe}…</code>),
-            not a transaction hash. Events live inside blocks — view block #${blockSafe} to see the full list of events that ran in it.`;
-        primaryButtonHtml = `<i class='bx bx-cube'></i> View block #${blockSafe}`;
+    if (eventId) {
+        headline = 'An event, not a transaction';
+        body = 'Events are listed in their block.';
+        primaryButtonHtml = `${icon('bx-cube')}View block #${blockSafe}`;
         primaryAction = () => navigateTo('block/' + block);
-    } else if (reason === 'invalid-format') {
-        headline = `That doesn't look like a transaction hash`;
-        body = `A transaction hash is 64 hexadecimal characters (with an optional <code class="ui-code">0x</code> prefix).
-            What we got — <code class="ui-code">${hashSafe}…</code> — is the wrong shape, so it can't match any extrinsic on chain.
-            The link is probably hand-edited or copied wrong.`;
-        primaryButtonHtml = `<i class='bx bx-globe'></i> Try a deep search`;
+    } else if (badHash) {
+        headline = 'Not a transaction hash';
+        body = 'A transaction hash has 64 characters (0 to 9, a to f), with or without 0x. Check the link.';
+        primaryButtonHtml = `${icon('bx-search')}Search for it`;
         primaryAction = () => navigateTo('search?q=' + encodeURIComponent(hash || ''));
     } else {
-        headline = `Transaction not in block #${blockSafe}`;
-        body = `The link pointed at <code class="ui-code">${hashSafe}…</code>
-            in block #${blockSafe}, but no extrinsic with that hash is in that block (or in the two blocks on either side).
-            This is usually a stale link from before a chain reorg moved the transaction elsewhere.`;
-        primaryButtonHtml = `<i class='bx bx-search'></i> Search recent blocks for this hash`;
+        headline = `Not in block #${blockSafe}`;
+        body = `This hash is not in block #${blockSafe} or the two blocks either side. The link may be old.`;
+        primaryButtonHtml = `${icon('bx-search')}Search recent blocks`;
         primaryAction = 'scan-recent'; // sentinel — wired below
     }
 
@@ -6409,11 +6328,9 @@ function renderTxNotFoundCard(block, hash, opts) {
                     <button type="button" id="tx-recover-btn" class="ui-action">
                         ${primaryButtonHtml}
                     </button>
-                    <a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">
-                        <i class='bx bx-globe'></i> Deep network search
-                    </a>
+                    ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-globe')}Deep network search</a>`}
                 </div>
-                <div id="tx-recover-status" class="ui-lede" style="margin-top: 16px;"></div>
+                <div id="tx-recover-status" class="ui-lede" role="status" style="margin-top: 16px;"></div>
             </div>
         </div>`;
 
@@ -6427,30 +6344,31 @@ function renderTxNotFoundCard(block, hash, opts) {
         btn.addEventListener('click', () => primaryAction());
         return;
     }
+    const idle = btn.innerHTML;
     btn.addEventListener('click', async () => {
+        const hadFocus = document.activeElement === btn;
         btn.disabled = true;
-        const origHtml = btn.innerHTML;
-        btn.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i> Scanning recent blocks…";
+        btn.setAttribute('aria-busy', 'true');
+        btn.innerHTML = `${icon('bx-loader-alt bx-spin')}Searching…`;
+        status.textContent = '';
+        let said;
         try {
             const data = await fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(hash));
+            if (!btn.isConnected) return;   // the reader has left the card
             if (data.found && Number.isFinite(data.block)) {
-                if (status) status.innerHTML = `Found in block #${data.block}. Redirecting…`;
-                // Use the SPA router so the page transitions in-app rather
-                // than reloading the shell.
+                status.textContent = `Found in block #${data.block}. Opening…`;
                 navigateTo('tx/' + data.block + '/' + data.txHash);
                 return;
             }
-            if (status) {
-                status.innerHTML = `Not found in the last ${data.scanned || 'N'} blocks (scanned ${data.fromBlock || ''} down to ${data.toBlock || ''}). ` +
-                    `Try the deep network search, or paste the hash on a chain-aware archive node directly.`;
-            }
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
+            said = `Not in the last ${(Number(data.scanned) || 200).toLocaleString('en-US')} blocks. Try Deep network search.`;
         } catch (err) {
-            if (status) status.innerHTML = `Search failed: ${stakingEscapeHtml(err.message || 'unknown error')}.`;
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
+            said = err.status === 429 ? err.message : 'Search failed. Try again.';
         }
+        status.textContent = said;
+        btn.disabled = false;
+        btn.setAttribute('aria-busy', 'false');
+        btn.innerHTML = idle;
+        if (hadFocus && (document.activeElement === document.body || document.activeElement === btn)) btn.focus();
     });
 }
 
@@ -6594,7 +6512,8 @@ function mountValidatorPayout(data) {
     const slot = createValidatorPayoutSlot({ el: () => document.getElementById('validator-payout-action'), validator: data.address, name, returnTo: '/validator/' + data.address,
         esc: stakingEscapeHtml, pdex: stakingFormatPDEX, health: data.payouts, account: () => walletSession.getActiveAccount(), same: (a, b) => isSameAddress(a, b),
         read: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}/unpaid-payouts`), open: (view) => openValidatorPayoutModal(view),
-        readHealth: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}`).then(r => (r ? r.payouts : null)), busy: () => validatorPayoutBusy() });
+        readHealth: (a) => fetchApiJson(`/api/validator/${encodeURIComponent(a)}`).then(r => (r ? r.payouts : null)), busy: () => validatorPayoutBusy(),
+        review: (keys) => payoutReview.row({ mode: 'validator', account: walletSession.getActiveAccount().address, validator: data.address }, keys) });
     validatorPayoutSlot = slot;
     pageScope.add(() => slot.dispose());
     pageScope.add(walletSession.onActiveAccountChange(() => slot.paint()));
@@ -7367,6 +7286,8 @@ function renderWalletAprCard() {
     const periodsHost = document.getElementById('wallet-apr-periods');
     const body = document.getElementById('wallet-apr-body');
     if (!periodsHost || !body) return;
+    const title = document.getElementById('wallet-apr-title');
+    if (title) title.textContent = 'Average APR';
 
     // Always paint the pill row first so the user sees the affordance even
     // when data is still loading or the rewards endpoint failed.
@@ -7399,6 +7320,14 @@ function renderWalletAprCard() {
         return;
     }
 
+    const periodLabel = (WALLET_APR_PERIODS.find(p => p.days === walletAprDays) || {}).label || `${walletAprDays}d`;
+    // A validator's payouts can include commission: the sum, never a rate (lib/validator-earnings.js).
+    const staking = (currentWalletData || {}).staking || {}, address = walletAprData.address || (currentWalletData || {}).address;
+    const about = { address, claimed, days: walletAprDays, same: isSameAddress, label: periodLabel, bonded: bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
+    const role = earningsRole({ ...about, unclaimed: walletAprData.unclaimed, validates: !!staking.isValidator || (!!walletValidates && isSameAddress(walletValidates, address)), nominates: !!staking.isNominator });
+    const sum = role === 'nominator' ? null : earningsText({ ...about, role });
+    if (title && sum) title.textContent = sum.title;
+
     // For windows the server already precomputed (30/90/all), prefer the
     // server's value so users see a single canonical number across the
     // /wallet and /staking-rewards pages. For 7/180/365 we compute client-
@@ -7427,13 +7356,16 @@ function renderWalletAprCard() {
         }
     }
 
-    const periodLabel = (WALLET_APR_PERIODS.find(p => p.days === walletAprDays) || {}).label || `${walletAprDays}d`;
-
     // No rewards in window → tell the user explicitly which window we
     // looked at, so they know to pick a longer one.
     if (aprPct == null || !Number.isFinite(aprPct)) {
         body.innerHTML = `<p class="ui-empty">No claimed rewards in the last ${stakingEscapeHtml(periodLabel)} window.</p>
             <p class="ui-empty">Pick a longer period above, or pay out unclaimed rewards from the action bar.</p>`;
+        return;
+    }
+
+    if (sum) {
+        body.innerHTML = `<p class="wallet-earnings"><strong>${stakingEscapeHtml(sum.heading)}: ${stakingEscapeHtml(sum.amount)}</strong> (${stakingEscapeHtml(sum.payouts)}). ${stakingEscapeHtml(sum.note)}</p>`;
         return;
     }
 
@@ -7462,7 +7394,7 @@ function renderWalletAprCard() {
 // can sanity-check that the % is being computed against the stake they
 // expect. Distinct empty states for each failure mode (no RPC, no stake,
 // no recent rewards) so a dash never appears without an explanation.
-function renderStakingAprCard(apr) {
+function renderStakingAprCard(apr, data = {}) {
     // RPC-unreachable case — apr.bondedAmount is null because we couldn't
     // query staking.bonded. Showing the card with "—" plus a hint that the
     // bonded read failed is better than hiding it (the user might wonder
@@ -7484,13 +7416,25 @@ function renderStakingAprCard(apr) {
         </div>`;
     }
     const fmtPct = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(2) + '%';
+    // The shortest period with rewards leads. A validator's payouts can include commission: the sum, never a rate.
+    const lead = apr.apr30d != null ? 30 : apr.apr90d != null ? 90 : apr.aprAll != null ? 0 : 30;
+    const about = { address: data.address, claimed: data.claimed, same: isSameAddress, bonded: apr.bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
+    const roleIn = (days) => earningsRole({ ...about, unclaimed: data.unclaimed, days });
+    const role = roleIn(lead), sum = earningsText({ ...about, role, days: lead, label: lead ? lead + 'd' : 'all-time' });
+    if (role === 'validator' || (role === 'unknown' && sum.count)) {
+        return `<div class="staking-summary-card">
+            <div class="label">${stakingEscapeHtml(sum.heading)}</div>
+            <div class="value">${stakingEscapeHtml(sum.amount)}</div>
+            <div class="ui-caption">${stakingEscapeHtml(sum.payouts)}. ${stakingEscapeHtml(sum.note)}</div>
+        </div>`;
+    }
     const headline = fmtPct(apr.apr30d);
     // Subtitle layout: "90d 4.45% · all 4.32% · 5,000 PDEX bonded"
     // Each component omitted when null/zero so the line stays clean for
     // accounts with sparse history.
     const subParts = [];
-    if (apr.apr90d != null && Number.isFinite(apr.apr90d)) subParts.push('90d ' + fmtPct(apr.apr90d));
-    if (apr.aprAll != null && Number.isFinite(apr.aprAll)) subParts.push('all ' + fmtPct(apr.aprAll));
+    if (apr.apr90d != null && Number.isFinite(apr.apr90d) && roleIn(90) === 'nominator') subParts.push('90d ' + fmtPct(apr.apr90d));
+    if (apr.aprAll != null && Number.isFinite(apr.aprAll) && roleIn(0) === 'nominator') subParts.push('all ' + fmtPct(apr.aprAll));
     subParts.push(stakingFormatPDEX(apr.bondedAmount) + ' PDEX bonded');
     // If 30d is unavailable but longer windows exist, surface the longest
     // available number in the headline so the card isn't a useless dash.
@@ -7582,7 +7526,7 @@ function renderStakingRewards(data) {
             <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
             <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>
-            ${renderStakingAprCard(data.apr)}
+            ${renderStakingAprCard(data.apr, data)}
         </div>
         <div class="staking-chart-wrap"><canvas id="staking-rewards-chart"></canvas></div>
         ${computingNote}
@@ -8734,6 +8678,7 @@ function repaintWalletPriceCard(price) {
 //   walletAprDays     — currently selected period in days (0 = all-time)
 let walletAprData = null;
 let walletAprDays = 30;
+let walletValidates = null;   // the account the chain says validates now (readWalletValidator)
 // Recent transactions loaded past the first 10, kept outside the render so a re-render does not drop them.
 const walletRecentStore = { address: null, rows: [], next: null };
 
@@ -8806,7 +8751,7 @@ function renderWalletDashboard(data, price, rewardsPayload, { live = true } = {}
     if (recoveryRoot && globalApi?.query?.recovery && !multisigStore.find(data.address))
         bindWalletRecovery(recoveryRoot, data.address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
     // Design 5.1: a Validator card only for an account that validates or has session keys.
-    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); });
+    if (VALIDATE_ON && isOwnWallet && globalApi) readWalletValidator(globalApi, data.address).then(v => { const s = document.getElementById('wallet-validator-slot'); if (s && v && isSameAddress(v.address, currentWalletData?.address)) { s.innerHTML = walletValidatorCard(v, stakingEscapeHtml); walletValidates = v.validating ? v.address : null; renderWalletAprCard(); } });
     refreshWalletMultisigs();
     // Average APR card — runs after the rest of the dashboard so the
     // ranked widget order on slow connections is: balance/staking →
@@ -8987,12 +8932,14 @@ function scheduleWalletSigningRechecks(data) {
         const needsCallout = !hasInjection && hasBar;
         if (needsBar) {
             slot.innerHTML = buildWalletActionBarMarkup(data);
+            syncIdentityButton(document, data);
             bindWalletActionHandlers();
             // F-068: a late-injecting wallet must not hand back armed buttons
             // when the balances behind them could not be refreshed.
             applyWalletActionBlock();
         } else if (needsCallout) {
             slot.innerHTML = buildViewOnlyCallout();
+            syncIdentityButton(document, data);
             bindViewOnlyCalloutHandlers();
         }
         if (i < delays.length) {
@@ -9027,7 +8974,7 @@ const postAction = createPostAction({ effects: effectsFor, known: knownResults, 
 const countdownTick = createCountdownTick({ doc: document });
 // R6: labels, posts and the discussion sign-in follow the server's answer here and in the other open tabs.
 const serverRefresh = createServerRefresh({ doc: document, post: postAction, session: () => (getDiscussSession() || {}).address || null, same: isSameAddress, labels: { invalidate: invalidateAddressLabelCache, top: (a) => fetchAddressLabel(a, { withSource: true }), editor: renderAccountLabelEditor }, threads: { load: (id, root, o) => fetchDiscussionThread(id, false, root, o) } });
-const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true), setTimer: (f, ms) => walletSections.timer(f, ms) });
+const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, post: postAction, data: () => currentWalletData, same: isSameAddress, review: (account, keys) => payoutReview.look({ mode: 'own', account }, keys), fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, short: stakingShortAddress, esc: stakingEscapeHtml }, refetch: (a) => refreshWalletDashboardFor(a, true), setTimer: (f, ms) => walletSections.timer(f, ms) });
 // After a stake (lib/stake-refresh.js): the figures, the Stake button and the card follow a chain read at inclusion, in place.
 const stakeRefresh = createStakeRefresh({ doc: document, post: postAction, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, read: (a) => readStakeFigures(globalApi, a), same: isSameAddress, fmt: { pdex: stakingFormatPDEX, esc: stakingEscapeHtml, short: stakingShortAddress, usd: (n) => renderUsdSubscript(n) }, onData: (d, tracked) => { if (stakeCard) stakeCard.refreshed(d, tracked); }, nominations: (a) => mountWalletNominations(a, true) });   // Send and Unstake: the bar's delegated listener
 // R3: My Account in sections (lib/wallet-sections.js): after an action each section follows the server's copy in place, the name follows the block.
@@ -9262,7 +9209,15 @@ async function submitStakeTx() {
 // existing tracker's success point) the next part is checked and OFFERED, never
 // signed; a failed part stops the sequence with the planner's words.
 const PAYOUT_BATCH_MAX = 30;   // a ceiling only: the part is the planner's, sized by the chain
-let payoutRun = null;          // the open modal's parts: { address, seq, ready, note, signPart, sent }
+let payoutRun = null;          // the open modal's parts: { address, seq, ready, note, signPart, sent, review }
+// The button a multisig payout was opened from, while its review is open and after it (lib/payout-review.js).
+const payoutReview = createPayoutReview({ same: isSameAddress, notice: (m) => showTxNotice(m), paint: (id) => paintPayoutEntry(id), focus: (id) => focusPayoutEntry(id) });
+function paintPayoutEntry(id) { if (id.mode === 'own') payoutRefresh.paint({ reason: 'render' }); else if (validatorPayoutSlot) validatorPayoutSlot.paint(); }
+function dialogOpen() { return Array.from(document.querySelectorAll('.modal')).some(m => m.style.display && m.style.display !== 'none'); }
+function focusPayoutEntry(id) {   // never behind an open dialog, never for another account
+    const el = document.getElementById(id.mode === 'own' ? 'wallet-act-payout' : 'validator-payout-btn');
+    if (el && !dialogOpen() && isSameAddress(getStoredWallet(), id.account)) el.focus({ preventScroll: true });
+}
 
 // The chain's own weight for a payout batch built exactly as it will be signed (TransactionPaymentApi, via paymentInfo).
 function payoutWeigher(api, address) {
@@ -9275,6 +9230,7 @@ function payoutWeigher(api, address) {
 function openPayoutModal() {
     const data = currentWalletData;
     if (!data) return showTxNotice('Wallet data is not loaded yet.');
+    if (payoutRun && payoutRun.review && isSameAddress(payoutRun.address, data.address)) return;   // this account's payout is in its multisig review
     setPayoutModalMode(document, 'own');   // Issue 206: the texts index.html has, after a validator's payout
     const m = payoutRefresh.model(data);   // known paid, held (Checking) and re-sent pairs are never listed to sign
     if (m.button !== 'enabled' && m.button !== 'none') return payoutRefresh.paint({ reason: 'render' });
@@ -9344,6 +9300,7 @@ function openPayoutModal() {
 function openValidatorPayoutModal(view) {
     const acct = walletSession.getActiveAccount();
     if (!view || !view.entries || !view.entries.length || !acct || acct.status !== 'connected' || !acct.source) return;
+    if (payoutRun && payoutRun.review && isSameAddress(payoutRun.address, acct.address)) return;   // in its multisig review
     if (payoutRun && payoutRun.wait) payoutRun.wait.end();   // an attempt left waiting when the modal was closed
     const signer = acct.address, modal = document.getElementById('payout-modal');
     const errEl = document.getElementById('payout-modal-error'), submitBtn = document.getElementById('submit-payout-tx-btn');
@@ -9383,8 +9340,27 @@ function openValidatorPayoutModal(view) {
     modal.style.display = 'flex';
 }
 // Every navigation closes the modal: a click still waiting ends there, a request the wallet has goes on in its status card.
-function leavePayoutModal() { if (closeSigningModals(document, ['payout-modal']).length && payoutRun && payoutRun.wait) payoutRun.wait.end(); }
+// A multisig review opened by the payout closes with it, without a word; its transaction, if on its way, goes on too.
+function leavePayoutModal() {
+    const run = payoutRun;
+    if (closeSigningModals(document, ['payout-modal']).length && run && run.wait) run.wait.end();
+    if (!run || !run.review) return;
+    run.review.leave();
+    closeSigningModals(document, ['multisig-review-modal']);
+    payoutRun = null;   // its sequence is not on this page any more: the next validator's row refreshes
+}
 const payoutSignerName = (a) => (multisigStore.find(a) || {}).name || stakingShortAddress(a);
+
+// A multisig review paid a part: the modal it hid comes back for what is left (the next part, or why there is none), unless
+// the page, the account or the dialog on screen is another one now.
+function reopenAfterReview(run, v) {
+    if (payoutRun !== run || !isSameAddress(getStoredWallet(), run.address) || dialogOpen()) return;
+    if (v.phase === 'finished' && !(run.mode === 'validator' && v.gone.length)) return;   // everything listed is paid
+    document.getElementById('payout-modal').style.display = 'flex';
+    if (run.mode !== 'validator') payoutRefresh.paint({ reason: 'render' });   // the rows paid meanwhile leave the list
+    const sign = document.getElementById('submit-payout-tx-btn');
+    (sign.disabled ? document.getElementById('close-payout-modal') : sign).focus();
+}
 
 async function submitPayoutTx() {
     const errEl = document.getElementById('payout-modal-error');
@@ -9425,7 +9401,7 @@ async function submitPayoutTx() {
         // and the wallet is not asked.
         let handedOver; const handed = new Promise((r) => { handedOver = r; });
         run.signPart = (batch, view) => new Promise((resolve, reject) => {
-            let settled = false;
+            let settled = false, review = null;
             // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
             const stop = (m, unconfirmed) => {
                 if (settled) return; settled = true;
@@ -9444,14 +9420,22 @@ async function submitPayoutTx() {
                 onError: (m) => stop(m),
                 // In a block: the next part is checked against the chain and offered, never signed.
                 onSuccess: () => { if (!settled) { settled = true; resolve(); } },
+                // A multisig signs in its review. Executed: onSuccess follows. Approved or closed: this run stops, without words of its own.
+                onMultisigStart: () => { review = run.review = payoutReview.start({ mode: vrun ? 'validator' : 'own', account: run.address, validator: vrun ? vrun.view.validator : null }, batch.map(keyOf)); },
+                onMultisigEnd: (outcome, m) => {
+                    review.end(outcome, m && m.text);
+                    if (outcome === 'executed') { run.reviewed = true; return; }
+                    if (!settled) { settled = true; reject(Object.assign(new Error(''), { plain: true })); }
+                },
                 // Tracking ended with neither (a silent wallet, a result that could not be read): the sequence stops;
                 // opening Pay out again reads the chain, so a part that did land is not signed twice.
                 onStage: (s) => { if (['waiting', 'unconfirmed', 'processed', 'unverified', 'confirmed', 'cancelled'].includes(s)) Promise.resolve().then(() => stop('the explorer could not confirm it in a block', true)); },
                 ...(vrun ? vrun.signing(batch, view, stop) : {})   // Issue 206: the validator run's calls, label and action record
             }).then(() => { if (!wait.started() && !wait.wanted()) stop(SIGN_CLOSED_TEXT); }).catch((e) => wait.threw(e, stop));   // closed while the wallet was waited for; or a throw nothing else caught
             handedOver();
-        });
-        run.sent = null; run.ready = run.seq.confirm(part);
+        }).finally(() => { if (run.review) { run.review.release(); run.review = null; } });
+        run.sent = null; run.reviewed = false; run.ready = run.seq.confirm(part);
+        run.ready.then((next) => { if (run.reviewed) reopenAfterReview(run, next); });
         await Promise.race([handed, run.ready]);   // in the wallet's hands, or stopped before it
         await run.sent;
     } finally { wait.end(); }
@@ -12208,8 +12192,8 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // onError(text, model) keeps the modals' inline error lines; onStage(stage,
 // model) drives the motion cards. No alert popup anywhere on this path.
 // wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
-// onMultisigEnd(outcome, model): how a multisig review ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+// onMultisigStart(): the multisig review opens now. onMultisigEnd(outcome, model): how it ended (lib/multisig-view.js).
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
     const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
@@ -12238,6 +12222,7 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
             await assertCallableTransaction(globalApi, tx, expectedWallet);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
             if (wait && !wait.start()) return;
+            if (onMultisigStart) onMultisigStart();
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
         } catch (e) { return fail(e.message); }
     }

@@ -1,7 +1,9 @@
 // The real explorer page (test/helpers/full-page.js, one child process per page) read back as DOM, and the real
 // stylesheet read as a cascade, for the page head and tab tests (plan 2026-11-25-page-header-alignment).
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
 import { encodeAddress } from '@polkadot/util-crypto';
@@ -12,7 +14,11 @@ export const STYLES_CSS = readFileSync(new URL('../../styles.css', import.meta.u
 
 export function runPage(scenario) {
     return new Promise((resolve, reject) => {
-        execFile(process.execPath, [RUNNER, JSON.stringify(scenario)], { timeout: 90000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+        // One argument holds at most 128 kB on Linux: a longer scenario goes in a file.
+        let arg = JSON.stringify(scenario), dir = null;
+        if (arg.length > 100000) { dir = mkdtempSync(join(tmpdir(), 'pdx-page-')); writeFileSync(join(dir, 's.json'), arg); arg = '@' + join(dir, 's.json'); }
+        execFile(process.execPath, [RUNNER, arg], { timeout: 90000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+            if (dir) rmSync(dir, { recursive: true, force: true });
             const line = String(stdout).split('\n').find(l => l.startsWith('RESULT '));
             if (!line) return reject(new Error('the page did not report: ' + (err ? err.message : '') + '\n' + String(stderr).slice(-1500)));
             // A cut line must fail the test, not leave it waiting (a throw here would be lost in the callback).

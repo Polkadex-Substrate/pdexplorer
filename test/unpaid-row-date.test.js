@@ -34,6 +34,7 @@ import * as payoutSplit from '../lib/payout-split.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { parseRules, rootProps } from './helpers/css-rules.js';
 import { readRepo, bodyOf } from './helpers/source.js';
+const validatorEarnings = await import('../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));   // the earnings rule the lifted card calls
 
 const SERVER = readRepo('server.js', import.meta.url);
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -275,7 +276,7 @@ function page() {
     const cap = { table: null, blob: null };
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, parseInt,
-        window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...payoutSplit, ...dateLib,
+        window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b, ...payoutSplit, ...dateLib,
         stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: () => '',
         createLatest, setTimeout: () => 0, formatLocalDateTime: (ts) => `T${ts}`, downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
         makeTable: (o) => { cap.table = o; o.container.innerHTML = ''; },
