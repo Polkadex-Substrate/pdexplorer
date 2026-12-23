@@ -1,3 +1,4 @@
+import {pageConfig} from './helpers/document-csp.js';
 // The node guide (/validate/node) and "Check my node", Sprint 2 of
 // cto-team/plans/2026-11-17-validator-onboarding-design.md (sections 3.1 to
 // 3.5), with the CEO decisions of 2026-11-17: D1 (the guide links to the
@@ -466,7 +467,7 @@ function clientModules() {
 describe('D3: the browser never contacts telemetry; the CSP is unchanged', () => {
     test('nginx.conf: every CSP names no telemetry host, and connect-src is exactly what it was', () => {
         const nginx = readRepo('nginx.conf', import.meta.url);
-        const csp = nginx.split('\n').filter(l => /Content-Security-Policy/.test(l) && !l.trim().startsWith('#'));
+        const csp = pageConfig(nginx).split('\n').filter(l => /Content-Security-Policy/.test(l) && !l.trim().startsWith('#'));
         assert.ok(csp.length >= 2);
         for (const l of csp) {
             assert.doesNotMatch(l, /telemetry/i);
