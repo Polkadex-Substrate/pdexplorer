@@ -641,15 +641,15 @@
     },
     {
       "module": "treasury",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Treasury present; spend approval requires governance origin",
-      "evidence": "Spends, payout/status and selected proposals exist; remaining maintenance and deposit lifecycle need parity.",
-      "issues": [
-        146
-      ],
+      "evidence": "Council proposes spend or spendLocal at three fifths within the cap. A strict majority can removeApproval or voidSpend. Signed accounts use payout or checkStatus.",
+      "issues": [],
       "code": [
         "lib/treasury-spend.js",
-        "lib/treasury-payout.js"
+        "lib/treasury-payout.js",
+        "lib/treasury-maintenance.js",
+        "lib/treasury-maintenance-view.js"
       ],
       "route": "treasury"
     },

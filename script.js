@@ -119,6 +119,7 @@ import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
 import { SPEND_RULE_TEXT } from './lib/treasury-spend.js';
 import { ss58PrefixOf, sendRecipientProblem, proxyDelegateProblem, renderRecipientRefusal, chainDelegate } from './lib/recipient-network.js';
+import { mountTreasuryMaintenance } from './lib/treasury-maintenance-view.js';
 import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
@@ -12509,6 +12510,17 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
 
 // --- Treasury Module Logic ---
 let treasuryData = null;
+function bindTreasuryControls(root) {
+    const ui = mountTreasuryMaintenance(root, {
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), source: walletSession.source(), revision: walletSession.revision(), error: capabilitySession.error() }),
+        getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
+        watch: reset => {
+            const offWallet = walletSession.onActiveAccountChange(reset), offRuntime = capabilitySession.subscribe(reset);
+            return () => { offWallet(); offRuntime(); };
+        }
+    });
+    pageScope.add(() => ui.destroy());
+}
 let treasuryTab = 'overview';
 
 // o.fresh: the post-action poll (R4): ?fresh=1, the tab the user is on is kept, no loading paint, and the
@@ -12550,7 +12562,7 @@ function renderTreasury() {
     if (treasuryTab === 'proposals') body = renderTreasuryProposals(openProposals);
     else if (treasuryTab === 'approved') body = renderTreasuryApproved(approvedProposals);
     else if (treasuryTab === 'history') body = renderTreasuryHistory(historyProposals);
-    else if (treasuryTab === 'spends') body = '<div id="treasury-spends"></div>';
+    else if (treasuryTab === 'spends') body = '<div id="treasury-controls"></div><div id="treasury-spends"></div>';
     else body = renderTreasuryOverview(d, openProposals.length, approvedProposals.length, historyProposals);
 
     root.innerHTML = `
@@ -12577,7 +12589,10 @@ function renderTreasury() {
     if (treasuryTab === 'proposals')      mountTreasuryProposalsTable(openProposals);
     else if (treasuryTab === 'approved')  mountTreasuryApprovedTable(approvedProposals);
     else if (treasuryTab === 'history')   mountTreasuryHistoryTable(historyProposals);
-    else if (treasuryTab === 'spends')    spendPayoutUI.mount(root.querySelector('#treasury-spends'));
+    else if (treasuryTab === 'spends') {
+        spendPayoutUI.mount(root.querySelector('#treasury-spends'));
+        bindTreasuryControls(root.querySelector('#treasury-controls'));
+    }
 
     root.querySelectorAll('[data-treastab]').forEach(btn => {
         btn.addEventListener('click', () => { treasuryTab = btn.getAttribute('data-treastab'); renderTreasury(); });

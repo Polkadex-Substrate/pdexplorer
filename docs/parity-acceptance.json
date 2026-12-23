@@ -421,12 +421,12 @@
     },
     {
       "id": "route:treasury",
-      "status": "partial",
-      "issues": [
-        146
-      ],
-      "coverage": "pending",
-      "workflows": []
+      "status": "implemented",
+      "issues": [],
+      "coverage": "public",
+      "workflows": [
+        "treasury"
+      ]
     },
     {
       "id": "route:utilities",
@@ -1442,6 +1442,48 @@
       ],
       "browserTests": [
         "e2e/indices.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": true,
+      "origins": [
+        "direct",
+        "proxy",
+        "multisig"
+      ],
+      "wallets": [
+        "injected",
+        "walletconnect"
+      ],
+      "scenarios": [
+        "account-change",
+        "runtime-change",
+        "rejection",
+        "failure",
+        "finality",
+        "approval-not-execution"
+      ]
+    },
+    {
+      "id": "treasury",
+      "delivery": "public",
+      "features": [
+        "route:treasury"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/treasury-maintenance.test.js",
+        "test/treasury-spend-motion.test.js",
+        "test/treasury-payout.test.js",
+        "test/gov-refresh-glue.test.js",
+        "test/tx-status.test.js",
+        "test/call-review.test.js",
+        "test/call-review-view.test.js",
+        "test/reviewed-call-submit.test.js",
+        "test/reviewed-call-outcome.test.js",
+        "test/walletconnect-signature.test.js"
+      ],
+      "browserTests": [
+        "e2e/treasury.spec.js",
         "e2e/parity.spec.js"
       ],
       "signing": true,
