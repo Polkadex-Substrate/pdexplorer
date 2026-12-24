@@ -494,9 +494,10 @@ describe('I11, I15, I40: the shell: the chain-stalled banner, the node dot, the 
 });
 
 describe('P1, P3, P4, P5, P6, P8, P9, P11, I32, I36: governance pages', () => {
-    test('P5, P6, P9: the discussions list: the intro is .ui-lede, total and earlier counts are quiet or caption, links plain', () => {
+    test('P5, P6, P9: the discussions list: the intro is the meta line of the head, kinds and earlier counts are quiet or caption, links plain', () => {
         const c = need('discussions', '#discussions-content');
-        assert.ok(c.querySelector('.ui-lede'));
+        // Amended 2026-12-24 (nav pages WP3): the intro card is gone, its point is the line under the title; the table says how many.
+        assert.ok(c.querySelector('.ui-page-head-meta') && !c.querySelector('.ui-lede'));
         assert.ok(c.querySelectorAll('.ui-quiet, .ui-caption').length >= 3);
         assert.ok(c.querySelector('a.item-link:not([style])'));
         assert.equal(written(c).length, 0);

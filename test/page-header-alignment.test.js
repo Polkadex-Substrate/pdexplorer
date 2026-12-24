@@ -382,11 +382,12 @@ describe('Council head', () => {
     test('T13: index.html: the head is the shared part, outside the card, with the three buttons in order and no inline style on tabs or bodies', () => {
         const d = parse(INDEX_HTML).document;
         const h = d.querySelector('.council-page-header');
-        assert.ok(h.classList.contains('ui-page-head') && h.classList.contains('is-outside'), 'Council: the head classes are ' + h.className);
+        // Amended 2026-12-24 (nav pages WP3): the title is the page's h1, Vote comes first, and is-outside is gone (every head is outside).
+        assert.ok(h.classList.contains('ui-page-head') && !h.closest('.glass'), 'Council: the head classes are ' + h.className);
         const row = h.querySelector('.ui-page-head-actions');
         assert.ok(row, 'Council: no .ui-page-head-actions');
-        assert.deepEqual(kids(row).map(b => b.id), ['council-submit-candidacy-btn', 'council-withdraw-btn', 'council-vote-btn'], 'Council: action order');
-        assert.equal(txt(h.querySelector('h2')), 'Council');
+        assert.deepEqual(kids(row).map(b => b.id), ['council-vote-btn', 'council-submit-candidacy-btn', 'council-withdraw-btn'], 'Council: action order');
+        assert.equal(txt(h.querySelector('h1.ui-page-title')), 'Council');
         const tabs = d.querySelector('.council-page .account-tabs');
         assert.equal(tabs.hasAttribute('style'), false, 'Council: inline style on .account-tabs');
         assert.equal(tabs.getAttribute('role'), 'tablist', 'Council: .account-tabs role');

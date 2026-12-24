@@ -416,7 +416,8 @@ describe('styles: the amber Unpaid badge, governance badges untouched', () => {
 
     test('.reward-badge.unclaimed and the governance badges that reuse it are unchanged; the caption keeps #9CA3AF', () => {
         assert.deepEqual(ruleFor('.reward-badge.unclaimed').decls, { background: 'var(--accent-pink-tint)', color: 'var(--text-primary)' });
-        for (const s of ['reward-badge unclaimed">Closed</span>', 'reward-badge unclaimed">Not Passed</span>', 'reward-badge unclaimed">Disapproved</span>',
+        // Amended 2026-12-24 (nav pages WP3): a closed discussion is a neutral chip now (test/nav-gov-pages.test.js), so it left this list.
+        for (const s of ['reward-badge unclaimed">Not Passed</span>', 'reward-badge unclaimed">Disapproved</span>',
             'reward-badge unclaimed">Rejected</span>', 'reward-badge unclaimed label-badge">vetoed</span>', "row.direction === 'Sent' ? 'unclaimed' : 'claimed'"]) {
             assert.ok(SCRIPT.includes(s), `a governance badge changed: ${s}`);
         }
