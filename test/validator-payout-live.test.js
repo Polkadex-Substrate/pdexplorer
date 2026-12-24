@@ -11,6 +11,7 @@
 //                            fetchApiJson's Retry-After.
 //
 // Cadences are read from the exported constants, never written here as numbers.
+import * as UI from '../lib/ui-parts.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -443,7 +444,7 @@ describe('review fixes: the late page answer, the skipped health read, focus, an
                 return new Promise((resolve, reject) => answers.set(url.split('/').pop(), { resolve, reject }));
             },
             releaseChart() {}, validatorChartSlot: {}, updateSeoMeta() {}, renderKey: (d) => JSON.stringify(d), stakingEscapeHtml: escapeHtml, stakingFormatPDEX: pdex,
-            stakingShortAddress: (a) => a.slice(0, 8), payoutLineHtml: PH.payoutLineHtml, formatNominatorApy: () => null, watchlistStarButton: () => '', renderValidatorScorecard: () => '',
+            stakingShortAddress: (a) => a.slice(0, 8), payoutLineHtml: PH.payoutLineHtml, copyBtnHtml: UI.copyBtnHtml, formatNominatorApy: () => null, watchlistStarButton: () => '', renderValidatorScorecard: () => '',
             mountValidatorManageLink: (d) => mounted.push(d.address), stateLine: () => '', mountValidatorAddControl() {}, renderValidatorChart() {}, copyToClipboard() {},
             renderApiError: (el, e) => { errors.push(e.message); el.textContent = 'ERR ' + e.message; },
             walletSession: { getActiveAccount: () => null, onActiveAccountChange: () => () => {} }, isSameAddress: (a, b) => a === b, openValidatorPayoutModal() {}, payoutRun: null,

@@ -1902,8 +1902,17 @@ export function getEventRowsRange(fromBlock, toBlock) {
 export function getEventBlockSpan() {
     return db.prepare('SELECT (SELECT MIN(block) FROM events) AS lo, (SELECT MAX(block) FROM events) AS hi').get();
 }
-export function getRecentEvents(limit) {
-    return db.prepare(`SELECT ${EVENT_COLS} FROM events ORDER BY block DESC, event_index DESC LIMIT ?`).all(limit).map(mapEventRow);
+// routine: false leaves out system.ExtrinsicSuccess, the result every extrinsic that worked reports. IS NOT, so a row with
+// no section or method is still listed. Nothing indexes the method, and on a full history the index may not be built at boot,
+// so the read is bounded instead: it walks idx_events_block from the newest row, stops at the limit, and never looks past the
+// newest EVENT_SCAN_ROWS rows. Fewer than limit come back when those rows hold fewer.
+export const EVENT_SCAN_ROWS = 50000;
+export const RECENT_EVENTS_SQL = `SELECT * FROM (SELECT ${EVENT_COLS} FROM events INDEXED BY idx_events_block ORDER BY block DESC, event_index DESC LIMIT ?)
+    WHERE section IS NOT 'system' OR method IS NOT 'ExtrinsicSuccess' LIMIT ?`;
+export function getRecentEvents(limit, { routine = true, scanRows = EVENT_SCAN_ROWS } = {}) {
+    const rows = routine ? db.prepare(`SELECT ${EVENT_COLS} FROM events ORDER BY block DESC, event_index DESC LIMIT ?`).all(limit)
+        : db.prepare(RECENT_EVENTS_SQL).all(scanRows, limit);
+    return rows.map(mapEventRow);
 }
 // An account's events: the ones it signed, plus the ones naming it (event_accounts). Each branch reads one page in
 // index order and the outer query merges them; UNION drops an event both branches return, so a linker regression

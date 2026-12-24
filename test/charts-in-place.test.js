@@ -14,6 +14,7 @@ import { escapeHtml } from '../lib/html-escape.js';
 // The price card's empty sentence is one constant (fidelity review 2026-11-24, R1); undefined before it.
 import { formatNominatorApy, nominatorApyCaption } from '../lib/nominator-apy.js';
 import { payoutLineHtml } from '../lib/payout-health.js';
+import * as UI from '../lib/ui-parts.js';
 
 const chartConfigs = await import('../lib/chart-configs.js').catch(() => ({}));
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -44,8 +45,8 @@ function world({ reduced = false } = {}) {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, Error, isFinite: Number.isFinite,
         window: win, document: doc, Chart: FakeChart, ...chartUpdate, ...chartConfigs, REFRESH_UI,
         formatNominatorApy, nominatorApyCaption, payoutLineHtml, stakingEscapeHtml: escapeHtml, stakingFormatPDEX: (v) => String(v), stakingFormatNumber: (v) => String(v),
-        updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorPayout() {}, mountValidatorAddControl() {}, copyToClipboard() {},
-        renderApiError: (c, e) => { c.textContent = 'ERR ' + e.message; },
+        updateSeoMeta() {}, formatLocalDateTime: () => 'now', watchlistStarButton: () => '', renderValidatorScorecard: () => '', mountValidatorManageLink() {}, mountValidatorPayout() {}, mountValidatorAddControl() {}, copyToClipboard() {}, copyBtnHtml: UI.copyBtnHtml,
+        pageHeadHtml: UI.pageHeadHtml, renderApiError: (c, e) => { c.textContent = 'ERR ' + e.message; },
         fetchApiJson: (...a) => ctx.__fetch(...a), parseJsonResponse: async (r) => r.body,
         renderDemocracy() { log.democracyRenders++; }, democracyView: { fetchRest: async () => ctx.__res, update() {}, data: () => null },
         PRICE_PERIODS: [{ days: 7, label: '7D' }, { days: 30, label: '30D' }],

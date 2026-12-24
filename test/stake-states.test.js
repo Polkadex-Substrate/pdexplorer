@@ -411,7 +411,7 @@ describe('WP4 review fixes: the chain read stands until the server has the block
         await flush();
         // R3: a copy that differs outside the stake is drawn section by section in place, no longer by a full render.
         assert.equal(c.renders.length, 0, 'the copy differs outside the stake: the dashboard was remounted instead of patched');
-        assert.match(text(c.tab.root.querySelector('.list-header h2')), /Somebody/, 'the rest of the copy is drawn');
+        assert.match(text(c.tab.root.querySelector('.list-header h1')), /Somebody/, 'the rest of the copy is drawn');
         assert.equal(text(c.dash.staked()), '150.0000 PDEX', 'the full render drew Total Staked from block 41');
         assert.equal(text(c.dash.total()), '500.9800 PDEX');
         assert.deepEqual(c.dash.label(), [SC['SC-151'], SC['SC-151s']]);
@@ -585,7 +585,7 @@ describe('Opus review 2026-11-23: only the stake\'s own reorg or failure withdra
         await flush();
         // R3: drawn in full section by section (in place), through the stake part's overlay, not by a remount.
         assert.equal(c.renders.length, 0, 'the copy differs outside the stake: the dashboard was remounted instead of patched');
-        assert.match(text(c.tab.root.querySelector('.list-header h2')), /Somebody/, 'the rest of the copy is not drawn');
+        assert.match(text(c.tab.root.querySelector('.list-header h1')), /Somebody/, 'the rest of the copy is not drawn');
         assert.equal(c.refresh().adopt(moreFreeAt(c, 51)), false, 'the stake is still tracked after the server caught up in a full render');
         c.close();
     });

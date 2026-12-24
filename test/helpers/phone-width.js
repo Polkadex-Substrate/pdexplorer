@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
-import { parseRules } from './css-rules.js';
+import { parseRules, splitSelectors } from './css-rules.js';
 
 export const STYLES = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
 export const RULES = parseRules(STYLES).map((r, order) => ({ ...r, order, media: (r.media || '').replace(/\s*\{\s*$/, '').replace(/\s+/g, ' ').trim() }));
@@ -42,7 +42,11 @@ export function declsIn(selector, media) {
     return out;
 }
 
+// :is(a, b) weighs what its heaviest argument weighs, not the sum.
+const IS = /:is\(((?:[^()]|\([^()]*\))*)\)/;
 const specificity = (sel) => {
+    const m = IS.exec(sel);
+    if (m) return Math.max(...splitSelectors(m[1]).map(x => specificity(sel.slice(0, m.index) + (/^[a-z]/i.test(x) ? ' ' : '') + x + sel.slice(m.index + m[0].length))));
     const s = sel.replace(/\[[^\]]*\]/g, ' [a] ').replace(/:not\(([^)]*)\)/g, ' $1 ');
     const ids = (s.match(/#[\w-]+/g) || []).length;
     const cls = (s.match(/\.[\w-]+|\[a\]|:(?!:)[\w-]+/g) || []).length;

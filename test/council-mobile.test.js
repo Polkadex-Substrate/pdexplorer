@@ -58,7 +58,9 @@ for (const width of [320, 390, 430, 600, 844, 900]) {
                 // a sticky header inside it still scrolls away with the card.
                 assert.ok(!/(hidden|auto|scroll|clip)/.test(`${style(parent).overflow} ${style(parent).overflowY}`), `${id}: ${parent.className || parent.tagName} traps the pinned actions`);
             }
-            assert.ok(pinned.parentElement.contains(document.querySelector('#council-members-list')), `${id}: sticky containing block must span the member lists`);
+            // display: contents draws no box: what holds the pinned row is the first ancestor that does.
+            const holder = ancestors(pinned.parentElement).find(e => style(e).display !== 'contents');
+            assert.ok(holder.contains(document.querySelector('#council-members-list')), `${id}: sticky containing block must span the member lists`);
             assert.ok(parseFloat(style(button).minHeight) >= 44, `${id}: provide a touch-sized target`);
             assert.notEqual(style(button).whiteSpace, 'nowrap', `${id}: labels must wrap on small phones`);
             assert.equal(parseFloat(style(button).minWidth), 0, `${id}: long labels must not force horizontal overflow`);

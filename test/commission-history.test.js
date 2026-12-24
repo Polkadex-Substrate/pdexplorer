@@ -424,7 +424,7 @@ describe('the wiring: the list and the picker both show it', () => {
         assert.match(route, /pendingRaise: pendingRaise\(summary, v\.commission\)/,
             'without this the feature is structurally one era behind its own motivating case');
         assert.match(scriptSrc, /h\.pendingRaise/);
-        assert.match(scriptSrc, /RAISING NOW/);
+        assert.match(scriptSrc, /Raising now/);
     });
 
     test('the filter exposes volatility AND recency as independent tags', () => {

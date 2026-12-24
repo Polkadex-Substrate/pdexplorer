@@ -87,6 +87,7 @@ import {
 import { walletReferenda, walletReferendum, bridgeRegistry } from './lib/mobile-wallet-api.js';
 import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READY, rpcNotReadyExample } from './lib/api-reference.js';
 import { developersBodies } from './lib/developers-bodies.js';
+import { plural } from './lib/relative-time.js';
 import { OG_CARDS } from './lib/og-images.js';
 import {
     selectDispatchable, selectNewlyResolved, isAnnounceableRefResult, refResultCopy
@@ -3452,26 +3453,40 @@ const DEVELOPERS_HTML = `<!DOCTYPE html>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:#08080C;color:#E6E6F0;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:#8B7CFF;text-decoration:none}
+a{color:#A48FE4;text-decoration:none}
 a:hover{text-decoration:underline}
 .wrap{max-width:920px;margin:0 auto;padding:32px 20px 80px}
 header.site{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:20px;border-bottom:1px solid #23232E;margin-bottom:28px;flex-wrap:wrap}
 header.site nav a{margin-left:16px;color:#B9B9C9;font-size:.92rem}
 h1{font-size:1.9rem;margin:.2em 0}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px 16px}
+nav.toc a{display:inline-flex;align-items:center;min-height:44px}
 h2{font-size:1.3rem;margin:2em 0 .5em;padding-top:.4em;border-top:1px solid #1C1C26}
 h3{font-size:1.05rem;margin:1.4em 0 .4em}
 .tag{color:#B9B9C9;font-size:1.02rem}
 code{font-family:"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:#15151F;border:1px solid #23232E;border-radius:4px;padding:1px 5px}
 pre{background:#101018;border:1px solid #23232E;border-radius:8px;padding:16px;overflow:auto}
 pre code{background:none;border:none;padding:0;font-size:.82rem;line-height:1.5}
-ul.endpoints{list-style:none;padding:0;margin:0}
-ul.endpoints li{padding:7px 0;border-bottom:1px solid #15151F}
-ul.endpoints li code{color:#9FE6C0}
+ul.developers-endpoints{list-style:none;padding:0;margin:0}
+ul.developers-endpoints li{padding:7px 0;border-bottom:1px solid #15151F}
+ul.developers-endpoints li code{color:#9FE6C0}
 table{border-collapse:collapse;width:100%;margin:.6em 0}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #23232E;vertical-align:top;font-size:.93rem}
 th{color:#B9B9C9;font-weight:600}
 footer{margin-top:48px;padding-top:20px;border-top:1px solid #23232E;color:#8A8A9A;font-size:.9rem}
 footer a{margin-right:16px}
+@media (max-width:640px){
+main,code{overflow-wrap:anywhere}
+pre code{overflow-wrap:normal}
+.wrap{padding:16px 16px 48px}
+h1{font-size:1.35rem}
+header.site nav a{display:inline-flex;align-items:center;min-height:44px;margin:0 16px 0 0}
+table,tbody,tr,td{display:block}
+thead{display:none}
+tr{padding:8px 0;border-bottom:1px solid #23232E}
+td{padding:4px 0;border:0}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+}
 </style>
 </head>
 <body>
@@ -3480,14 +3495,14 @@ footer a{margin-right:16px}
   <strong><a href="${SITE_URL}/">Polkadex Mainnet Explorer</a></strong>
   <nav>
     <a href="${SITE_URL}/">Home</a>
-    <a href="${SITE_URL}/llms.txt">llms.txt</a>
     <a href="${SITE_URL}/help">Help</a>
+    <a href="${SITE_URL}/llms.txt">llms.txt</a>
   </nav>
 </header>
 
 <main>
-<h1>Developers — Polkadex Mainnet Explorer API</h1>
-<p class="tag">Public read-only JSON API for the Polkadex Mainnet (a Polkadot-SDK / Substrate Layer-1). Used by this explorer and freely consumable by external apps, native mobile clients, servers, and AI assistants.</p>
+<h1>Developers</h1>
+<p class="tag">JSON API for Polkadex Mainnet. Read only.</p>
 
 ${renderToc()}
 
@@ -3498,6 +3513,8 @@ ${renderOutline((entry) => DEVELOPERS_BODIES[entry.id] || '')}
 <a href="${SITE_URL}/">Explorer</a>
 <a href="${SITE_URL}/llms.txt">llms.txt</a>
 <a href="${SITE_URL}/help">Help center</a>
+<a href="${SITE_URL}/privacy">Privacy</a>
+<a href="${SITE_URL}/cookies">Cookies</a>
 <a href="https://github.com/Polkadex-Substrate" rel="noopener">GitHub</a>
 </footer>
 </div>
@@ -4090,11 +4107,23 @@ app.get('/api/blocks', (req, res) => {
         res.json({ blocks: db.getRecentBlocks(200), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/blocks failed:', err && err.stack ? err.stack : err); res.status(500).json({ blocks: [], status: 'Error', error: 'Internal error.' }); }
 });
+// The newest events, kept for the CDN's 10 s under the two questions the route answers. The query string is not the key: a
+// caller who adds a parameter to get past a cache reads the store, not the database.
+const newestEvents = (() => {
+    const kept = new Map();
+    return (routine) => {
+        const was = kept.get(routine), now = Date.now();
+        if (was && now - was.at < 10000) return was.events;
+        const events = db.getRecentEvents(500, { routine });
+        kept.set(routine, { at: now, events });
+        return events;
+    };
+})();
 app.get('/api/events', (req, res) => {
     try {
         const state = db.getSyncState('chain_index');
         cacheShort(res);
-        res.json({ events: db.getRecentEvents(500), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
+        res.json({ events: newestEvents(req.query.routine !== '0'), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/events failed:', err && err.stack ? err.stack : err); res.status(500).json({ events: [], status: 'Error', error: 'Internal error.' }); }
 });
 
@@ -9041,13 +9070,13 @@ async function dispatchChainStalledEmail({ staleSince, lastBlock, minutesStale }
                 const unsub = unsubscribeUrlFor(subscriber);
                 const tmpl = emailLayout({
                     title:   'Polkadex chain head has stopped advancing',
-                    intro:   `The explorer has not seen a new block for ${minutesStale} minutes. The last block it observed was #${Number(lastBlock).toLocaleString('en-US')}.`,
+                    intro:   `The explorer has not seen a new block for ${plural(minutesStale, 'minute')}. The last block it observed was #${Number(lastBlock).toLocaleString('en-US')}.`,
                     details: 'This can mean the chain itself has stalled, or that the explorer\'s upstream RPC node has lost its peers. It is an operational alert, not a governance one.',
                     ctaText: 'Check explorer status',
                     ctaHref: `${emailSiteOrigin()}/`,
                     unsubscribeUrl: unsub
                 });
-                return { subject: `[Polkadex] Chain head stalled for ${minutesStale} minutes`, ...tmpl, unsubscribeUrl: unsub };
+                return { subject: `[Polkadex] Chain head stalled for ${plural(minutesStale, 'minute')}`, ...tmpl, unsubscribeUrl: unsub };
             }
         });
     } catch (err) {
@@ -9140,7 +9169,7 @@ async function dispatchGovernanceEmails({ referenda, publicProposals }) {
                     const href  = `${emailSiteOrigin()}/democracy/referendum/${r.refIndex}`;
                     const hoursLeft = Math.round(msLeft / 3600_000);
                     const tmpl  = emailLayout({
-                        title:   `Referendum #${r.refIndex} closes in ~${hoursLeft} hours`,
+                        title:   `Referendum #${r.refIndex} closes in ~${plural(hoursLeft, 'hour')}`,
                         intro:   `Voting on referendum #${r.refIndex} is ending soon. Cast or change your vote before block ${Number(r.endBlock).toLocaleString('en-US')}.`,
                         details: null,
                         ctaText: 'Vote now',

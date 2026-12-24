@@ -14,7 +14,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { runPage } from './helpers/head-page.js';
-import { bodyOf } from './helpers/source.js';
+import { bodyOf, tableParts } from './helpers/source.js';
 import { declsAt, declsIn, declared, RULES } from './helpers/phone-width.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { checkSite, repoReader, G2_CEILING, G3_CEILING, G4_SOURCE_CEILING, EXEMPT } from '../scripts/check-ui-legacy.mjs';
@@ -57,19 +57,21 @@ describe('T9: index.html writes no colour in markup, per page, per dialog and in
 
 // ── the rows of index.html (static) ──
 describe('2.3 rows of index.html, read from the markup as it ships', () => {
-    test('I1: the Council figures row is .staking-summary-grid with four .staking-summary-card (label, value); ids kept; labels verbatim, not uppercased', () => {
+    // Amended 2026-12-24 (nav pages WP3): three tiles, and the term card with its ring is the block after them; sentence case.
+    test('I1: the Council figures row is .staking-summary-grid with three .staking-summary-card (label, value), then the term card; ids kept; labels verbatim, not uppercased', () => {
         const grid = byId('council-members').querySelector('.staking-summary-grid');
         assert.ok(grid, 'no .staking-summary-grid on the Council members tab');
-        const cards = Array.from(grid.querySelectorAll(':scope > .staking-summary-card'));
+        const cards = [...Array.from(grid.querySelectorAll(':scope > .staking-summary-card')), grid.nextElementSibling];
         assert.equal(cards.length, 4);
-        assert.deepEqual(cards.map(c => text(c.querySelector('.label'))), ['Seats', 'Runners Up', 'Candidates', 'Term Progress']);
+        assert.ok(cards[3].matches('.staking-summary-card.council-term-card'));
+        assert.deepEqual(cards.map(c => text(c.querySelector('.label'))), ['Seats', 'Runners up', 'Candidates', 'Term progress']);
         assert.deepEqual(cards.map(c => c.querySelector('.value') && c.querySelector('.value').id), ['council-seats-count', 'council-runnersup-count', 'council-candidates-count', 'council-term-remaining']);
-        assert.ok(cards[3].querySelector('#council-term-progress #council-progress-arc'), 'the term progress ring left the fourth card');
+        assert.ok(cards[3].querySelector('#council-term-progress #council-progress-arc'), 'the term progress ring left its card');
         assert.notEqual(declsAt('.staking-summary-card .label', 1280)['text-transform'], 'uppercase', 'the labels are drawn in uppercase');
     });
-    test('I2: the Council list headings are h3.ui-section-title.ui-ruled (Members, Runners Up, Candidates); the Technical Committee one is h3.ui-section-title', () => {
+    test('I2: the Council list headings are h3.ui-section-title.ui-ruled (Members, Runners up, Candidates); the Technical Committee one is h3.ui-section-title', () => {
         const hs = Array.from(byId('council-members').querySelectorAll('h3'));
-        assert.deepEqual(hs.map(h => [text(h), cls(h, 'ui-section-title', 'ui-ruled'), h.hasAttribute('style')]), [['Members', true, false], ['Runners Up', true, false], ['Candidates', true, false]]);
+        assert.deepEqual(hs.map(h => [text(h), cls(h, 'ui-section-title', 'ui-ruled'), h.hasAttribute('style')]), [['Members', true, false], ['Runners up', true, false], ['Candidates', true, false]]);
         const tc = byId('council-tc').querySelector('h3');
         assert.ok(tc && cls(tc, 'ui-section-title') && !tc.hasAttribute('style'), tc ? describeEl(tc) : 'no h3');
     });
@@ -82,9 +84,10 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
         assert.equal(base['text-decoration'], 'none');
         assert.deepEqual([declsIn('.topbar .logo', '').gap, declsIn('.topbar .logo', '')['font-weight']], ['8px', '700']);
     });
-    test('I4: the Reward history head is .list-header.is-open (no border, no bottom padding) with no style', () => {
+    // Amended 2026-12-24 (nav pages spec, WP2): the head is the shared page head above the card; it has no border and no padding of its own.
+    test('I4: the Staking rewards head is .ui-page-head with no style; .list-header.is-open stays as it was', () => {
         const head = IDX.querySelector('.staking-rewards-page .list-header');
-        assert.ok(cls(head, 'is-open') && !head.hasAttribute('style'), describeEl(head));
+        assert.ok(cls(head, 'ui-page-head') && !head.closest('.glass') && !head.hasAttribute('style'), describeEl(head));
         assert.deepEqual([declsIn('.list-header.is-open', '')['border-bottom'], declsIn('.list-header.is-open', '')['padding-bottom']], ['0', '0']);
     });
     test('I7: the glossary popover: .glossary-popover (dark, hairline), the term .glossary-popover-term (white, bold, not pink), the body .ui-quiet', () => {
@@ -165,11 +168,12 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
         assert.equal(declsIn('.legal-body code', '').color, 'var(--accent-violet-text)');
         assert.equal(declsAt('.legal-page .legal-body', 375).padding, '16px', 'the legal body keeps 32 px of padding on a phone');
     });
-    test('P13, P15: the tour footer is .ui-ruled-top; the Events head is .list-header.is-ruled', () => {
+    // Amended 2026-12-24 (nav pages spec, WP2): the Events head is the shared page head above the card, without a rule.
+    test('P13, P15: the tour footer is .ui-ruled-top; the Events head is .list-header.ui-page-head', () => {
         const foot = byId('onboarding-tour-dots').parentElement;
         assert.ok(cls(foot, 'ui-ruled-top') && !COLOUR.test(';' + (foot.getAttribute('style') || '')), describeEl(foot));
         const ev = IDX.querySelector('.events-page .list-header');
-        assert.ok(cls(ev, 'is-ruled') && !ev.hasAttribute('style'), describeEl(ev));
+        assert.ok(cls(ev, 'ui-page-head') && !ev.closest('.glass') && !ev.hasAttribute('style'), describeEl(ev));
     });
 });
 
@@ -349,7 +353,7 @@ function tableWorld() {
     const ctx = vm.createContext({ document: doc, window: win, console, Array, Object, String, Number, Math, Date, JSON, Map, Set, Promise, setTimeout, clearTimeout,
         stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 8) + '…' + String(a).slice(-6), stakingFormatPDEX: (n) => Number(n || 0).toFixed(4),
         formatLocalDate: (ts) => new Date(ts).toISOString().slice(0, 10), looksLikeTxHash: (h) => /^0x[0-9a-f]{64}$/i.test(String(h)),
-        enhanceInputActions: () => {}, walletFetchGen: 1, walletRecentStore: {}, fetchApiJson: async () => ({}), mountWalletRecentTx: ({ buildTable, data }) => buildTable(data.recentTransactions) });
+        enhanceInputActions: () => {}, tableParts, walletFetchGen: 1, walletRecentStore: {}, fetchApiJson: async () => ({}), mountWalletRecentTx: ({ buildTable, data }) => buildTable(data.recentTransactions) });
     vm.runInContext(['makeTable', 'mountWalletTxTable', 'mountWalletRewardsTable'].map(n => bodyOf(SCRIPT, n)).join('\n'), ctx);
     return { doc, ctx };
 }
@@ -358,12 +362,14 @@ const TX_ROWS = [{ hash: TXH, block: 7, direction: 'Sent', amount: '1.5000 PDEX'
 const PLAIN = { rows: [{ a: 'x', b: 2 }, { a: 'y', b: 1 }], columns: [{ key: 'a', label: 'A', sort: (p, q) => p.a.localeCompare(q.a), filter: { type: 'text' } }, { key: 'b', label: 'B', format: (r) => `<em>${r.b}</em>` }],
     defaultSort: { key: 'a', dir: 'asc' }, summarySuffix: 'rows' };
 describe('T14 and S8: the opt-in stacked table and Recent Transactions', () => {
-    test('T14: without stacked, makeTable draws byte for byte what it drew on the parent commit (fixed fixture, and the empty table)', () => {
+    // Amended 2026-12-24 (nav pages spec, section 1.3: stacked defaults to true): the plain table is now asked for by name.
+    // The snapshot is unchanged.
+    test('T14: with stacked: false, makeTable draws byte for byte what it drew on the parent commit (fixed fixture, and the empty table)', () => {
         const w = tableWorld();
         const el = w.doc.getElementById('plain');
-        w.ctx.makeTable({ container: el, ...PLAIN });
+        w.ctx.makeTable({ container: el, stacked: false, ...PLAIN });
         const full = el.innerHTML;
-        w.ctx.makeTable({ container: el, ...PLAIN, rows: [] });
+        w.ctx.makeTable({ container: el, stacked: false, ...PLAIN, rows: [] });
         const want = JSON.parse(readFileSync(new URL('./snapshots/s11-maketable-plain.json', import.meta.url), 'utf8'));
         assert.deepEqual({ full, empty: el.innerHTML }, want);
     });

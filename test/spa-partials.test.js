@@ -15,7 +15,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readRepo, stripComments } from './helpers/source.js';
+import { readRepo, stripComments, bodyOf } from './helpers/source.js';
+import { tileAmount } from '../lib/ui-parts.js';
 
 const raw = readRepo('script.js', import.meta.url);
 const src = stripComments(raw);
@@ -24,10 +25,11 @@ const src = stripComments(raw);
 // F-067 — planck-scale values must not go through Number() before dividing
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('F-067 — formatPDEX converts in BigInt', () => {
-    // Lift the real implementations out and run them. The two are a pair:
-    // formatPDEX now delegates to formatLivePDEX, so testing the source text
-    // alone would not catch the delegation being reverted to arithmetic.
+// Amended 2026-12-24 (nav pages spec, WP2, Home): the cards show whole PDEX with the exact figure in the title, so formatPDEX
+// is gone and the pair is formatLivePDEX (BigInt) and tileAmount (lib/ui-parts.js), as paintStat draws them. The same values
+// are checked, to four decimals in the title where there were two.
+describe('F-067 - the home figures convert in BigInt', () => {
+    // Lift the real implementation out and run it: testing the source text alone would not catch a return to arithmetic.
     function bodyOf(name) {
         const i = src.indexOf(`function ${name}(`);
         assert.ok(i !== -1, `${name} not found`);
@@ -40,35 +42,38 @@ describe('F-067 — formatPDEX converts in BigInt', () => {
         throw new Error(`unbalanced braces in ${name}`);
     }
     // eslint-disable-next-line no-new-func
-    const formatPDEX = new Function(`${bodyOf('formatLivePDEX')}\n${bodyOf('formatPDEX')}\nreturn formatPDEX;`)();
+    const formatLivePDEX = new Function(`${bodyOf('formatLivePDEX')}\nreturn formatLivePDEX;`)();
+    const card = (planck) => { const m = /^<span(?: title="([^"]*) PDEX")?>([^ ]+) /.exec(tileAmount(formatLivePDEX(planck))); return [m[2], m[1] || m[2]]; };   // what is read, the exact figure
 
     test('a comma-grouped u128 is parsed, not turned into NaN', () => {
         // The live difference. polkadot.js toHuman() emits exactly this shape,
         // and Number("10,589,...") is NaN — the card would read "NaN PDEX".
         const human = '10,589,041,095,890,410,958,904';
-        assert.equal(formatPDEX(human), '10,589,041,095.89');
-        assert.ok(!formatPDEX(human).includes('NaN'));
+        assert.equal(card(human)[0], '10,589,041,096');
+        assert.match(card(human)[1], /^10,589,041,095\.8904/);
     });
 
     test('whole tokens stay exact above 2^53 planck', () => {
         // 2^53 planck is only ~9007 PDEX, so every realistic balance is past
         // the point where the integer itself stops being representable.
-        assert.equal(formatPDEX('20000000000000000000'), '20,000,000');
-        assert.equal(formatPDEX('9007199254740993000000'), '9,007,199,254.74');
+        assert.deepEqual(card('20000000000000000000'), ['20,000,000', '20,000,000']);
+        assert.equal(card('9007199254740993000000')[0], '9,007,199,255');
+        assert.match(card('9007199254740993000000')[1], /^9,007,199,254\.7409/);
     });
 
     test('ordinary values are unchanged', () => {
-        assert.equal(formatPDEX('1000000000000'), '1');
-        assert.equal(formatPDEX('1500000000000'), '1.5');
-        assert.equal(formatPDEX(0), '0');
+        assert.equal(card('1000000000000')[0], '1');
+        assert.equal(card('1500000000000')[0], '1.5');
+        assert.equal(card(0)[0], '0');
     });
 
-    test('the source no longer divides a Number by 10 ** 12 here', () => {
-        const i = src.indexOf('function formatPDEX(');
-        const body = src.slice(i, src.indexOf('}', i));
-        assert.ok(!/Number\(balance\)\s*\/\s*10 \*\* 12/.test(body),
-            'formatPDEX is back to Number()/1e12 — that IS F-067');
-        assert.match(body, /formatLivePDEX\(balance\)/);
+    test('both cards are drawn from the BigInt path, and formatLivePDEX parses before it divides', () => {
+        const fn = bodyOf('fetchNetworkStats');
+        assert.match(fn, /paintStat\(2, formatLivePDEX\(totalIssuance\), true\)/);
+        assert.match(fn, /paintStat\(3, formatLivePDEX\(totalStake\), true\)/);
+        assert.ok(!/Number\([^)]*\)\s*\/\s*(10 \*\* 12|1e12)/.test(fn), 'fetchNetworkStats is back to Number()/1e12: that IS F-067');
+        assert.match(bodyOf('formatLivePDEX'), /const planck = BigInt\(/);
+        assert.match(bodyOf('paintStat'), /tileAmount\(pdex\)/);
     });
 
     test('the two cache writers use the BigInt path too', () => {
@@ -203,18 +208,15 @@ describe('F-044 — no column claims a measured 30-day APY', () => {
 });
 
 describe('F-068 — cached and live home figures are labelled', () => {
-    test('both cached cards carry a Cached badge', () => {
-        const fn = src.slice(src.indexOf('function paintHomeFromCache('),
-                             src.indexOf('function paintHomeFromCache(') + 2000);
-        const badges = (fn.match(/badge small">Cached/g) || []).length;
-        assert.equal(badges, 2,
-            'issuance and in-stake must both be badged — one badged and one not is worse than neither, it implies the unbadged one is live');
-    });
-
-    test('both live cards carry a Live badge', () => {
-        const fn = src.slice(src.indexOf('async function fetchNetworkStats('),
-                             src.indexOf('async function fetchNetworkStats(') + 3000);
-        assert.equal((fn.match(/badge small">Live/g) || []).length, 2);
+    // Amended 2026-12-24 (nav pages spec, WP2, Home): the chip sits in the label row; paintStat draws every figure with one.
+    // test/nav-wp2-pages.test.js reads both cached cards from the page.
+    test('both cached cards carry a Cached chip, both live cards a Live one, and no card is drawn any other way', () => {
+        const calls = (fn) => (bodyOf(src, fn).match(/paintStat\((2|3), [^;]*, (true|false)\);/g) || []).map(c => c.replace(/\((\d), .*, (\w+)\);/, '($1 $2)'));
+        assert.deepEqual(calls('paintHomeFromCache'), ['paintStat(2 false)', 'paintStat(3 false)'],
+            'issuance and in-stake must both be badged: one badged and one not is worse than neither, it implies the unbadged one is live');
+        assert.deepEqual(calls('fetchNetworkStats'), ['paintStat(2 true)', 'paintStat(3 true)']);
+        assert.match(bodyOf(src, 'paintStat'), /'\.stat-state'\)\.innerHTML = live \? chipHtml\('is-positive', 'bx-broadcast', 'Live'[^:]*: chipHtml\('is-wait', 'bx-time-five', 'Cached'/);
+        for (const fn of ['paintHomeFromCache', 'fetchNetworkStats']) assert.ok(!/stat-value/.test(bodyOf(src, fn)), fn);
     });
 });
 

@@ -4,6 +4,10 @@
 // reproduction of the "Spends looks white" report (a hovered inactive tab), the reveal of the active tab at 375, and
 // the `heads` preview scenes. Pages are the real script.js and index.html (test/helpers/full-page.js), the cascade is
 // the real styles.css read through test/helpers/phone-width.js. No strings change.
+//
+// Amended 2026-12-24 (nav pages spec, section 1.1): the head is no longer the first part of the card. It is the first
+// block of the page, an h1.ui-page-title of 1.7rem, a meta line under it and the actions at the right; one column at 640
+// and below. T1, T2, T8, T9 and T14 say so; the tabs, the actions and the scenes are unchanged.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,11 +33,11 @@ const settle = { setScroll: 0, wait: 150 };
 const pages = {};
 before(async () => {
     const [treasury, democracy, council, account, validatorsOff, validatorsOn] = await Promise.all([
-        // 0: #treasury-content, 1: the card, then the tab row after a click on each of five tabs
+        // 0: #treasury-content, 1: the card under the head, then the tab row after a click on each of five tabs
         runPage({ path: 'treasury', api: treasuryApi(), steps: [settle, { dump: '#treasury-content' }, { dump: '#treasury-content .list-container' },
             ...tabSteps(['proposals', 'approved', 'history', 'spends', 'overview'], 'data-treastab', '#treasury-content .account-tabs')] }),
-        // 0: the card, 1: the tab row at load, then after a click on each of four tabs
-        runPage({ path: 'democracy', api: democracyApi(), steps: [settle, { dump: '#democracy-content .list-container' }, { dump: '#democracy-content .account-tabs' },
+        // 0: the page (it was the card: the head has left it), 1: the tab row at load, then after a click on each of four tabs
+        runPage({ path: 'democracy', api: democracyApi(), steps: [settle, { dump: '#democracy-content' }, { dump: '#democracy-content .account-tabs' },
             ...tabSteps(['referenda', 'proposals', 'statistics', 'overview'], 'data-demtab', '#democracy-content .account-tabs')] }),
         runPage({ path: 'council', api: councilApi(), steps: [settle, { dump: '.council-page .account-tabs' },
             ...tabSteps(['council-motions', 'council-tc', 'council-members'], 'data-tab', '.council-page .account-tabs')] }),
@@ -52,19 +56,31 @@ const tabRows = {
     Council: () => pages.council.dumps,
     Account: () => pages.account.dumps
 };
-const card = () => parse(pages.treasury.dumps[1]).document.querySelector('.list-container');   // the real Treasury card
+const treasury = () => parse(pages.treasury.dumps[0]).document.querySelector('#treasury-content');   // the real Treasury page
+const card = () => treasury().querySelector('.list-container');
 const head = (doc) => doc.querySelector('.list-header');
 
 // ── 5.1 the parsed stylesheet ──
 describe('the stylesheet: one head, one edge, quiet tabs', () => {
-    test('T1: .ui-page-head is a left aligned column at 1280 and 375; nothing space-between reaches the Treasury head', () => {
-        const h = head(card().ownerDocument);
-        assert.ok(h.classList.contains('ui-page-head'), 'Treasury: the card head has no class ui-page-head: ' + h.className);
-        for (const w of [1280, 375]) {
-            assert.equal(declared(h, 'flex-direction', w), 'column', `Treasury head at ${w}: flex-direction`);
-            assert.equal(declared(h, 'align-items', w), 'flex-start', `Treasury head at ${w}: align-items`);
-            assert.notEqual(declared(h, 'justify-content', w), 'space-between', `Treasury head at ${w}: justify-content`);
-        }
+    test('T1: the head is a grid: the title and the meta line at the left, the actions at the right over both rows; no inset and no rule', () => {
+        const h = head(treasury().ownerDocument);
+        assert.ok(h.classList.contains('ui-page-head'), 'Treasury: the head has no class ui-page-head: ' + h.className);
+        const v = (e, p, w) => declared(e, p, w);
+        assert.deepEqual(['display', 'grid-template-columns', 'gap', 'padding', 'border'].map(p => v(h, p, 1280)), ['grid', 'minmax(0, 1fr) auto', '4px 24px', '0', '0'], 'Treasury head at 1280');
+        const act = h.querySelector('.ui-page-head-actions');
+        assert.deepEqual(['grid-column', 'grid-row', 'align-self', 'margin'].map(p => v(act, p, 1280)), ['2', '1 / span 2', 'center', '0'], 'Treasury actions at 1280');
+        const t = h.querySelector('h1.ui-page-title');
+        assert.ok(t, 'Treasury: the title is not h1.ui-page-title');
+        assert.deepEqual(['margin', 'font-size', 'font-weight', 'line-height'].map(p => v(t, p, 1280)), ['0', '1.7rem', '700', '1.2'], 'Treasury title at 1280');
+    });
+    for (const w of [640, 375, 320]) test(`T1: at ${w} the head is one column, the title 1.35rem and wrapping, each action full width and 44 px high on a row of its own`, () => {
+        const h = parse(UI.pageHeadHtml({ title: 'Page', esc: String, meta: ['2 rows'], actions: '<button class="ui-action">A</button><a class="item-link" href="/b">B</a><button class="validate-primary">C</button><button class="validate-text-btn">D</button>' })).document.querySelector('.ui-page-head');
+        assert.equal(declared(h, 'grid-template-columns', w), 'minmax(0, 1fr)');
+        const t = h.querySelector('.ui-page-title'), act = h.querySelector('.ui-page-head-actions');
+        assert.ok(t, 'the title is not .ui-page-title');
+        assert.deepEqual([declared(t, 'font-size', w), declared(t, 'overflow-wrap', w)], ['1.35rem', 'anywhere']);
+        assert.deepEqual([declared(act, 'grid-column', w), declared(act, 'grid-row', w), declared(act, 'margin-top', w)], ['1', 'auto', '8px']);
+        for (const b of kids(act)) assert.deepEqual([declared(b, 'width', w), declared(b, 'min-height', w)], ['100%', '44px'], b.outerHTML);
     });
 
     // The left edge of each part, from the declarations: padding-left, with var(--page-gutter) read from the nearest ancestor that sets it.
@@ -85,13 +101,13 @@ describe('the stylesheet: one head, one edge, quiet tabs', () => {
         return len(declared(el, 'margin-left', w) || '0') || 0;
     };
     for (const w of [1280, 375]) {
-        test(`T2: at ${w} the head, the first tab label and the body start on one edge, and a tab has no side padding`, () => {
+        test(`T2: at ${w} the title starts at the card's edge; inside the card the first tab label and the body start on one edge, and a tab has no side padding`, () => {
             const c = card();
-            const h = head(c.ownerDocument), tabs = c.querySelector('.account-tabs'), tab = c.querySelector('.account-tab'), body = c.lastElementChild;
+            const h = head(treasury().ownerDocument), tabs = c.querySelector('.account-tabs'), tab = c.querySelector('.account-tab'), body = c.lastElementChild;
             const label = padLeft(tabs, w) + padLeft(tab, w) + inlineMarginLeft(tabs, w);
             assert.equal(padLeft(tab, w), 0, `Treasury tab "${txt(tab)}" at ${w}: padding-left`);
-            assert.equal(padLeft(h, w), label, `Treasury at ${w}: the head starts at ${padLeft(h, w)} px, the first tab label at ${label} px`);
-            assert.equal(padLeft(body, w), padLeft(h, w), `Treasury at ${w}: the body starts at ${padLeft(body, w)} px, the head at ${padLeft(h, w)} px`);
+            assert.equal(padLeft(h, w), 0, `Treasury at ${w}: the head starts ${padLeft(h, w)} px inside the card's edge`);
+            assert.equal(padLeft(body, w), label, `Treasury at ${w}: the body starts at ${padLeft(body, w)} px, the first tab label at ${label} px`);
         });
     }
 
@@ -164,22 +180,80 @@ describe('a hovered inactive tab is not a second selected tab (the CEO report)',
 
 // ── 5.2 rendered markup ──
 describe('Treasury head', () => {
-    test('T8: the head is the shared part, in order, with the help link beside the title and no inline style', () => {
-        const c = card();
-        const h = c.firstElementChild;
-        assert.ok(h.classList.contains('list-header') && h.classList.contains('ui-page-head'), 'Treasury: the card\'s first child is not .list-header.ui-page-head: ' + h.className);
+    test('T8: the head is the shared part, the first block of the page and outside the card, in order, with the help link beside the title and no inline style', () => {
+        const page = treasury(), h = page.firstElementChild;
+        assert.ok(h.classList.contains('list-header') && h.classList.contains('ui-page-head'), 'Treasury: the first block is not .list-header.ui-page-head: ' + h.className);
+        assert.equal(h.closest('.glass'), null, 'Treasury: the head is inside a card');
+        assert.deepEqual(kids(page).map(k => k.className.split(' ')[0]), ['list-header', 'list-container'], 'Treasury: the head, then the card');
         assert.deepEqual(kids(h).map(k => k.className.split(' ')[0] + (k.id ? '#' + k.id : '')), ['ui-page-head-title', 'ui-page-head-meta', 'ui-page-head-actions#treasury-spend-action'], 'Treasury head children');
         const title = h.querySelector('.ui-page-head-title');
-        assert.equal(txt(title.querySelector('h2')), 'Treasury');
+        assert.equal(txt(title.querySelector('h1.ui-page-title')), 'Treasury');
         const help = title.querySelector('a[href="/help/treasury"]');
-        assert.ok(help && !title.querySelector('h2').contains(help) && !h.querySelector('.ui-page-head-meta').contains(help), 'Treasury: the help link is not a sibling of the h2 in the title row');
+        assert.ok(help && !title.querySelector('h1').contains(help) && !h.querySelector('.ui-page-head-meta').contains(help), 'Treasury: the help link is not a sibling of the h1 in the title row');
         assert.deepEqual(kids(h.querySelector('.ui-page-head-meta')).map(txt), ['87 lifetime proposals', SPEND_RULE_TEXT]);
-        assert.equal(h.querySelectorAll('[style]').length + c.querySelectorAll('.account-tabs [style], .account-tabs[style]').length, 0, 'Treasury: a style attribute in the head or the tab row');
+        assert.equal(page.querySelectorAll('.ui-page-head [style], .account-tabs [style], .account-tabs[style]').length, 0, 'Treasury: a style attribute in the head or the tab row');
     });
-    test('T9: the two hooks gov-post-action.js uses still resolve', () => {
-        const doc = parse(pages.treasury.dumps[0]).document;
-        assert.equal(txt(doc.querySelector('#treasury-content .list-header h2')), 'Treasury');
-        assert.ok(doc.querySelector('#treasury-content .list-container').firstElementChild.classList.contains('list-header'));
+    test('T8: the blocks of a page drawn into one element keep the gap of the page', () => {
+        const d = parse(INDEX_HTML).document;
+        for (const id of ['treasury-content', 'democracy-content', 'analytics-content', 'watchlist-content']) {
+            const e = d.getElementById(id);
+            assert.ok(e.classList.contains('ui-page-stack'), `#${id}: not .ui-page-stack`);
+            for (const w of [1280, 375]) assert.deepEqual([declared(e, 'display', w), declared(e, 'flex-direction', w), declared(e, 'gap', w)], ['flex', 'column', 'inherit'], `#${id} at ${w}`);
+        }
+    });
+    test('T9: the hooks gov-post-action.js uses still resolve: the title, and the card its line goes into', async () => {
+        const { createRefreshIndicator, GOV_HOSTS } = await import('../lib/gov-post-action.js');
+        assert.ok(GOV_HOSTS, 'lib/gov-post-action.js does not export GOV_HOSTS');
+        const council = parse(INDEX_HTML).document.querySelector('.council-page').outerHTML;
+        for (const [page, html] of [['treasury', pages.treasury.dumps[0]], ['democracy', pages.democracy.dumps[0]], ['council', council]]) {
+            const doc = parse(html).document, hosts = GOV_HOSTS[page];
+            assert.equal(txt(doc.querySelector(hosts.header)).split(' ')[0].toLowerCase(), page, `${page}: ${hosts.header}`);
+            const i = createRefreshIndicator({ doc, page, name: page, hosts, account: () => 'a', setTimer: () => 0, clearTimer() {} });
+            i.set('could-not-refresh', { block: 1, domains: [] });
+            assert.ok(doc.querySelector(hosts.card).firstElementChild.matches('.ui-panel.is-warn'), `${page}: the line is not the first part of the card`);
+        }
+    });
+});
+
+// ── nav pages spec 1.1: the part itself, and where every converted page draws it ──
+describe('pageHeadHtml', () => {
+    const esc = (x) => String(x).replace(/</g, '&lt;');
+    test('title, meta and actions, exactly; outside and ruled are accepted and change nothing', () => {
+        const o = { title: 'A <b>', esc, help: '<a class="help-inline-icon"></a>', meta: ['2 rows', 'one line'], actions: '<button>Go</button>' };
+        const want = '<div class="list-header ui-page-head"><div class="ui-page-head-title"><h1 class="ui-page-title">A &lt;b></h1><a class="help-inline-icon"></a></div>'
+            + '<p class="ui-page-head-meta"><span>2 rows</span><span>one line</span></p><div class="ui-page-head-actions"><button>Go</button></div></div>';
+        assert.equal(UI.pageHeadHtml(o), want);
+        assert.equal(UI.pageHeadHtml({ ...o, outside: true, ruled: true }), want);
+    });
+    test('without meta or actions their rows are not drawn', () => {
+        assert.equal(UI.pageHeadHtml({ title: 'T', esc }), '<div class="list-header ui-page-head"><div class="ui-page-head-title"><h1 class="ui-page-title">T</h1></div></div>');
+    });
+});
+describe('one h1.ui-page-title per converted page, outside every card', () => {
+    const PAGES = { treasury: ['Treasury', treasuryApi()], democracy: ['Democracy', democracyApi()], validators: ['Validators', {}],   // WP2 of the same spec renames these two
+        analytics: ['Analytics', { '/api/analytics/snapshot': { validatorCount: 1 }, '/api/analytics/timeseries': { series: {} }, '/api/price-history': { history: [] } }],
+        watchlist: ['Watchlist', {}] };
+    for (const [path, [title, api]] of Object.entries(PAGES)) test(path, async () => {
+        const seed = path === 'watchlist' ? { pdex_watchlist_v1: JSON.stringify({ 'block:5': { kind: 'block', id: '5', label: 'Block 5', addedAt: 1 } }) } : {};
+        const sel = `.page-section[data-page="${path}"]`;
+        const r = await runPage({ path, api, seed, steps: [settle, { dump: sel }] });
+        const sec = parse(r.dumps[0]).document.querySelector(sel);
+        const h1 = Array.from(sec.querySelectorAll('h1.ui-page-title'));
+        assert.deepEqual(h1.map(txt), [title], r.errors.join(' | '));
+        assert.equal(h1[0].closest('.glass'), null, `${path}: the title is inside a card`);
+        const h = h1[0].closest('.ui-page-head');
+        assert.ok(h.nextElementSibling && h.nextElementSibling.matches('.list-container.glass'), `${path}: the card does not follow the head`);
+        assert.equal(h.nextElementSibling.querySelector('.ui-page-head'), null, `${path}: a second head in the card`);
+    });
+    test('analytics while it loads: the same head, then the card of placeholders', async () => {
+        const r = await runPage({ path: 'analytics', api: { '/api/analytics/': { __hang: true } }, steps: [settle, { dump: '#analytics-content' }] });
+        const c = parse(r.dumps[0]).document.querySelector('#analytics-content');
+        assert.deepEqual(kids(c).map(k => k.className.split(' ')[0]), ['list-header', 'list-container']);
+        assert.ok(c.lastElementChild.classList.contains('analytics-skeleton'));
+    });
+    test('no page draws its head inside a card any more: the inset for one is gone', () => {
+        const h = parse('<div class="list-container glass"><header class="ui-page-head"><div class="ui-page-head-title"><h2>Assets</h2></div></header></div>').document.querySelector('header');
+        for (const w of [1280, 375]) assert.equal(declared(h, 'padding', w), '0');
     });
 });
 
@@ -231,7 +305,7 @@ describe('Propose a spend', () => {
         assert.equal(w.modal.style.display, 'flex', 'Treasury (seat holder): the dialog did not open');
     });
     test('the page slot is the actions row and announces the change from "Checking" to the result', () => {
-        assert.equal(card().querySelector('#treasury-spend-action').getAttribute('aria-live'), 'polite', 'Treasury #treasury-spend-action: aria-live');
+        assert.equal(treasury().querySelector('#treasury-spend-action').getAttribute('aria-live'), 'polite', 'Treasury #treasury-spend-action: aria-live');
     });
 });
 
@@ -281,7 +355,7 @@ describe('Democracy head', () => {
         const email = h.querySelector('[data-email-subscribe="democracy"]');
         assert.ok(email && email.tagName === 'BUTTON' && email.classList.contains('ui-action'), 'Democracy: the email button is not a .ui-action button');
         assert.equal(txt(email), 'Get email alerts');
-        assert.ok(h.querySelector('.ui-page-head-actions a[href="/help/email-alerts"]'), 'Democracy: the help link is not in the actions row');
+        assert.ok(h.querySelector('.ui-page-head-title a[href="/help/democracy-and-voting"]') && !h.querySelector('.ui-page-head-actions a'), 'Democracy: the help link is not beside the title');
         const chip = h.querySelector('.ui-page-head-title .ui-chip');
         assert.ok(chip && chip.querySelector('i.bx') && txt(chip) === 'Synced', 'Democracy: the status is not an icon and a word in a .ui-chip');
         assert.equal(h.querySelectorAll('[style]').length, 0, 'Democracy: a style attribute in the head');
@@ -308,11 +382,12 @@ describe('Council head', () => {
     test('T13: index.html: the head is the shared part, outside the card, with the three buttons in order and no inline style on tabs or bodies', () => {
         const d = parse(INDEX_HTML).document;
         const h = d.querySelector('.council-page-header');
-        assert.ok(h.classList.contains('ui-page-head') && h.classList.contains('is-outside'), 'Council: the head classes are ' + h.className);
+        // Amended 2026-12-24 (nav pages WP3): the title is the page's h1, Vote comes first, and is-outside is gone (every head is outside).
+        assert.ok(h.classList.contains('ui-page-head') && !h.closest('.glass'), 'Council: the head classes are ' + h.className);
         const row = h.querySelector('.ui-page-head-actions');
         assert.ok(row, 'Council: no .ui-page-head-actions');
-        assert.deepEqual(kids(row).map(b => b.id), ['council-submit-candidacy-btn', 'council-withdraw-btn', 'council-vote-btn'], 'Council: action order');
-        assert.equal(txt(h.querySelector('h2')), 'Council');
+        assert.deepEqual(kids(row).map(b => b.id), ['council-vote-btn', 'council-submit-candidacy-btn', 'council-withdraw-btn'], 'Council: action order');
+        assert.equal(txt(h.querySelector('h1.ui-page-title')), 'Council');
         const tabs = d.querySelector('.council-page .account-tabs');
         assert.equal(tabs.hasAttribute('style'), false, 'Council: inline style on .account-tabs');
         assert.equal(tabs.getAttribute('role'), 'tablist', 'Council: .account-tabs role');
@@ -323,10 +398,11 @@ describe('Council head', () => {
 });
 
 describe('Active Validators head', () => {
-    test('T14: ruled, the count in the meta line, and the two links in an actions row that follows the flag', () => {
+    test('T14: above the card, the count in the meta line, and the two links in an actions row that follows the flag', () => {
         const d = parse(INDEX_HTML).document;
-        const h = d.querySelector('.validators-page .list-header');
-        assert.ok(h.classList.contains('ui-page-head') && h.classList.contains('is-ruled'), 'Active Validators: head classes ' + h.className);
+        const h = d.querySelector('.validators-page').firstElementChild;
+        assert.equal(h.className, 'list-header ui-page-head', 'Active Validators: the first block of the page is the head');
+        assert.equal(txt(h.querySelector('h1.ui-page-title')), 'Validators');
         assert.ok(h.querySelector('.ui-page-head-meta .validator-count'), 'Active Validators: .validator-count is not in the meta line');
         const row = h.querySelector('.ui-page-head-actions');
         assert.ok(row && row.classList.contains('validate-flag-link'), 'Active Validators: the actions row does not carry validate-flag-link');

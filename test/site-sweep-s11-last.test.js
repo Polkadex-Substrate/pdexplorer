@@ -103,7 +103,6 @@ const EXEMPT = new Map([
     ['.stat-value.highlight', 'a 24 px headline figure (.stat-value is 1.5rem), large text'],
     ['.ui-tile.is-pink', 'a glyph tile, the glyph is 20 px or more (test/colour-roles.test.js)'],
     ['.wallet-ext-tile.is-lg[data-kind="phone"]', 'a glyph at 20 px or more (test/colour-roles.test.js)'],
-    ['.data-table thead th.table-th.sorted', 'state marker: the one sorted column head; a pink header would be the only cue that the sort is on'],
     ['.help-nav-link.active', 'state marker: the current page in the help sidebar, on its own pink tint']
 ]);
 const underEighteen = (r) => { const n = px(r.decls['font-size']); return n == null || n < 18; };

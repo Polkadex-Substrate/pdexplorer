@@ -698,7 +698,7 @@ describe('R5: effects row 30 and the proxy variants (lib/action-effects.js)', ()
     test('a first approval: no known results, no later notes, nothing for the inner key', () => {
         const e = effectsFor(base({ params: { multisig: MS, kind: 'approve', threshold: 2, inner: { key: 'staking.payout', params: { account: MS, pairs: [{ era: 501, validator: B }] } } },
             events: [ev('staking', 'Rewarded', [MS, { Staked: null }, '1']), success()], outcome: { ok: true, executed: null, approvalRecorded: true } }));
-        assert.deepEqual(e.changes, [{ account: MS, domains: ['multisig.pending'] }]);
+        assert.deepEqual(e.changes, [{ account: MS, domains: ['multisig.pending'] }, { account: A, domains: ['balance', 'locks'] }]);
         assert.deepEqual(e.known, []);
         assert.deepEqual(e.later, []);
     });
@@ -706,16 +706,16 @@ describe('R5: effects row 30 and the proxy variants (lib/action-effects.js)', ()
         const e = effectsFor(base({ params: { multisig: MS, kind: 'execute', threshold: 1, inner: { key: 'staking.bondNominate', params: {} } }, outcome: { ok: true, executed: null, approvalRecorded: false } }));
         assert.ok(e.changes.some(c => c.account === MS && c.domains.includes('staking.ledger')));
     });
-    test('threshold 2, kind execute but no MultisigExecuted (outcome not confirmed): the pending list only', () => {
+    test('threshold 2, kind execute but no MultisigExecuted (outcome not confirmed): the pending list and the signer only', () => {
         const e = effectsFor(base({ params: { multisig: MS, kind: 'execute', threshold: 2, inner: { key: 'staking.bondNominate', params: {} } }, outcome: { ok: true, executed: null, approvalRecorded: false } }));
-        assert.deepEqual(e.changes, [{ account: MS, domains: ['multisig.pending'] }]);
+        assert.deepEqual(e.changes, [{ account: MS, domains: ['multisig.pending'] }, { account: A, domains: ['balance', 'locks'] }]);
     });
     test('executed with no inner action known (approved from the pending list): the multisig\'s chain components are re-read, nothing is claimed', () => {
         const e = effectsFor(base({ params: { multisig: MS, kind: 'execute', threshold: 2 }, outcome: { ok: true, executed: 'ok' } }));
         const doms = new Set(e.changes.filter(c => c.account === MS).flatMap(c => c.domains));
         for (const d of ['multisig.pending', 'balance', 'staking.ledger', 'staking.nominations', 'locks', 'validator.status']) assert.ok(doms.has(d), d);
         assert.deepEqual(e.known, []);
-        assert.deepEqual(e.changes.filter(c => c.account !== MS), []);
+        assert.deepEqual(e.changes.filter(c => c.account !== MS), [{ account: A, domains: ['balance', 'locks'] }], 'the signer paid the fee');
     });
     test('an inner action whose proof is missing from the events claims nothing for the inner key', () => {
         const e = effectsFor(base({ params: { multisig: MS, kind: 'execute', threshold: 2, inner: { key: 'elections.withdraw', params: { role: 'Candidate' } } }, outcome: { ok: true, executed: 'ok' } }));

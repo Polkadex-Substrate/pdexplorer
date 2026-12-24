@@ -72,8 +72,8 @@ describe('finding 3: table re-render', () => {
     test('render() adds the buttons in the same tick, before focus is restored', () => {
         assert.match(script, /import \{[^}]*enhanceInputActions[^}]*\} from '\.\/lib\/input-actions\.js'/);
         const i = script.indexOf('enhanceInputActions(container);');
-        const j = script.indexOf('restoreFocus(focusSnap);');
-        assert.ok(i > 0 && j > i, 'enhanceInputActions(container) runs before restoreFocus(focusSnap)');
+        const j = script.indexOf('restoreFocus(container, focused);');   // amended 2026-12-24 (nav pages spec 1.3): it lives in lib/table-parts.js
+        assert.ok(i > 0 && j > i, 'enhanceInputActions(container) runs before restoreFocus(container, focused)');
     });
     test('enhancing a freshly rendered container is synchronous and keeps the focused input', (t) => {
         const p = page(t, '<div id="c"><input class="table-global-search" data-input-kind="search" value="ab"></div>');

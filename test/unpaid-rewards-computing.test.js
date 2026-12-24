@@ -368,7 +368,7 @@ describe('B: a list never computed does not read as zero', () => {
         const ctx = {
             console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
             window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b,
-            stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
+            stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine, icon: globalThis.icon, tileAmount: globalThis.tileAmount,
             createLatest, setTimeout: () => 0, formatLocalDateTime: () => 'now', downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
             makeTable: (o) => { o.container.innerHTML = '<table><tr><td>' + o.rows.length + '</td></tr></table>'; }
         };
@@ -407,16 +407,17 @@ describe('B: a list never computed does not read as zero', () => {
         return { S, body };
     }
 
-    test('the staking-rewards page: "Computing Rewards", never "No Staking Rewards", while the list was never computed', async () => {
+    // Amended 2026-12-24 (nav pages spec, section 0): the titles are in sentence case.
+    test('the staking-rewards page: "Computing rewards", never "No staking rewards", while the list was never computed', async () => {
         const { body } = await neverComputed(41);
         const p = page();
         p.render(body);
-        assert.notEqual(p.title(), 'No Staking Rewards', 'a list nobody has computed reads as "no rewards"');
-        assert.equal(p.title(), 'Computing Rewards');
+        assert.notEqual(p.title(), 'No staking rewards', 'a list nobody has computed reads as "no rewards"');
+        assert.equal(p.title(), 'Computing rewards');
         assert.match(p.text(), /Unpaid rewards are still being computed/);
         // a fresh, empty list is a real zero (regression guard)
         p.render({ ...body, unclaimedFresh: true, unclaimedComputing: false, unclaimedStaleReason: null });
-        assert.equal(p.title(), 'No Staking Rewards');
+        assert.equal(p.title(), 'No staking rewards');
     });
 
     test('the staking-rewards page with history: the background note stays while the unpaid list is not fresh', async () => {

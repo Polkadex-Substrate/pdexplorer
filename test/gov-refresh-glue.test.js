@@ -28,7 +28,9 @@ import { freshPlan } from '../lib/collective-live.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { STRINGS, REFRESH_UI } from '../lib/refresh-ui.js';
 import { ME, OTHER, V1, V2, REGISTRY } from './helpers/payout-events.js';
-import { pageHeadHtml, tabsHtml, revealActiveTab } from '../lib/ui-parts.js';
+import { plural } from '../lib/relative-time.js';
+import * as UI from '../lib/ui-parts.js';
+const { pageHeadHtml, tabsHtml, revealActiveTab } = UI;
 
 const SCRIPT = readRepo('script.js', import.meta.url);
 const HTML = readRepo('index.html', import.meta.url);
@@ -106,7 +108,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
         resolveWalletSigner: async () => ({ account: { address: world.wallet }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev2, err, ex) => buildTxModel(act, st, ev2, err, ex), recheckSignedTxs: () => {},
-        createKnownResults, createPostAction, effectsFor, pageHeadHtml, tabsHtml, revealActiveTab, caughtUp, pollDeadlineMs, samePayload, createGovRefresh, createCouncilCandidacyUI, freshPlan,
+        createKnownResults, createPostAction, effectsFor, pageHeadHtml, copyBtnHtml: UI.copyBtnHtml, plural, tabsHtml, revealActiveTab, caughtUp, pollDeadlineMs, samePayload, createGovRefresh, createCouncilCandidacyUI, freshPlan,
         showTxNotice: (m) => { world.notices.push(m); }, requireWallet: () => true, confirm: () => true,
         stakingEscapeHtml: escapeHtml, stakingFormatNumber: (n) => String(n), copyToClipboard() {}, buildWalletConnectPrompt: noop, helpIcon: noop,
         renderCouncilMotions() {}, renderCollectiveMotions() {}, overlayLiveMotions: (m) => m, liveMotions: () => null,
@@ -119,7 +121,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         spendMotionUI: { mount() {} }, spendPayoutUI: { mount: (el) => { world.mounts.push(el); } },
         // democracy
         democracyView: { fetchRest: (fresh) => fakeFetch(fresh ? '/api/democracy?fresh=1' : '/api/democracy'), update: () => { world.demUpdates = (world.demUpdates || 0) + 1; } },
-        renderDemocracy: () => { world.demRenders = (world.demRenders || 0) + 1; doc.getElementById('democracy-content').innerHTML = '<div class="list-container glass"><div class="list-header"><h2>Democracy</h2></div><div>body</div></div>'; }
+        renderDemocracy: () => { world.demRenders = (world.demRenders || 0) + 1; doc.getElementById('democracy-content').innerHTML = '<div class="list-header ui-page-head"><h1 class="ui-page-title">Democracy</h1></div><div class="list-container glass"><div>body</div></div>'; }
     };
     vm.createContext(ctx);
     // lib/council-candidacy-view.js defaults its document to the page's global one, as in the browser.
@@ -188,7 +190,7 @@ describe('R4 council: motions follow the snapshot, not a 6 s timer (rows 10, 11)
         await p.advance(REFRESH_UI.showDelayMs);
         assert.ok(chip(p, 'council'), 'no "Updating" while the snapshot is behind the block');
         assert.equal(chip(p, 'council').textContent.trim(), STRINGS.S1);
-        assert.ok(p.q('.council-page-header h2').contains(chip(p, 'council')));
+        assert.ok(p.q('.council-page-header h1').contains(chip(p, 'council')));
         p.srv.council = 42;
         await p.advance(2000);
         assert.equal(p.freshReads('/api/council'), 2, 'the poll did not re-read after 2 s');

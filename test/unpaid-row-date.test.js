@@ -277,7 +277,7 @@ function page() {
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, parseInt,
         window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b, ...payoutSplit, ...dateLib,
-        stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: () => '',
+        stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: () => '', tileAmount: globalThis.tileAmount,
         createLatest, setTimeout: () => 0, formatLocalDateTime: (ts) => `T${ts}`, downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
         makeTable: (o) => { cap.table = o; o.container.innerHTML = ''; },
         downloadStakingBlob: (name, text) => { cap.blob = text; }, stakingCsvCell: (v) => String(v),
@@ -346,7 +346,7 @@ describe('the Staking Rewards table: Date, Block and Status of an unpaid row', (
         const p = page();
         p.ctx.__render(body());
         assert.equal(p.col('timestamp').format(claimedRows[0]), `<span style="white-space:nowrap;">T${T0 + DAY}</span>`);
-        assert.equal(p.col('timestamp').format({ ...claimedRows[0], timestamp: null }), '<span class="ui-quiet">\u2014</span>');
+        assert.equal(p.col('timestamp').format({ ...claimedRows[0], timestamp: null }), '<span class="ui-quiet">-</span>');   // amended 2026-12-24 (nav pages spec, section 0): a hyphen
     });
 
     test('sorting by Date: claimed by payout time, unpaid by era end, interleaved; rows with no time at the newest end, era descending', () => {
@@ -361,7 +361,7 @@ describe('the Staking Rewards table: Date, Block and Status of an unpaid row', (
     test('Block: an unpaid row shows the quiet dash and says why; a claimed row links its block as before', () => {
         const p = page();
         p.ctx.__render(body());
-        assert.equal(p.col('block').format(unpaidRow(481, T0)), '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">\u2014</span>');
+        assert.equal(p.col('block').format(unpaidRow(481, T0)), '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">-</span>');   // amended 2026-12-24 (nav pages spec, section 0): a hyphen
         assert.equal(p.col('block').format(claimedRows[0]), '<a href="/block/4000" class="item-link">4000</a>');
     });
 
@@ -414,9 +414,10 @@ describe('styles: the amber Unpaid badge, governance badges untouched', () => {
         assert.ok(Math.abs(unpaid.line - claimed.line) <= 12, `the unpaid badge rule (line ${unpaid.line}) is not next to the claimed one (line ${claimed.line})`);
     });
 
-    test('.reward-badge.unclaimed and the governance badges that reuse it are unchanged; the caption keeps #9CA3AF', () => {
-        assert.deepEqual(ruleFor('.reward-badge.unclaimed').decls, { background: 'var(--accent-pink-tint)', color: 'var(--text-primary)' });
-        for (const s of ['reward-badge unclaimed">Closed</span>', 'reward-badge unclaimed">Not Passed</span>', 'reward-badge unclaimed">Disapproved</span>',
+    test('.reward-badge.unclaimed and the governance badges that reuse it are neutral, for an ordinary end; the caption keeps #9CA3AF', () => {
+        assert.deepEqual(ruleFor('.reward-badge.unclaimed').decls, { background: 'rgba(255, 255, 255, 0.08)', color: 'var(--text-primary)' });
+        // Amended 2026-12-24 (nav pages WP3): a closed discussion is a neutral chip now (test/nav-gov-pages.test.js), so it left this list.
+        for (const s of ['reward-badge unclaimed">Not Passed</span>', 'reward-badge unclaimed">Disapproved</span>',
             'reward-badge unclaimed">Rejected</span>', 'reward-badge unclaimed label-badge">vetoed</span>', "row.direction === 'Sent' ? 'unclaimed' : 'claimed'"]) {
             assert.ok(SCRIPT.includes(s), `a governance badge changed: ${s}`);
         }

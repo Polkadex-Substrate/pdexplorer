@@ -76,7 +76,7 @@ export const ALLOW = [
     { file: 'script.js', has: /councilCatchup\[key\] = setTimeout/, why: 'catch-up: the live council feed saw a change the server snapshot lacks (8 s, allowed by the R4 review)' },
     { file: 'script.js', has: /\$\('cs-status'\)\.textContent = ''/, n: 2, why: 'ui: the call-search status line clears' },
     { file: 'script.js', has: /\$\('dec-status'\)\.textContent = ''/, n: 2, why: 'ui: the decoder status line clears' },
-    { file: 'script.js', has: /element\.innerText = originalText/, why: 'ui: "copied!" fades' },
+    { file: 'script.js', has: /setTimeout\(showCopied\(element\), 1500\)/, why: 'ui: "copied!" fades' },   // same timer; the button is an icon now (nav pages spec 1.4)
     { file: 'script.js', has: /statusEl\.textContent = ''; \}, 2500/, why: 'ui: the email preferences "Saved" line clears (no re-read)' },
     { file: 'script.js', has: /URL\.revokeObjectURL\(url\)/, why: 'ui: a CSV download URL is released' },
     { file: 'script.js', has: /fetchStakingRewards\(address, true\); \}, 6000/, why: 'retry: /staking-rewards polls only while the server says the unpaid list is still being computed (page load, max 12), not after an action' },

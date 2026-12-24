@@ -206,3 +206,27 @@ test('proposal review preserves the readable description as inert text and the e
         assert.equal(review.querySelector('img'),null);
     }finally{x.reset();await x.win.happyDOM.close();}
 });
+
+// Nav pages WP3 (spec 2026-12-24-nav-pages-spec.md): the shared head with its action at the right, and the empty line.
+import {checkHead,dashes,text} from './helpers/nav-page.js';
+test('one head above the card, with Propose bounty on the list and All bounties elsewhere',async()=>{
+    for(const [search,label,href] of [['','Propose bounty','/bounties?new=1'],['?id=7','All bounties','/bounties'],['?new=1','All bounties','/bounties']]){
+        const x=await page(search);
+        try{
+            const as=checkHead(x.root,'Bounties').querySelectorAll('.ui-page-head-actions[data-bounty-nav] a.ui-action');
+            assert.deepEqual(Array.from(as,a=>[text(a),a.getAttribute('href')]),[[label,href]]);
+            assert.equal(x.root.querySelectorAll('header.ui-page-head').length,0);
+            assert.deepEqual(dashes(x.root),[]);
+        }finally{await x.win.happyDOM.close();}
+    }
+});
+test('with no bounty the page says so in one quiet line',async()=>{
+    const win=new Window({url:'https://example.org/bounties'}),w=world();
+    w.api.query.bounties.bounties.entriesPaged=async()=>[];
+    await mountBounties(win.document.body,{search:'',getContext:w.context,getSigner:async()=>null});
+    try{
+        const lines=Array.from(win.document.querySelectorAll('p.ui-empty'),text);
+        assert.deepEqual(lines,['No active bounties.']);
+        assert.equal(win.document.querySelectorAll('article').length,0);
+    }finally{await win.happyDOM.close();}
+});

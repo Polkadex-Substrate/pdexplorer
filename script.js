@@ -42,7 +42,7 @@ import { pdexToPlanck, isPositiveNumberInput, isValidPolkadexAddress,
          buildTransferTx } from './lib/wallet-safety.js';
 // Audit F-017 — folding REST snapshots into the live arrays instead of
 // replacing them. See lib/merge-rows.js for the rules.
-import { mergeRows, blockRank, txRank, txIdentity } from './lib/merge-rows.js';
+import { mergeRows, blockRank, txRank, txIdentity, latestHeads, upsertLiveBlock, dropReplacedTxs, addLiveTxs } from './lib/merge-rows.js';
 import { compareRewardDate, unpaidDateCellHtml } from './lib/reward-date.js';
 // Audit F-107 — same-origin redirect validation. Deliberately NOT a regex:
 // see lib/safe-return.js for why every string-shaped check of a URL loses.
@@ -53,10 +53,10 @@ import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leaveDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
-import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost } from './lib/discussion-links.js';
+import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip } from './lib/discussion-links.js';
 import { composerHtml, wireComposer } from './lib/discussion-composer.js';
 import { DISCUSS_TOKEN_KEY, createDiscussAuth, signInForDiscussion, sendAsWallet, liveSessionFor, discussComposerHtml, discussErrorText } from './lib/discussion-auth.js';
 import { kindLabel, kindFilterOptions, renderLifecycleLinks, referendumDiscussCell, externalSummaryHtml } from './lib/discussion-lifecycle.js';
@@ -123,6 +123,7 @@ import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf
 import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
+import { createAccountFigures } from './lib/account-figures.js';
 import { earningsRole, earningsText } from './lib/validator-earnings.js';
 import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, clipboardWrite } from './lib/wallet-sections.js';
 import { walletEntryQuery, pickerHash } from './lib/wallet-tabs.js';
@@ -140,6 +141,8 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { showPendingPage } from './lib/route-pending.js';
+import { usable } from './lib/rest-answer.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
@@ -149,7 +152,10 @@ import { mountStashesPage } from './lib/stashes-view.js';
 import { mountPayoutGuide } from './lib/payout-guide-view.js';
 import { runWalletIntent } from './lib/wallet-intent.js';
 import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
-import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
+import { headerLook, pageHasPrimary, tileAmount, copyBtnHtml, showCopied, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
+import * as tableParts from './lib/table-parts.js';
+import { timeAgo, plural } from './lib/relative-time.js';
+import { priceFacts, priceSummaryHtml, priceSourceText, priceStatsHtml } from './lib/price-view.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
 import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-manage-chain.js';
@@ -210,7 +216,7 @@ function commissionCell(row) {
         // The live commission has already moved past the newest era we hold
         // history for. This is the sharpest version of the reported case: the
         // raise has happened on chain and has not reached an era boundary yet.
-        html += ` <span class="badge commission-raised" title="The validator's current commission is higher than the last era we have history for — a raise that has not yet reached an era boundary.">RAISING NOW</span>`;
+        html += ` <span class="badge commission-raised" title="The validator's current commission is higher than the last era we have history for: a raise that has not yet reached an era boundary.">Raising now</span>`;
     } else if (h && h.raisedRecently && h.lastChange) {
         // A raise you may not have seen yet. `certain` distinguishes "we saw
         // consecutive eras, so this IS when it happened" from "somewhere in a
@@ -227,13 +233,13 @@ function commissionCell(row) {
         html += ` <span class="badge commission-raised" title="Raised from `
              + `${stakingEscapeHtml(Number(h.lastChange.from).toFixed(2))}% to `
              + `${stakingEscapeHtml(Number(h.lastChange.to).toFixed(2))}% `
-             + `${stakingEscapeHtml(when)} — recently enough that it may postdate an existing nomination.">`
-             + `RAISED RECENTLY</span>`;
+             + `${stakingEscapeHtml(when)}, recently enough that it may postdate an existing nomination.">`
+             + `Raised recently</span>`;
     }
     if (h && h.note) {
         // No white-space:nowrap — the note runs to ~55 characters and forcing
         // it onto one line widened the entire validators table.
-        html += (h.volatility === 'volatile' ? '<div class="ui-caption is-warn" style="max-width:22ch;">' : '<div class="ui-caption" style="max-width:22ch;">')
+        html += (h.volatility === 'volatile' ? '<div class="ui-caption is-warn commission-note">' : '<div class="ui-caption commission-note">')
              + `${stakingEscapeHtml(h.note)}</div>`;
     } else if (h && h.volatility === 'unknown') {
         // Say so rather than implying stability we have not observed.
@@ -269,55 +275,7 @@ function statusBadge(status, extraClass = '', { soft = false, icon = false } = {
 function stateLine(kind, text, roomy = false) { return stateHtml(kind, text, { roomy, esc: stakingEscapeHtml }); }
 
 function liveBadge() {
-    return '<span class="live-badge" title="Seen live over the node connection. Not yet confirmed by the indexer; the author and event count fill in once it is.">live</span>';
-}
-
-function timeAgo(timestamp) {
-    // F-114 made getBlockTimestamp return null for a block whose timestamp
-    // couldn't be read — correct, but a review caught the interaction: with
-    // the new day/month/year buckets, Date.now() - null landed in the years
-    // branch and rendered a confident "56.6 years ago". An unknown time must
-    // look unknown.
-    const ts = Number(timestamp);
-    if (!Number.isFinite(ts) || ts <= 0) return '—';
-    const seconds = Math.floor((Date.now() - ts) / 1000);
-    if (seconds < 0) return 'just now';   // clock skew between browser and chain
-    if (seconds < 60) return `${seconds} secs ago`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)} mins ago`;
-    // Audit F-127: this stopped at hours, so with the transactions table now
-    // reaching back to 2021 (F-008) a four-year-old transfer read
-    // "35,000 hrs ago". Say days/months/years like a person would.
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)} hrs ago`;
-    if (seconds < 30 * 86400) return `${Math.floor(seconds / 86400)} days ago`;
-    if (seconds < 365 * 86400) return `${Math.floor(seconds / (30 * 86400))} months ago`;
-    return `${(seconds / (365.25 * 86400)).toFixed(1)} years ago`;
-}
-
-// Format PDEX balances (12 decimals).
-//
-// Audit F-067 (round 2). This used to be `Number(balance) / 10 ** 12`, and both
-// call sites pass a raw u128 straight off the chain — `balances.totalIssuance()`
-// and `staking.erasTotalStake`, both ~10¹⁹ planck, well past
-// Number.MAX_SAFE_INTEGER (9.007×10¹⁵).
-//
-// Being accurate about the impact, because the obvious claim is wrong: at
-// Polkadex's actual issuance this did NOT visibly misprint. Double precision at
-// 10¹⁹ is ~2200 planck, i.e. ~2×10⁻⁹ PDEX, and the card shows two decimals — the
-// error only reaches the last displayed digit above ~10¹⁴ PDEX, which the chain
-// will never have. So this is not a "the home page showed the wrong number" fix.
-//
-// What IS a live difference is the input shape. `Number()` returns NaN for a
-// comma-grouped string, and polkadot.js `toHuman()` produces exactly those
-// ("10,589,041,095,890,410,958,904"). Anything that reached this function with a
-// humanised value rendered "NaN PDEX"; formatLivePDEX strips separators before
-// parsing. That, plus removing a truncation that is only invisible by accident
-// of the current supply, is the reason to route through one BigInt path rather
-// than keep two conversions with different failure modes.
-//
-// Both are `function` declarations, so the call at line ~1055 resolves the
-// later declaration by hoisting. Do not convert either to a const arrow.
-function formatPDEX(balance) {
-    return formatLivePDEX(balance).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    return chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml, 'Seen live over the node connection. Not yet confirmed by the indexer; the author and event count fill in once it is.');
 }
 
 function formatNetworkNumber(value, maximumFractionDigits = 1) {
@@ -343,7 +301,10 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //               format:     row => `<a href="...">${row.block}</a>`,  // cell HTML
 //               searchable: true,                          // included in the global search box
 //               search:     row => '...',                  // optional. the text it searches, when not row[key]
-//               filter:     { type: 'text' } | { type: 'select', options: [...] }
+//               filter:     { type: 'text' } | { type: 'select', options: [...] },
+//               when:       rows => boolean,               // optional. drawn only while this holds for the rows
+//               cell:       'is-lead' | 'is-tag' | 'is-end',  // its place in the stacked row on a phone
+//               sortWords:  ['best first', 'worst first']  // the phone sort select, when the default words do not fit
 //           },
 //           ...
 //       ],
@@ -351,7 +312,7 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //       defaultSort:    { key: 'timestamp', dir: 'desc' },
 //       globalSearch:   true,
 //       emptyMessage:   'No rows yet.',
-//       summarySuffix:  'transactions',  // appears after the count: "Showing X of Y transactions"
+//       summarySuffix:  'transactions',  // appears after the count: "Showing 1 to 50 of 2,000 transactions"
 //       pagination:     {                // optional. omit to render every row (legacy behavior)
 //           pageSize:     50,            // rows per page / show-more increment
 //           showMoreMax:  200            // cumulative cap; beyond this the UI switches to
@@ -377,9 +338,8 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //   api.refresh();          // re-render with current state (e.g. after a format change)
 //
 // Implementation notes:
-//   * Re-rendering on every keystroke would steal focus, so we record which
-//     filter input has focus + caret position before innerHTML replacement
-//     and restore them afterwards.
+//   * The markup comes from lib/table-parts.js. The filter bar is replaced only when its own markup changed, so a
+//     refresh never closes an open select; whatever else held the focus gets it back (saveFocus, restoreFocus).
 //   * The global search matches any column flagged `searchable`. Per-column
 //     filters apply on top of the global search.
 //   * Sort cycle on header click: unsorted → asc → desc → unsorted.
@@ -387,8 +347,9 @@ function makeTable(config) {
     const container = config.container;
     if (!container) return { setData() {}, refresh() {} };
 
-    const columns = config.columns || [];
     let rows = Array.isArray(config.rows) ? config.rows : [];
+    const drawnColumns = () => (config.columns || []).filter(c => !c.when || c.when(rows));   // when(rows): a column only some rows fill
+    let columns = drawnColumns();
     let sortKey = config.defaultSort ? config.defaultSort.key : null;
     let sortDir = config.defaultSort ? (config.defaultSort.dir || 'asc') : 'asc';
     const colFilters = {};
@@ -406,8 +367,9 @@ function makeTable(config) {
     const emptyMessage = config.emptyMessage || 'No matching rows.';
     const summarySuffix = config.summarySuffix || 'rows';
     const rowClass = config.rowClass || null;       // optional fn(row) => string
-    // Opt-in phone layout (sprint 11 spec 4.1): stacked rows at 640 px and below; each body cell carries its column label.
-    const stacked = config.stacked === true;
+    const plain = config.stacked === false;   // without the phone layout (stacked rows at 640 px and below, a sort select)
+    const inAccount = !!(container.closest && container.closest('#wallet-dashboard'));   // My Account keeps its filter bar as it was
+    let barHtml = null;   // the filter bar on screen, as it was drawn
 
     // Pagination config — when present, the table progressively reveals rows
     // instead of dumping the whole filtered set into the DOM. Two modes share
@@ -448,7 +410,7 @@ function makeTable(config) {
             if (col.filter && col.filter.type === 'text') {
                 const q = String(val).toLowerCase();
                 out = out.filter(row => {
-                    const raw = row[col.key];
+                    const raw = col.search ? col.search(row) : row[col.key];   // as the global search: what the cell shows
                     return raw != null && String(raw).toLowerCase().includes(q);
                 });
             } else if (col.filter && col.filter.type === 'select') {
@@ -508,100 +470,8 @@ function makeTable(config) {
         return sorted;
     }
 
-    function buildHeaderHTML() {
-        let html = '';
-        for (const col of columns) {
-            const isSortKey = sortKey === col.key;
-            let indicator = '';
-            if (col.sort) {
-                indicator = isSortKey
-                    ? (sortDir === 'asc' ? ' <i class="bx bx-up-arrow-alt"></i>' : ' <i class="bx bx-down-arrow-alt"></i>')
-                    : ' <i class="bx bx-sort"></i>';
-            }
-            const classes = ['table-th'];
-            if (col.sort) classes.push('sortable');
-            if (isSortKey) classes.push('sorted');
-            html += `<th class="${classes.join(' ')}" data-col="${stakingEscapeHtml(col.key)}"${col.title ? ` title="${stakingEscapeHtml(col.title)}"` : ''}>${stakingEscapeHtml(col.label || col.key)}${indicator}</th>`;
-        }
-        return html;
-    }
-
-    function buildFilterBarHTML() {
-        const filterableCols = columns.filter(c => c.filter);
-        if (!showGlobalSearch && !filterableCols.length) return '';
-        const hasActiveFilter = !!globalSearch || Object.values(colFilters).some(v => v);
-        let parts = [];
-        if (showGlobalSearch) {
-            const anySearchable = columns.some(c => c.searchable);
-            if (anySearchable) {
-                parts.push(`<div class="table-filter-search">
-                    <i class='bx bx-search'></i>
-                    <input type="text" class="table-global-search" data-input-kind="search" placeholder="Search…" value="${stakingEscapeHtml(globalSearch)}" autocomplete="off">
-                </div>`);
-            }
-        }
-        for (const col of filterableCols) {
-            const val = colFilters[col.key] || '';
-            if (col.filter.type === 'text') {
-                parts.push(`<input type="text" class="table-col-filter" data-input-kind="search" data-input-actions="compact" data-col="${stakingEscapeHtml(col.key)}" placeholder="${stakingEscapeHtml(col.filter.placeholder || col.label)}" value="${stakingEscapeHtml(val)}" autocomplete="off">`);
-            } else if (col.filter.type === 'select') {
-                const opts = ['<option value="">All ' + stakingEscapeHtml(col.label) + '</option>']
-                    .concat((col.filter.options || []).map(o => {
-                        const v = typeof o === 'object' ? o.value : o;
-                        const lab = typeof o === 'object' ? o.label : o;
-                        return `<option value="${stakingEscapeHtml(v)}" ${String(val) === String(v) ? 'selected' : ''}>${stakingEscapeHtml(lab)}</option>`;
-                    }));
-                parts.push(`<select class="table-col-filter" data-col="${stakingEscapeHtml(col.key)}">${opts.join('')}</select>`);
-            }
-        }
-        if (hasActiveFilter) {
-            parts.push('<button type="button" class="table-filter-clear">Clear filters</button>');
-        }
-        return `<div class="table-filter-bar">${parts.join('')}</div>`;
-    }
-
-    function snapshotFocus() {
-        const ae = document.activeElement;
-        if (!ae || !container.contains(ae)) return null;
-        const col = ae.getAttribute && ae.getAttribute('data-col');
-        const isGlobal = ae.classList && ae.classList.contains('table-global-search');
-        const caret = (typeof ae.selectionStart === 'number') ? ae.selectionStart : null;
-        return { col, isGlobal, caret };
-    }
-    function restoreFocus(snap) {
-        if (!snap) return;
-        let target = null;
-        if (snap.isGlobal) target = container.querySelector('.table-global-search');
-        else if (snap.col) target = container.querySelector(`.table-col-filter[data-col="${snap.col}"]`);
-        if (!target) return;
-        target.focus();
-        if (snap.caret != null && typeof target.setSelectionRange === 'function') {
-            try { target.setSelectionRange(snap.caret, snap.caret); } catch (e) { /* ignore */ }
-        }
-    }
-
-    // Compact "Prev 1 … 4 5 6 … 23 Next" strip used in paginated mode.
-    // Always renders 1 + total and a 2-wide window around the current page,
-    // collapsing the rest into ellipses so the strip stays a single row even
-    // for huge result sets.
-    function buildPaginationNav(current, totalPages) {
-        if (totalPages <= 1) return '';
-        const wanted = new Set([1, totalPages, current, current - 1, current + 1, current - 2, current + 2]);
-        const list = [...wanted].filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
-        const parts = [];
-        parts.push(`<button type="button" class="table-pagebtn" data-page="${current - 1}"${current === 1 ? ' disabled' : ''}>‹ Prev</button>`);
-        let last = 0;
-        for (const p of list) {
-            if (last && p - last > 1) parts.push(`<span class="table-pageellipsis">…</span>`);
-            parts.push(`<button type="button" class="table-pagebtn${p === current ? ' active' : ''}" data-page="${p}">${p}</button>`);
-            last = p;
-        }
-        parts.push(`<button type="button" class="table-pagebtn" data-page="${current + 1}"${current === totalPages ? ' disabled' : ''}>Next ›</button>`);
-        return `<div class="table-pagination">${parts.join('')}</div>`;
-    }
-
     function render() {
-        const focusSnap = snapshotFocus();
+        const focused = tableParts.saveFocus(container, document.activeElement);
         const filtered = applyFilters(rows);
         const sorted = applySort(filtered);
         const total = rows.length;
@@ -625,12 +495,7 @@ function makeTable(config) {
                 lastIdx = limit;
                 const remaining = matched - limit;
                 if (remaining > 0) {
-                    const step = Math.min(pageSize, remaining);
-                    extraHTML = `<div class="table-showmore">
-                        <button type="button" class="table-showmore-btn">Show ${step} more
-                            <span class="table-showmore-remaining">(${remaining.toLocaleString()} remaining)</span>
-                        </button>
-                    </div>`;
+                    extraHTML = tableParts.showMoreHtml(Math.min(pageSize, remaining), remaining);
                 }
             } else {
                 mode = 'paginated';
@@ -642,49 +507,29 @@ function makeTable(config) {
                 visible = sorted.slice(start, end);
                 firstIdx = start + 1;
                 lastIdx = end;
-                extraHTML = buildPaginationNav(page, totalPages);
+                extraHTML = tableParts.paginationHtml(page, totalPages);
             }
         }
 
-        const shown = visible.length;
-        let bodyHTML = '';
-        if (!shown) {
-            bodyHTML = `<tr><td colspan="${columns.length}" class="table-empty-row">${stakingEscapeHtml(total === 0 ? emptyMessage : (hooks.filteredEmpty && hooks.filteredEmpty()) || 'No rows match the current filters.')}</td></tr>`;
-        } else {
-            for (const row of visible) {
-                const rc = rowClass ? rowClass(row) : '';
-                bodyHTML += `<tr${rc ? ` class="${rc}"` : ''}>`;
-                for (const col of columns) {
-                    const td = stacked ? `<td${col.cell ? ` class="${col.cell}"` : ''} data-label="${stakingEscapeHtml(col.label || col.key)}">` : '<td>';
-                    bodyHTML += td + (col.format ? col.format(row) : (row[col.key] != null ? stakingEscapeHtml(String(row[col.key])) : '')) + '</td>';
-                }
-                bodyHTML += '</tr>';
-            }
-        }
-
-        const suffixEsc = stakingEscapeHtml(summarySuffix);
-        const filteredFrom = (matched !== total) ? ` <span class="table-summary-muted">(filtered from ${total.toLocaleString()})</span>` : '';
-        let summary;
-        if (mode === 'paginated') {
-            summary = `<div class="table-summary">Showing <strong>${firstIdx.toLocaleString()}–${lastIdx.toLocaleString()}</strong> of ${matched.toLocaleString()} ${suffixEsc}${filteredFrom}</div>`;
-        } else if (mode === 'showmore') {
-            summary = `<div class="table-summary">Showing <strong>${lastIdx.toLocaleString()}</strong> of ${matched.toLocaleString()} ${suffixEsc}${filteredFrom}</div>`;
-        } else {
-            summary = (matched === total)
-                ? `<div class="table-summary">${total.toLocaleString()} ${suffixEsc}</div>`
-                : `<div class="table-summary">Showing <strong>${matched.toLocaleString()}</strong> of ${total.toLocaleString()} ${suffixEsc}</div>`;
-        }
-
-        container.innerHTML = `
-            ${buildFilterBarHTML()}
-            ${summary}
+        const emptyText = total === 0 ? emptyMessage : (hooks.filteredEmpty && hooks.filteredEmpty()) || 'No rows match the current filters.';
+        const windowed = mode !== 'all', filterOn = !!globalSearch || Object.values(colFilters).some(v => v), clearInBar = plain || inAccount;
+        const bar = tableParts.filterBarHtml({ columns, rows, colFilters, globalSearch, showGlobalSearch, sortKey, sortDir, plain, clearInBar, filtered: filterOn });
+        const rest = `
+            ${tableParts.summaryHtml({ first: windowed ? firstIdx : null, last: windowed ? lastIdx : null, matched, total, suffix: summarySuffix, clear: filterOn && !clearInBar })}
             <div class="table-responsive">
-                <table class="data-table${stacked ? ' is-stacked' : ''}">
-                    <thead><tr>${buildHeaderHTML()}</tr></thead>
-                    <tbody>${bodyHTML}</tbody>
+                <table class="data-table${plain ? '' : ' is-stacked'}">
+                    <thead><tr>${tableParts.headRowHtml({ columns, sortKey, sortDir, plain })}</tr></thead>
+                    <tbody>${tableParts.bodyRowsHtml({ columns, rows: visible, rowClass, plain, emptyText })}</tbody>
                 </table>
             </div>
             ${extraHTML}`;
+        const shownBar = bar && bar === barHtml ? container.querySelector('.table-filter-bar') : null;
+        if (shownBar) {
+            while (shownBar.nextSibling) shownBar.nextSibling.remove();
+            shownBar.insertAdjacentHTML('afterend', rest);
+        } else container.innerHTML = `
+            ${bar}${rest}`;
+        barHtml = bar;
 
         // Wire up handlers on freshly-rendered elements. Filter/search/sort all
         // reset pagination state so a narrowing filter doesn't strand the user
@@ -704,19 +549,23 @@ function makeTable(config) {
                 render();
             });
         });
-        const gs = container.querySelector('.table-global-search');
+        const pick = shownBar ? null : container.querySelector('.table-sort-select');   // a bar that stayed has its handlers
+        if (pick) pick.addEventListener('change', () => { ({ key: sortKey, dir: sortDir } = tableParts.parseSort(pick.value)); page = 1; render(); });
+        const gs = shownBar ? null : container.querySelector('.table-global-search');
         if (gs) gs.addEventListener('input', e => { globalSearch = e.target.value; resetPaginationState(); render(); });
-        container.querySelectorAll('.table-col-filter').forEach(el => {
+        if (!shownBar) container.querySelectorAll('.table-col-filter').forEach(el => {
             const handler = () => { colFilters[el.getAttribute('data-col')] = el.value; resetPaginationState(); render(); };
             el.addEventListener('input', handler);
             el.addEventListener('change', handler);
         });
         const clearBtn = container.querySelector('.table-filter-clear');
-        if (clearBtn) clearBtn.addEventListener('click', () => {
+        if (clearBtn && !(shownBar && clearInBar)) clearBtn.addEventListener('click', () => {
             globalSearch = '';
             for (const k of Object.keys(colFilters)) colFilters[k] = '';
             resetPaginationState();
             render();
+            const box = container.querySelector('.table-global-search, .table-col-filter');   // the button is gone: the focus goes to the search box
+            if (box) box.focus();
         });
         const showmoreBtn = container.querySelector('.table-showmore-btn');
         if (showmoreBtn) showmoreBtn.addEventListener('click', () => {
@@ -733,7 +582,7 @@ function makeTable(config) {
 
         // Buttons go in now, not a frame later, so the focused filter box never shifts.
         enhanceInputActions(container);
-        restoreFocus(focusSnap);
+        tableParts.restoreFocus(container, focused);
         if (hooks.onRender) hooks.onRender();
     }
 
@@ -756,6 +605,7 @@ function makeTable(config) {
         // problem the original reset was guarding against.
         setData(newRows, opts) {
             rows = Array.isArray(newRows) ? newRows : [];
+            columns = drawnColumns();
             if (opts && opts.resetPagination) resetPaginationState();
             render();
         },
@@ -772,7 +622,7 @@ function makeTable(config) {
 
 function setText(id, value) {
     const el = document.getElementById(id);
-    if (el) el.innerText = value;
+    if (el) el.innerText = String(value ?? '');
 }
 
 function setHtml(id, value) {
@@ -787,8 +637,6 @@ const sidebar = document.querySelector('.sidebar');
 const statusIndicator = document.querySelector('.status-indicator');
 const networkStatusText = document.querySelector('.network-status span');
 
-const issuanceEl = document.querySelector('.stat-card:nth-child(2) .stat-value');
-const stakeEl = document.querySelector('.stat-card:nth-child(3) .stat-value');
 const currentEraEl = document.getElementById('network-current-era');
 
 const validatorsListEl = document.getElementById('validators-table');
@@ -1026,6 +874,8 @@ async function init() {
     startGovernancePolling();
     startPriceTickerPolling();
     bootstrapRecentListsFromRest();
+    if (/^\/stak(e|ing)\/?$/.test(window.location.pathname)) setText('wallet-page-title', 'Stake PDEX');
+    showPendingPage({ path: readRouteFromLocation(), sections: pageSections, navItems, loading: `<div class="list-container glass">${stateLine('loading', 'Loading…', true)}</div>` });
 
     try {
         networkStatusText.innerText = "Connecting...";
@@ -1255,6 +1105,14 @@ function evictExpiredWalletCaches(keepAddress = null) {
     return removed;
 }
 
+// A headline PDEX figure of Home (the nth card) and, in its label row, where it comes from: the node, or the last visit.
+function paintStat(nth, pdex, live) {
+    const card = document.querySelector(`.stat-card:nth-child(${nth})`);
+    if (!card) return;
+    card.querySelector('.stat-value').innerHTML = tileAmount(pdex);
+    card.querySelector('.stat-state').innerHTML = live ? chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml) : chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml);
+}
+
 // Hydrate every home-page cell from cache (if any). Safe to call early in
 // startup — no-op when no cache exists, no-op for cells that aren't in the
 // DOM yet. Each field is guarded so a partial cache (e.g. only price was
@@ -1264,7 +1122,6 @@ function paintHomeFromCache() {
     if (!cached) return;
     if (cached.totalIssuancePdex > 0) {
         lastKnownTotalIssuancePdex = cached.totalIssuancePdex;
-        const el = document.querySelector('.stat-card:nth-child(2) .stat-value');
         // Audit F-068 (round 2). The in-stake card below has carried a "Cached"
         // badge since round 1; issuance was left without one, so the same stale
         // value looked authoritative on one card and provisional on the other.
@@ -1272,12 +1129,9 @@ function paintHomeFromCache() {
         // cannot reach the node's WebSocket (a corporate proxy, or the F-063
         // case), fetchNetworkStats never overwrites this, and the badge is the
         // only thing telling the visitor the figure is from last visit.
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.totalIssuancePdex, 0)} <span class="unit">PDEX</span> <span class="badge small">Cached</span>`;
+        paintStat(2, cached.totalIssuancePdex, false);
     }
-    if (cached.inStakePdex > 0) {
-        const el = document.querySelector('.stat-card:nth-child(3) .stat-value');
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.inStakePdex, 0)} <span class="unit">PDEX</span> <span class="badge small">Cached</span>`;
-    }
+    if (cached.inStakePdex > 0) paintStat(3, cached.inStakePdex, false);
     if (Number.isFinite(cached.avgApyPercent) && cached.avgApyPercent >= 0) {
         const el = document.getElementById('home-avg-apy');
         if (el) el.textContent = cached.avgApyPercent.toFixed(2) + '%';
@@ -1295,7 +1149,7 @@ function paintHomeFromCache() {
         setText('network-nominators', `${cached.nominatorsActive} / ${cached.nominatorsTotal}`);
     }
     if (cached.maxActiveStakePdex > 0) {
-        setHtml('network-max-active-stake', `${formatNetworkNumber(cached.maxActiveStakePdex, 0)} <span class="unit">PDEX</span>`);
+        setHtml('network-max-active-stake', tileAmount(cached.maxActiveStakePdex));
     }
 }
 
@@ -1305,7 +1159,7 @@ async function fetchNetworkStats(api) {
         const totalIssuance = await api.query.balances.totalIssuance();
         // F-068: and the matching "Live" badge, so the two states are told
         // apart by presence of a word rather than by the visitor guessing.
-        issuanceEl.innerHTML = `${formatPDEX(totalIssuance)} <span class="unit">PDEX</span> <span class="badge small">Live</span>`;
+        paintStat(2, formatLivePDEX(totalIssuance), true);
         // Stash the parsed whole-PDEX value for the market cap calculation.
         // formatPDEX returns a string; reuse the raw chain figure for math.
         let issuancePdex = 0;
@@ -1328,7 +1182,7 @@ async function fetchNetworkStats(api) {
 
             // Total Stake
             const totalStake = await api.query.staking.erasTotalStake(activeEra);
-            stakeEl.innerHTML = `${formatPDEX(totalStake)} <span class="unit">PDEX</span> <span class="badge small">Live</span>`;
+            paintStat(3, formatLivePDEX(totalStake), true);
             let stakePdex = 0;
             // F-067: as above — erasTotalStake is planck-scale.
             try { stakePdex = formatLivePDEX(totalStake); } catch (_) {}
@@ -1351,7 +1205,7 @@ function updateMarketCapCell() {
     const cell = document.getElementById('home-market-cap');
     if (!cell) return;
     if (!(lastKnownTotalIssuancePdex > 0) || !(lastKnownPriceUsd > 0)) {
-        cell.textContent = '—';
+        cell.textContent = '-';
         return;
     }
     const mcap = lastKnownTotalIssuancePdex * lastKnownPriceUsd;
@@ -1400,7 +1254,7 @@ function updateAvgApyCell(avgCommissionPercent) {
     // meant two copies of the same validation, which is how a commission of
     // 105 would have printed a negative APY at one site and a dash at the other.
     const apy = estimatedApy(avgCommissionPercent);
-    cell.textContent = apy == null ? '—' : apy.toFixed(2) + '%';
+    cell.textContent = apy == null ? '-' : apy.toFixed(2) + '%';
 }
 
 async function fetchNetworkInformation() {
@@ -1413,13 +1267,13 @@ async function fetchNetworkInformation() {
         // stalled even though it's still accepting WS connections. Surface
         // it so users aren't silently looking at stale data.
         renderChainStaleBanner(data.chainHead);
-        if (!data.networkInfo) return;
-        const info = data.networkInfo;
+        const info = usable(response, data, 'networkInfo').networkInfo;   // the last figures, when the server's node link is down
+        if (!info) return;
 
         setText('network-current-era', info.activeEra);
         setText('network-validators', `${info.validators.active} / ${info.validators.total}`);
         setText('network-nominators', `${info.nominators.active} / ${info.nominators.total}`);
-        setHtml('network-max-active-stake', `${formatNetworkNumber(info.maxActiveStake, 0)} <span class="unit">PDEX</span>`);
+        setHtml('network-max-active-stake', tileAmount(info.maxActiveStake));
         setText('network-avg-commission', `${formatNetworkNumber(info.avgValidatorCommission, 3)}%`);
         // AVG APY card (top stats strip). Same avg-commission figure drives
         // it via updateAvgApyCell — keeps the two cells consistent without
@@ -1437,14 +1291,15 @@ async function fetchNetworkInformation() {
             maxActiveStakePdex:   Number(info.maxActiveStake) || 0,
             avgApyPercent:        apyForCache,
         });
-        setText('network-min-stake', `${formatNetworkNumber(info.minStake, 0)} PDEX`);
-        setText('network-average-stake', `${formatNetworkNumber(info.averageStake, 1)} PDEX`);
-        setText('network-avg-stake-account', `${formatNetworkNumber(info.avgStakePerAccount, 1)} PDEX`);
-        setText('network-total-bonding', `${formatNetworkNumber(info.totalBonding, 0)} PDEX / ${formatNetworkNumber(info.totalBondingPercent, 0)}%`);
-        setText('network-total-unbonding', `-${formatNetworkNumber(info.totalUnbonding, 0)} PDEX`);
-        setText('network-last-era-rewards', `${formatNetworkNumber(info.lastEraRewardsTotal, 0)} PDEX`);
+        setHtml('network-min-stake', tileAmount(info.minStake));
+        setHtml('network-average-stake', tileAmount(info.averageStake));
+        setHtml('network-avg-stake-account', tileAmount(info.avgStakePerAccount));
+        setText('network-total-bonding', Number(info.totalBondingPercent) > 0 ? `${formatNetworkNumber(info.totalBondingPercent, 0)}% of issuance` : '');
+        setHtml('network-total-unbonding', tileAmount(info.totalUnbonding));   // the sum of what is unlocking: never negative
+        setHtml('network-last-era-rewards', tileAmount(info.lastEraRewardsTotal));
     } catch (err) {
         console.error("Error fetching network information:", err);
+        document.querySelectorAll('#home-network-details .value').forEach(el => { if (/^Loading/.test(el.textContent)) el.textContent = '-'; });
     }
 }
 
@@ -1871,17 +1726,12 @@ document.addEventListener('click', (e) => {
 //
 // Where a value is unknown it is now null, never a plausible-looking default.
 function subscribeNewBlocks(api) {
+    const newestHead = latestHeads();
     api.rpc.chain.subscribeNewHeads(async (header) => {
         const blockNumber = header.number.toNumber();
         const blockHash = header.hash.toHex();
 
-        const newBlock = {
-            number: blockNumber,
-            hash: blockHash,
-            extrinsics: "-",
-            timestamp: null,      // filled from the chain below, not guessed
-            unconfirmed: true     // live WS row: not yet seen by the indexer
-        };
+        newestHead.seen(blockNumber, blockHash);
 
         // Fetch the full block to get extrinsics count and transactions.
         // Events come alongside so dispatch results and the event count are
@@ -1890,30 +1740,34 @@ function subscribeNewBlocks(api) {
             api.rpc.chain.getBlock(blockHash),
             readEventsAt(api, blockHash)
         ]).then(([signedBlock, events]) => {
-            newBlock.extrinsics = signedBlock.block.extrinsics.length;
+            if (!newestHead.isLatest(blockNumber, blockHash)) return;   // another block took this height meanwhile
 
             // The chain's own timestamp, from the timestamp.set inherent every
             // block carries. Falls back to null — an unknown time renders as
-            // "—", which is honest, where Date.now() was confidently wrong.
+            // "-", which is honest, where Date.now() was confidently wrong.
             const blockTimestamp = readBlockTimestamp(signedBlock);
-            newBlock.timestamp = blockTimestamp;
 
             // Per-extrinsic dispatch outcome, indexed by extrinsic position.
             // null when the events query failed: unknown, not success.
             const outcomes = extrinsicOutcomes(events, signedBlock.block.extrinsics.length);
             const eventsCount = events ? events.length : null;
 
-            renderBlocks(); // re-render when we have the count
-
-            // Extract transactions
+            // The block, one row per height, then its transactions; what a replaced block held goes with it (lib/merge-rows.js).
+            const extrinsicsCount = signedBlock.block.extrinsics.length;
+            const row = { number: blockNumber, hash: blockHash, timestamp: blockTimestamp, unconfirmed: true };   // live: not yet seen by the indexer
+            // F-064: the author is not derivable client-side.
+            blocks = upsertLiveBlock(blocks, { ...row, author: null, extrinsics: extrinsicsCount, events: eventsCount }, 10);
+            fullBlocks = upsertLiveBlock(fullBlocks, { ...row, authorAddress: null, authorName: null, extrinsicsCount, eventsCount }, 200);
+            const live = [];
             signedBlock.block.extrinsics.forEach((ex, exIndex) => {
                 const summary = getLiveExtrinsicAmountSummary(ex);
                 if (summary.amount === '-') return;
-                const tx = {
+                live.push({
                     hash: ex.hash.toHex(),
                     from: ex.isSigned ? ex.signer.toString() : "System",
                     to: summary.to,
                     block: blockNumber,
+                    blockHash,
                     method: summary.method,
                     amount: summary.amount,
                     numericAmount: summary.numericAmount,
@@ -1924,43 +1778,15 @@ function subscribeNewBlocks(api) {
                     status: outcomes ? (outcomes[exIndex] || 'unknown') : 'unknown',
                     timestamp: blockTimestamp,
                     unconfirmed: true
-                };
-                if (!transactions.find(existing => existing.hash === tx.hash)) transactions.unshift(tx);
-                if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
-                if (transactions.length > TX_ROW_CAP + olderTxRoom) transactions.pop();
+                });
             });
+            transactions = dropReplacedTxs(addLiveTxs(transactions, live, TX_ROW_CAP + olderTxRoom), blocks);
+            if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
+            renderBlocks();
             renderTransactions();
             if (document.querySelector('.transactions-page').style.display === 'flex') {
                 renderFullTransactions();
             }
-
-            const completedBlock = {
-                number: blockNumber,
-                hash: signedBlock.block.header.hash.toHex(),
-                author: null,          // F-064: not derivable client-side
-                timestamp: blockTimestamp,
-                extrinsics: signedBlock.block.extrinsics.length,
-                events: eventsCount,
-                unconfirmed: true
-            };
-
-            blocks.unshift(completedBlock);
-            if (blocks.length > 10) blocks.pop();
-            renderBlocks();
-
-            const newFullBlock = {
-                number: blockNumber,
-                hash: signedBlock.block.header.hash.toHex(),
-                authorAddress: null,
-                authorName: null,
-                extrinsicsCount: signedBlock.block.extrinsics.length,
-                eventsCount: eventsCount,
-                timestamp: blockTimestamp,
-                unconfirmed: true
-            };
-
-            fullBlocks.unshift(newFullBlock);
-            if (fullBlocks.length > 200) fullBlocks.pop();
             if (document.querySelector('.blocks-page').style.display === 'flex') {
                 renderFullBlocks();
             }
@@ -2103,8 +1929,10 @@ function getLiveExtrinsicAmountSummary(ex) {
 // rows loaded from the indexer API set `extrinsicsCount`. Reading only the
 // former rendered a literal "Extrinsics: undefined" on every API-sourced row,
 // which is what the home page showed for all but the newest block.
+const homeFailed = { blocks: false, transactions: false };   // a list of Home whose last read failed says so while it has no row
+const homeNoRows = (key) => (homeFailed[key] ? stateLine('failed', LIST_FAILED) : stateLine('empty', `Waiting for ${key}…`));
 function renderBlocks() {
-    blocksListEl.innerHTML = '';
+    blocksListEl.innerHTML = blocks.length ? '' : homeNoRows('blocks');
     blocks.forEach((block, index) => {
         const el = document.createElement('div');
         el.className = `list-item ${index === 0 ? 'animate-in' : ''}`;
@@ -2117,7 +1945,7 @@ function renderBlocks() {
                         Hash: <a href="/block/${encodeURIComponent(block.hash)}" class="item-link">${stakingEscapeHtml(String(block.hash).substring(0, 10))}...</a>
                     </div>
                     <div class="item-sub">
-                        Extrinsics: ${stakingEscapeHtml(block.extrinsics ?? block.extrinsicsCount ?? '—')}
+                        Extrinsics: ${stakingEscapeHtml(block.extrinsics ?? block.extrinsicsCount ?? '-')}
                     </div>
                 </div>
             </div>
@@ -2130,11 +1958,12 @@ function renderBlocks() {
     });
 }
 
+const HOME_TX_ROWS = 10;   // the rest are behind View all
 function renderTransactions() {
     transactionsListEl.innerHTML = '';
-    const financialTransactions = financialTransactionRows(transactions);
+    const financialTransactions = financialTransactionRows(transactions).slice(0, HOME_TX_ROWS);
     if (financialTransactions.length === 0) {
-        transactionsListEl.innerHTML = stateLine('empty', 'Waiting for financial transactions...');
+        transactionsListEl.innerHTML = homeNoRows('transactions');
         return;
     }
     financialTransactions.forEach((tx, index) => {
@@ -2175,6 +2004,18 @@ function renderTransactions() {
     });
 }
 
+const LIST_FAILED = 'This list could not be loaded. Reload to try again.';
+// A list that could not be read: the words in its place, and no count above them.
+function listFailed(box, countEl) {
+    box.innerHTML = stateLine('failed', LIST_FAILED, true);
+    if (countEl) countEl.innerText = '';
+}
+// A time in a list: how long ago, and the date and time under it (to the second, with the zone, in its title).
+function whenCell(ts) {
+    const at = stakingEscapeHtml(formatLocalDateTime(ts));
+    return `<span class="ui-quiet ui-when"><span>${stakingEscapeHtml(timeAgo(ts))}</span><small title="${at}">${at.slice(0, 16)}</small></span>`;
+}
+
 let currentValidators = [];
 
 async function fetchValidators() {
@@ -2185,7 +2026,7 @@ async function fetchValidators() {
         }
 
         const response = await fetch('/api/validators');
-        const data = await response.json();
+        const data = usable(response, await response.json(), 'validators');
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.validators.length === 0) {
             if (!validatorsTableApi) {
@@ -2195,7 +2036,7 @@ async function fetchValidators() {
             return;
         }
 
-        validatorCountEl.innerText = `${data.totalCount} Active`;
+        validatorCountEl.innerText = `${Number(data.totalCount || 0).toLocaleString('en-US')} active`;
         // stakeDataOk false: the indexer read 0 stake for every active
         // validator (spec 392 incident). Show the stake as unavailable rather
         // than as 0 PDEX, which looks like data.
@@ -2206,7 +2047,7 @@ async function fetchValidators() {
     } catch (err) {
         console.error("Error fetching validators:", err);
         if (!validatorsTableApi) {
-            validatorsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(validatorsListEl, validatorCountEl);
         }
     }
 }
@@ -2223,6 +2064,7 @@ function renderValidators() {
             globalSearch: true,
             summarySuffix: 'validators',
             emptyMessage: 'No validators in the indexer yet.',
+            pagination: { pageSize: 50, showMoreMax: 50 },   // the search, the filters and the sort go over every row
             columns: [
                 {
                     key: 'address', label: 'Address', searchable: true,
@@ -2234,13 +2076,13 @@ function renderValidators() {
                     }
                 },
                 {
-                    key: 'name', label: 'Identity', searchable: true,
+                    key: 'name', label: 'Identity', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
                     filter: { type: 'text', placeholder: 'Identity name…' },
                     format: row => `<a href="/validator/${row.address}" class="item-link">${stakingEscapeHtml(row.name || '')}</a>`
                 },
                 {
-                    key: 'totalStake', label: 'Total Stake',
+                    key: 'totalStake', label: 'Total stake',
                     sort: (a, b) => (a.totalStake || 0) - (b.totalStake || 0),
                     format: row => row.totalStake == null
                         ? '<span class="ui-quiet" title="Stake data is temporarily unavailable">unavailable</span>'
@@ -2299,20 +2141,20 @@ function renderValidators() {
                     // behind this validator, or the same formula with its current stake. It used to be
                     // the nominal max x (1 - commission), identical for every validator at one commission
                     // whatever its stake (F-044 relabelled it; this replaces it). Null renders the dash.
-                    key: NOMINATOR_APY_FIELD, label: 'Est. APY',
+                    key: NOMINATOR_APY_FIELD, label: 'Est. APY', cell: 'is-end',
                     sort: compareNominatorApy, directional: true,
                     format: row => {
                         const v = formatNominatorApy(row[NOMINATOR_APY_FIELD]);
                         return v != null
                             ? `<span class="ui-positive">${v}</span>`
-                            : '<span class="ui-quiet">—</span>';
+                            : '<span class="ui-quiet">-</span>';
                     }
                 },
                 {
                     // #198 Payouts health (lib/payout-health.js): words rendered by the server, one chip and a quiet
                     // second line; best first on the first click, No data yet last both ways.
                     key: 'payouts', label: PAYOUTS_LABEL, title: PAYOUTS_HEADER_TITLE,
-                    sort: comparePayouts, directional: true,
+                    sort: comparePayouts, directional: true, sortWords: ['best first', 'worst first'], cell: 'is-tag',
                     filter: { type: 'select', options: PAYOUT_FILTER_OPTIONS, derive: payoutFilterTag },
                     format: row => payoutCellHtml(row.payouts, stakingEscapeHtml)
                 },
@@ -2337,7 +2179,7 @@ async function fetchHolders() {
         }
 
         const response = await fetch('/api/holders');
-        const data = await response.json();
+        const data = usable(response, await response.json(), 'holders');
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.holders.length === 0) {
             if (!holdersTableApi) {
@@ -2347,7 +2189,7 @@ async function fetchHolders() {
             return;
         }
 
-        if (holderCountEl) holderCountEl.innerText = `${data.holders.length} Top Holders`;
+        if (holderCountEl) holderCountEl.innerText = plural(data.holders.length, 'holder');
         currentHolders = data.holders;
         holdersFetched = true;
         renderHolders();
@@ -2355,7 +2197,7 @@ async function fetchHolders() {
     } catch (err) {
         console.error("Error fetching holders:", err);
         if (!holdersTableApi) {
-            holdersListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(holdersListEl, holderCountEl);
         }
     }
 }
@@ -2391,13 +2233,13 @@ function renderHolders() {
                     }
                 },
                 {
-                    key: 'name', label: 'Identity', searchable: true,
+                    key: 'name', label: 'Identity', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
                     filter: { type: 'text', placeholder: 'Identity name…' },
                     format: row => `<a href="/account/${row.address}" class="item-link">${stakingEscapeHtml(row.name || '')}</a>`
                 },
                 {
-                    key: 'balance', label: 'Balance',
+                    key: 'balance', label: 'Balance', cell: 'is-end',
                     sort: (a, b) => (a.balance || 0) - (b.balance || 0),
                     format: row => `${Number(row.balance).toLocaleString('en-US', { maximumFractionDigits: 2 })} <span class="unit">PDEX</span>`
                 },
@@ -2437,7 +2279,7 @@ async function fetchTransactions(force = false) {
         }
 
         const response = await fetch('/api/transactions');
-        const data = await response.json();
+        const data = usable(response, await response.json(), 'transactions');
 
         if (data.status === 'Initializing' || (data.status === 'Syncing' && data.transactions.length === 0)) {
             fullTransactionsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical blocks, please wait…', true);
@@ -2471,7 +2313,7 @@ async function fetchTransactions(force = false) {
     } catch (err) {
         console.error("Error fetching transactions:", err);
         if (!transactionsTableApi) {
-            fullTransactionsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(fullTransactionsListEl, txCountEl);
         }
     }
 }
@@ -2479,6 +2321,7 @@ async function fetchTransactions(force = false) {
 function renderFullTransactions() {
     if (!fullTransactionsListEl) return;
     const rows = financialTransactionRows(transactions).map(normalizeTransactionRow);
+    if (!rows.length && !txFetched) return;   // nothing read yet: the line that says so stays, not "No transactions"
 
     if (!transactionsTableApi) {
         transactionsTableApi = makeTable({
@@ -2493,7 +2336,7 @@ function renderFullTransactions() {
             pagination: { pageSize: 50, showMoreMax: 200 },
             columns: [
                 {
-                    key: 'hash', label: 'Txn Hash', searchable: true,
+                    key: 'hash', label: 'Txn hash', cell: 'is-lead', searchable: true,
                     sort: (a, b) => transferTxHash(a).localeCompare(transferTxHash(b)),
                     search: row => `${transferTxHash(row)} ${row.hash || ''}`,
                     format: row => transferHashLink(row)
@@ -2524,10 +2367,7 @@ function renderFullTransactions() {
                 {
                     key: 'timestamp', label: 'Date',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => {
-                        const d = formatLocalDateTime(row.timestamp);
-                        return `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}<br><small>${stakingEscapeHtml(d)}</small></span>`;
-                    }
+                    format: row => whenCell(row.timestamp)
                 },
                 {
                     key: 'block', label: 'Block', searchable: true,
@@ -2535,16 +2375,17 @@ function renderFullTransactions() {
                     format: row => `<a href="/block/${row.block}" class="item-link">${row.block}</a>`
                 },
                 {
-                    key: 'numericAmount', label: 'Amount',
+                    key: 'numericAmount', label: 'Amount', cell: 'is-end',
                     sort: (a, b) => (a.numericAmount || 0) - (b.numericAmount || 0),
                     format: row => `<strong>${stakingEscapeHtml(String(row.amount || ''))}</strong>`
                 },
                 {
                     key: 'value', label: 'Value',
+                    when: list => list.some(row => row.value && row.value !== '-'),
                     format: row => `<span class="ui-quiet">${stakingEscapeHtml(String(row.value || ''))}</span>`
                 },
                 {
-                    key: 'status', label: 'Status',
+                    key: 'status', label: 'Status', cell: 'is-tag',
                     sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
                     // F-064 introduced a THIRD status, 'unknown', for a live
                     // row whose dispatch events could not be read. A review
@@ -2625,10 +2466,10 @@ async function fetchBlocks(force = false) {
         }
 
         const response = await fetch('/api/blocks');
-        const data = await response.json();
+        const data = usable(response, await response.json(), 'blocks');
 
         // Safety guard: Ensure data.blocks actually exists before checking length
-        if (data.error || !data.blocks) throw new Error(data.error || "Blocks cache empty");
+        if (!data.blocks) throw new Error("Blocks cache empty");
 
         // Audit F-020: spin ONLY while there are no rows. Status alone must
         // not hide data — the backend now reports the real chain_index state,
@@ -2647,13 +2488,14 @@ async function fetchBlocks(force = false) {
             rankOf: blockRank,
             cap: 200
         });
+        transactions = dropReplacedTxs(transactions, fullBlocks);
         blocksFetched = true;
         renderFullBlocks();
 
     } catch (err) {
         console.error("Error fetching blocks:", err);
         if (!blocksTableApi) {
-            fullBlocksListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(fullBlocksListEl, blockCountEl);
         }
     }
 }
@@ -2675,12 +2517,12 @@ function renderFullBlocks() {
             pagination: { pageSize: 50, showMoreMax: 200 },
             columns: [
                 {
-                    key: 'number', label: 'Block #', searchable: true,
+                    key: 'number', label: 'Block', cell: 'is-lead', searchable: true,
                     sort: (a, b) => (a.number || 0) - (b.number || 0),
                     format: row => `<a href="/block/${row.number}" class="item-link">${row.number}</a>`
                 },
                 {
-                    key: 'timestamp', label: 'Age',
+                    key: 'timestamp', label: 'Age', cell: 'is-end',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
                     format: row => `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}</span>`
                 },
@@ -2696,11 +2538,11 @@ function renderFullBlocks() {
                         // "Validator 0x1234abcd" — a label derived from the
                         // pre-runtime digest that names no account, which is
                         // why the check below had to exclude it. Now an
-                        // unknown author renders as an em dash and, crucially,
+                        // unknown author renders as a hyphen and, crucially,
                         // is NOT a link: linking to /account/ with an empty
                         // address produced a dead 404.
                         if (!addr) {
-                            return `<span class="ui-quiet">${row.unconfirmed ? 'pending…' : '—'}</span>`;
+                            return `<span class="ui-quiet">${row.unconfirmed ? 'pending…' : '-'}</span>`;
                         }
                         const short = addr.substring(0, 8) + '…';
                         if (name && name !== 'Unknown' && name !== 'System' && !String(name).startsWith('Validator')) {
@@ -2713,7 +2555,7 @@ function renderFullBlocks() {
                     key: 'extrinsicsCount', label: 'Extrinsics',
                     sort: (a, b) => (a.extrinsicsCount || 0) - (b.extrinsicsCount || 0),
                     format: row => row.extrinsicsCount == null
-                        ? '<span class="ui-quiet">—</span>'
+                        ? '<span class="ui-quiet">-</span>'
                         : `<strong>${stakingEscapeHtml(row.extrinsicsCount)}</strong>`
                 },
                 {
@@ -2721,7 +2563,7 @@ function renderFullBlocks() {
                     sort: (a, b) => (a.eventsCount || 0) - (b.eventsCount || 0),
                     // F-064: null means the events query failed, not zero.
                     format: row => row.eventsCount == null
-                        ? '<span class="ui-quiet">—</span>'
+                        ? '<span class="ui-quiet">-</span>'
                         : `<strong>${stakingEscapeHtml(row.eventsCount)}</strong>`
                 },
                 {
@@ -2744,8 +2586,7 @@ function renderFullBlocks() {
         blocksTableApi.setData(rows);
     }
 
-    if (blockCountEl) blockCountEl.innerText = `${rows.length} Records`;
-    // makeTable shows everything that's loaded — legacy Show More button is moot.
+    if (blockCountEl) blockCountEl.innerText = plural(rows.length, 'block');
 }
 
 async function refreshDashboardLists() {
@@ -2755,8 +2596,10 @@ async function refreshDashboardLists() {
             fetch('/api/blocks').catch(() => null)
         ]);
 
-        if (txRes) {
-            const txData = await txRes.json();
+        const read = async (res, key) => { try { return usable(res, await res.json(), key); } catch (e) { return null; } };   // no answer, or one with nothing to use
+        const txData = await read(txRes, 'transactions'), bData = await read(bRes, 'blocks');
+        homeFailed.transactions = !txData; homeFailed.blocks = !bData;
+        if (txData) {
             if (Array.isArray(txData.transactions)) {
                 // F-017: was a straight assignment, which erased any transfer
                 // the WebSocket had already shown but the indexer had not yet
@@ -2783,8 +2626,7 @@ async function refreshDashboardLists() {
                 renderTransactions();
             }
         }
-        if (bRes) {
-            const bData = await bRes.json();
+        if (bData) {
             if (Array.isArray(bData.blocks)) {
                 blocks = mergeRows({
                     local: blocks,
@@ -2794,8 +2636,12 @@ async function refreshDashboardLists() {
                     cap: 10
                 });
                 renderBlocks();
+                const kept = dropReplacedTxs(transactions, blocks);
+                if (kept !== transactions) { transactions = kept; renderTransactions(); }
             }
         }
+        if (!txData && !transactions.length) renderTransactions();
+        if (!bData && !blocks.length) renderBlocks();
     } catch (err) {
         console.error("Error refreshing dashboard lists:", err);
     }
@@ -2814,42 +2660,61 @@ function refreshRecentViews() {
     if (activePage === 'events') fetchEvents(true);
 }
 
+// The page leaves out what every extrinsic that worked reports (system.ExtrinsicSuccess) until the box is ticked.
+const eventsRoutineBox = document.getElementById('events-routine');
+eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
+
 async function fetchEvents(force = false) {
     if (eventsFetched && !force) return;
+    const routine = eventsRoutineBox.checked;
     try {
         if (!fullEventsListEl) return;
-        if (!force || fullEvents.length === 0) {
-            fullEventsListEl.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching from backend indexer...</div>';
-        }
+        if (!eventsTableApi) fullEventsListEl.innerHTML = stateLine('loading', 'Fetching from backend indexer…', true);
 
-        const response = await fetch('/api/events');
-        const data = await response.json();
+        const response = await fetch(routine ? '/api/events' : '/api/events?routine=0');
+        const answer = await response.json();
+        if (routine !== eventsRoutineBox.checked) return;   // the box changed meanwhile: its own request answers it
+        const data = usable(response, answer, 'events');
 
         // Audit F-020: spin only while there are no rows (see fetchBlocks).
-        if (data.events.length === 0 && (data.status === 'Initializing' || data.status === 'Syncing')) {
-            fullEventsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical events, please wait...');
+        if (data.events.length === 0 && !eventsTableApi && (data.status === 'Initializing' || data.status === 'Syncing')) {
+            fullEventsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical events, please wait...', true);
             setTimeout(() => { eventsFetched = false; fetchEvents(); }, 5000);
             return;
         }
 
         fullEvents = data.events;
         eventsFetched = true;
+        setText('events-note', '');
         renderFullEvents();
 
     } catch (err) {
         console.error("Error fetching events:", err);
-        fullEventsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.');
+        if (!eventsTableApi) listFailed(fullEventsListEl, eventCountEl);
+        else if (eventsRoutineBox.checked !== eventOptionsFor) {   // the box was just changed; the rows shown are still the ones from before
+            eventsRoutineBox.checked = eventOptionsFor;
+            setText('events-note', 'The list could not be changed. Try again.');
+        }
     }
 }
+
+// The choices of a filter on the rows shown, and the one that is on. The array is the filter's own, filled in place.
+function fillOptions(list, key, picked) {
+    list.splice(0, list.length, ...Array.from(new Set((fullEvents || []).map(r => r[key]).concat(picked).filter(Boolean))).sort());
+}
+const eventSections = [], eventMethods = [];
+let eventOptionsFor = null;   // whether the choices were read with the routine events in; a refresh leaves an open select alone
 
 function renderFullEvents() {
     if (!fullEventsListEl) return;
     const rows = fullEvents || [];
 
-    // Pre-compute the section + method select options from the data so the
-    // user can filter to "balances/Transfer", "staking/Rewarded", etc.
-    const uniqueSections = Array.from(new Set(rows.map(r => r.section).filter(Boolean))).sort();
-    const uniqueMethods  = Array.from(new Set(rows.map(r => r.method).filter(Boolean))).sort();
+    if (eventOptionsFor !== eventsRoutineBox.checked) {
+        eventOptionsFor = eventsRoutineBox.checked;
+        const on = eventsTableApi ? eventsTableApi.getState().colFilters : {};
+        fillOptions(eventSections, 'section', on.section);
+        fillOptions(eventMethods, 'method', on.method);
+    }
 
     if (!eventsTableApi) {
         eventsTableApi = makeTable({
@@ -2868,26 +2733,26 @@ function renderFullEvents() {
                     sort: (a, b) => (a.block || 0) - (b.block || 0),
                     format: row => {
                         const displayHash = row.txHash || row.hash || '';
-                        const shortHash = displayHash.substring(0, 15) + '…';
+                        const shortHash = displayHash.substring(0, 10) + '…';
                         // Only render the /tx/ link when txHash is a real hash
                         // shape. Reward events without an enclosing extrinsic
                         // fall through to the event-id span.
                         const link = (row.txHash && looksLikeTxHash(row.txHash))
-                            ? `<a href="/tx/${row.block}/${row.txHash}" class="item-link">tx: ${stakingEscapeHtml(shortHash)}</a>`
-                            : `<span class="ui-caption">event: ${stakingEscapeHtml(shortHash)}</span>`;
+                            ? `<a href="/tx/${row.block}/${row.txHash}" class="item-link ui-nowrap">tx: ${stakingEscapeHtml(shortHash)}</a>`
+                            : `<span class="ui-caption ui-nowrap">event: ${stakingEscapeHtml(shortHash)}</span>`;
                         return `<a href="/block/${row.block}" class="item-link">${row.block}</a><br>${link}`;
                     }
                 },
                 {
                     key: 'section', label: 'Section',
                     sort: (a, b) => String(a.section || '').localeCompare(String(b.section || '')),
-                    filter: { type: 'select', options: uniqueSections },
+                    filter: { type: 'select', options: eventSections },
                     format: row => `<strong>${stakingEscapeHtml(row.section || '')}</strong>`
                 },
                 {
-                    key: 'method', label: 'Method', searchable: true,
+                    key: 'method', label: 'Method', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.method || '').localeCompare(String(b.method || '')),
-                    filter: { type: 'select', options: uniqueMethods },
+                    filter: { type: 'select', options: eventMethods },
                     format: row => stakingEscapeHtml(row.method || '')
                 },
                 {
@@ -2895,39 +2760,29 @@ function renderFullEvents() {
                     sort: (a, b) => String(a.signerName || a.signerAddress || '').localeCompare(String(b.signerName || b.signerAddress || '')),
                     filter: { type: 'text', placeholder: 'Signer name/address…' },
                     format: row => {
-                        const identityStr = (row.signerName && row.signerName !== 'Unknown') ? row.signerName : row.signerAddress;
-                        return `<a href="/account/${row.signerAddress}" class="item-link">${stakingEscapeHtml(identityStr || '')}</a>`;
+                        const named = row.signerName && row.signerName !== 'Unknown';
+                        const text = named ? row.signerName : stakingShortAddress(row.signerAddress || '');
+                        return `<a href="/account/${row.signerAddress}" class="item-link${named ? '' : ' ui-nowrap'}" title="${stakingEscapeHtml(row.signerAddress || '')}">${stakingEscapeHtml(text)}</a>`;
                     }
                 },
                 {
-                    key: 'timestamp', label: 'Date',
+                    key: 'timestamp', label: 'Date', cell: 'is-end',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => {
-                        const d = formatLocalDateTime(row.timestamp);
-                        return `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}<br><small>${stakingEscapeHtml(d)}</small></span>`;
-                    }
+                    format: row => whenCell(row.timestamp)
                 },
                 {
-                    key: 'status', label: 'Status',
+                    key: 'status', label: 'Status', cell: 'is-tag',
                     sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
                     filter: { type: 'select', options: ['success', 'failed', 'unknown'] },
                     format: row => statusBadge(row.status)
-                },
-                {
-                    key: 'signerAddress', label: 'Signer Address', searchable: true,
-                    sort: (a, b) => String(a.signerAddress || '').localeCompare(String(b.signerAddress || '')),
-                    // Hidden by default — its data is searchable but the column
-                    // is not interesting to display since the Signer column
-                    // shows the identity. We could later add a column-visibility
-                    // toggle; for now we omit by not declaring it.
                 }
-            ].filter(c => c.label !== 'Signer Address') // (placeholder for future hidden-but-searchable columns)
+            ]
         });
     } else {
         eventsTableApi.setData(rows);
     }
 
-    if (eventCountEl) eventCountEl.innerText = `${rows.length} Records`;
+    if (eventCountEl) eventCountEl.innerText = plural(rows.length, 'event');
 }
 
 
@@ -4522,8 +4377,7 @@ function routeTo(target) {
                 markGovernanceSeen('proposal',   getLsNumber('pdex_gov_seen_proposal'));
             } else if (mainTarget === 'price') {
                 // /price — full-screen PDEX price chart with period selector.
-                // Reached by clicking the sidebar price ticker. Returns to
-                // wherever the user came from via the close (X) button.
+                // Reached by clicking the sidebar price ticker.
                 renderPricePage();
             } else if (mainTarget === 'developers') {
                 renderDevelopersPage();
@@ -4535,7 +4389,7 @@ function routeTo(target) {
                         watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
                         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
                     },
-                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search });
+                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search, drawn: markHeaderOutline });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
@@ -4568,6 +4422,7 @@ function routeTo(target) {
             page.style.display = 'none';
         }
     });
+    markHeaderOutline();
 }
 
 // ─── Governance calendar ─────────────────────────────────────────────────────
@@ -4588,20 +4443,11 @@ async function renderCalendarPage() {
     if (!container) return;
 
     container.innerHTML = `
-        <div class="calendar-header">
-            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;">
-                <div style="flex:1;min-width:0;">
-                    <h1>Governance calendar ${helpIcon('governance-calendar', 'About this page')}</h1>
-                    <p class="calendar-tagline">
-                        On-chain governance at a glance — referenda, treasury proposals, and council motions
-                        with their lifecycle dates and current status.
-                    </p>
-                </div>
-                <button type="button" class="email-alerts-cta" data-email-subscribe="calendar">
-                    <i class='bx bx-envelope'></i> Get email alerts ${helpIcon('email-alerts', 'About email alerts')}
-                </button>
-            </div>
-        </div>
+        ${pageHeadHtml({
+            title: 'Governance calendar', esc: stakingEscapeHtml, help: helpIcon('governance-calendar', 'About this page'),
+            meta: ['Referenda, treasury proposals and council motions with their dates.'],
+            actions: `<button type="button" class="ui-action" data-email-subscribe="calendar">${icon('bx-envelope')}Get email alerts</button>`
+        })}
         <div class="calendar-controls">
             <div class="calendar-pills" role="tablist" aria-label="Filter by event type">
                 <button type="button" class="pill active" data-cal-filter="all">All</button>
@@ -4648,7 +4494,7 @@ async function renderCalendarPage() {
     try {
         const res = await fetch('/api/governance/calendar', { cache: 'no-store' });
         const data = await parseJsonResponse(res);
-        calendarEvents = Array.isArray(data.events) ? data.events : [];
+        calendarEvents = usable(res, data, 'events').events || [];
         paintCalendarBody();
     } catch (err) {
         const body = document.getElementById('calendar-body');
@@ -4690,9 +4536,9 @@ function paintCalendarList(body, events) {
             { key: 'title', label: 'Item', searchable: true, sort: (a, b) => String(a.title).localeCompare(String(b.title), 'en', { numeric: true }),
                 format: row => `<a href="${stakingEscapeHtml(row.link)}" class="item-link">${stakingEscapeHtml(row.title)}</a>` },
             { key: 'status', label: 'Status', searchable: true, sort: text('status'),
-                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(row.status || '\u2014')}</span>` },
+                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(String(row.status || '-').replace(/([a-z])([A-Z])/g, (m, a, b) => a + ' ' + b.toLowerCase()))}</span>` },
             { key: 'startTime', label: 'Tabled', directional: true, sort: byTime('startTime'),
-                format: row => row.startTime ? formatLocalDate(new Date(row.startTime)) : '\u2014' },
+                format: row => row.startTime ? formatLocalDate(new Date(row.startTime)) : '-' },
             { key: 'endTime', label: 'Ends / Ended', directional: true, sort: byTime('endTime'),
                 format: row => {
                     if (!row.endTime) return noEndText(row);
@@ -4714,7 +4560,7 @@ function calendarKindLabel(kind) {
     if (kind === 'referendum') return 'Referendum';
     if (kind === 'motion')     return 'Motion';
     if (kind === 'treasury')   return 'Treasury';
-    return kind || '—';
+    return kind || '-';
 }
 
 function paintCalendarMonth(body, events) {
@@ -4752,7 +4598,7 @@ function paintCalendarMonth(body, events) {
         const dayEvents = buckets.get(i) || [];
         const dots = dayEvents.slice(0, 4).map(({ event, isEnd }) =>
             `<a class="calendar-dot kind-${event.kind}" href="${event.link}" data-spa-link="true"
-                title="${stakingEscapeHtml(event.title)} — ${isEnd ? 'ends' : 'tabled'}">
+                title="${stakingEscapeHtml(event.title)}, ${isEnd ? 'ends' : 'tabled'}">
                 ${stakingEscapeHtml(event.title.replace(/^[^#]*/, ''))}
              </a>`).join('');
         const overflow = dayEvents.length > 4 ? `<span class="calendar-dot-more">+${dayEvents.length - 4}</span>` : '';
@@ -4847,13 +4693,11 @@ function startPriceTickerPolling() {
     priceTickerTimer = setInterval(pollPriceTicker, 60_000);
 }
 
-// ─── Full-screen /price page ─────────────────────────────────────────────────
-// Reached by clicking the sidebar price ticker. Shows the full PDEX/USD
-// chart with a period selector, summary stats, and a close button that uses
-// closeDetailView('home') — i.e., history.back() with a same-origin referrer
-// fallback to home — so the user lands wherever they were before.
+// ─── /price page ─────────────────────────────────────────────────────────────
+// Reached from the sidebar price ticker: the PDEX/USD chart with a period selector and the figures of the period.
+// The words and the figures are lib/price-view.js.
 
-// Persisted period selection — survives reloads via /cookies key pdex_price_period.
+// Persisted period selection: survives reloads via /cookies key pdex_price_period.
 const PRICE_PERIODS = [
     { label: '7D',  days: 7   },
     { label: '30D', days: 30  },
@@ -4882,35 +4726,23 @@ async function renderPricePage() {
     pricePagePeriodDays = getPricePeriodFromStorage();
 
     releaseChart(pricePageSlot);   // the page chrome is rebuilt: its canvas goes
-    // Initial chrome — show the header + close button immediately so the
-    // page feels responsive even while the data fetch is in flight.
+    // The page first, so it answers at once while the figures are on their way.
     root.innerHTML = `
-        <div class="price-page-header">
-            <div class="price-page-title">
-                <h1>PDEX Price</h1>
-                <div id="price-page-summary" class="price-page-summary">Loading…</div>
-            </div>
-            <button type="button" class="price-page-close" id="price-page-close-btn" aria-label="Close">
-                <i class='bx bx-x'></i>
-            </button>
-        </div>
+        ${pageHeadHtml({ title: 'PDEX price', esc: stakingEscapeHtml, meta: ['<span id="price-page-summary" class="price-page-summary">Loading…</span>'] })}
         <div class="price-page-controls">
             <div class="reward-filter" id="price-page-periods">
                 ${PRICE_PERIODS.map(p => `<button type="button" class="reward-filter-btn${p.days === pricePagePeriodDays ? ' active' : ''}" data-price-period="${p.days}">${p.label}</button>`).join('')}
             </div>
             <div class="price-page-source" id="price-page-source"></div>
         </div>
-        <div class="list-container glass">
+        <div class="list-container glass" id="price-page-card" hidden>
+            <p class="ui-caption" id="price-page-flat" hidden>No price change in this period.</p>
             <div class="price-chart-wrap">
                 <canvas id="price-page-chart"></canvas>
             </div>
         </div>
-        <div class="price-page-stats" id="price-page-stats"></div>
+        <div id="price-page-stats">${stateLine('loading', 'Loading price history…', true)}</div>
     `;
-
-    // Close button — return to wherever the user came from.
-    const closeBtn = document.getElementById('price-page-close-btn');
-    if (closeBtn) closeBtn.addEventListener('click', () => closeDetailView('home'));
 
     // Period selector — re-fetches and re-renders without leaving the route.
     root.querySelectorAll('[data-price-period]').forEach(btn => {
@@ -4932,79 +4764,33 @@ async function loadPricePageData() {
     const summaryEl = document.getElementById('price-page-summary');
     const statsEl   = document.getElementById('price-page-stats');
     const sourceEl  = document.getElementById('price-page-source');
+    const cardEl    = document.getElementById('price-page-card');
+    const days = pricePagePeriodDays;
     try {
-        const res = await fetch('/api/price-history?days=' + encodeURIComponent(pricePagePeriodDays), { cache: 'no-store' });
+        const res = await fetch('/api/price-history?days=' + encodeURIComponent(days), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
-        const history = (json && json.history) || [];
-        const latest  = (json && json.latest)  || null;
-
-        // Summary line: current price + 24h change.
-        if (latest && typeof latest.price === 'number') {
-            const p = Number(latest.price);
-            const maxFD = p >= 1 ? 4 : p >= 0.01 ? 5 : 7;
-            const pct = latest.pctChange24h != null ? Number(latest.pctChange24h) : null;
-            const pctHtml = (pct != null && Number.isFinite(pct))
-                ? `<span class="price-change ${pct >= 0 ? 'positive' : 'negative'}">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% (24h)</span>`
-                : '';
-            summaryEl.innerHTML = `
-                <span class="price-big">$${p.toLocaleString('en-US', { maximumFractionDigits: maxFD })}</span>
-                ${pctHtml}`;
-        } else {
-            summaryEl.textContent = 'No price data yet.';
-        }
-
-        // Source attribution.
-        if (sourceEl) {
-            const providers = (json && json.bySource) || {};
-            const activeNames = Object.keys(providers).filter(k => providers[k] && providers[k].count > 0);
-            const labels = activeNames.map(n => (providers[n] && providers[n].label) || n);
-            sourceEl.textContent = labels.length ? `Sources: ${labels.join(' + ')}` : '';
-        }
-
-        // Chart.
+        if (days !== pricePagePeriodDays || !summaryEl.isConnected) return;   // another period was picked, or the page was left
+        const history = (json && json.history) || [], facts = priceFacts({ history, latest: json && json.latest });
+        const stats = priceStatsHtml(history, (PRICE_PERIODS.find(p => p.days === days) || { label: days + 'D' }).label);
+        summaryEl.innerHTML = priceSummaryHtml(json && json.latest, facts, stakingEscapeHtml);
+        sourceEl.textContent = priceSourceText(json && json.bySource);
+        cardEl.hidden = !stats;
+        document.getElementById('price-page-flat').hidden = !facts.flat;
         renderPricePageChart(history);
-
-        // Stats grid for the current period.
-        if (statsEl) statsEl.innerHTML = buildPriceStatsHtml(history, pricePagePeriodDays);
+        statsEl.innerHTML = stats || `<div class="list-container glass">${stateLine('empty', 'No price data in the selected range.', true)}</div>`;
     } catch (e) {
-        if (summaryEl) summaryEl.textContent = 'Error loading price data: ' + (e.message || 'unknown');
+        if (days !== pricePagePeriodDays || !summaryEl.isConnected) return;
+        summaryEl.textContent = '';
+        cardEl.hidden = true;
+        renderApiError(statsEl, e, loadPricePageData);
     }
 }
 
 function renderPricePageChart(history) {
     const canvas = document.getElementById('price-page-chart');
     if (!canvas || !history.length || typeof Chart === 'undefined') { releaseChart(pricePageSlot); return; }
-    drawChart(pricePageSlot, canvas, String(pricePagePeriodDays), a => pricePageChartConfig(history, a));   // another period is another subject
-}
-
-function buildPriceStatsHtml(history, days) {
-    if (!history.length) {
-        return `<div class="list-container glass">${stateLine('empty', 'No price data in the selected range.')}</div>`;
-    }
-    const prices  = history.map(p => Number(p.price)).filter(Number.isFinite);
-    const volumes = history.map(p => Number(p.volume24h)).filter(Number.isFinite);
-    if (!prices.length) return '';
-    const high = Math.max(...prices);
-    const low  = Math.min(...prices);
-    const first = prices[0];
-    const last  = prices[prices.length - 1];
-    const periodChange = first > 0 ? ((last - first) / first) * 100 : null;
-    const totalVol = volumes.reduce((a, b) => a + b, 0);
-    const periodLabel = (PRICE_PERIODS.find(p => p.days === days) || { label: days + 'D' }).label;
-    const fmt = v => '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 6 : 4 });
-    const fmtBig = v => '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
-    const pctHtml = periodChange != null
-        ? `<span class="price-change ${periodChange >= 0 ? 'positive' : 'negative'}">${periodChange >= 0 ? '+' : ''}${periodChange.toFixed(2)}%</span>`
-        : '—';
-    return `
-        <div class="price-stats-grid">
-            <div class="staking-summary-card"><div class="label">${periodLabel} change</div><div class="value">${pctHtml}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} high</div><div class="value">${fmt(high)}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} low</div><div class="value">${fmt(low)}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} volume</div><div class="value">${totalVol > 0 ? fmtBig(totalVol) : '—'}</div></div>
-        </div>
-    `;
+    drawChart(pricePageSlot, canvas, String(pricePagePeriodDays), a => pricePageChartConfig(history, a, { phone: window.innerWidth <= 640 }));   // another period is another subject
 }
 
 // Escape a value for safe interpolation into an innerHTML template.
@@ -5044,10 +4830,7 @@ async function renderChainStatePage() {
     if (!root) return;
 
     root.innerHTML = `
-        <div class="cs-hero">
-            <h1>Chain state</h1>
-            <p class="cs-tagline">Read any runtime storage item, at the current head or at any historical block. Read-only.</p>
-        </div>
+        ${pageHeadHtml({ title: 'Chain state', esc: stakingEscapeHtml, meta: ['Read any storage item at the head or a past block.'] })}
         <div class="cs-panel glass">
             <div class="cs-controls">
                 <label class="cs-field">
@@ -5056,18 +4839,18 @@ async function renderChainStatePage() {
                 </label>
                 <label class="cs-field">
                     <span>Storage item</span>
-                    <select id="cs-item"><option>—</option></select>
+                    <select id="cs-item"><option>-</option></select>
                 </label>
                 <label class="cs-field cs-field-at">
-                    <span>At block <em>(optional — blank = latest)</em></span>
+                    <span>At block <em>optional, blank for latest</em></span>
                     <input id="cs-at" data-input-kind="ref" type="text" inputmode="numeric" placeholder="e.g. 12250870 or 0x…" autocomplete="off">
                 </label>
             </div>
             <div id="cs-keys" class="cs-keys"></div>
             <div class="cs-actions">
                 <button id="cs-run" class="ui-action" type="button">Query</button>
-                <button id="cs-entries" class="wallet-action-btn" type="button" title="List the first entries of a map">List entries</button>
-                <button id="cs-copy" class="wallet-action-btn" type="button">Copy link</button>
+                <button id="cs-entries" class="validate-secondary" type="button" title="List the first entries of a map">List entries</button>
+                <button id="cs-copy" class="validate-secondary" type="button">Copy link</button>
                 <span class="cs-export" id="cs-export" hidden>
                     <span class="cs-export-label">Export</span>
                     <button id="cs-dl-json" class="validate-secondary" type="button" title="Full result with provenance"><i class='bx bx-download' aria-hidden="true"></i>JSON</button>
@@ -5118,6 +4901,9 @@ async function renderChainStatePage() {
         fillKeys();
     }
 
+    // The value type, which can be a long JSON shape: a readout that wraps.
+    const returnsHtml = s => `<div class="cs-nokeys">Returns <div class="ui-readout"><code>${escapeHtml(s.valueType || '')}</code></div></div>`;
+
     // Render one input per storage key, labelled with its SCALE type so the
     // user knows whether an AccountId, an EraIndex or a u64 is expected.
     function fillKeys(values) {
@@ -5129,7 +4915,7 @@ async function renderChainStatePage() {
             ? `<i class='bx bx-info-circle'></i> ${escapeHtml(s.docs.join(' '))}`
             : '';
         if (!s.keyCount) {
-            box.innerHTML = `<div class="cs-nokeys">No keys — this is a plain storage value. Returns <code>${escapeHtml(s.valueType || '')}</code>.</div>`;
+            box.innerHTML = '<div class="cs-nokeys">No keys. Plain storage value.</div>' + returnsHtml(s);
             return;
         }
         box.innerHTML = s.keyTypes.map((t, i) => `
@@ -5139,7 +4925,7 @@ async function renderChainStatePage() {
                        value="${values && values[i] ? escapeHtml(values[i]) : ''}"
                        placeholder="${escapeHtml(t)}">
             </label>`).join('')
-            + `<div class="cs-nokeys">Returns <code>${escapeHtml(s.valueType || '')}</code></div>`;
+            + returnsHtml(s);
     }
 
     function readKeys() {
@@ -5360,7 +5146,7 @@ function renderChainStateResult(d) {
     if (d.entries) {
         box.innerHTML = `
             <div class="cs-result-head">
-                <strong>${escapeHtml(d.pallet)}.${escapeHtml(d.item)}</strong> — ${chainStateEntryCount(d)} at ${atLabel}
+                <strong>${escapeHtml(d.pallet)}.${escapeHtml(d.item)}</strong> ${chainStateEntryCount(d)} at ${atLabel}
                 ${d.truncated ? `<span class="cs-warn">showing the first ${d.limit}; more exist</span>` : ''}
             </div>
             <div class="cs-entries">${d.entries.map(e => `
@@ -5381,7 +5167,7 @@ function renderChainStateResult(d) {
     box.innerHTML = `
         <div class="cs-result-head">
             <strong>${escapeHtml(d.pallet)}.${escapeHtml(d.item)}${d.args && d.args.length ? '(' + d.args.map(escapeHtml).join(', ') + ')' : ''}</strong>
-            — at ${atLabel} ${countLine} ${emptyLine}
+            at ${atLabel} ${countLine} ${emptyLine}
         </div>
         ${d.args && d.args.length ? `<div class="cs-echo">Key sent verbatim: ${d.args.map(a => `<code>${escapeHtml(a)}</code>`).join(', ')}</div>` : ''}
         <div class="cs-tabs">
@@ -5496,7 +5282,7 @@ function renderDecodeResult(d) {
         // An empty filter result reads as "that call isn't here" — say which it
         // is, and list what the block does contain.
         box.innerHTML = `<div class="cs-result-head">
-                <strong>Block ${d.block}</strong> — ${d.extrinsicCount} extrinsic(s), none matched the filter
+                <strong>Block ${d.block}</strong> ${plural(d.extrinsicCount, 'extrinsic')}, none matched the filter
             </div>
             ${d.present ? `<div class="cs-echo">Present in this block: ${d.present.map(p => `<code>${stakingEscapeHtml(p)}</code>`).join(' ')}</div>` : ''}`;
         return;
@@ -5506,14 +5292,14 @@ function renderDecodeResult(d) {
         <div class="cs-result-head">
             <strong>Block <a href="/block/${d.block}" class="item-link">${d.block}</a></strong>
             <code class="mono">${stakingEscapeHtml(String(d.blockHash).slice(0, 18))}…</code>
-            <span class="cs-count">${d.returned} of ${d.extrinsicCount} extrinsic(s)</span>
+            <span class="cs-count">${d.returned} of ${plural(d.extrinsicCount, 'extrinsic')}</span>
         </div>
         ${d.extrinsics.map(x => `
             <div class="dec-ext">
                 <div class="dec-ext-head">
                     <span class="dec-ext-idx">#${x.index}</span>
                     <strong>${stakingEscapeHtml(x.section)}.${stakingEscapeHtml(x.method)}</strong>
-                    <span class="${x.isSigned ? 'cs-count' : 'cs-warn'}">${x.isSigned ? 'signed' : 'UNSIGNED'}</span>
+                    <span class="${x.isSigned ? 'cs-count' : 'cs-warn'}">${x.isSigned ? 'signed' : 'unsigned'}</span>
                     ${x.signer ? `<span class="cs-echo">by ${shortAddressLink(x.signer)}</span>` : ''}
                 </div>
                 ${x.callTree ? `<details class="dec-human" open><summary>Human-readable</summary>${renderCallHtml(x.callTree, {}, { raw: false })}</details>` : ''}
@@ -5528,7 +5314,7 @@ function renderDecodeResult(d) {
                                 ${a.count !== undefined && a.count !== null ? `<span class="cs-count">${a.count} item(s)</span><br>` : ''}
                                 <pre>${stakingEscapeHtml(JSON.stringify(a.json, null, 2))}</pre>
                             </td>
-                            <td><pre class="mono dec-hex">${stakingEscapeHtml(a.hex || '—')}</pre></td>
+                            <td><pre class="mono dec-hex">${stakingEscapeHtml(a.hex || '-')}</pre></td>
                         </tr>`).join('')}
                     </tbody>
                 </table>
@@ -5549,16 +5335,13 @@ async function renderRuntimePage() {
     if (!root) return;
 
     root.innerHTML = `
-        <div class="cs-hero">
-            <h1>Runtime &amp; RPC</h1>
-            <p class="cs-tagline">Inspect the chain or <a href="#rt-call-editor">compose a call</a>.</p>
-        </div>
+        ${pageHeadHtml({ title: 'Runtime & RPC', esc: stakingEscapeHtml, meta: ['Inspect the chain or <a href="#rt-call-editor">compose a call</a>.'] })}
 
         <div class="cs-panel glass">
-            <h2 class="rt-h2">Runtime version</h2>
+            <h2 class="ui-section-title">Runtime version</h2>
             <div class="cs-controls">
                 <label class="cs-field">
-                    <span>At block <em>optional — blank = latest</em></span>
+                    <span>At block <em>optional, blank for latest</em></span>
                     <input id="rt-at" data-input-kind="ref" type="text" placeholder="e.g. 12250870" autocomplete="off">
                 </label>
             </div>
@@ -5569,11 +5352,11 @@ async function renderRuntimePage() {
             <div id="rt-result" class="cs-result"></div>
         </div>
 
-        <div class="cs-panel glass" style="margin-top:18px;">
-            <h2 class="rt-h2">Constants</h2>
+        <div class="cs-panel glass">
+            <h2 class="ui-section-title">Constants</h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Pallet</span><select id="rt-pallet"><option>Loading…</option></select></label>
-                <label class="cs-field"><span>Constant</span><select id="rt-const"><option>—</option></select></label>
+                <label class="cs-field"><span>Constant</span><select id="rt-const"><option>-</option></select></label>
             </div>
             <div class="cs-actions">
                 <button id="rt-const-run" class="ui-action" type="button">Read</button>
@@ -5582,11 +5365,12 @@ async function renderRuntimePage() {
             <div id="rt-const-result" class="cs-result"></div>
         </div>
 
-        <div class="cs-panel glass" style="margin-top:18px;">
+        <div class="cs-panel glass">
             <div class="scale-workspace call-review" id="rt-query-browser"></div>
         </div>
-        <div class="cs-panel glass" style="margin-top:18px;">
-            <h2 class="rt-h2">RPC console <span class="cs-echo">read-only</span></h2>
+        <div class="cs-panel glass">
+            <h2 class="ui-section-title">RPC console</h2>
+            <p class="ui-section-caption">Read only.</p>
             <div class="cs-controls">
                 <label class="cs-field"><span>Method</span><select id="rpc-method"><option>Loading…</option></select></label>
                 <label class="cs-field cs-field-at">
@@ -5651,7 +5435,10 @@ async function renderRuntimePage() {
             const d = await r.json();
             if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
             $('rt-status').textContent = '';
-            show($('rt-result'), d);
+            const block = d.at ? `<a href="/block/${encodeURIComponent(d.at.block)}" class="item-link">${stakingEscapeHtml(d.at.block)}</a>` : 'Latest';
+            const rows = [['Spec name', stakingEscapeHtml(d.specName)], ['Spec version', stakingEscapeHtml(d.specVersion)], ['Transaction version', stakingEscapeHtml(d.transactionVersion ?? '-')], ['Block', block]];
+            $('rt-result').innerHTML = `<table class="ui-kv"><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>
+                <details class="ui-disclosure"><summary>Raw JSON</summary><pre>${stakingEscapeHtml(JSON.stringify(d, null, 2))}</pre></details>`;
         } catch (e) { $('rt-status').innerHTML = `<span class="cs-err">${stakingEscapeHtml(e.message)}</span>`; }
     }
     $('rt-run').addEventListener('click', runRuntime);
@@ -5672,7 +5459,7 @@ async function renderRuntimePage() {
 
     function fillConsts() {
         const p = constPallets.find(x => x.queryKey === $('rt-pallet').value);
-        $('rt-const').innerHTML = p ? p.constants.map(c => `<option value="${stakingEscapeHtml(c)}">${stakingEscapeHtml(c)}</option>`).join('') : '<option>—</option>';
+        $('rt-const').innerHTML = p ? p.constants.map(c => `<option value="${stakingEscapeHtml(c)}">${stakingEscapeHtml(c)}</option>`).join('') : '<option>-</option>';
     }
     fillConsts();
     $('rt-pallet').addEventListener('change', fillConsts);
@@ -5736,23 +5523,19 @@ function renderUtilitiesPage() {
     if (!root) return;
 
     root.innerHTML = `
-        <div class="cs-hero">
-            <h1>Utilities</h1>
-            <p class="cs-tagline">Verify locally. Signing shares the message with your wallet.</p>
-            <div id="ut-settings"></div>
-        </div>
+        ${pageHeadHtml({ title: 'Utilities', esc: stakingEscapeHtml, meta: ['Address, hash and signature tools.'] })}
 
         <div class="cs-panel glass">
-            <h2 class="rt-h2">SS58 address converter</h2>
+            <h2 class="ui-section-title">SS58 address converter</h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Address or 0x public key</span>
                     <input id="ut-addr" data-input-kind="address" type="text" placeholder="esoEt6… or 5Grwva… or 0x…" autocomplete="off"></label>
                 <label class="cs-field"><span>Target prefix</span>
                     <select id="ut-prefix">
-                        <option value="88">88 — Polkadex</option>
-                        <option value="0">0 — Polkadot</option>
-                        <option value="2">2 — Kusama</option>
-                        <option value="42">42 — generic Substrate</option>
+                        <option value="88">Polkadex (88)</option>
+                        <option value="0">Polkadot (0)</option>
+                        <option value="2">Kusama (2)</option>
+                        <option value="42">Generic Substrate (42)</option>
                     </select></label>
             </div>
             <div class="cs-actions"><button id="ut-addr-run" class="ui-action" type="button">Convert</button>
@@ -5760,8 +5543,8 @@ function renderUtilitiesPage() {
             <div id="ut-addr-result" class="cs-result"></div>
         </div>
 
-        <div class="cs-panel glass" style="margin-top:18px;">
-            <h2 class="rt-h2">Hashing</h2>
+        <div class="cs-panel glass">
+            <h2 class="ui-section-title">Hashing</h2>
             <div class="cs-controls">
                 <label class="cs-field cs-field-at"><span>Input <em>text, or 0x… for raw bytes</em></span>
                     <input id="ut-hash-in" data-input-kind="text" type="text" placeholder="hello  or  0xdeadbeef" autocomplete="off"></label>
@@ -5771,12 +5554,12 @@ function renderUtilitiesPage() {
             <div id="ut-hash-result" class="cs-result"></div>
         </div>
 
-        <div class="cs-panel glass" style="margin-top:18px;">
+        <div class="cs-panel glass">
             <div id="ut-sign"></div>
             <div id="ut-codecs"></div>
         </div>
-        <div class="cs-panel glass" style="margin-top:18px;">
-            <h2 class="rt-h2">Verify signature</h2>
+        <div class="cs-panel glass">
+            <h2 class="ui-section-title">Verify signature</h2>
             <div class="cs-controls">
                 <label class="cs-field"><span>Signer address</span><input id="ut-vf-addr" data-input-kind="address" type="text" autocomplete="off"></label>
                 <label class="cs-field"><span>Message <em>text or 0x…</em></span><input id="ut-vf-msg" data-input-kind="text" type="text" autocomplete="off"></label>
@@ -5786,6 +5569,7 @@ function renderUtilitiesPage() {
                 <span id="ut-vf-status" class="cs-status"></span></div>
             <div id="ut-vf-result" class="cs-result"></div>
         </div>
+        <div id="ut-settings" class="cs-panel glass"></div>
     `;
 
     const $ = id => document.getElementById(id);
@@ -5892,10 +5676,7 @@ function renderDevelopersPage() {
     const root = document.getElementById('developers-page-content');
     if (!root) return;
     root.innerHTML = `
-        <div class="developers-hero">
-            <h1>Developers</h1>
-            <p class="developers-tagline">JSON API for the Polkadex Mainnet — used by this explorer and freely consumable by external apps, especially native mobile clients.</p>
-        </div>
+        ${pageHeadHtml({ title: 'Developers', esc: stakingEscapeHtml, meta: ['JSON API for Polkadex Mainnet. Read only.'] })}
 
         ${renderToc({ navClass: 'developers-toc' })}
 
@@ -6009,14 +5790,14 @@ async function fetchAccountDetails(address) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px;">Account Details</h2>
+                <h1 class="ui-detail-title">Account details</h1>
                 <a href="#" data-close-detail="holders" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             <div class="ui-kv-wrap">
                 <table class="ui-kv" style="text-align: left; font-size: 14px;">
                     <tr>
                         <td>account</td>
-                        <td class="address-cell address-with-label" data-address="${stakingEscapeHtml(data.account)}">${stakingEscapeHtml(data.account)} <button type="button" class="validate-text-btn js-copy-address">Copy</button> ${watchlistStarButton('address', data.account, (data.display && data.display !== 'Unknown') ? data.display : data.account)}
+                        <td class="address-cell address-with-label" data-address="${stakingEscapeHtml(data.account)}">${stakingEscapeHtml(data.account)} ${copyBtnHtml('Copy address')} ${watchlistStarButton('address', data.account, (data.display && data.display !== 'Unknown') ? data.display : data.account)}
                             <div id="account-label-editor"></div>
                         </td>
                     </tr>
@@ -6043,7 +5824,7 @@ async function fetchAccountDetails(address) {
                     </tr>
                     <tr>
                         <td>balance frozen</td>
-                        <td>${Number(data.balanceFrozen ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting/staking) — overlaps free, not additional to it</span></td>
+                        <td>${Number(data.balanceFrozen ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting, staking): part of free, not added to it</span></td>
                     </tr>
                     <tr>
                         <td>balance free</td>
@@ -6188,7 +5969,7 @@ async function fetchBlockDetails(id) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2>Block ${data.block.header.number}</h2>
+                <h1 class="ui-detail-title">Block ${data.block.header.number}</h1>
                 <a href="#" data-close-detail="blocks" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             <div style="padding: 20px;">
@@ -6243,7 +6024,7 @@ async function fetchTxDetails(block, hash) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2>Tx: ${data.hash}</h2>
+                <h1 class="ui-detail-title">Tx: ${data.hash}</h1>
                 <a href="#" data-close-detail="transactions" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             ${correctionBanner}
@@ -6403,11 +6184,7 @@ window.addEventListener('hashchange', () => {
 
 window.copyToClipboard = function (element, text) {
     navigator.clipboard.writeText(text).then(() => {
-        const originalText = element.innerText;
-        element.innerText = 'Copied';
-        setTimeout(() => {
-            element.innerText = originalText;
-        }, 1500);
+        setTimeout(showCopied(element), 1500);
     }).catch(err => {
         console.error('Failed to copy: ', err);
     });
@@ -6442,7 +6219,7 @@ function renderValidatorScorecard(scorecard) {
     const avgComm = pad(scorecard.avgCommission).toFixed(2);
     const commBand = (scorecard.minCommission === scorecard.maxCommission)
         ? `${avgComm}%`
-        : `${pad(scorecard.minCommission).toFixed(1)}% – ${pad(scorecard.maxCommission).toFixed(1)}%`;
+        : `${pad(scorecard.minCommission).toFixed(1)}% to ${pad(scorecard.maxCommission).toFixed(1)}%`;
     const activeRate = (pad(scorecard.activeEraRate) * 100).toFixed(0);
     // Audit F-115: this card was labelled "Slash history" and coloured red on a
     // non-zero value, but the number counts COMMISSION SPIKES — eras where the
@@ -6652,7 +6429,7 @@ async function fetchValidatorDetails(address) {
 
         container.innerHTML = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2><span id="validator-add-slot" class="validator-add"></span></div>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h1 class="ui-detail-title">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h1><span id="validator-add-slot" class="validator-add"></span></div>
                 <a href="#" data-close-detail="validators" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             
@@ -6667,11 +6444,11 @@ async function fetchValidatorDetails(address) {
                 
                 <div style="margin-bottom: 15px;" data-address="${stakingEscapeHtml(data.address)}">
                     <strong style="display: block; margin-bottom: 5px;">Address:</strong>
-                    <span class="address-cell">${stakingEscapeHtml(data.address)}</span> <button type="button" class="validate-text-btn js-copy-address">Copy</button>
+                    <span class="address-cell">${stakingEscapeHtml(data.address)}</span> ${copyBtnHtml('Copy address')}
                 </div>
                 <div style="margin-bottom: 25px;" data-address="${stakingEscapeHtml(data.controller)}">
                     <strong style="display: block; margin-bottom: 5px;">Controller account:</strong>
-                    <span class="address-cell">${stakingEscapeHtml(data.controller)}</span> <button type="button" class="validate-text-btn js-copy-address">Copy</button>
+                    <span class="address-cell">${stakingEscapeHtml(data.controller)}</span> ${copyBtnHtml('Copy address')}
                 </div>
                 <div id="validator-manage-link-slot" class="validator-manage-link"></div>
 
@@ -7056,7 +6833,7 @@ async function loadStakingIndexStatus() {
             // (backfill in progress). Once backfill is complete the user
             // doesn't need to see operator chatter — match the convention used
             // everywhere else in the explorer (governance, treasury, council).
-            el.innerHTML = `<div class="gov-index-note" style="margin-top: 10px;"><i class='bx bx-loader-alt bx-spin'></i> Indexing past staking rewards from chain history — scanned back to block ${stakingFormatNumber(data.oldestScannedBlock)}. Older staking rewards will keep appearing as the crawl progresses.</div>`;
+            el.innerHTML = `<div class="gov-index-note"><i class='bx bx-loader-alt bx-spin'></i> Indexing past staking rewards from chain history, back to block ${stakingFormatNumber(data.oldestScannedBlock)}. Older rewards keep appearing.</div>`;
         } else {
             el.innerHTML = '';
         }
@@ -7124,8 +6901,6 @@ function initValidatePage(address) {
     if (manageStart) { const u = new URL(window.location.href); u.searchParams.delete('manage'); try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { /* sandboxed */ } }
     const setNodeParam = (n) => { const u = new URL(window.location.href); u.searchParams.set('node', n); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     // The page draws its own primary on most views: the header button follows (markHeaderOutline).
-    validatePageOpen = true;
-    pageScope.add(() => { validatePageOpen = false; markHeaderOutline(); });
     const settleHeader = (p) => { markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); return p; };
     if (address === 'node') return settleHeader(mountNodeGuide(document.getElementById('validate-root'), { fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, nodeName, setNodeParam }));
     if (address === 'setup') { updateSeoMeta('validate', { canonicalPath: '/validate/setup', noindex: true }); }   // a tool page: not indexed
@@ -7380,13 +7155,13 @@ function renderWalletAprCard() {
 // no recent rewards) so a dash never appears without an explanation.
 function renderStakingAprCard(apr, data = {}) {
     // RPC-unreachable case — apr.bondedAmount is null because we couldn't
-    // query staking.bonded. Showing the card with "—" plus a hint that the
+    // query staking.bonded. Showing the card with "-" plus a hint that the
     // bonded read failed is better than hiding it (the user might wonder
     // why APR is missing).
     if (!apr || apr.bondedAmount == null) {
         return `<div class="staking-summary-card">
             <div class="label">APR (30-day)</div>
-            <div class="value ui-quiet">—</div>
+            <div class="value ui-quiet">-</div>
             <div class="ui-caption">bonded stake unavailable</div>
         </div>`;
     }
@@ -7395,11 +7170,11 @@ function renderStakingAprCard(apr, data = {}) {
     if (!apr.bondedAmount || Number(apr.bondedAmount) <= 0) {
         return `<div class="staking-summary-card">
             <div class="label">APR (30-day)</div>
-            <div class="value ui-quiet">—</div>
+            <div class="value ui-quiet">-</div>
             <div class="ui-caption">no bonded stake to measure</div>
         </div>`;
     }
-    const fmtPct = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(2) + '%';
+    const fmtPct = v => (v == null || !Number.isFinite(v)) ? '-' : v.toFixed(2) + '%';
     // The shortest period with rewards leads. A validator's payouts can include commission: the sum, never a rate.
     const lead = apr.apr30d != null ? 30 : apr.apr90d != null ? 90 : apr.aprAll != null ? 0 : 30;
     const about = { address: data.address, claimed: data.claimed, same: isSameAddress, bonded: apr.bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
@@ -7414,7 +7189,7 @@ function renderStakingAprCard(apr, data = {}) {
         </div>`;
     }
     const headline = fmtPct(apr.apr30d);
-    // Subtitle layout: "90d 4.45% · all 4.32% · 5,000 PDEX bonded"
+    // Subtitle layout: "90d 4.45%, all 4.32%, 5,000 PDEX bonded"
     // Each component omitted when null/zero so the line stays clean for
     // accounts with sparse history.
     const subParts = [];
@@ -7431,8 +7206,8 @@ function renderStakingAprCard(apr, data = {}) {
     }
     return `<div class="staking-summary-card">
         <div class="label">APR${headlineNote || ' (30-day)'}</div>
-        <div class="value accent">${displayedHeadline}</div>
-        <div class="ui-caption">${stakingEscapeHtml(subParts.join(' · '))}</div>
+        <div class="value">${displayedHeadline}</div>
+        <div class="ui-caption">${stakingEscapeHtml(subParts.join(', '))}</div>
     </div>`;
 }
 
@@ -7453,17 +7228,17 @@ function renderStakingRewards(data) {
     if (claimedCount === 0 && unclaimedCount === 0 && !unclaimableCount) {
         if (stakingRewardsChart) { stakingRewardsChart.destroy(); stakingRewardsChart = null; }   // its canvas is about to go
         const note = unpaidPending
-            ? 'Unpaid rewards are still being computed — this can take a moment.'
+            ? 'Unpaid rewards are still being computed. This can take a moment.'
             : (index.backfillComplete
                 ? `No staking rewards were found for <span class="mono">${stakingEscapeHtml(stakingShortAddress(data.address))}</span>.`
-                : 'The indexer is still backfilling older history — check back shortly.');
+                : 'The indexer is still reading older history. Check back shortly.');
                 
         const title = unpaidPending
-            ? 'Computing Rewards' 
-            : (index.backfillComplete ? 'No Staking Rewards' : 'Coming Soon');
+            ? 'Computing rewards' 
+            : (index.backfillComplete ? 'No staking rewards' : 'Coming soon');
 
         const iconHtml = (unpaidPending || !index.backfillComplete) 
-            ? `<i class='bx bx-time-five' style="font-size: 48px; margin-bottom: 16px; opacity: 0.5;"></i>` 
+            ? icon('bx-time-five') 
             : '';
 
         resultsEl.innerHTML = `
@@ -7481,7 +7256,7 @@ function renderStakingRewards(data) {
     const rewards = getFilteredRewards(data, stakingRewardFilter);
     const fbtn = (key, label) => `<button class="reward-filter-btn${stakingRewardFilter === key ? ' active' : ''}" data-filter="${key}">${label}</button>`;
     const computingNote = unpaidPending
-        ? '<div class="ui-caption" style="padding: 0 24px 14px;">Unpaid rewards are being computed in the background and will appear shortly.</div>'
+        ? '<div class="ui-caption staking-computing-note">Unpaid rewards are being computed in the background and will appear shortly.</div>'
         : '';
 
     // The pill row above already coarse-filters to all/claimed/unpaid; the
@@ -7492,8 +7267,8 @@ function renderStakingRewards(data) {
     // makeTable is cheap to re-instantiate.
     resultsEl.innerHTML = `
         <div class="list-header">
-            <h2>Reward history${identity ? ' — ' + stakingEscapeHtml(identity) : ''}</h2>
-            <div style="display:flex;align-items:center;gap:14px;">
+            <h2>Reward history${identity ? ': ' + stakingEscapeHtml(identity) : ''}</h2>
+            <div class="staking-result-account">
                 <a href="/account/${encodeURIComponent(data.address)}" class="item-link"><span class="mono">${stakingEscapeHtml(data.address)}</span></a>
                 <!-- Close button — returns the user to wherever they
                      navigated in from. Same X-icon pattern as the block /
@@ -7505,11 +7280,11 @@ function renderStakingRewards(data) {
                 <a href="#" data-close-detail="account/${encodeURIComponent(data.address)}" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
         </div>
-        <div class="staking-summary-grid">
-            <div class="staking-summary-card"><div class="label">Claimed Rewards</div><div class="value accent">${stakingFormatPDEX(summary.claimedTotal)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : stakingFormatPDEX(summary.unclaimedTotal) + ' PDEX'}</div>${unclaimableLine}</div>
-            <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
+        <div class="staking-summary-grid ui-tiles" data-tiles="6">
+            <div class="staking-summary-card"><div class="label">Claimed rewards</div><div class="value">${tileAmount(summary.claimedTotal || 0)}</div></div>
+            <div class="staking-summary-card"><div class="label">Unpaid rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : tileAmount(summary.unclaimedTotal || 0)}</div>${unclaimableLine}</div>
+            <div class="staking-summary-card"><div class="label">Total rewards</div><div class="value">${tileAmount(summary.totalAmount || 0)}</div></div>
+            <div class="staking-summary-card"><div class="label">Claimed payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>
             ${renderStakingAprCard(data.apr, data)}
         </div>
@@ -7543,14 +7318,14 @@ function renderStakingRewards(data) {
             {
                 key: 'era', label: 'Era', searchable: true,
                 sort: (a, b) => (a.era == null ? -1 : a.era) - (b.era == null ? -1 : b.era),
-                format: row => row.era != null ? String(row.era) : '<span class="ui-quiet">—</span>'
+                format: row => row.era != null ? String(row.era) : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'timestamp', label: 'Date',
                 // #196: an unpaid row is dated and sorted by when its era ended (lib/reward-date.js).
                 sort: (a, b) => compareRewardDate(a, b),
                 format: row => row.status !== 'claimed' ? unpaidDateCellHtml(row, { esc: stakingEscapeHtml, fmt: formatLocalDateTime })
-                    : row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">—</span>'
+                    : row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'amount', label: 'Amount',
@@ -7572,14 +7347,14 @@ function renderStakingRewards(data) {
                     ? (row.validatorName
                         ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link" title="${stakingEscapeHtml(row.validator)}">${stakingEscapeHtml(row.validatorName)}</a><div class="ui-caption mono">${stakingShortAddress(row.validator)}</div>`
                         : `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`)
-                    : '<span class="ui-quiet">—</span>'
+                    : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'block', label: 'Block', searchable: true,
                 sort: (a, b) => (a.block || 0) - (b.block || 0),
                 format: row => row.block != null
                     ? `<a href="/block/${row.block}" class="item-link">${stakingFormatNumber(row.block)}</a>`
-                    : row.status !== 'claimed' ? '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">—</span>' : '<span class="ui-quiet">—</span>'
+                    : row.status !== 'claimed' ? '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">-</span>' : '<span class="ui-quiet">-</span>'
             }
         ]
     });
@@ -7909,16 +7684,17 @@ function refreshWalletPageTitle() {
 
 // One primary per view (BRAND.md), and the header button counts as one (fidelity review 4): with no wallet
 // connected, a page that draws its own primary (the chooser's lead row, a .validate-primary) turns the
-// header Connect Wallet into an outline. Re-read after every validate mount and on every wallet change.
+// header Connect Wallet into an outline. Re-read on every route change, after every validate mount and on every wallet change.
 let walletChooserOpen = false;
-let validatePageOpen = false;
 function markHeaderOutline() {
     const btn = document.getElementById('connect-wallet-btn');
     if (!btn) return;
-    const root = validatePageOpen ? document.getElementById('validate-root') : null;
-    const pagePrimary = walletChooserOpen || !!(root && root.querySelector(PAGE_PRIMARY_SELECTOR));
+    const pagePrimary = walletChooserOpen || pageHasPrimary(document);
     btn.classList.toggle('is-outline', headerLook({ connected: !!walletSession.getActiveAccount().address, pagePrimary }) === 'outline');
 }
+// A page that draws its primary once its data is in (email preferences, a review) counts from that moment.
+const pageArea = document.querySelector('.main-content');
+if (pageArea) new MutationObserver(markHeaderOutline).observe(pageArea, { childList: true, subtree: true });
 function markWalletChooserOpen(open) {
     walletChooserOpen = !!open;
     markHeaderOutline();
@@ -8203,6 +7979,9 @@ function maybeRunWalletEntryIntent() {
 function initWalletPage(address) {
     const root = document.getElementById('wallet-dashboard');
     if (!root) return;
+    // The head of the page until an account draws its own (#wsec-head): connecting, loading, or an account that could not be read.
+    const title = document.getElementById('wallet-page-title');
+    if (title) title.textContent = /^\/stak(e|ing)\/?$/.test(window.location.pathname) ? 'Stake PDEX' : 'My Account';
     if (address) {
         // If the URL still contains a generic Polkadot/Substrate address from
         // an older link or a wallet extension's native format, rewrite it to
@@ -8917,6 +8696,8 @@ const payoutRefresh = createPayoutRefresh({ doc: document, known: knownResults, 
 const stakeRefresh = createStakeRefresh({ doc: document, post: postAction, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, read: (a) => readStakeFigures(globalApi, a), same: isSameAddress, fmt: { pdex: stakingFormatPDEX, esc: stakingEscapeHtml, short: stakingShortAddress, usd: (n) => renderUsdSubscript(n) }, onData: (d, tracked) => { if (stakeCard) stakeCard.refreshed(d, tracked); }, nominations: (a) => mountWalletNominations(a, true) });   // Send and Unstake: the bar's delegated listener
 // R3: My Account in sections (lib/wallet-sections.js): after an action each section follows the server's copy in place, the name follows the block.
 const walletSections = createWalletSections({ doc: document, win: window, post: postAction, known: knownResults, same: isSameAddress, data: () => currentWalletData, setData: (d) => { currentWalletData = d; }, fetchWallet: (a) => fetch('/api/wallet/' + encodeURIComponent(a)), refetch: (a) => refreshWalletDashboardFor(a, true), stake: stakeRefresh, payout: payoutRefresh, fmt: { pdex: stakingFormatPDEX, number: stakingFormatNumber, esc: stakingEscapeHtml, short: stakingShortAddress }, multisigName: (a) => (multisigStore.find(a) || {}).name || null, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), now: () => Date.now(), parts: { route: () => routeGeneration, session: () => walletSession.revision(), opened: (key) => walletTabOpened(key), bar: (d) => buildWalletActionBarMarkup(d), gen: () => walletFetchGen, block: () => applyWalletActionBlock(), ok: () => { clearWalletStaleBanner(document.getElementById('wallet-dashboard')); clearWalletActionBlock(); }, failed: (a, msg) => walletRefreshFailed(document.getElementById('wallet-dashboard'), (readWalletCache(a) || {}).savedAt, msg), cache: (a, w) => writeWalletCache(a, { wallet: w }), nominations: (a) => mountWalletNominations(a, isSameAddress(getStoredWallet(), a)), rewards: (d) => mountWalletRewardsTable(d), tx: (d) => mountWalletTxTable(d, true), apr: (a) => fetch('/api/staking-rewards/' + encodeURIComponent(a)).then(r => r.json()).then(r => { if (r && currentWalletData && isSameAddress(currentWalletData.address, a)) { walletAprData = r; renderWalletAprCard(); } }).catch(() => {}) } });
+// After any action of the account on screen: its figures from the node at the action's block, every card in one paint (lib/account-figures.js).
+const accountFigures = createAccountFigures({ doc: document, post: postAction, api: () => globalApi, data: () => currentWalletData, stake: stakeRefresh, sections: walletSections, same: isSameAddress, setTimer: (f, ms) => walletSections.timer(f, ms), clearTimer: (t) => clearTimeout(t) });
 const govRefresh = createGovRefresh({ doc: document, post: postAction, known: knownResults, same: isSameAddress, nameOf: (a) => { const d = currentWalletData, n = d && d.address && isSameAddress(d.address, a) && d.identity && d.identity !== 'Unknown' ? d.identity : null; return n || (multisigStore.find(a) || {}).name || null; }, short: (a) => stakingShortAddress(a), selected: () => getStoredWallet(), api: () => globalApi, onPage: (p) => readRouteFromLocation() === p, caughtUp, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: (t) => clearTimeout(t), pages: { council: (o) => Promise.all([fetchCouncilData(o), fetchTechnicalCommitteeData(o)]), democracy: (o) => fetchDemocracyData({ ...o, quiet: true }), treasury: (o) => fetchTreasuryData(o) } });
 let validatorsCache = null;
 let validatorsCacheAt = 0;
@@ -9024,6 +8805,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
+    pageScope.add(() => leaveDialog(modal));   // the router leaves the page
     const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
@@ -10352,13 +10134,13 @@ function initDonatePage() {
     root.innerHTML = `
         <div class="list-container glass donate-hero">
             <h1>Support the Polkadex Explorer</h1>
-            <p>This explorer is a free, community-run window into the Polkadex network — no ads, no trackers, no paywalls. Behind the scenes, though, archive RPC nodes, servers, price feeds and continuous development all cost real money and time to keep running.</p>
-            <p>If it has ever helped you check a transaction, track a validator or understand your staking rewards, please consider chipping in. A contribution of any size — in any coin, on any network — keeps the data flowing, the project independent, and the explorer free and open for the whole community. Thank you for your support; it means a great deal.</p>
+            <p>This explorer is a free, community-run window into the Polkadex network: no ads, no trackers, no paywalls. Behind the scenes, though, archive RPC nodes, servers, price feeds and continuous development all cost real money and time to keep running.</p>
+            <p>If it has ever helped you check a transaction, track a validator or understand your staking rewards, please consider chipping in. A contribution of any size, in any coin and on any network, keeps the data flowing, the project independent, and the explorer free and open for the whole community. Thank you for your support; it means a great deal.</p>
             <p class="donate-note">To donate, scan a QR code with your wallet app or copy the address for the coin and network you use. Pick whichever of the 20+ supported networks below is easiest for you.</p>
         </div>
         <div class="donate-section-title">Coins</div>
         <div class="donate-grid">${coins.map(donateCard).join('')}</div>
-        <div class="donate-section-title">Stablecoins &mdash; USDT &amp; USDC</div>
+        <div class="donate-section-title">Stablecoins: USDT &amp; USDC</div>
         <div class="donate-grid">${stables.map(donateCard).join('')}</div>
         <div class="donate-disclaimer"><i class='bx bx-info-circle'></i> Always double-check the asset, address and network before sending. Funds sent to the wrong network may be unrecoverable.</div>`;
 
@@ -10449,7 +10231,7 @@ function initDiscussionsPage(threadId) {
 async function fetchDiscussionThreads() {
     const root = document.getElementById('discussions-content');
     if (!root) return;
-    root.innerHTML = `<div class="list-container glass">${stateLine('loading', 'Loading discussions…', true)}</div>`;
+    root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + `<div class="list-container glass">${stateLine('loading', 'Loading discussions…', true)}</div>`;
     try {
         const res = await fetch('/api/discussions');
         // parseJsonResponse converts an upstream HTML error page (502 / 504)
@@ -10458,7 +10240,7 @@ async function fetchDiscussionThreads() {
         if (!res.ok || data.error) throw new Error(data.error || ('Request failed (' + res.status + ')'));
         renderThreadList(data.threads || []);
     } catch (e) {
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load discussions", detail: e.message, hint: 'The backend is likely restarting or timing out. Try again in a moment.', retryId: 'discussions-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load discussions", detail: e.message, hint: 'The backend is likely restarting or timing out. Try again in a moment.', retryId: 'discussions-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('discussions-retry-btn');
         if (retry) retry.addEventListener('click', fetchDiscussionThreads);
     }
@@ -10468,17 +10250,8 @@ function renderThreadList(threads) {
     const root = document.getElementById('discussions-content');
     if (!root) return;
     root.innerHTML = `
-        <div class="list-container glass" style="margin-bottom:20px;">
-            <div class="list-header"><h2>Discussions</h2></div>
-            <div class="ui-lede" style="padding:18px 24px;margin:0;">
-                A discussion thread opens automatically for every public proposal and council motion. Each thread locks for new posts once its proposal moves to a referendum (voting) or its motion concludes. Connect your Substrate wallet to take part.
-            </div>
-        </div>
+        ${pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml, meta: ['One thread per proposal, motion and referendum.'] })}
         <div class="list-container glass">
-            <div class="list-header">
-                <h2>Threads</h2>
-                <span class="ui-caption">${threads.length} total</span>
-            </div>
             <div id="discussions-threads-table"></div>
         </div>`;
 
@@ -10488,7 +10261,7 @@ function renderThreadList(threads) {
     makeTable({
         container: document.getElementById('discussions-threads-table'),
         rows: threads,
-        defaultSort: { key: 'status', dir: 'asc' },  // 'closed' < 'open' alphabetically, but a stable secondary by title gives a deterministic order
+        defaultSort: { key: 'status', dir: 'asc' },   // the open threads first, each part newest first as the server sends it
         globalSearch: true,
         summarySuffix: 'threads',
         emptyMessage: 'No threads yet. One is created automatically for each public proposal, council motion, external proposal and referendum.',
@@ -10500,7 +10273,8 @@ function renderThreadList(threads) {
                 key: 'title', label: 'Title', searchable: true,
                 sort: (a, b) => String(a.title || a.id || '').localeCompare(String(b.title || b.id || '')),
                 filter: { type: 'text', placeholder: 'Title…' },
-                format: row => `<a href="/discussions/${encodeURIComponent(row.id)}" class="item-link">${stakingEscapeHtml(row.title || row.id)}</a>`
+                search: row => `${row.title || row.id} ${threadTitleText(row)}`,   // the stored title and the words on screen
+                format: row => `<a href="/discussions/${encodeURIComponent(row.id)}" class="item-link"${threadTitleAttr(row, stakingEscapeHtml)}>${stakingEscapeHtml(threadTitleText(row))}</a>`
             },
             {
                 key: 'kind', label: 'Kind', searchable: true,
@@ -10509,12 +10283,10 @@ function renderThreadList(threads) {
                 format: row => `<span class="ui-quiet">${stakingEscapeHtml(kindLabel(row.kind))}</span>`
             },
             {
-                key: 'status', label: 'Status',
-                sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
+                key: 'status', label: 'Status', sortWords: ['open first', 'closed first'],
+                sort: (a, b) => (b.status === 'open') - (a.status === 'open'),
                 filter: { type: 'select', options: ['open', 'closed'] },
-                format: row => row.status === 'open'
-                    ? '<span class="reward-badge claimed">Open</span>'
-                    : '<span class="reward-badge unclaimed">Closed</span>'
+                format: row => threadStatusChip(row.status, stakingEscapeHtml)
             },
             {
                 key: 'postCount', label: 'Posts',
@@ -10527,7 +10299,7 @@ function renderThreadList(threads) {
                 sort: (a, b) => String(a.closedReason || '').localeCompare(String(b.closedReason || '')),
                 format: row => row.closedReason
                     ? `<span class="ui-quiet">${stakingEscapeHtml(row.closedReason)}</span>`
-                    : '<span class="ui-quiet">—</span>'
+                    : '<span class="ui-quiet">-</span>'
             }
         ]
     });
@@ -10571,13 +10343,11 @@ function renderThread(thread, posts, root = document.getElementById('discussions
     // read-only, above this thread's own posts, never counted into them.
     const earlierHtml = renderEarlierDiscussion(opts.earlier, { ...postOpts,
         hrefOf: opts.embedded ? itemPathForThread : null });
-    const badge = thread.status === 'open'
-        ? '<span class="reward-badge claimed">Open</span>'
-        : '<span class="reward-badge unclaimed">Closed</span>';
+    const badge = threadStatusChip(thread.status, stakingEscapeHtml);
     root.innerHTML = `
         <div class="list-container glass">
             <div class="list-header">
-                <h2 style="display:flex;align-items:center;gap:10px;">${opts.embedded ? 'Discussion' : stakingEscapeHtml(thread.title || thread.id)} ${badge} ${helpIcon('discussions', 'Posting, editing and linking to comments')}</h2>
+                <${opts.embedded ? 'h2' : 'h1'} class="ui-detail-title discussion-head">${opts.embedded ? 'Discussion' : `<span${threadTitleAttr(thread, stakingEscapeHtml)}>${stakingEscapeHtml(threadTitleText(thread))}</span>`} ${badge} ${helpIcon('discussions', 'Posting, editing and linking to comments')}</${opts.embedded ? 'h2' : 'h1'}>
                 <a href="/discussions${opts.embedded ? '/' + encodeURIComponent(thread.id) : ''}" class="item-link">${opts.embedded ? 'Open as a thread page' : 'All discussions'}</a>
                 ${opts.embedded ? '' : closeControlHtml({ parent: 'discussions' })}
             </div>
@@ -10713,7 +10483,7 @@ function indexerStatusBadge(rawStatus, errorMessage) {
         return chip(errorMessage || 'Known gaps are being re-fetched. Data below the gap is complete; the gap itself is not yet.', 'is-wait', 'bx-wrench', 'Repairing');
     }
     if (status === 'Degraded') {
-        return chip(errorMessage || 'Some blocks could not be indexed after repeated attempts — usually a pruned (non-archive) RPC node. This will not resolve on its own.', 'is-error', 'bx-error', 'Degraded');
+        return chip(errorMessage || 'Some blocks could not be indexed after repeated attempts, usually because of a pruned (non-archive) RPC node. This will not resolve on its own.', 'is-error', 'bx-error', 'Degraded');
     }
     // 'Error' is an error; a value this page does not know is shown neutral, with the same words.
     return chip(errorMessage || 'Indexer encountered an error on the last tick. It will retry automatically.', status === 'Error' ? 'is-error' : 'is-neutral', 'bx-error-circle', 'Indexer error');
@@ -10732,7 +10502,7 @@ async function fetchDemocracyData(opts = {}) {
     if (!root) return;
     const quiet = !!(opts.quiet && democracyData);
     const generation = routeGeneration;   // a response that lands after the user left paints nothing
-    if (!quiet) root.innerHTML = `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading democracy data...</div></div>`;
+    if (!quiet) root.innerHTML = pageHeadHtml({ title: 'Democracy', esc: stakingEscapeHtml }) + `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading democracy data…</div></div>`;
     try {
         const res = await democracyView.fetchRest(opts.fresh);
         // Use parseJsonResponse so an upstream HTML error page (Cloudflare
@@ -10748,7 +10518,7 @@ async function fetchDemocracyData(opts = {}) {
         return data.freshness;
     } catch (e) {
         if (quiet) return console.warn('[democracy] refresh failed:', e && e.message);
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load democracy data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'democracy-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Democracy', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load democracy data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'democracy-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('democracy-retry-btn');
         if (retry) retry.addEventListener('click', fetchDemocracyData);
     }
@@ -10766,12 +10536,12 @@ function renderDemocracy() {
 
     releaseCharts(Object.values(democracySlots));   // the page is redrawn: its canvases go
     root.innerHTML = `
+        ${pageHeadHtml({
+            title: 'Democracy', esc: stakingEscapeHtml,
+            titleExtra: indexerStatusBadge(d.status, d.error), help: helpIcon('democracy-and-voting', 'About democracy and voting'),
+            actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>`
+        })}
         <div class="list-container glass">
-            ${pageHeadHtml({
-                title: 'Democracy', esc: stakingEscapeHtml,
-                titleExtra: indexerStatusBadge(d.status, d.error),
-                actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>${helpIcon('email-alerts', 'About email alerts')}`
-            })}
             ${tabsHtml([
                 { key: 'overview', label: 'Overview' }, { key: 'referenda', label: 'Referenda' },
                 { key: 'proposals', label: 'Public Proposals' }, { key: 'statistics', label: 'Statistics' }
@@ -10821,12 +10591,12 @@ function renderDemocracyOverview(d) {
     const remHrs = Math.floor((remSecs % 86400) / 3600);
     const ext = d.externalProposal;
     return `
-        <div class="staking-summary-grid">
-            <div class="staking-summary-card"><div class="label">Referenda (total)</div><div class="value accent">${stakingFormatNumber(d.referendumCount)}</div></div>
-            <div class="staking-summary-card"><div class="label">Public Proposals (total)</div><div class="value">${stakingFormatNumber(d.publicPropCount)}</div></div>
-            <div class="staking-summary-card"><div class="label">Active Referenda</div><div class="value">${stakingFormatNumber(d.activeReferenda)}</div></div>
-            <div class="staking-summary-card"><div class="label">Active Proposals</div><div class="value">${stakingFormatNumber(d.activeProposals)}</div></div>
-            <div class="staking-summary-card"><div class="label">Launch Period</div><div class="value">${pct}%</div></div>
+        <div class="staking-summary-grid ui-tiles" data-tiles="5">
+            <div class="staking-summary-card"><div class="label">Referenda</div><div class="value">${stakingFormatNumber(d.referendumCount)}</div></div>
+            <div class="staking-summary-card"><div class="label">Public proposals</div><div class="value">${stakingFormatNumber(d.publicPropCount)}</div></div>
+            <div class="staking-summary-card"><div class="label">Active referenda</div><div class="value">${stakingFormatNumber(d.activeReferenda)}</div></div>
+            <div class="staking-summary-card"><div class="label">Active proposals</div><div class="value">${stakingFormatNumber(d.activeProposals)}</div></div>
+            <div class="staking-summary-card"><div class="label">Launch period elapsed</div><div class="value">${pct}%</div></div>
         </div>
         <div class="wallet-stat-list" style="padding:14px 0 0;">
             <div class="wallet-stat"><span>Launch period length</span><strong>${stakingFormatNumber(lp)} blocks</strong></div>
@@ -11083,7 +10853,7 @@ let tcData = null;
 const COLLECTIVE_VIEWS = {
     council: {
         key: 'council', rootId: 'council-motions-content', tabId: 'council-motions',
-        label: 'Council', bodyNoun: 'the council', memberRole: 'Council member', seatLabel: 'Council Seats',
+        label: 'Council', bodyNoun: 'the council', memberRole: 'Council member', seatLabel: 'Council seats',
         motionLabel: 'Council Motion',
         get filter() { return councilMotionsFilter; }, set filter(v) { councilMotionsFilter = v; },
         get callFilter() { return councilCallFilter; }, set callFilter(v) { councilCallFilter = v; },
@@ -11149,7 +10919,7 @@ async function fetchCouncilData(opts) {
         const remainingSeconds = blocksRemaining * 12;
         const days = Math.floor(remainingSeconds / (24 * 3600));
         const hours = Math.floor((remainingSeconds % (24 * 3600)) / 3600);
-        document.getElementById('council-term-remaining').innerText = `${days} days ${hours} hrs`;
+        document.getElementById('council-term-remaining').innerText = `${plural(days, 'day')} ${plural(hours, 'hr')}`;
 
         const renderList = (list, elementId) => {
             const el = document.getElementById(elementId);
@@ -11162,11 +10932,11 @@ async function fetchCouncilData(opts) {
                 const addr = stakingEscapeHtml(item.address);
                 return `
                 <tr>
-                    <td>
+                    <td class="is-lead">
                         <div class="ui-strong" style="margin-bottom: 4px;">${stakingEscapeHtml(item.name || 'Unknown')}</div>
-                        <div class="address-cell" data-address="${addr}" style="font-size: 13px;">${addr} <button type="button" class="validate-text-btn js-copy-address">Copy</button></div>
+                        <div class="address-cell" data-address="${addr}" style="font-size: 13px;">${addr} ${copyBtnHtml('Copy address')}</div>
                     </td>
-                    <td style="text-align: right; font-weight: 600;">
+                    <td class="is-figure ui-strong" data-label="Backing stake">
                         ${Number(item.stake || 0).toLocaleString('en-US', { maximumFractionDigits: 4 })} PDEX
                     </td>
                 </tr>`;
@@ -11213,7 +10983,7 @@ async function fetchTechnicalCommitteeData(opts) {
         const countEl = document.getElementById('tc-members-count');
         if (countEl) countEl.innerText = stakingFormatNumber(members.length);
         const totalEl = document.getElementById('tc-motions-total');
-        if (totalEl) totalEl.innerText = data.proposalCount == null ? '—' : stakingFormatNumber(data.proposalCount);
+        if (totalEl) totalEl.innerText = data.proposalCount == null ? '-' : stakingFormatNumber(data.proposalCount);
         if (list) {
             list.innerHTML = members.length ? members.map(m => {
                 const addr = stakingEscapeHtml(m.address);
@@ -11273,10 +11043,10 @@ function renderCollectiveMotions(view, data = view.getData()) {
         : '';
     const summary = recoveringNote + `
         <a class="item-link" href="/preimages?motion=${view.key}">Collective motions and membership</a>
-        <div class="staking-summary-grid" style="margin-bottom:20px;">
-            <div class="staking-summary-card"><div class="label">Active Motions</div><div class="value accent">${stakingFormatNumber(motions.length)}</div></div>
+        <div class="staking-summary-grid ui-tiles" data-tiles="3">
+            <div class="staking-summary-card"><div class="label">Active motions</div><div class="value">${stakingFormatNumber(motions.length)}</div></div>
             <div class="staking-summary-card"><div class="label">${stakingEscapeHtml(view.seatLabel)}</div><div class="value">${stakingFormatNumber(members.length)}</div></div>
-            <div class="staking-summary-card"><div class="label">Your Role</div><div class="value" style="font-size:1rem;">${isCouncilMember ? stakingEscapeHtml(view.memberRole) : (stored ? 'Observer' : 'Not connected')}</div></div>
+            <div class="staking-summary-card"><div class="label">Your role</div><div class="value">${isCouncilMember ? stakingEscapeHtml(view.memberRole) : (stored ? 'Observer' : 'Not connected')}</div></div>
         </div>`;
 
     // Shared call-type key/label helpers — both open and resolved motions
@@ -11348,8 +11118,8 @@ function renderCollectiveMotions(view, data = view.getData()) {
         </div>`;
 
     const roleNote = isCouncilMember
-        ? `<div class="ui-caption" style="margin-bottom:16px;">You are a ${stakingEscapeHtml(view.memberRole.toLowerCase())} — you can vote on, and close motions.</div>`
-        : `<div class="ui-caption" style="margin-bottom:16px;">Anyone can view and explore motions. Voting and closing require a seat on ${stakingEscapeHtml(view.bodyNoun)} — ${stored ? 'your connected wallet does not hold one.' : 'connect a member wallet to act.'}</div>`;
+        ? `<div class="ui-caption" style="margin-bottom:16px;">You are a ${stakingEscapeHtml(view.memberRole.toLowerCase())}. You can vote on and close motions.</div>`
+        : `<div class="ui-caption" style="margin-bottom:16px;">Anyone can view and explore motions. Voting and closing require a seat on ${stakingEscapeHtml(view.bodyNoun)}: ${stored ? 'your connected wallet does not hold one.' : 'connect a member wallet to act.'}</div>`;
 
     // A motion is visible when it passes BOTH the status and call-type filters.
     const matches = (m) => (view.filter === 'all' || m.__statusKey === view.filter)
@@ -11371,7 +11141,7 @@ function renderCollectiveMotions(view, data = view.getData()) {
         const { ayes, nays, threshold, ayePct, nayPct, naysToReject } = st;
         const votedAye = st.youVoted === 'aye';
         const votedNay = st.youVoted === 'nay';
-        const idxLabel = (m.index === null || m.index === undefined) ? '—' : ('#' + m.index);
+        const idxLabel = (m.index === null || m.index === undefined) ? '-' : ('#' + m.index);
         const pkey = view.key + ':' + m.hash;
         if (motionPending.has(pkey) && pendingSettled(motionPending.get(pkey), st)) motionPending.delete(pkey);
         const pend = motionPending.get(pkey);
@@ -11513,29 +11283,29 @@ function renderResolvedMotions(resolved, view = COLLECTIVE_VIEWS.council) {
         // Keyed "<collective>:<index>". It used to be the hash, but two motions
         // can share a hash (the same call proposed twice) and the lookup then
         // opened the wrong one; the index is the motion's real identity.
-        const idxLabel = (m.motionIndex === null || m.motionIndex === undefined) ? '—' : ('#' + m.motionIndex);
+        const idxLabel = (m.motionIndex === null || m.motionIndex === undefined) ? '-' : ('#' + m.motionIndex);
         const idx = (m.motionIndex !== null && m.motionIndex !== undefined)
             ? govRowLinkHtml(govItemPath('motion', m.motionIndex, view.key), idxLabel, stakingEscapeHtml)
             : idxLabel;
         const call = (m.section && m.method) ? `${m.section}.${m.method}` : view.motionLabel;
         const proposer = m.proposer
-            ? `<a href="/account/${encodeURIComponent(m.proposer)}" class="item-link">${stakingEscapeHtml(treasuryPartyName(m.proposerName, m.proposer))}</a>`
-            : '<span class="ui-quiet">—</span>';
-        const tally = (m.ayes == null && m.nays == null) ? '—' : `${m.ayes || 0} / ${m.nays || 0}`;
+            ? `<a href="/account/${encodeURIComponent(m.proposer)}" class="item-link${m.proposerName && m.proposerName !== 'Unknown' ? '' : ' ui-nowrap'}">${stakingEscapeHtml(treasuryPartyName(m.proposerName, m.proposer))}</a>`
+            : '<span class="ui-quiet">-</span>';
+        const tally = (m.ayes == null && m.nays == null) ? '-' : `${m.ayes || 0} / ${m.nays || 0}`;
         return `<tr class="${GOV_ROW_CLASS}">
-            <td>${idx}</td>
-            <td><span class="motion-title" style="font-size:0.82rem;">${stakingEscapeHtml(call)}</span></td>
-            <td>${proposer}</td>
-            <td style="text-align:right;">${m.threshold == null ? '—' : m.threshold}</td>
-            <td style="text-align:right;">${tally}</td>
-            <td style="text-align:right;">${stakingFormatNumber(m.resolvedBlock)}</td>
-            <td style="text-align:right;">${resolvedMotionBadge(m.status)}</td>
+            <td class="is-lead" data-label="Motion">${idx}</td>
+            <td data-label="Call"><span class="motion-title">${stakingEscapeHtml(call)}</span></td>
+            <td data-label="Proposer">${proposer}</td>
+            <td class="is-figure" data-label="Threshold">${m.threshold == null ? '-' : m.threshold}</td>
+            <td class="is-figure" data-label="Ayes / Nays">${tally}</td>
+            <td class="is-figure" data-label="Resolved block">${stakingFormatNumber(m.resolvedBlock)}</td>
+            <td class="is-tag" data-label="Outcome">${resolvedMotionBadge(m.status)}</td>
         </tr>`;
     }).join('');
     return `<div style="margin-top:26px;">
         <h3 class="ui-strong" style="margin-bottom:12px;">Resolved Motions <span class="ui-quiet">(${resolved.length})</span></h3>
-        <div class="table-responsive"><table class="data-table">
-            <thead><tr><th>Motion</th><th>Call</th><th>Proposer</th><th style="text-align:right;">Threshold</th><th style="text-align:right;">Ayes / Nays</th><th style="text-align:right;">Resolved Block</th><th style="text-align:right;">Outcome</th></tr></thead>
+        <div class="table-responsive"><table class="data-table is-stacked">
+            <thead><tr><th>Motion</th><th>Call</th><th>Proposer</th><th class="is-figure">Threshold</th><th class="is-figure">Ayes / Nays</th><th class="is-figure">Resolved block</th><th>Outcome</th></tr></thead>
             <tbody>${rows}</tbody>
         </table></div>
     </div>`;
@@ -11567,7 +11337,7 @@ function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
     const idx = /^\d+$/.test(rawIndex) ? Number(rawIndex) : NaN;
     if (!Number.isInteger(idx) || idx < 0) {
         return showTxNotice(`This motion has no on-chain vote index available, so a vote can't be cast safely.\n\n` +
-                     `That usually means the motion just closed, or the page data is stale — reload and try again.\n\n` +
+                     `That usually means the motion just closed, or the page data is stale. Reload and try again.\n\n` +
                      `(Refusing rather than guessing: an unset index would encode as 0 and cast your vote on motion #0.)`);
     }
     if (!confirm(`Cast a ${approve ? 'AYE' : 'NAY'} vote on ${view.label.toLowerCase()} motion #${idx}?`)) return;
@@ -12213,7 +11983,7 @@ async function fetchTreasuryData(o = {}) {
     if (!o.fresh) treasuryTab = 'overview';
     const root = document.getElementById('treasury-content');
     if (!root) return;
-    if (!o.fresh) root.innerHTML = `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading treasury data…</div></div>`;
+    if (!o.fresh) root.innerHTML = pageHeadHtml({ title: 'Treasury', esc: stakingEscapeHtml }) + `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading treasury data…</div></div>`;
     try {
         const res = await (o.fresh ? fetch('/api/treasury?fresh=1', { cache: 'no-store' }) : fetch('/api/treasury'));
         const data = await parseJsonResponse(res);
@@ -12227,7 +11997,7 @@ async function fetchTreasuryData(o = {}) {
         tryOpenFromQueryString('treasury');
     } catch (e) {
         if (o.fresh) return null;   // a poll that failed leaves the page as it is
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load treasury data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'treasury-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Treasury', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load treasury data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'treasury-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('treasury-retry-btn');
         if (retry) retry.addEventListener('click', fetchTreasuryData);
     }
@@ -12250,13 +12020,13 @@ function renderTreasury() {
     else body = renderTreasuryOverview(d, openProposals.length, approvedProposals.length, historyProposals);
 
     root.innerHTML = `
+        ${pageHeadHtml({
+            title: 'Treasury', esc: stakingEscapeHtml,
+            help: helpIcon('treasury', 'Who can spend from the treasury'),
+            meta: [`${stakingFormatNumber(d.proposalCount)} lifetime proposals`, stakingEscapeHtml(SPEND_RULE_TEXT)],
+            actionsAttrs: ' id="treasury-spend-action" aria-live="polite"'
+        })}
         <div class="list-container glass">
-            ${pageHeadHtml({
-                title: 'Treasury', esc: stakingEscapeHtml,
-                help: helpIcon('treasury', 'Who can spend from the treasury'),
-                meta: [`${stakingFormatNumber(d.proposalCount)} lifetime proposals`, stakingEscapeHtml(SPEND_RULE_TEXT)],
-                actionsAttrs: ' id="treasury-spend-action" aria-live="polite"'
-            })}
             ${tabsHtml([
                 { key: 'overview', label: 'Overview' }, { key: 'proposals', label: `Open (${openProposals.length})` },
                 { key: 'approved', label: `Approved (${approvedProposals.length})` }, { key: 'history', label: `History (${historyProposals.length})` },
@@ -12286,7 +12056,7 @@ function renderTreasury() {
 // Banner shown while the governance history crawler is still backfilling.
 function governanceIndexNote(history, noun) {
     if (!history || history.backfillComplete || !history.status || history.status === 'Initializing') return '';
-    return `<div class="gov-index-note"><i class='bx bx-loader-alt bx-spin'></i> Indexing past ${noun} from chain history — scanned back to block ${stakingFormatNumber(history.oldestScannedBlock)}. Older ${noun} will keep appearing as the crawl progresses.</div>`;
+    return `<div class="gov-index-note"><i class='bx bx-loader-alt bx-spin'></i> Indexing past ${noun} from chain history, scanned back to block ${stakingFormatNumber(history.oldestScannedBlock)}. Older ${noun} will keep appearing as the crawl progresses.</div>`;
 }
 
 function renderTreasuryOverview(d, openCount, approvedCount, historyList) {
@@ -12305,11 +12075,11 @@ function renderTreasuryOverview(d, openCount, approvedCount, historyList) {
     const rejectedCount = historyList.filter(p => p.status === 'rejected').length;
     const indexed = (Array.isArray(d.allProposals) ? d.allProposals.length : 0);
     return `
-        <div class="staking-summary-grid">
-            <div class="staking-summary-card"><div class="label">Treasury Balance</div><div class="value accent">${stakingFormatPDEX(spendable)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Open Proposals</div><div class="value">${stakingFormatNumber(openCount)}</div></div>
-            <div class="staking-summary-card"><div class="label">Approved (awaiting payout)</div><div class="value">${stakingFormatNumber(approvedCount)}</div></div>
-            <div class="staking-summary-card"><div class="label">Paid Out</div><div class="value">${stakingFormatNumber(awardedCount)}</div></div>
+        <div class="staking-summary-grid ui-tiles" data-tiles="5">
+            <div class="staking-summary-card"><div class="label">Treasury balance</div><div class="value">${tileAmount(spendable)}</div></div>
+            <div class="staking-summary-card"><div class="label">Open proposals</div><div class="value">${stakingFormatNumber(openCount)}</div></div>
+            <div class="staking-summary-card"><div class="label">Approved, awaiting payout</div><div class="value">${stakingFormatNumber(approvedCount)}</div></div>
+            <div class="staking-summary-card"><div class="label">Paid out</div><div class="value">${stakingFormatNumber(awardedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Rejected</div><div class="value">${stakingFormatNumber(rejectedCount)}</div></div>
         </div>
         <div class="wallet-stat-list" style="padding:14px 0 0;">
@@ -12324,7 +12094,7 @@ function renderTreasuryOverview(d, openCount, approvedCount, historyList) {
 function treasuryPartyName(name, address) {
     if (name && name !== 'Unknown' && name !== address) return name;
     if (address) return stakingShortAddress(address);
-    return '—';
+    return '-';
 }
 
 function treasuryStatusBadge(status) {
@@ -12335,8 +12105,8 @@ function treasuryStatusBadge(status) {
 }
 
 function treasuryPartyCell(name, address) {
-    if (!address) return '<span class="ui-quiet">—</span>';
-    return `<a href="/account/${encodeURIComponent(address)}" class="item-link">${stakingEscapeHtml(treasuryPartyName(name, address))}</a>`;
+    if (!address) return '<span class="ui-quiet">-</span>';
+    return `<a href="/account/${encodeURIComponent(address)}" class="item-link${name && name !== 'Unknown' ? '' : ' ui-nowrap'}">${stakingEscapeHtml(treasuryPartyName(name, address))}</a>`;
 }
 
 // Shared makeTable column factory for treasury proposals. `showStatus` adds
@@ -12366,12 +12136,12 @@ function buildTreasuryColumns(showStatus, opts = {}) {
         {
             key: 'bond', label: 'Bond',
             sort: (a, b) => (Number(a.bond) || 0) - (Number(b.bond) || 0),
-            format: row => row.bond == null ? '—' : stakingFormatPDEX(row.bond) + ' PDEX'
+            format: row => row.bond == null ? '-' : `<span class="ui-nowrap">${stakingFormatPDEX(row.bond)} PDEX</span>`
         },
         {
             key: 'value', label: 'Requested',
             sort: (a, b) => (Number(a.value) || 0) - (Number(b.value) || 0),
-            format: row => row.value == null ? '—' : `<strong>${stakingFormatPDEX(row.value)} PDEX</strong>`
+            format: row => row.value == null ? '-' : `<strong class="ui-nowrap">${stakingFormatPDEX(row.value)} PDEX</strong>`
         },
         ...(showStatus ? [{
             key: 'status', label: showStatus === 'outcome' ? 'Outcome' : 'Status',
@@ -12445,16 +12215,16 @@ function mountTreasuryHistoryTable(list) {
 let governanceDetailReturnState = null;
 
 function formatGovTime(ts) {
-    if (!ts) return '<span class="ui-quiet">—</span>';
+    if (!ts) return '<span class="ui-quiet">-</span>';
     const formatted = formatLocalDateTime(ts);
-    return formatted ? stakingEscapeHtml(formatted) : '<span class="ui-quiet">—</span>';
+    return formatted ? stakingEscapeHtml(formatted) : '<span class="ui-quiet">-</span>';
 }
 function formatGovBlockLink(blockNumber) {
-    if (blockNumber == null) return '<span class="ui-quiet">—</span>';
+    if (blockNumber == null) return '<span class="ui-quiet">-</span>';
     return `<a href="/block/${blockNumber}" class="item-link">${stakingFormatNumber(blockNumber)}</a>`;
 }
 function formatGovAccountLink(address, displayName) {
-    if (!address) return '<span class="ui-quiet">—</span>';
+    if (!address) return '<span class="ui-quiet">-</span>';
     const label = (displayName && displayName !== 'Unknown') ? displayName : stakingShortAddress(address);
     return `<a href="/account/${encodeURIComponent(address)}" class="item-link">${stakingEscapeHtml(label)}</a>`;
 }
@@ -12481,7 +12251,7 @@ function renderTreasuryDetail(row) {
         ${govDetailRow('Status', treasuryStatusBadge(row.status))}
         ${govDetailRow('Proposer', formatGovAccountLink(row.proposer, row.proposerName))}
         ${govDetailRow('Beneficiary', formatGovAccountLink(row.beneficiary, row.beneficiaryName))}
-        ${govDetailRow('Requested', row.value == null ? '<span class="ui-quiet">—</span>' : `<strong>${stakingFormatPDEX(row.value)} PDEX</strong>`)}
+        ${govDetailRow('Requested', row.value == null ? '<span class="ui-quiet">-</span>' : `<strong class="ui-nowrap">${stakingFormatPDEX(row.value)} PDEX</strong>`)}
         ${govDetailRow('Bond', row.bond == null ? '<span class="ui-quiet">—</span>' : stakingFormatPDEX(row.bond) + ' PDEX')}
         ${govDetailRow('Proposed at block', formatGovBlockLink(row.proposedBlock))}
         ${govDetailRow('Proposed at', formatGovTime(row.proposedAt))}
@@ -13364,10 +13134,10 @@ async function fetchAnalyticsData() {
     const skelCharts = Array(6).fill('<div class="skel skel-chart"></div>').join('');
     releaseCharts(Object.values(analyticsSlots));   // the skeleton replaces every canvas
     el.innerHTML =
+        pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml, meta: ['Loading…'] }) +
         '<div class="list-container glass analytics-skeleton" aria-busy="true">' +
-            pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: ['Loading…'], ruled: true }) +
             '<div class="skel-kpis">' + skelKpis + '</div>' +
-            '<div style="padding:14px 24px;"><div class="skel" style="height:32px;width:280px;max-width:70%;"></div></div>' +
+            '<div class="skel skel-pills"></div>' +
             '<div class="skel-charts">' + skelCharts + '</div>' +
         '</div>';
 
@@ -13384,7 +13154,8 @@ async function fetchAnalyticsData() {
         ]);
         renderAnalyticsPage(snapshot, ts, priceData);
     } catch (e) {
-        renderApiError(el, e, () => fetchAnalyticsData());
+        el.innerHTML = pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml }) + '<div class="list-container glass"></div>';
+        renderApiError(el.lastElementChild, e, () => fetchAnalyticsData());
     }
 }
 
@@ -13393,14 +13164,9 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     if (!el) return;
     const series = (ts && ts.series) || {};
 
-    // Normalize the price-history response into the same { day, value }
-    // shape the other series use, so we can feed it through the same
-    // chart helpers. `priceData.history` is descending by timestamp;
-    // reverse to ascending so the x-axis reads left-to-right oldest→newest.
-    const priceSeries = ((priceData && priceData.history) || [])
-        .slice()
-        .reverse()
-        .map(p => ({ day: formatLocalDate(p.timestamp), value: Number(p.price) || 0 }));
+    // The price points in the same { day, value } shape as the other series, oldest first.
+    const priceRows = ((priceData && priceData.history) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+    const priceSeries = priceRows.map(p => ({ day: formatLocalDate(p.timestamp), value: Number(p.price) || 0 }));
     const latestPrice = priceSeries.length ? priceSeries[priceSeries.length - 1].value : null;
     // Audit F-035: the card below hardcoded "CoinMarketCap" and told users to
     // set CMC_API_KEY. The default provider has been keyless CoinGecko since
@@ -13408,7 +13174,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     // API key they do not need. Every price_history row carries its own
     // `source` tag — read it instead of naming a provider in the UI.
     const latestPriceSource = (() => {
-        const newest = (priceData && priceData.history && priceData.history[0]) || null;
+        const newest = priceRows[priceRows.length - 1] || null;
         const tag = newest && newest.source;
         if (!tag) return '';
         const labels = (priceData && priceData.bySource) || {};
@@ -13433,12 +13199,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     const totalStaked = Number(snapshot.totalStaked) || 0;
     const stakingPct = (Number(snapshot.stakingRatio) || 0) * 100;
 
-    const kpiCard = (label, value, sub) =>
-        `<div class="staking-summary-card">
-            <div class="label">${stakingEscapeHtml(label)}</div>
-            <div class="value">${value}</div>
-            ${sub ? `<div class="ui-caption">${sub}</div>` : ''}
-        </div>`;
+    const kpiCard = (label, value, sub) => `<div class="staking-summary-card"><div class="label">${label}</div><div class="value">${value}</div><div class="ui-caption">${sub}</div></div>`;
 
     // Pill row for changing the date range. Re-uses the existing reward-filter
     // styling so the look stays consistent with other tunable filters.
@@ -13446,10 +13207,10 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
         `<button class="reward-filter-btn${analyticsRangeDays === days ? ' active' : ''}" data-analytics-range="${days}">${label}</button>`;
 
     el.innerHTML = `
+        ${pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '-')}`] })}
         <div class="list-container glass">
-            ${pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '—')}`], ruled: true })}
             <div class="ui-page-body">
-                <div class="staking-summary-grid">
+                <div class="staking-summary-grid ui-tiles" data-tiles="6">
                     ${kpiCard('Indexed blocks',       formatCountOrUnknown(snapshot.indexedBlocks),
                         snapshot.countsReady === false ? 'counting…' : 'blocks in the local index')}
                     ${kpiCard('Indexed transactions', formatCountOrUnknown(snapshot.indexedTransactions),
@@ -13457,15 +13218,15 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
                     ${kpiCard(
                         'Validators',
                         `${stakingFormatNumber(snapshot.validatorCount)} <span class="ui-quiet">/ ${stakingFormatNumber(snapshot.totalValidators || snapshot.validatorCount)}</span>`,
-                        `active / registered · era #${snapshot.activeEra}`
+                        `active / registered, era ${snapshot.activeEra}`
                     )}
                     ${kpiCard(
                         'Nominators',
                         `${stakingFormatNumber(snapshot.nominatorCount)} <span class="ui-quiet">/ ${stakingFormatNumber(snapshot.totalNominators || snapshot.nominatorCount)}</span>`,
                         'active / registered'
                     )}
-                    ${kpiCard('Total staked',         `${stakingFormatPDEX(totalStaked)} <span class="unit">PDEX</span>`, `${stakingPct.toFixed(2)}% of issuance`)}
-                    ${kpiCard('Total issuance',       `${stakingFormatPDEX(totalIssuance)} <span class="unit">PDEX</span>`, 'circulating + locked')}
+                    ${kpiCard('Total staked',         tileAmount(totalStaked), `${stakingPct.toFixed(2)}% of issuance`)}
+                    ${kpiCard('Total issuance',       tileAmount(totalIssuance), 'circulating + locked')}
                 </div>
 
                 <div class="staking-toolbar analytics-toolbar">
@@ -13478,24 +13239,14 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
                 </div>
 
                 <div class="analytics-grid">
-                    ${analyticsChartCard('Daily transactions',  'analytics-chart-tx-count',   `${series.txCount?.length || 0} day(s) of data`)}
-                    ${analyticsChartCard('Daily PDEX volume',   'analytics-chart-tx-volume', 'sum of transfer amounts per day')}
-                    ${analyticsChartCard('Daily active addresses', 'analytics-chart-addrs', 'distinct addresses involved per day')}
-                    ${analyticsChartCard('Daily blocks produced', 'analytics-chart-blocks', `avg ${series.avgExtrinsics?.length ? Number(series.avgExtrinsics[series.avgExtrinsics.length-1].value).toFixed(1) : '—'} extrinsics/block recently`)}
-                    ${analyticsChartCard(
-                        'PDEX / USD',
-                        'analytics-chart-price',
-                        priceSeries.length
-                            ? `latest ${latestPrice != null ? '$' + Number(latestPrice).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '—'}${latestPriceSource ? ' · ' + escapeHtml(latestPriceSource) : ''}`
-                            : 'no price data yet — the feed fills in as it polls'
-                    )}
-                    ${analyticsChartCard(
-                        'Treasury awards (cumulative)',
-                        'analytics-chart-treasury',
-                        treasuryTotal > 0
-                            ? `${stakingFormatPDEX(treasuryTotal)} PDEX awarded across the window`
-                            : 'no treasury payouts in this window'
-                    )}
+                    ${analyticsChartCard('Daily transactions', 'analytics-chart-tx-count', series.txCount, `${plural(series.txCount?.length || 0, 'day')} of data`)}
+                    ${analyticsChartCard('Daily PDEX volume', 'analytics-chart-tx-volume', series.txVolume, 'sum of transfer amounts per day')}
+                    ${analyticsChartCard('Daily active addresses', 'analytics-chart-addrs', series.activeAddresses, 'distinct addresses involved per day')}
+                    ${analyticsChartCard('Daily blocks produced', 'analytics-chart-blocks', series.blocks, series.avgExtrinsics?.length ? `avg ${Number(series.avgExtrinsics[series.avgExtrinsics.length - 1].value).toFixed(1)} extrinsics/block recently` : '')}
+                    ${analyticsChartCard('PDEX / USD', 'analytics-chart-price', priceSeries,
+                        priceSeries.length ? `latest $${latestPrice.toLocaleString('en-US', { maximumFractionDigits: 6 })}${latestPriceSource ? ', ' + latestPriceSource : ''}` : '', 'No price data yet.')}
+                    ${analyticsChartCard('Treasury awards (cumulative)', 'analytics-chart-treasury', treasuryTotal > 0 ? treasuryCumulative : [],
+                        treasuryTotal > 0 ? `${stakingFormatPDEX(treasuryTotal)} PDEX awarded in this period` : '', 'No treasury payouts in this period.')}
                 </div>
             </div>
         </div>
@@ -13509,9 +13260,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     // has returned data. The helper no-ops if the canvas is missing or the
     // series is empty.
     drawAnalyticsLineChart('analytics-chart-price',     priceSeries,            'USD',            chartToken('--accent-amber'));
-    // Treasury cumulative line — climbs with every awarded proposal.
-    // Shown even when the day list is empty so the empty-state subtitle
-    // explains the situation.
+    // Treasury cumulative line: climbs with every awarded proposal.
     drawAnalyticsLineChart('analytics-chart-treasury',  treasuryCumulative,     'PDEX awarded',   chartToken('--accent-violet'));
 
     // Range pill click handlers — re-fetch with the new day count.
@@ -13531,13 +13280,14 @@ function chartToken(name) {
     try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'currentColor'; } catch (_) { return 'currentColor'; }
 }
 
-function analyticsChartCard(title, canvasId, subtitle) {
+// A chart with no points is not drawn: its card says so instead of showing an empty grid.
+function analyticsChartCard(title, canvasId, series, subtitle, none = 'No data in this period.') {
     return `<div class="glass analytics-card">
         <div class="analytics-card-head">
             <div class="ui-section-title">${stakingEscapeHtml(title)}</div>
             ${subtitle ? `<div class="ui-caption">${stakingEscapeHtml(subtitle)}</div>` : ''}
         </div>
-        <div class="ui-chart-box"><canvas id="${stakingEscapeHtml(canvasId)}"></canvas></div>
+        ${series && series.length ? `<div class="ui-chart-box"><canvas id="${stakingEscapeHtml(canvasId)}"></canvas></div>` : `<p class="ui-empty">${stakingEscapeHtml(none)}</p>`}
     </div>`;
 }
 
@@ -13642,15 +13392,10 @@ function renderWatchlistPage() {
     const map = getWatchlist();
     const items = Object.values(map).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
 
+    const head = pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [plural(items.length, 'item')],
+        actions: items.length ? `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` : '' });
     if (!items.length) {
-        container.innerHTML = `
-            <div class="glass watchlist-empty">
-                <span class="ui-tile is-lg is-neutral">${icon('bx-star')}</span>
-                <h2>Your watchlist is empty</h2>
-                <p class="ui-lede">
-                    Click the <i class='bx bx-star ui-glyph is-muted' aria-hidden="true"></i> star next to any address, validator, referendum, motion, or treasury proposal to keep it here. The list lives in your browser only — clearing site data resets it.
-                </p>
-            </div>`;
+        container.innerHTML = `${head}<div class="list-container glass"><p class="ui-empty">Nothing watched yet. Star a validator, account, block or proposal.</p></div>`;
         return;
     }
 
@@ -13662,14 +13407,13 @@ function renderWatchlistPage() {
         validator:        { label: 'Validators',           pathFor: id => `/validator/${encodeURIComponent(id)}` },
         address:          { label: 'Accounts',             pathFor: id => `/account/${encodeURIComponent(id)}` },
         referendum:       { label: 'Referenda',            pathFor: () => `/democracy` },
-        motion:           { label: 'Council Motions',      pathFor: () => `/council` },
-        treasury:         { label: 'Treasury Proposals',   pathFor: () => `/treasury` },
-        'public-proposal':{ label: 'Public Proposals',     pathFor: () => `/democracy` },
+        motion:           { label: 'Council motions',      pathFor: () => `/council` },
+        treasury:         { label: 'Treasury proposals',   pathFor: () => `/treasury` },
+        'public-proposal':{ label: 'Public proposals',     pathFor: () => `/democracy` },
         block:            { label: 'Blocks',               pathFor: id => `/block/${encodeURIComponent(id)}` }
     };
-    let html = `<div class="list-container glass">
-        ${pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [`${items.length} item${items.length === 1 ? '' : 's'}`], ruled: true,
-            actions: `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` })}`;
+    let html = `${head}
+        <div class="list-container glass">`;
     for (const [kind, meta] of Object.entries(groups)) {
         const ofKind = items.filter(i => i.kind === kind);
         if (!ofKind.length) continue;

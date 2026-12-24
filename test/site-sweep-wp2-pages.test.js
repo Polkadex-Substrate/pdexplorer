@@ -205,7 +205,7 @@ describe('I13, I17, P4, P6: the validators table', () => {
     test('I17: a positive APY is .ui-positive; unavailable stake and a missing APY are .ui-quiet', () => {
         assert.ok(all('val-ok', '.ui-positive').length >= 1, 'no .ui-positive');
         assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === 'unavailable'), 'unavailable is not .ui-quiet');
-        assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === '—'), 'the dash is not .ui-quiet');
+        assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === '-'), 'the hyphen is not .ui-quiet');   // amended 2026-12-24 (nav pages spec, section 0)
     });
 });
 
@@ -224,7 +224,7 @@ describe('I14, P6, I18, P9, P4: the status chips and the cells of the transactio
     });
     test('P6 blocks: age and date are .ui-quiet; an unknown author, extrinsic count and event count are a quiet dash', () => {
         const quiet = all('blocks-ok', PG.blocks + ' tbody .ui-quiet').map(text);
-        assert.ok(quiet.filter(t => t === '—').length >= 3, quiet.join('|'));
+        assert.ok(quiet.filter(t => t === '-').length >= 3, quiet.join('|'));   // amended 2026-12-24 (nav pages spec, section 0): a hyphen
         assert.ok(quiet.length >= 6, quiet.join('|'));
     });
     test('P9, P4, I14, P6 events: the tx link is a plain .item-link, the event id is .ui-caption, the status is a chip, the date is .ui-quiet', () => {
@@ -284,21 +284,23 @@ describe('I12, I14, I23, I24, I25, I26, I27, I28, P5, P10, P15, P16: the transac
         assert.ok(c.querySelector('table.ui-kv'));
         assert.ok(c.querySelector('.list-header.is-ruled'));
     });
-    test('I23, S2: the word after an address is a text button "Copy" (a span with a click handler was not reachable by keyboard)', () => {
+    // Amended 2026-12-24 (nav pages spec 1.4, finding 15): the word is an icon button now; what must hold is the same (a real
+    // button the keyboard reaches, named, with no inline style). test/nav-shared-parts.test.js has its markup and sizes.
+    test('I23, S2: the control after an address is a copy button (a span with a click handler was not reachable by keyboard)', () => {
         for (const [k, sel] of [['validator', '#validator-details-container .js-copy-address'], ['account', '#account-details-container .js-copy-address'], ['council', '#council-members-list .js-copy-address']]) {
             const b = k === 'council' ? need(k, sel) : need(k, '.js-copy-address', 0);   // dump 0: before the click
             assert.equal(b.tagName, 'BUTTON', `${k}: ${b.tagName}`);
             assert.equal(b.getAttribute('type'), 'button');
-            assert.ok(b.classList.contains('validate-text-btn'));
+            assert.ok(b.classList.contains('ui-icon-btn'));
             assert.equal(b.hasAttribute('style'), false);
-            assert.equal(text(b), 'Copy');
+            assert.equal(b.getAttribute('aria-label'), 'Copy address');
         }
     });
-    test('I23, S3, T12: a click swaps the word to "Copied", still a button, no inline colour', () => {
+    test('I23, S3, T12: a click names it "Copied", still a button, no inline colour', () => {
         for (const k of ['validator', 'account']) {
             const b = need(k, '.js-copy-address', 1);
             assert.equal(b.tagName, 'BUTTON');
-            assert.equal(text(b), 'Copied', `${k}: ${text(b)}`);
+            assert.equal(b.getAttribute('aria-label'), 'Copied', `${k}: ${b.outerHTML}`);
             assert.equal(b.hasAttribute('style'), false, `${k}: ${b.getAttribute('style')}`);
         }
     });
@@ -383,7 +385,7 @@ describe('I30, P1, P3, P4, P6, P9, S7: staking rewards', () => {
         const c = need('rewards-ok', '#staking-rewards-results');
         assert.equal(written(c).length, 0, written(c).map(describeEl).join('\n'));
         assert.ok(c.querySelector('span.mono'), 'the address is not span.mono');
-        const unpaid = Array.from(c.querySelectorAll('.staking-summary-card')).find(e => /Unpaid Rewards/.test(text(e)));
+        const unpaid = Array.from(c.querySelectorAll('.staking-summary-card')).find(e => /Unpaid rewards/.test(text(e)));
         assert.ok(unpaid && !unpaid.querySelector('.value').hasAttribute('style'));
         assert.ok(c.querySelectorAll('table a.item-link:not([style])').length >= 2);
     });
@@ -393,9 +395,9 @@ describe('I30, P1, P3, P4, P6, P9, S7: staking rewards', () => {
 });
 
 describe('3.3, I38, I22, I39, P1: Analytics, Watchlist, Brand, Price', () => {
-    test('3.3 Analytics: the head is pageHeadHtml (ruled, meta "Last sync ..."); sub lines are .ui-caption; "/ total" is .ui-quiet; the body is .ui-page-body', () => {
+    test('3.3 Analytics: the head is pageHeadHtml (meta "Last sync ..."); sub lines are .ui-caption; "/ total" is .ui-quiet; the body is .ui-page-body', () => {
         const c = need('analytics', '#analytics-content');
-        const head = c.querySelector('.list-header.ui-page-head.is-ruled');
+        const head = c.querySelector('.list-header.ui-page-head');   // amended 2026-12-24 (nav pages spec 1.1): above the card, no rule
         assert.ok(head, 'no pageHeadHtml');
         assert.match(text(head.querySelector('.ui-page-head-meta')), /^Last sync /);
         assert.ok(c.querySelectorAll('.staking-summary-card .ui-caption').length >= 6);
@@ -405,14 +407,16 @@ describe('3.3, I38, I22, I39, P1: Analytics, Watchlist, Brand, Price', () => {
     test('I38: the chart titles are .ui-section-title and the subtitles .ui-caption', () => {
         const c = need('analytics', '#analytics-content');
         assert.ok(c.querySelectorAll('.ui-section-title').length >= 6);
-        assert.ok(c.querySelectorAll('.ui-caption').length >= 12);
+        // Amended 2026-12-24 (nav pages spec, Analytics): a chart with no points says so in a .ui-empty line and needs no subtitle.
+        assert.ok(c.querySelectorAll('.ui-caption').length >= 6);
+        assert.ok(Array.from(c.querySelectorAll('.analytics-card')).every(x => x.querySelector('.ui-caption, .ui-empty')));
     });
     test('3.3 Watchlist: the head is pageHeadHtml with the count as a meta item and Clear all as its action; groups are .ui-section-title with a quiet count; "added" is .ui-caption', () => {
         const c = need('watch', '#watchlist-content');
-        const head = c.querySelector('.list-header.ui-page-head.is-ruled');
+        const head = c.querySelector('.list-header.ui-page-head');   // amended 2026-12-24 (nav pages spec 1.1): above the card, no rule
         assert.ok(head, 'no pageHeadHtml');
         assert.equal(text(head.querySelector('.ui-page-head-meta')), '1 item');
-        assert.equal(head.querySelector('h2').textContent.includes('item'), false, 'the count left the h2');
+        assert.equal(head.querySelector('h1').textContent.includes('item'), false, 'the count left the h1');
         assert.ok(head.querySelector('.ui-page-head-actions #watchlist-clear-all'));
         assert.ok(c.querySelector('h3.ui-section-title .ui-quiet'));
         assert.ok(Array.from(c.querySelectorAll('.ui-caption')).some(e => /^added /.test(text(e))));
@@ -427,11 +431,11 @@ describe('3.3, I38, I22, I39, P1: Analytics, Watchlist, Brand, Price', () => {
         assert.equal(after.getAttribute('aria-pressed'), 'true', 'the click did not turn the star on');
         assert.equal(colourStyle(after), false);
     });
-    test('I39: the empty watchlist: a neutral tile holds the star, the sentence is .ui-lede, the inline star is a muted glyph', () => {
+    // Amended 2026-12-24 (nav pages spec, Watchlist): the head stays and the empty state is one line.
+    test('I39: the empty watchlist: the head, then one .ui-empty line in the card', () => {
         const c = need('watch-empty', '#watchlist-content');
-        assert.ok(c.querySelector('.ui-tile.is-lg.is-neutral .bx-star'));
-        assert.ok(c.querySelector('p.ui-lede'));
-        assert.ok(c.querySelector('.ui-glyph.is-muted.bx-star'));
+        assert.equal(text(c.querySelector('.ui-page-head h1')), 'Watchlist');
+        assert.equal(text(c.querySelector('.list-container > p.ui-empty')), 'Nothing watched yet. Star a validator, account, block or proposal.');
     });
     test('I22: the brand page: the type sample is mono and quiet, the dark logo card is .is-dark with no inline style, the caption is .ui-caption', () => {
         const c = need('brand', '.page-section[data-page="brand"]');
@@ -492,9 +496,10 @@ describe('I11, I15, I40: the shell: the chain-stalled banner, the node dot, the 
 });
 
 describe('P1, P3, P4, P5, P6, P8, P9, P11, I32, I36: governance pages', () => {
-    test('P5, P6, P9: the discussions list: the intro is .ui-lede, total and earlier counts are quiet or caption, links plain', () => {
+    test('P5, P6, P9: the discussions list: the intro is the meta line of the head, kinds and earlier counts are quiet or caption, links plain', () => {
         const c = need('discussions', '#discussions-content');
-        assert.ok(c.querySelector('.ui-lede'));
+        // Amended 2026-12-24 (nav pages WP3): the intro card is gone, its point is the line under the title; the table says how many.
+        assert.ok(c.querySelector('.ui-page-head-meta') && !c.querySelector('.ui-lede'));
         assert.ok(c.querySelectorAll('.ui-quiet, .ui-caption').length >= 3);
         assert.ok(c.querySelector('a.item-link:not([style])'));
         assert.equal(written(c).length, 0);
@@ -521,10 +526,10 @@ describe('P1, P3, P4, P5, P6, P8, P9, P11, I32, I36: governance pages', () => {
         const words = all('council-error', '.ui-state.is-failed').map(text);
         for (const w of ['Failed to load council data.', 'Failed to load council motions.', 'Failed to load the technical committee.', 'Failed to load technical committee motions.']) assert.ok(words.includes(w), `${w} | ${words.join('|')}`);
     });
-    test('P1, P11, P9, I23, P16: the council members: the name is .ui-strong, the Copy word a text button, rows carry no style', () => {
+    test('P1, P11, P9, I23, P16: the council members: the name is .ui-strong, the copy button an icon, rows carry no style', () => {
         const c = need('council', '#council-members-list');
         assert.ok(c.querySelector('.ui-strong'));
-        assert.ok(c.querySelector('button.validate-text-btn.js-copy-address'));
+        assert.ok(c.querySelector('button.ui-icon-btn.js-copy-address'));
         assert.equal(written(c).length, 0);
         const tc = need('council', '#tc-members-list');
         assert.ok(tc.querySelector('.ui-strong'));

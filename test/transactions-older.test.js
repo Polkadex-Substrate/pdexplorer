@@ -77,7 +77,7 @@ describe('the page', () => {
         assert.equal(at('full', 1).status, 'Loaded 37 older transfers (1,037 of 82,268)');
         assert.equal(at('full', 1).count, 'Showing 1,037 of 82,268 transfers');
         assert.equal(text(docOf(P.full.dumps[2]).querySelector('.table-pagebtn.active')), '3');
-        assert.match(text(docOf(P.full.dumps[2]).querySelector('.table-summary')), /^Showing 101.150 of 1,037 /);
+        assert.match(text(docOf(P.full.dumps[2]).querySelector('.table-summary')), /^Showing 101 to 150 of 1,037 /);
         assert.equal(P.full.dumps[3], 'BUTTON.js-older-btn');
         assert.deepEqual(P.full.steps[3].scrollCalls, []);
     });
@@ -300,5 +300,6 @@ describe('the cursor neither skips nor repeats a transfer', () => {
 test('rows paged in are never trimmed: the shared cap lifts once paging starts', () => {
     const script = readRepo('script.js', import.meta.url);
     assert.equal((script.match(/cap: TX_ROW_CAP \+ olderTxRoom/g) || []).length, 2);
-    assert.match(script, /transactions\.length > TX_ROW_CAP \+ olderTxRoom/);
+    // Amended 2026-12-24 (nav pages spec, competing blocks): live rows go in through lib/merge-rows.js, under the same cap.
+    assert.match(script, /addLiveTxs\(transactions, live, TX_ROW_CAP \+ olderTxRoom\)/);
 });

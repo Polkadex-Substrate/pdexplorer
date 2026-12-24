@@ -23,7 +23,7 @@ import { caughtUp, pollDeadlineMs } from '../lib/freshness.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { DISCUSS_TOKEN_KEY, createDiscussAuth, signInForDiscussion, sendAsWallet, liveSessionFor, discussComposerHtml, discussErrorText } from '../lib/discussion-auth.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from '../lib/discussion-edit.js';
-import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost } from '../lib/discussion-links.js';
+import * as discussionLinks from '../lib/discussion-links.js';   // every helper renderThread calls, by the names it imports
 import { composerHtml, wireComposer } from '../lib/discussion-composer.js';
 import { renderLifecycleLinks } from '../lib/discussion-lifecycle.js';
 import { closeControlHtml } from '../lib/close-control.js';
@@ -140,7 +140,7 @@ function openTab(world, name, { path = '/' } = {}) {
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs,
         createServerRefresh: SR && SR.createServerRefresh, applyAddressLabel: SR && SR.applyAddressLabel,
         DISCUSS_TOKEN_KEY, createDiscussAuth, signInForDiscussion, sendAsWallet, liveSessionFor, discussComposerHtml, discussErrorText,
-        canEditPost, renderPostList, renderEarlierDiscussion, wireEditing, readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost,
+        canEditPost, renderPostList, renderEarlierDiscussion, wireEditing, ...discussionLinks,
         composerHtml, wireComposer, renderLifecycleLinks, closeControlHtml, itemPathForThread,
         logoutDiscussToken: () => {}, getWalletSigner: async () => null, discussSignIn: async () => false
     };

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { bodyOf } from './helpers/source.js';
+import { pageHeadHtml } from '../lib/ui-parts.js';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { loadFixture, registryFromMetadata } from './helpers/extrinsic-builders.js';
 import { mountPlayground } from '../lib/playground-view.js';
@@ -23,7 +24,7 @@ test('Runtime & RPC mounts the real composer with live identity and cleans up on
         walletSession: { revision: () => 1, source: () => null, onActiveAccountChange: () => () => {} },
         getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { watches.add(fn); return () => watches.delete(fn); } },
         pageScope: { add: fn => cleanup.push(fn) }, chainStateMeta: { pallets: [] },
-        stakingEscapeHtml: x => String(x), fetch: async () => ({ ok: true, json: async () => ({}) }),
+        stakingEscapeHtml: x => String(x), pageHeadHtml, fetch: async () => ({ ok: true, json: async () => ({}) }),
         mountScaleCallWorkspace: (root, options) => {
             context = options.getContext();
             return mountScaleCallWorkspace(root, options);

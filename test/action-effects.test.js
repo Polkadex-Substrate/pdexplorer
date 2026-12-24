@@ -31,7 +31,7 @@ describe('payout evidence', () => {
         assert.deepEqual(holds(eff), []);
         for (const k of eff.known) { assert.equal(k.account, ME); assert.equal(k.domain, 'rewards.unpaid'); }
         const mine = eff.changes.find(c => c.account === ME);
-        assert.deepEqual(mine.domains, ['rewards.unpaid', 'rewards.claimed', 'balance', 'staking.ledger', 'tx.recent']);
+        assert.deepEqual(mine.domains, ['rewards.unpaid', 'rewards.claimed', 'balance', 'staking.ledger', 'locks', 'tx.recent']);
         assert.deepEqual(eff.later, []);
     });
     test('PayoutStarted alone proves nothing: the row is held, not removed', () => {
@@ -181,10 +181,10 @@ describe('every other action key', () => {
         const eff = effectsFor({ key: 'balances.transfer', params: { to: OTHER }, stage: 'inBlock', events: [success()], blockNumber: 9, txHash: '0x1', signer: ME, outcome: OK });
         assert.deepEqual(eff.changes.map(c => c.account).sort(), [ME, OTHER].sort());
     });
-    test('multisig: a first approval changes only the pending list; an executed call adds the inner key\'s domains', () => {
+    test('multisig: a first approval changes the pending list and what the signer pays and reserves; an executed call adds the inner key\'s domains', () => {
         const ms = 'multisig-address';
         const first = effectsFor({ key: 'multisig.transaction', params: { multisig: ms, inner: { key: 'balances.transfer', params: { to: OTHER } } }, stage: 'inBlock', events: [success()], blockNumber: 9, txHash: '0x1', signer: ME, outcome: { ok: true, executed: null, approvalRecorded: true } });
-        assert.deepEqual(first.changes, [{ account: ms, domains: ['multisig.pending'] }]);
+        assert.deepEqual(first.changes, [{ account: ms, domains: ['multisig.pending'] }, { account: ME, domains: ['balance', 'locks'] }], 'the deposit and the fee leave the signer');
         const done = effectsFor({ key: 'multisig.transaction', params: { multisig: ms, inner: { key: 'balances.transfer', params: { to: OTHER } } }, stage: 'inBlock', events: [success()], blockNumber: 9, txHash: '0x1', signer: ME, outcome: { ok: true, executed: 'ok' } });
         const domains = new Set(done.changes.filter(c => c.account === ms).flatMap(c => c.domains));
         for (const d of ['multisig.pending', 'balance', 'tx.recent']) assert.ok(domains.has(d), d);
