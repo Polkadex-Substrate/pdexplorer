@@ -680,6 +680,35 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: 'Ran in part.', ranFailed: false });
         assert.equal(said(), 'Ran in part.');
     });
+    test('the newest review closed unsigned does not replace a warning an earlier attempt gave meanwhile', async () => {
+        const review = reviewDom();
+        try {
+            const { el } = await mountMs(msApi(), { extra: { submit: (o) => review.open(o) } });
+            const said = () => el.querySelector('#validate-manage-sign-msg').textContent;
+            const NOT_CONFIRMED = /^Submission is not confirmed\./;
+            await click(el, '[data-manage-action="chill"]');
+            await click(el, '[data-manage-action="sign"]');
+            await review.sign();
+            await review.close();   // its transaction is still on its way
+            await click(el, '[data-manage-action="sign"]');
+            await review.stage('unconfirmed');
+            assert.match(said(), NOT_CONFIRMED);
+            await review.close();
+            assert.match(said(), NOT_CONFIRMED);
+            await click(el, '[data-manage-action="sign"]');   // a new attempt speaks for itself again
+            await review.close();
+            assert.match(said(), /closed without recording an approval/);
+        } finally { await review.done(); }
+    });
+    test('a plain end of a review does not speak on the panel of another change opened since', async () => {
+        const { el, d } = await mountMs(msApi());
+        await click(el, '[data-manage-action="chill"]');
+        await click(el, '[data-manage-action="sign"]');
+        await click(el, '[data-manage-action="cancel"]');
+        await click(el, '[data-manage-action="chill"]');
+        d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: false });
+        assert.equal(el.querySelector('#validate-manage-sign-msg').textContent, '');
+    });
     test('pending validator changes for the multisig: the change, approvals of threshold, who approved, who has not; Review and approve opens the multisig review', async () => {
         const chill = ex.staking.chill();
         const hash = blake2AsHex(registry.createType('Call', chill.toHex()).toU8a());
