@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { relativeTime } from './helpers/source.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => readFileSync(path.join(ROOT, f), 'utf8');
@@ -91,23 +92,14 @@ describe('F-118 — referendum index must be digit-checked', () => {
 });
 
 describe('F-127 — timeAgo must cope with years', () => {
-    // Pure function, transcribed from script.js so the buckets can be asserted
-    // directly. With the transactions table now reaching 2021 (F-008), the
+    // Amended 2026-12-24 (nav pages spec 1.4): this ran a copy of the function and could not see "1 days ago". It now runs
+    // the real one (lib/relative-time.js; test/relative-time.test.js has every unit). With the transactions table now reaching 2021 (F-008), the
     // old hours-only version rendered "35,000 hrs ago".
-    // Mirrors script.js including the F-114 null guard a review flagged: with
+    // It keeps the F-114 null guard a review flagged: with
     // day/month/year buckets, `Date.now() - null` rendered a confident
     // "56.6 years ago" for a block whose timestamp could not be read.
-    const timeAgo = (secondsAgo) => {
-        if (!Number.isFinite(secondsAgo)) return '—';
-        const seconds = secondsAgo;
-        if (seconds < 0) return 'just now';
-        if (seconds < 60) return `${seconds} secs ago`;
-        if (seconds < 3600) return `${Math.floor(seconds / 60)} mins ago`;
-        if (seconds < 86400) return `${Math.floor(seconds / 3600)} hrs ago`;
-        if (seconds < 30 * 86400) return `${Math.floor(seconds / 86400)} days ago`;
-        if (seconds < 365 * 86400) return `${Math.floor(seconds / (30 * 86400))} months ago`;
-        return `${(seconds / (365.25 * 86400)).toFixed(1)} years ago`;
-    };
+    const NOW = Date.UTC(2026, 11, 24);
+    const timeAgo = (secondsAgo) => relativeTime.timeAgo(NOW - secondsAgo * 1000, NOW);
 
     test('buckets escalate past hours', () => {
         assert.equal(timeAgo(30), '30 secs ago');
@@ -115,21 +107,13 @@ describe('F-127 — timeAgo must cope with years', () => {
         assert.equal(timeAgo(7200), '2 hrs ago');
         assert.equal(timeAgo(3 * 86400), '3 days ago');
         assert.equal(timeAgo(60 * 86400), '2 months ago');
-        assert.match(timeAgo(4 * 365 * 86400), /^3\.9 years ago$|^4\.0 years ago$/);
+        assert.equal(timeAgo(4 * 365 * 86400), '4 years ago');
     });
 
     test('an unknown timestamp renders as unknown, not as a plausible lie', () => {
-        assert.equal(timeAgo(NaN), '—');
-        assert.equal(timeAgo(undefined), '—');
-    });
-
-    test('script.js has the day/month/year branches AND the null guard', () => {
-        const src = read('script.js');
-        const fn = src.slice(src.indexOf('function timeAgo'), src.indexOf('function timeAgo') + 1400);
-        assert.match(fn, /days ago/);
-        assert.match(fn, /years ago/);
-        // F-114 interaction: getBlockTimestamp can legitimately return null.
-        assert.match(fn, /Number\.isFinite/, 'timeAgo lost its unknown-timestamp guard');
+        assert.equal(relativeTime.timeAgo(NaN), '-');
+        assert.equal(relativeTime.timeAgo(undefined), '-');
+        assert.equal(relativeTime.timeAgo(null), '-');
     });
 });
 

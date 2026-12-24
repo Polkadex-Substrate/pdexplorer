@@ -77,7 +77,7 @@ describe('the page', () => {
         assert.equal(at('full', 1).status, 'Loaded 37 older transfers (1,037 of 82,268)');
         assert.equal(at('full', 1).count, 'Showing 1,037 of 82,268 transfers');
         assert.equal(text(docOf(P.full.dumps[2]).querySelector('.table-pagebtn.active')), '3');
-        assert.match(text(docOf(P.full.dumps[2]).querySelector('.table-summary')), /^Showing 101.150 of 1,037 /);
+        assert.match(text(docOf(P.full.dumps[2]).querySelector('.table-summary')), /^Showing 101 to 150 of 1,037 /);
         assert.equal(P.full.dumps[3], 'BUTTON.js-older-btn');
         assert.deepEqual(P.full.steps[3].scrollCalls, []);
     });

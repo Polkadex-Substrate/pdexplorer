@@ -415,7 +415,7 @@ describe('the hub (section 3)', () => {
         const head = el.querySelector('.validate-header');
         assert.ok(head.classList.contains('ui-hairline'));
         assert.ok(head.querySelector('.ui-tile.is-brand .bx-server'));
-        assert.equal(head.querySelector('h2').textContent.trim(), 'Validate');
+        assert.equal(head.querySelector('h1.ui-page-title').textContent.trim(), 'Validate');   // amended (nav pages WP3): the page's h1
         assert.equal(head.querySelector('.validate-purpose').textContent, 'Set up a Polkadex validator and keep it healthy.');
         assert.equal(head.querySelector('label[for="validate-lookup-input"]').textContent, 'Look up any stash');
         // amended (fidelity review 2): the trust row left the header; it is the hub's last element.

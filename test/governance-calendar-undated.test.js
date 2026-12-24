@@ -38,7 +38,7 @@ describe('the calendar page', () => {
         const rows = Object.fromEntries(rowsOf(P.one.dumps[1]).map(r => [r[1], r]));
         assert.equal(Object.keys(rows).length, 4, 'the List shows the events');
         assert.equal(rows['Referendum #40'][4], 'No date');
-        assert.equal(rows['Council Motion #7'][4], '\u2014');
+        assert.equal(rows['Council Motion #7'][4], '-');   // nav pages WP3 (spec 2026-12-24): no em dash on the page
         assert.match(rows['Referendum #43'][4], /^\d{4}-\d{2}-\d{2} \(2d [01]h left\)$/);
         assert.match(rows['Referendum #39'][4], /^\d{4}-\d{2}-\d{2}$/);
     });

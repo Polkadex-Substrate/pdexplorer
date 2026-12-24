@@ -97,7 +97,7 @@ describe('I17, P6: democracy cells', () => {
     test('a finished referendum has no vote buttons: the dash is .ui-quiet', () => {
         const h = { pdex: String, num: String, esc: escapeHtml, pending: () => null, myVote: () => null, canSecond: () => false };
         const d = docOf(democracyCells(h).cell('ref', { refIndex: 3, status: 'Passed', ayes: 1, nays: 0, turnout: 1, tallyKnown: 1 }, 'vote'));
-        assert.equal(text(d.querySelector('.ui-quiet')), '—');
+        assert.equal(text(d.querySelector('.ui-quiet')), '-');   // nav pages WP3 (spec 2026-12-24): no em dash on the page
         assert.deepEqual(inline(d), []);
     });
 });

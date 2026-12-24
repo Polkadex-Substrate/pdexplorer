@@ -95,7 +95,7 @@ body {
 /* Typography */
 a { text-decoration: none; color: inherit; }
 h1, h2, h3 { font-weight: 600; }
-.unit { color: var(--text-secondary); font-size: 0.85em; }
+.unit { color: var(--text-secondary); font-size: max(0.85em, 0.75rem); }
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar { width: 6px; }
@@ -293,7 +293,7 @@ h1, h2, h3 { font-weight: 600; }
     font-weight: 700;
     margin-left: auto;
 }
-.badge.small { font-size: 0.6rem; margin-left: 8px; }
+.nav-item .ui-chip { margin-left: auto; height: 20px; padding: 0 6px; font-size: 0.75rem; }   /* no taller than the row */
 /* IN / OUT / SELF on account transfers: the colour as text on a faint tint of itself. */
 .dir-pill {
     --pill: var(--text-secondary);
@@ -435,8 +435,15 @@ h1, h2, h3 { font-weight: 600; }
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 32px;
+    gap: 24px;
 }
+/* My Account keeps its own frame (.wallet-page, spec 2026-12-23-account-page-spec.md). */
+@media (max-width: 640px) {
+    .page-section:not(.wallet-page) { padding: 16px; gap: 16px; }
+}
+/* A page drawn into one element of its section: its blocks keep the gap of the page. */
+.ui-page-stack { display: flex; flex-direction: column; gap: inherit; }
+#governance-notice-zone:empty { display: none; }
 
 /* Stats Grid */
 .stats-grid {
@@ -566,7 +573,7 @@ h1, h2, h3 { font-weight: 600; }
     width: calc(100% - 64px);
     margin: 24px auto 32px;
     padding: 28px 32px;
-    border-top: 3px solid var(--brand-primary);
+    border-top: 1px solid var(--border-color);
     color: var(--text-secondary);
 }
 
@@ -1214,6 +1221,34 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     user-select: none;
 }
 
+/* The filter bar, the line of counts and the paging on every page but My Account, which keeps the look above
+   (nav pages spec 2026-12-24, section 1.3). */
+.table-sort { display: none; }
+.table-filter-bar.is-sort-only { display: none; }
+.page-section:not(.wallet-page) .table-filter-bar:not(.is-sort-only) { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.page-section:not(.wallet-page) .table-filter-bar :is(.table-global-search, .table-col-filter, .table-sort-select) { width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; }
+.page-section:not(.wallet-page) .table-sort-select { padding: 8px 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-primary); font-family: inherit; }
+.page-section:not(.wallet-page) .table-sort-select:focus { outline: none; border-color: var(--brand-primary); box-shadow: 0 0 0 2px rgba(230, 0, 122, 0.15); }
+.table-summary.has-clear { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.table-summary .table-filter-clear { min-height: 32px; padding: 0 12px; background: transparent; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); font: inherit; cursor: pointer; }
+.table-summary .table-filter-clear:hover { border-color: var(--accent-violet-line); color: var(--text-primary); }
+.table-summary .table-filter-clear:focus-visible, .table-pagebtn:focus-visible, .table-showmore-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+@media (max-width: 640px) {
+    .page-section:not(.wallet-page) .table-filter-bar, .page-section:not(.wallet-page) .table-filter-bar:not(.is-sort-only) { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; background: none; }
+    .page-section:not(.wallet-page) .table-sort { display: block; }
+    .page-section:not(.wallet-page) .table-filter-bar :is(.table-global-search, .table-col-filter, .table-sort-select) { min-height: 44px; font-size: 16px; }   /* 16 px: no zoom on focus */
+    .page-section:not(.wallet-page) .table-summary { padding: 12px 0; text-align: left; }
+    .page-section:not(.wallet-page) .table-summary .table-filter-clear { min-height: 44px; }
+    .page-section:not(.wallet-page) .table-showmore { padding: 16px 0 0; background: none; }
+    .page-section:not(.wallet-page) .table-pagination { padding: 16px 0 0; background: none; }
+    .page-section:not(.wallet-page) .table-showmore-btn, .page-section:not(.wallet-page) .table-pagebtn { min-width: 44px; min-height: 44px; }
+    .page-section:not(.wallet-page) .data-table.is-stacked tbody td { overflow-wrap: anywhere; }
+}
+/* From 601 to 640 a card has no padding of its own (.glass pads at 600 and below), so stacked rows would touch its edge. */
+@media (min-width: 601px) and (max-width: 640px) {
+    .page-section:not(.wallet-page) > .list-container.glass, .ui-page-stack > .list-container.glass { padding: 16px; --page-gutter: 0px; }
+}
+
 /* Sortable header arrows on .data-table (rendered by makeTable). */
 .data-table {
     width: 100%;
@@ -1238,9 +1273,12 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     color: var(--text-primary);
     background: rgba(255, 255, 255, 0.04);
 }
-.data-table thead th.table-th.sorted {
-    color: var(--brand-primary);
-}
+.data-table thead th.table-th.sorted { color: var(--text-primary); }
+.data-table thead th.table-th.sorted i { color: var(--accent-violet-text); }
+/* The words of a heading that sorts: a button for the keyboard, drawn as the plain heading it was. */
+.table-sort-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; white-space: inherit; cursor: pointer; }
+.table-sort-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 4px; border-radius: 2px; }
+.table-sort-btn i { margin-left: 4px; }
 .data-table thead th.table-th i { font-size: 0.95rem; vertical-align: middle; }
 .table-th .bx-sort { opacity: 0.7; }
 .data-table tbody td {
@@ -1251,6 +1289,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     vertical-align: middle;
 }
 .data-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.data-table small { font-size: 0.75rem; }
 .data-table tbody .table-empty-row {
     text-align: center;
     padding: 32px 20px;
@@ -3225,6 +3264,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    position: relative;
     width: 18px;
     height: 18px;
     margin-left: 6px;
@@ -3243,6 +3283,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     transform: scale(1.1);
 }
 .help-inline-icon i { font-size: 16px; }
+@media (max-width: 640px) {
+    .help-inline-icon::after { content: ""; position: absolute; inset: -13px; border-radius: 50%; }   /* a 44 px target around the 18 px icon */
+}
 
 /* Mobile: stack sidebar above article */
 @media (max-width: 880px) {
@@ -4093,7 +4136,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .raw-panel [hidden] { display: none; }
 .raw-panel input[type="file"] { overflow: hidden; }
 .raw-panel .scale-actions > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.cs-panel { padding: 20px; border-radius: var(--radius-sm); }
+.cs-panel { padding: 24px; border-radius: var(--radius-md); }
 .cs-controls,
 .cs-keys {
     display: grid;
@@ -4103,7 +4146,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .cs-keys:not(:empty) { margin-top: 14px; }
 .cs-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cs-field > span { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); }
-.cs-field > span em { text-transform: none; letter-spacing: 0; color: var(--brand-secondary); font-style: normal; }
+.cs-field > span em { text-transform: none; letter-spacing: 0; color: var(--text-secondary); font-style: normal; }
 .cs-field select,
 .cs-field input {
     width: 100%;
@@ -4172,8 +4215,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .cs-entries { display: flex; flex-direction: column; gap: 10px; }
 .cs-entry-key { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px; }
 
+@media (max-width: 640px) {
+    .cs-panel { padding: 16px; }
+}
 @media (max-height: 900px) {
-    .cs-panel { padding: 14px; }
     .cs-hero { margin-bottom: 12px; }
 }
 
@@ -4285,26 +4330,6 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     .stat-card { padding: 12px; }
     .list-item { padding: 9px 12px; }
     .network-info-bar { padding: 12px 24px; }
-}
-
-/* Audit F-064 — the "live" marker on rows that arrived over the WebSocket and
-   have not yet been confirmed by the indexer. Deliberately quiet: it is a
-   provenance note, not a warning, and the home list refreshes past it within
-   about a minute. Sits next to the timestamp / amount in .item-meta. */
-.live-badge {
-    display: inline-block;
-    padding: 1px 6px;
-    margin-right: 6px;
-    border-radius: 4px;
-    font-size: 0.62rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--brand-secondary);
-    border: 1px solid var(--brand-secondary);
-    opacity: 0.75;
-    vertical-align: middle;
-    cursor: help;
 }
 
 /* Audit F-068 — "this is not live data" banner on the wallet dashboard.
@@ -4812,16 +4837,16 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 
 /* Page head and tabs: one left edge (plan 2026-11-25-page-header-alignment) */
 .list-container, .council-page { --page-gutter: 24px; }
-.ui-page-head { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 8px; padding: 20px var(--page-gutter) 16px; border-bottom: 0; }
-.ui-page-head.is-ruled { padding-bottom: 20px; border-bottom: 1px solid var(--border-color); }
-.ui-page-head.is-outside { padding: 0 24px; }
-.ui-page-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ui-page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; padding: 0; border: 0; }
+.ui-page-title { margin: 0; font-size: 1.7rem; font-weight: 700; line-height: 1.2; }
+.ui-page-head-title { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .ui-page-head-title h2 { margin: 0; }
+header.ui-page-head { padding: 20px var(--page-gutter) 16px; }   /* Assets, Bounties and Preimages: still inside their card. Goes when the last of them draws pageHeadHtml. */
 .ui-page-head .help-inline-icon { width: 28px; height: 28px; margin-left: 0; color: var(--text-secondary); opacity: 1; }
 .ui-page-head .help-inline-icon i { font-size: 18px; }
-.ui-page-head-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--text-secondary); font-size: 0.82rem; line-height: 1.5; }
+.ui-page-head-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--text-secondary); font-size: 0.82rem; line-height: 1.5; }
 .ui-page-head-meta > span + span { padding-left: 16px; border-left: 1px solid var(--border-color); }
-.ui-page-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; max-width: 100%; }
+.ui-page-head-actions { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 0; max-width: 520px; }
 .ui-page-head-actions[hidden] { display: none; }
 .ui-page-head-actions .ui-panel.is-line { flex: 1 1 280px; min-width: 0; margin: 0; }
 .ui-page-body { padding: 24px var(--page-gutter); }
@@ -4841,21 +4866,23 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .account-tab:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
 
 @media (max-width: 900px) {
-    .ui-page-head.is-outside.council-page-header { padding: 12px 24px; }
+    .council-page-header.ui-page-head { padding: 12px 0; }   /* it sticks below the top bar: room above and below on its own background */
     .ui-page-head-meta { flex-direction: column; }
     .ui-page-head-meta > span + span { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 600px) {
     /* the card itself pads 16 px here (.glass), so the parts inside add nothing */
     .list-container.glass { --page-gutter: 0px; }
-    .ui-page-head { padding: 0 0 12px; }
-    .ui-page-head.is-outside, .ui-page-head.is-outside.council-page-header { padding: 12px 16px; }
-    .ui-page-head .help-inline-icon { width: 44px; height: 44px; margin: -8px 0; }
-    .ui-page-head-actions { flex-direction: column; align-items: stretch; width: 100%; }
-    .ui-page-head-actions .ui-action { width: 100%; }
-    .ui-page-head-actions .ui-panel.is-line { flex: 0 0 auto; }
     .account-tabs { gap: 20px; padding-right: 24px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
     .ui-page-body { padding: 16px 0; }
+}
+@media (max-width: 640px) {
+    .ui-page-head { grid-template-columns: minmax(0, 1fr); }
+    .ui-page-title { font-size: 1.35rem; overflow-wrap: anywhere; }
+    .ui-page-head .help-inline-icon::after { inset: -8px; }
+    .ui-page-head-actions { grid-column: 1; grid-row: auto; flex-direction: column; align-items: stretch; margin-top: 8px; max-width: none; }
+    .ui-page-head-actions > :is(a, button):not(.help-inline-icon) { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; box-sizing: border-box; }
+    .ui-page-head-actions .ui-panel.is-line { flex: 0 0 auto; }
 }
 @media (forced-colors: active) { .account-tab.active { border-bottom-color: Highlight; } }
 /* The proxy list (phone-width spec 3): a table on desktop, stacked rows at 640 px and below, as .balance-locks-table does. */
@@ -6481,3 +6508,94 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .voting-editor [data-controls] { max-width: 560px; }
 .voting-editor [data-current] .ui-action { white-space: normal; max-width: 100%; }
 .voting-editor [data-status]:not(:empty) { margin-block: 12px; }
+
+/* ── Navigation pages, shared parts (spec 2026-12-24-nav-pages-spec.md, sections 1.2 and 1.4) ── */
+/* Tiles: a .staking-summary-grid with data-tiles, the number of tiles, so no row is left with one of them. On a phone each
+   tile is a row: the name at the left, the figure at the right. The exact figure is in its title (tileAmount, lib/ui-parts.js). */
+.ui-tiles { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0; border: 0; }
+.ui-tiles .value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+    .ui-tiles > .staking-summary-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 0 12px; min-height: 44px; padding: 8px 16px; box-sizing: border-box; }
+    .ui-tiles > .staking-summary-card > .value { margin-top: 0; text-align: right; }
+    .ui-tiles > .staking-summary-card > :not(.label):not(.value) { grid-column: 1 / -1; }
+}
+@media (min-width: 641px) {
+    .ui-tiles[data-tiles="2"], .ui-tiles[data-tiles="4"], .ui-tiles[data-tiles="8"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ui-tiles[data-tiles="3"], .ui-tiles[data-tiles="5"], .ui-tiles[data-tiles="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+    .ui-tiles[data-tiles="4"], .ui-tiles[data-tiles="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .ui-tiles[data-tiles="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+/* Disclosures: .validate-disclosure's look for .ui-disclosure and for every details without a class of its own. The summary
+   stays a list item, so it keeps the browser's marker. */
+.ui-disclosure, .page-section:not(.wallet-page) details:not([class]) { padding: 0; border-top: 1px solid var(--border-color); }
+.ui-disclosure[open], .page-section:not(.wallet-page) details:not([class])[open] { padding: 0 0 16px; }
+.ui-disclosure > summary, .page-section:not(.wallet-page) details:not([class]) > summary { min-height: 44px; padding: 11px 0; box-sizing: border-box; font-size: 0.9rem; font-weight: 600; line-height: 1.5; color: var(--text-primary); cursor: pointer; }
+.ui-disclosure[open] > summary, .page-section:not(.wallet-page) details:not([class])[open] > summary { margin-bottom: 4px; }
+.ui-disclosure > summary::marker, .page-section:not(.wallet-page) details:not([class]) > summary::marker { color: var(--accent-violet-text); }
+.ui-disclosure > summary:focus-visible, .page-section:not(.wallet-page) details:not([class]) > summary:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+/* The copy button beside an address (copyBtnHtml, lib/ui-parts.js). */
+.ui-icon-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 18px; line-height: 1; vertical-align: middle; cursor: pointer; }
+.ui-icon-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
+.ui-icon-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+/* 44 by 44 on a phone. My Account has its own sizes. */
+@media (max-width: 640px) {
+    .ui-icon-btn { width: 44px; height: 44px; }
+    .page-section:not(.wallet-page) .reward-filter { flex-wrap: wrap; }
+    .page-section:not(.wallet-page) .reward-filter-btn, .page-section:not(.wallet-page) .pill { min-width: 44px; min-height: 44px; }
+    .page-section:not(.wallet-page) .pill { justify-content: center; }
+    .page-section:not(.wallet-page) .ia-actions { right: 2px; gap: 0; }
+    .page-section:not(.wallet-page) .ia-actions .ia-btn { width: 44px; height: 44px; }
+    .page-section:not(.wallet-page) .ia-actions-top { height: 44px; }
+    .page-section:not(.wallet-page) .ia-wrap > input[data-ia="both"] { padding-right: 96px !important; }
+    .page-section:not(.wallet-page) .ia-wrap > input[data-ia="compact"], .page-section:not(.wallet-page) .ia-wrap > input[data-ia="clear"] { padding-right: 52px !important; }
+    .page-section:not(.wallet-page) .ia-wrap.ia-with-contacts > input[data-ia="both"] { padding-right: 140px !important; }
+    .page-section:not(.wallet-page) .ia-wrap.ia-with-contacts > input[data-ia="compact"], .page-section:not(.wallet-page) .ia-wrap.ia-with-contacts > input[data-ia="clear"] { padding-right: 96px !important; }
+}
+
+/* nav WP2 */
+
+/* nav WP3 */
+/* A page drawn into one element (.ui-page-stack): the page gap is the only gap between its blocks. */
+#calendar-page-content, #developers-page-content { padding: 0; margin: 0; max-width: none; }
+.ui-page-stack > :is(.cs-result, .calendar-controls, .developers-toc, .developers-section), .ui-page-stack > #dec-raw, .ui-page-stack > #rt-call-editor { margin-top: 0; margin-bottom: 0; }
+.ui-page-stack > .cs-result:empty, .cs-panel > .cs-result:empty { display: none; }
+/* Council: three tiles, then the term with its ring. The ring shows progress, so it is violet. */
+.council-page .ui-tiles { margin: 0 0 24px; }
+.council-page .item-link + .ui-tiles { margin-top: 12px; }
+.council-page #council-members > .ui-tiles { margin-bottom: 12px; }
+.council-page .council-term-card { justify-content: flex-start; margin-bottom: 24px; }
+.council-term-card .progress-circle { flex-shrink: 0; }
+.council-term-card .progress-circle .circle { stroke: var(--accent-violet-text); }
+.council-term-card .progress-text { font-size: 0.75rem; }
+/* Preimages: the Find row, and a record as its hash, a chip and a size. */
+.preimage-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.preimage-find .scale-field { margin: 0; }
+.preimage-page .preimage-hash { font-family: monospace; font-size: 0.9rem; overflow-wrap: anywhere; }
+.preimage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; font-size: 0.9rem; color: var(--text-secondary); }
+.preimage-owner { font-size: 0.85rem; color: var(--text-secondary); }
+.preimage-page [data-list]:not(:empty) { margin-top: 16px; }
+/* Calendar: a week always fits the width, and no label is under 12 px. */
+.calendar-weekheader, .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar-dot, .calendar-dot-more { font-size: 0.75rem; }
+/* Discussions */
+.list-header h2.discussion-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+/* Chain state, Decoder, Runtime & RPC, Utilities: long types and values wrap, and no column is wider than the phone. */
+.cs-controls, .cs-keys { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.cs-nokeys code, .cs-field > span em, .cs-result-head, .cs-entry-key, .cs-result table.ui-kv td { overflow-wrap: anywhere; }
+.cs-nokeys .ui-readout { margin-top: 6px; }
+.cs-panel .ui-section-title { margin-bottom: 12px; }
+.cs-panel .ui-section-title + .ui-section-caption { margin-top: -8px; }
+.cs-result table.ui-kv td { padding: 10px 12px; }
+.cs-result table.ui-kv td:first-child { width: 40%; }
+.cs-result .ui-disclosure { margin-top: 12px; }
+/* Developers: a reading width, and paths that wrap. */
+#developers-page-content > :is(.developers-toc, .developers-section) { max-width: 920px; }
+.developers-section code { overflow-wrap: anywhere; }
+/* Validate: a slot with nothing in it takes no gap. */
+.validate-hub > :is(:empty, [hidden]), .validate-hub > .validate-cards:not(:has(> :not(:empty))) { display: none; }
+@media (max-width: 640px) {
+    .preimage-find { grid-template-columns: minmax(0, 1fr); }
+    .developers-toc a { display: inline-flex; align-items: center; min-height: 44px; }
+}

@@ -6,6 +6,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readRepo, stripComments, bodyOf, assertOrder } from './helpers/source.js';
+import { tableWorld } from './helpers/table-world.js';
 
 const script = stripComments(readRepo('script.js', import.meta.url));
 const styles = readRepo('styles.css', import.meta.url);
@@ -30,8 +31,10 @@ describe('the Validators table', () => {
         assert.match(col, /format: row => payoutCellHtml\(row\.payouts, stakingEscapeHtml\)/);
     });
     test('makeTable writes a column title on its header cell', () => {
-        const mt = bodyOf(script, 'makeTable');
-        assert.match(mt, /col\.title \? ` title="\$\{stakingEscapeHtml\(col\.title\)\}"` : ''/);
+        // Amended 2026-12-24 (nav pages spec 1.3): the heading is drawn by lib/table-parts.js, so the REAL table is read.
+        const w = tableWorld();
+        w.table({ rows: [], columns: [{ key: 'payouts', label: 'Payouts', title: 'Paid "on time"', sort: () => 0 }, { key: 'b', label: 'B' }] });
+        assert.deepEqual(w.qa('th').map(th => th.getAttribute('title')), ['Paid "on time"', null]);
     });
     test('the imports come from lib/payout-health.js', () => {
         assert.match(script, /import \{[^}]*comparePayouts[^}]*\} from '\.\/lib\/payout-health\.js';/);

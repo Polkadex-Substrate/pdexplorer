@@ -101,7 +101,7 @@ describe('readCandidacy: the chain predicate (elections.candidates holds the acc
 describe('the indicator (UX sections 1, 2, 5)', () => {
     let win, doc, timers, clock, said;
     const page = () => {
-        doc.body.innerHTML = '<div id="treasury-content"><div class="list-container glass"><div class="list-header"><h2>Treasury</h2></div><div class="account-tabs"></div><div id="body">rows</div></div></div>';
+        doc.body.innerHTML = '<div id="treasury-content"><div class="list-header ui-page-head"><h1 class="ui-page-title">Treasury</h1></div><div class="list-container glass"><div class="account-tabs"></div><div id="body">rows</div></div></div>';
     };
     const run = async (ms) => {
         const until = clock.now + ms;
@@ -114,7 +114,7 @@ describe('the indicator (UX sections 1, 2, 5)', () => {
         clock.now = until;
         for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
     };
-    const ind = (o = {}) => createRefreshIndicator({ doc, page: 'treasury', name: 'Treasury', hosts: { header: '#treasury-content .list-header h2', card: '#treasury-content .list-container' },
+    const ind = (o = {}) => createRefreshIndicator({ doc, page: 'treasury', name: 'Treasury', hosts: { header: '#treasury-content .list-header h1', card: '#treasury-content .list-container' },
         account: () => o.account ? o.account() : ME, same, check: caughtUp, reload: o.reload || (async () => null), now: () => clock.now,
         setTimer: (f, ms) => { const t = { f, at: clock.now + ms, live: true }; timers.push(t); return t; }, clearTimer: (t) => { if (t) t.live = false; } });
     const chip = () => doc.getElementById('gov-refresh-chip-treasury');
@@ -130,7 +130,7 @@ describe('the indicator (UX sections 1, 2, 5)', () => {
         i.set('current', { block: 42 });
         await run(5000);
         assert.ok(!chip());
-        assert.equal(doc.querySelector('#treasury-content h2').textContent, 'Treasury');
+        assert.equal(doc.querySelector('#treasury-content h1').textContent, 'Treasury');
     });
     test('T1 then T2: "Updating" in the card header after 600 ms, kept at least 900 ms once shown; the body untouched', async () => {
         const i = ind();
@@ -138,7 +138,7 @@ describe('the indicator (UX sections 1, 2, 5)', () => {
         i.set('updating', { block: 42, domains: ['treasury.overview'] });
         await run(REFRESH_UI.showDelayMs);
         assert.ok(chip(), 'no chip after T1');
-        assert.ok(doc.querySelector('#treasury-content .list-header h2').contains(chip()), 'the chip is not in the card header');
+        assert.ok(doc.querySelector('#treasury-content .list-header h1').contains(chip()), 'the chip is not in the card header');
         assert.equal(chip().textContent.trim(), STRINGS.S1);
         assert.ok(chip().classList.contains('ui-chip') && chip().classList.contains('is-wait'));
         assert.ok(chip().querySelector('.bx-loader-alt.bx-spin'));
@@ -166,7 +166,8 @@ describe('the indicator (UX sections 1, 2, 5)', () => {
         assert.ok(!chip(), 'two accents on one card');
         assert.ok(line(), 'no line');
         assert.ok(line().classList.contains('ui-panel') && line().classList.contains('is-warn') && line().classList.contains('is-line'));
-        assert.equal(line().previousElementSibling.className, 'list-header', 'not the first child of the card body');
+        // Amended 2026-12-24 (nav pages spec 1.1): the head is above the card, so the line is the card's first part.
+        assert.ok(doc.querySelector('.list-container').firstElementChild === line(), 'not the first child of the card body');
         assert.ok(line().textContent.includes(STRINGS.S11));
         assert.equal(btn().textContent.trim(), STRINGS.S12);
         assert.ok(btn().classList.contains('validate-secondary'));
@@ -200,7 +201,7 @@ describe('the indicator (UX sections 1, 2, 5)', () => {
         btn().click();
         await run(400);
         assert.ok(!line());
-        const h = doc.querySelector('#treasury-content .list-header h2');
+        const h = doc.querySelector('#treasury-content .list-header h1');
         assert.equal(h.getAttribute('tabindex'), '-1');
         assert.ok(doc.activeElement === h, 'focus is not on the card heading');
         assert.ok(said().includes('Treasury is up to date.'));

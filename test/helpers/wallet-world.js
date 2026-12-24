@@ -32,7 +32,8 @@ import { createScrollMemory } from '../../lib/scroll-reset.js';
 import * as txSubmit from '../../lib/tx-submit.js';
 import { Window } from 'happy-dom';
 import { escapeHtml } from '../../lib/html-escape.js';
-import { headerLook, PAGE_PRIMARY_SELECTOR } from '../../lib/ui-parts.js';
+import * as UI from '../../lib/ui-parts.js';
+const { headerLook, PAGE_PRIMARY_SELECTOR } = UI;
 import { closeSigningModals, selfManagedRoute, pickerTarget, viewingBannerHtml, createRouteScope, walletDashboardSeo } from '../../lib/wallet-aware.js';
 
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
@@ -188,7 +189,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
         ...capabilityTestContext,
         console, Promise, Object, JSON, URLSearchParams, Array, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, encodeURIComponent, String, Number,
         encodeAddress, decodeAddress, isValidPolkadexAddress, createWalletSession, pickSigningAccount, orderSources, WALLET_KEYS,
-        createSourceRegistry, detectSources, signingKeys, findSigner, ...signWait, headerLook, PAGE_PRIMARY_SELECTOR,
+        createSourceRegistry, detectSources, signingKeys, findSigner, ...signWait, headerLook, PAGE_PRIMARY_SELECTOR, pageHasPrimary: UI.pageHasPrimary,
         createDiscussAuth, signInForDiscussion, WALLET_CHANGED_STALE: txSubmit.WALLET_CHANGED_STALE,
         mountWalletPicker, sourceLabel,
         closeSigningModals, selfManagedRoute, pickerTarget, viewingBannerHtml,
@@ -211,7 +212,8 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
         window: { location: { pathname: path, search, hash: '', origin: 'https://explorer.test' }, injectedWeb3: undefined },
         document: {
             getElementById: (id) => (id === 'wallet-dashboard' ? root : (header[id] || win.document.getElementById(id))),
-            createElement: (t) => win.document.createElement(t)
+            createElement: (t) => win.document.createElement(t),
+            querySelectorAll: (s) => win.document.querySelectorAll(s)
         },
         spaNavDepth: 0,
         scrollMemory: null,   // set below: the real lib/scroll-reset.js on this tab's window stand-in

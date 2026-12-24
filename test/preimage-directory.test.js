@@ -211,3 +211,55 @@ test('scheduler uses the stored hash field of the real bounded codec, never the 
     const links=await agendaLinks(w.api,'33');
     assert.deepEqual(links.map(item=>item.hash),[w.hash,w.hash]);
 });
+
+// Nav pages WP3 (spec 2026-12-24-nav-pages-spec.md): the shared head, the Find row, and records a person can read.
+import { checkHead, dashes, text } from './helpers/nav-page.js';
+import { declared } from './helpers/phone-width.js';
+test('one head above the card; All preimages is its action, only while a hash is open',async()=>{
+    const w=setup();w.add();
+    let x=await page(w);
+    try{
+        const head=checkHead(x.root,'Preimages');
+        assert.equal(head.querySelectorAll('a,button').length,0);
+        assert.ok(!/Browse all/.test(x.root.textContent));
+        assert.deepEqual(dashes(x.root),[]);
+        assert.equal(x.root.querySelectorAll('header.ui-page-head').length,0);
+    }finally{await x.close();}
+    x=await page(w,'?hash='+w.hash);
+    try{
+        const a=checkHead(x.root,'Preimages').querySelector('.ui-page-head-actions a.ui-action');
+        assert.deepEqual([text(a),a.getAttribute('href')],['All preimages','/preimages']);
+        assert.equal(x.q('[name=hash]').value,w.hash);
+    }finally{await x.close();}
+});
+test('Find sits on the line of its input, and under it on a phone',async()=>{
+    const x=await page(setup());
+    try{
+        const form=x.q('form[action="/preimages"]');
+        assert.equal(declared(form,'display',1280),'grid');
+        assert.equal(declared(form,'grid-template-columns',1280),'minmax(0, 1fr) auto');
+        for(const w of [640,375,320])assert.equal(declared(form,'grid-template-columns',w),'minmax(0, 1fr)');
+        assert.deepEqual(Array.from(form.children).map(e=>e.tagName),['LABEL','BUTTON']);
+        assert.ok(form.querySelector('button.ui-action[type="submit"]'));
+    }finally{await x.close();}
+});
+test('a record is its hash, a chip and a size with the exact bytes in the title',async()=>{
+    const w=setup(),big=blake2AsHex('big');
+    w.records.requestStatusFor.set(big,{Unrequested:{ticket:[w.state.address,null],len:1463899}});
+    w.records.requestStatusFor.set(w.hash,{Requested:{count:2,maybeTicket:null,maybeLen:44}});
+    const x=await page(w);
+    try{
+        const row=h=>x.q('a[href="/preimages?hash='+h+'"]').closest('article');
+        const free=row(big),asked=row(w.hash);
+        assert.equal(text(free.querySelector('.ui-chip.is-neutral')),'Unrequested');
+        assert.equal(text(asked.querySelector('.ui-chip.is-info')),'Requested (2)');
+        const size=free.querySelector('[title="1,463,899 bytes"]');
+        assert.equal(text(size),'1.4 MB');
+        assert.ok(/44 bytes/.test(asked.textContent));
+        const a=free.querySelector('a');
+        assert.equal(a.textContent,big);
+        assert.equal(declared(a,'font-family',375),'monospace');
+        assert.equal(declared(a,'overflow-wrap',375),'anywhere');
+        assert.ok(free.textContent.includes(w.state.address),'the owner stays');
+    }finally{await x.close();}
+});
