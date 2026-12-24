@@ -86,7 +86,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
 - **Fee, limit and runtime checks before signing:** `lib/fee-preflight.js`,
   `lib/utility-batches.js`, `lib/live-runtime.js`, `lib/runtime-capabilities.js`,
   `lib/runtime-dispatch.js`, `lib/metadata-hash.js`, `lib/tx-extensions.js`,
-  `lib/explorer-settings.js`.
+  `lib/explorer-settings.js`, `lib/rpc-methods.js`.
 - **Call building and decoding:** `lib/extrinsic-workspace.js`, `lib/composer-draft.js`,
   `lib/scale-params.js`, `lib/scale-params-view.js`, `lib/scale-call-view.js`,
   `lib/call-tree.js`, `lib/call-args-format.js`, `lib/raw-decoder.js`,
@@ -129,7 +129,8 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/validator-manage-chain.js`, `lib/validator-manage-link.js`,
   `lib/validator-manage-view.js`, `lib/validator-delegate.js`,
   `lib/validator-delegate-chain.js`, `lib/validator-status.js`,
-  `lib/validator-status-chain.js`, `lib/validator-status-view.js`.
+  `lib/validator-status-chain.js`, `lib/validator-status-view.js`,
+  `lib/validator-status-api.js`.
 - **Locks:** `lib/balance-locks.js`, `lib/balance-locks-api.js`,
   `lib/balance-locks-chain.js`, `lib/balance-locks-view.js`, `lib/lock-actions.js`,
   `lib/lock-rows.js`, `lib/conviction-lock.js`, `lib/democracy-lock-projection.js`.
@@ -152,8 +153,11 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/treasury-maintenance-view.js`, `lib/bounty.js`, `lib/bounty-view.js`,
   `lib/child-bounty.js`, `lib/child-bounty-view.js`.
 - **Amounts, prices and transaction rows:** `lib/tx-from-event.js`,
-  `lib/account-transfers.js`, `lib/merge-rows.js`, `lib/input-actions.js`,
-  `lib/chart-configs.js`, `lib/chart-update.js`.
+  `lib/account-transfers.js`, `lib/merge-rows.js`, `lib/account-links.js`,
+  `lib/tx-paging.js`, `lib/stored-events.js`, `lib/reorg.js`.
+- **Input safety and request limits:** `lib/html-escape.js`,
+  `lib/discussion-markdown.js`, `lib/user-text.js`, `lib/scan-limits.js`,
+  `lib/validator-alerts-api.js`.
 - **Data migrations:** `lib/id-migration.js`, `migrate-add-indexes.mjs`,
   `backfill-transactions-from-events.mjs`, `tools/migrate-hash-ids.mjs`.
 
@@ -166,7 +170,7 @@ them that does the same kind of work.
 
 - **Signers and submission:** `submitSignedTx`, `resolveWalletSigner`,
   `getWalletSigner`, `askWalletsForSigners`, `requireWallet`, `batchTx`,
-  `multisigUIDeps`, `lockActionDeps`.
+  `multisigUIDeps`, `lockActionDeps`, `canAskWalletsForSigners`.
 - **Fee and runtime checks:** `runAssetFeeSelfCheck`, `runLiveRuntimeCheck`,
   `watchRuntimeVersion`, `adoptChainApi`.
 - **Send and donate:** `openSendModal`, `updateSendSignGate`,
@@ -190,7 +194,8 @@ them that does the same kind of work.
   `readWalletCache`, `writeWalletCache`, `readSafeReturnTo`, `discussAuthStore`,
   `getDiscussSession`, `discussSignIn`, `discussSend`, `reconcileDiscussSession`,
   `revokeDiscussSession`, `logoutDiscussToken`, `ensureLabelSession`,
-  `liveLabelSession`.
+  `liveLabelSession`, `discussSignInFor`, `submitDiscussionPost`, `labelVote`,
+  `labelVeto`.
 - **Amounts, prices and decoding:** `formatPDEX`, `stakingFormatPDEX`,
   `planckToPdexString`, `formatLivePDEX`, `getLiveExtrinsicAmountSummary`,
   `extrinsicOutcomes`, `normalizeTransactionRow`, `isFinancialTransactionRow`,
@@ -204,9 +209,10 @@ them that does the same kind of work.
 `server.js`
 
 - **Login and request limits:** `challengeMessage`, `getAuthAddress`, `authRateGate`,
-  `clientIp`, `devApiGate`, `diagGate`, `gateAddressParams`; routes
-  `/api/auth/challenge`, `/api/auth/verify`, `/api/auth/logout`, and the signed-in
-  writes under `/api/labels/:address` and `/api/discussions/:id/posts`.
+  `clientIp`, `devApiGate`, `diagGate`, `gateAddressParams`, `gateAccountAddress`,
+  `canMintEmailUrls`, `unsubscribeUrlFor`, `htmlEscape`; routes `/api/auth/challenge`,
+  `/api/auth/verify`, `/api/auth/logout`, the routes under `/api/email/`, and the
+  signed-in writes under `/api/labels/:address` and `/api/discussions/:id/posts`.
 - **Amounts, balances and prices:** `formatPDEX`, `balanceToPDEX`,
   `getMinNominatorBondCached`, `getEraValidatorStake`, `computeNetworkInfo`,
   `getExtrinsicAmountSummary`, `assetMetaFor`, `syncHolders`, `fetchCmcQuote`,
@@ -220,9 +226,11 @@ them that does the same kind of work.
   `normalizeTransactionRecord`, `isFinancialTransactionRecord`,
   `mergeFinancialTransactions`, `scanBlockForTransactions`,
   `deriveTransactionsFromLocalEvents`, `syncTransactions`, `repairReorgedBlock`,
-  `runConsoleRuntimeApi`; routes `/api/transactions`, `/api/extrinsic/:block/:txHash`,
+  `runConsoleRuntimeApi`, `scanFinancialTransactions`, `getCachedFinancialTransactions`;
+  routes `/api/transactions`, `/api/extrinsic/:block/:txHash`,
   `/api/extrinsic-by-hash/:txHash`, `/api/decode/:block`, `/api/rpc/call`,
-  `/api/rpc/metadata`, `/api/multisigs/:address`, `/api/proxies/:address`.
+  `/api/rpc/metadata`, `/api/multisigs/:address`, `/api/proxies/:address`,
+  `/api/transactions/older`, `/api/account/:address/history`.
 - **Rewards and payouts:** `parseRewardedEvent`, `findPayoutInfo`, `extractPayoutInfo`,
   `scanBlockForRewards`, `scanStakingRewards`, `toRewardRow`, `recomputeUnclaimed`,
   `syncStakingRewards`, `runUnpaidIndex`, `computeRealizedApr`, `noteRewardEvents`,
@@ -238,14 +246,16 @@ them that does the same kind of work.
   `ensureSchema`, `ensureColumn`, `initDb`, `runTx`, `migrateFromJson`,
   `migrateCouncilMotionsToCollective`, `deleteForkRows`.
 - **Login and request limits:** `setChallenge`, `getChallenge`, `deleteChallenge`,
-  `createSession`, `getSession`, `deleteSession`, `consumeRateLimit`, `pruneRateLimits`.
+  `createSession`, `getSession`, `deleteSession`, `consumeRateLimit`, `pruneRateLimits`,
+  `rotateConfirmationToken`, `isConfirmationTokenFresh`.
 - **Transactions, balances and prices:** `insertTransactions`, `replaceHolders`,
-  `insertPrice`, `getLatestPrice`, `getPriceHistory`.
+  `insertPrice`, `getLatestPrice`, `getPriceHistory`, `getTransactionsByAddress`,
+  `getRecentTransactions`.
 - **Rewards and unpaid index:** `insertStakingRewards`, `getStakingRewards`,
   `getClaimedRewardKeys`, `replaceUnclaimed`, `replaceUnclaimedIfUnchanged`,
   `noteRewardedPairs`, `upsertEraRewardSummary`, `replaceUnpaidEra`,
   `applyUnpaidEvidence`, `noteUnpaidReorg`, `getUnpaidRows`, `unpaidRewardsView`,
-  `getValidatorUnpaidPages`.
+  `getValidatorUnpaidPages`, `claimUnclaimedJob`, `settleUnclaimedJob`.
 
 `index.html`
 
@@ -256,6 +266,7 @@ them that does the same kind of work.
 
 ### Release, deploy, CI and checks
 
+- **Process rules:** `AGENTS.md`.
 - **CI and build:** `.github/workflows/`, `package.json`, `package-lock.json`,
   `vite.config.js`, `playwright.config.js`.
 - **Deploy and operations:** `deploy.sh`, `provision-ubuntu.sh`, `init-letsencrypt.sh`,
