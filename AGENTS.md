@@ -104,7 +104,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/walletconnect-view.js`, `lib/discussion-auth.js`, `lib/discussion-edit.js`,
   `lib/safe-return.js`, `lib/client-ip.js`, `lib/rate-limit.js`.
 - **Multisig, proxy, recovery, identity and account index:** `lib/multisig.js`,
-  `lib/multisig-view.js`, `lib/multisig-draft.js`, `lib/multisig-discovery.js`,
+  `lib/multisig-view.js`, `lib/multisig-end-text.js`, `lib/multisig-draft.js`, `lib/multisig-discovery.js`,
   `lib/multisig-backup.js`, `lib/multisig-backup-view.js`, `lib/proxy-review.js`,
   `lib/pure-proxy.js`, `lib/pure-proxy-view.js`, `lib/proxied-stashes.js`,
   `lib/recovery-attempt.js`, `lib/recovery-attempt-view.js`, `lib/recovery-config.js`,
