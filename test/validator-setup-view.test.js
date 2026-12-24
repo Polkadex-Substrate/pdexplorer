@@ -27,6 +27,7 @@ import { callToTree } from '../lib/call-tree.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { registryFromMetadata, loadFixture } from './helpers/extrinsic-builders.js';
 import { readRepo, stripComments } from './helpers/source.js';
+import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 
 const addr = (n) => encodeAddress(new Uint8Array(32).fill(n), 88);
 const STASH = addr(101), CTRL = addr(102), OTHER = addr(103), PAYEE = addr(104);
@@ -171,6 +172,64 @@ describe('the wizard opens at the first unsatisfied step; one primary per view',
         await settle();
         assert.match(el.textContent, /Approval recorded/);
         assert.match(el.textContent, /needs 2 of 3 approvals/);
+    });
+    const MS = { address: STASH, name: 'Validator stash', threshold: 2, signers: [CTRL, STASH, addr(99)] };
+    const readyToSign = async (over) => {
+        const d = deps({ isMultisig: () => true, findMultisig: () => MS, ...over });
+        const { el } = dom(); await mountValidatorSetup(el, d); await settle();
+        await toReview(el);
+        const box = el.querySelector('#validate-setup-ack');
+        box.checked = true;
+        box.dispatchEvent(new box.ownerDocument.defaultView.Event('change', { bubbles: true }));
+        await settle();
+        return { el, d };
+    };
+    const locked = (el) => ['[data-setup-action="sign"]', '[data-setup-action="back"]', '#validate-setup-ack'].map(s => el.querySelector(s).disabled);
+    test('the real multisig review closes: the wizard says what the review knows, and the lock is released', async () => {
+        const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const PART_RAN = 'The multisig call ran, but not all of it succeeded. Check the status card.';
+        const PLAIN = 'The multisig review closed without recording an approval. Sign again when you are ready.';
+        const FAILED = 'The multisig call ran and failed. The stash was not changed. Sign again when you are ready.';
+        const cases = [
+            ['closed unsigned', async (r) => { await r.close(); }, PLAIN],
+            ['cancelled in the wallet', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN],
+            ['not confirmed', async (r) => { await r.sign(); await r.stage('waiting'); await r.close(); }, NOT_CONFIRMED],
+            ['not confirmed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED],
+            ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN],
+            ['ran and failed', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.close(); }, FAILED],
+            ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED],
+            ['ran and failed, signed again, then cancelled', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.load(); await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN]
+        ];
+        for (const [name, act, text] of cases) {
+            const review = reviewDom();
+            try {
+                const { el } = await readyToSign({ submit: (o) => review.open(o) });
+                await click(el, '[data-setup-action="sign"]');
+                assert.deepEqual(locked(el), [true, true, true], name);
+                await act(review);
+                await settle();
+                assert.equal(el.querySelector('#validate-setup-sign-msg').textContent, text, name);
+                assert.deepEqual(locked(el), [false, false, false], name);
+            } finally { await review.done(); }
+        }
+    });
+    test('a late end of an earlier attempt keeps the newer lock, and a plain close does not replace what the newer attempt said', async () => {
+        const submits = [];
+        const { el } = await readyToSign({ submit: (o) => { submits.push(o); if (submits.length === 1) throw new Error('stopped'); } });
+        const said = () => el.querySelector('#validate-setup-sign-msg').textContent;
+        await click(el, '[data-setup-action="sign"]');   // this attempt ends on the throw
+        await click(el, '[data-setup-action="sign"]');
+        assert.equal(submits.length, 2);
+        submits[0].onMultisigEnd('closed', { stage: 'closed', text: 'Ran in part.', ranFailed: false });
+        assert.equal(said(), 'Ran in part.');
+        assert.deepEqual(locked(el), [true, true, true]);
+        submits[1].onMultisigEnd('closed', { stage: 'closed', text: 'Not sure.', ranFailed: false });
+        assert.equal(said(), 'Not sure.');
+        assert.deepEqual(locked(el), [false, false, false]);
+        for (const ranFailed of [false, true]) {
+            submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed });
+            assert.equal(said(), 'Not sure.');
+        }
     });
     test('a legacy controller is refused with the controller address', async () => {
         const { el } = dom(); await mountValidatorSetup(el, deps({ api: fakeApi({ bonded: CTRL }) })); await settle();
