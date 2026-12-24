@@ -47,7 +47,8 @@ Access notes:
 - GET /api/block/:number — single block with extrinsics + events
 - GET /api/events - the newest 500 on-chain events, of every kind.
   ?routine=0 leaves out system.ExtrinsicSuccess, the result every extrinsic
-  that worked reports, and answers with the newest 500 of the rest
+  that worked reports, and answers with up to 500 of the rest from the
+  newest 50,000 events
 - GET /api/transactions — most recent transactions. BALANCE TRANSFERS ONLY —
   see the caveat below
 - GET /api/transactions/older?before=<n> — pagination further back.

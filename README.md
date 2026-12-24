@@ -712,7 +712,7 @@ copy taken before a payout would list the paid reward again),
 
 - `GET /api/blocks` — most recent blocks
 - `GET /api/block/:number` — single-block detail with extrinsics + events
-- `GET /api/events` - the newest 500 on-chain events, of every kind. `?routine=0` leaves out `system.ExtrinsicSuccess`, the result every extrinsic that worked reports, and answers with the newest 500 of the rest
+- `GET /api/events` - the newest 500 on-chain events, of every kind. `?routine=0` leaves out `system.ExtrinsicSuccess`, the result every extrinsic that worked reports, and answers with up to 500 of the rest from the newest 50,000 events
 - `GET /api/transactions` — most recent transactions, each with the `txHash` and `extrinsicIndex` it happened in; `totalCount` counts every indexed transfer. **Balance transfers only** — see the note below.
 - `GET /api/transactions/older?before=<n>` - pagination further back. A page can end early (time, or a block that could not be read); follow its cursor. 503 with `code: "BLOCK_UNREAD"` and `block` when the block at the cursor could not be read: ask again, or pass over it with `?before=<block>`. 429 with `Retry-After` when rate limited (60 a minute per IP, divided across workers; at most 3 chain scans at once).
 - `GET /api/extrinsic/:block/:txHash` — single-extrinsic detail

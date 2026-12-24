@@ -4107,11 +4107,23 @@ app.get('/api/blocks', (req, res) => {
         res.json({ blocks: db.getRecentBlocks(200), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/blocks failed:', err && err.stack ? err.stack : err); res.status(500).json({ blocks: [], status: 'Error', error: 'Internal error.' }); }
 });
+// The newest events, kept for the CDN's 10 s under the two questions the route answers. The query string is not the key: a
+// caller who adds a parameter to get past a cache reads the store, not the database.
+const newestEvents = (() => {
+    const kept = new Map();
+    return (routine) => {
+        const was = kept.get(routine), now = Date.now();
+        if (was && now - was.at < 10000) return was.events;
+        const events = db.getRecentEvents(500, { routine });
+        kept.set(routine, { at: now, events });
+        return events;
+    };
+})();
 app.get('/api/events', (req, res) => {
     try {
         const state = db.getSyncState('chain_index');
         cacheShort(res);
-        res.json({ events: db.getRecentEvents(500, { routine: req.query.routine !== '0' }), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
+        res.json({ events: newestEvents(req.query.routine !== '0'), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/events failed:', err && err.stack ? err.stack : err); res.status(500).json({ events: [], status: 'Error', error: 'Internal error.' }); }
 });
 

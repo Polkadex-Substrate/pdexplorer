@@ -1069,7 +1069,10 @@
 
             <!-- Wallet Dashboard Page -->
             <div class="wallet-page page-section" data-page="wallet" style="display: none;">
-                <div id="wallet-dashboard"></div>
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title" id="wallet-page-title">My Account</h1></div>
+                </div>
+                <div id="wallet-dashboard" data-route-slot></div>
             </div>
 
             <!-- Donate Page -->
@@ -1123,6 +1126,7 @@
                     <p class="ui-page-head-meta"><span class="event-count">Loading…</span></p>
                     <div class="ui-page-head-actions"><label class="ui-check"><input type="checkbox" id="events-routine"> Show routine events</label></div>
                 </div>
+                <p id="events-note" class="ui-caption events-note" role="status"></p>
                 <div class="list-container glass">
                     <div id="full-events-list">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching events…</div>
@@ -1261,7 +1265,7 @@
                         </div>
                         <nav id="help-sidebar-nav" aria-label="Help topics"></nav>
                     </aside>
-                    <article id="help-article" class="help-article glass"></article>
+                    <article id="help-article" class="help-article glass" data-route-slot></article>
                 </div>
             </div>
 

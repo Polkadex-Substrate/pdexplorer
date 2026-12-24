@@ -53,7 +53,7 @@ import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leaveDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
 import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip } from './lib/discussion-links.js';
@@ -142,6 +142,7 @@ import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
 import { showPendingPage } from './lib/route-pending.js';
+import { usable } from './lib/rest-answer.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
@@ -563,6 +564,8 @@ function makeTable(config) {
             for (const k of Object.keys(colFilters)) colFilters[k] = '';
             resetPaginationState();
             render();
+            const box = container.querySelector('.table-global-search, .table-col-filter');   // the button is gone: the focus goes to the search box
+            if (box) box.focus();
         });
         const showmoreBtn = container.querySelector('.table-showmore-btn');
         if (showmoreBtn) showmoreBtn.addEventListener('click', () => {
@@ -871,6 +874,7 @@ async function init() {
     startGovernancePolling();
     startPriceTickerPolling();
     bootstrapRecentListsFromRest();
+    if (/^\/stak(e|ing)\/?$/.test(window.location.pathname)) setText('wallet-page-title', 'Stake PDEX');
     showPendingPage({ path: readRouteFromLocation(), sections: pageSections, navItems, loading: `<div class="list-container glass">${stateLine('loading', 'Loading…', true)}</div>` });
 
     try {
@@ -1263,9 +1267,8 @@ async function fetchNetworkInformation() {
         // stalled even though it's still accepting WS connections. Surface
         // it so users aren't silently looking at stale data.
         renderChainStaleBanner(data.chainHead);
-        if (data.error) throw new Error(data.error);
-        if (!data.networkInfo) return;
-        const info = data.networkInfo;
+        const info = usable(response, data, 'networkInfo').networkInfo;   // the last figures, when the server's node link is down
+        if (!info) return;
 
         setText('network-current-era', info.activeEra);
         setText('network-validators', `${info.validators.active} / ${info.validators.total}`);
@@ -1926,8 +1929,10 @@ function getLiveExtrinsicAmountSummary(ex) {
 // rows loaded from the indexer API set `extrinsicsCount`. Reading only the
 // former rendered a literal "Extrinsics: undefined" on every API-sourced row,
 // which is what the home page showed for all but the newest block.
+const homeFailed = { blocks: false, transactions: false };   // a list of Home whose last read failed says so while it has no row
+const homeNoRows = (key) => (homeFailed[key] ? stateLine('failed', LIST_FAILED) : stateLine('empty', `Waiting for ${key}…`));
 function renderBlocks() {
-    blocksListEl.innerHTML = blocks.length ? '' : stateLine('empty', 'Waiting for blocks…');
+    blocksListEl.innerHTML = blocks.length ? '' : homeNoRows('blocks');
     blocks.forEach((block, index) => {
         const el = document.createElement('div');
         el.className = `list-item ${index === 0 ? 'animate-in' : ''}`;
@@ -1958,7 +1963,7 @@ function renderTransactions() {
     transactionsListEl.innerHTML = '';
     const financialTransactions = financialTransactionRows(transactions).slice(0, HOME_TX_ROWS);
     if (financialTransactions.length === 0) {
-        transactionsListEl.innerHTML = stateLine('empty', 'Waiting for transactions…');
+        transactionsListEl.innerHTML = homeNoRows('transactions');
         return;
     }
     financialTransactions.forEach((tx, index) => {
@@ -2021,8 +2026,7 @@ async function fetchValidators() {
         }
 
         const response = await fetch('/api/validators');
-        const data = await response.json();
-        if (data.error) throw new Error(data.error);
+        const data = usable(response, await response.json(), 'validators');
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.validators.length === 0) {
             if (!validatorsTableApi) {
@@ -2175,8 +2179,7 @@ async function fetchHolders() {
         }
 
         const response = await fetch('/api/holders');
-        const data = await response.json();
-        if (data.error) throw new Error(data.error);
+        const data = usable(response, await response.json(), 'holders');
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.holders.length === 0) {
             if (!holdersTableApi) {
@@ -2276,8 +2279,7 @@ async function fetchTransactions(force = false) {
         }
 
         const response = await fetch('/api/transactions');
-        const data = await response.json();
-        if (data.error) throw new Error(data.error);
+        const data = usable(response, await response.json(), 'transactions');
 
         if (data.status === 'Initializing' || (data.status === 'Syncing' && data.transactions.length === 0)) {
             fullTransactionsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical blocks, please wait…', true);
@@ -2464,10 +2466,10 @@ async function fetchBlocks(force = false) {
         }
 
         const response = await fetch('/api/blocks');
-        const data = await response.json();
+        const data = usable(response, await response.json(), 'blocks');
 
         // Safety guard: Ensure data.blocks actually exists before checking length
-        if (data.error || !data.blocks) throw new Error(data.error || "Blocks cache empty");
+        if (!data.blocks) throw new Error("Blocks cache empty");
 
         // Audit F-020: spin ONLY while there are no rows. Status alone must
         // not hide data — the backend now reports the real chain_index state,
@@ -2594,8 +2596,10 @@ async function refreshDashboardLists() {
             fetch('/api/blocks').catch(() => null)
         ]);
 
-        if (txRes) {
-            const txData = await txRes.json();
+        const read = async (res, key) => { try { return usable(res, await res.json(), key); } catch (e) { return null; } };   // no answer, or one with nothing to use
+        const txData = await read(txRes, 'transactions'), bData = await read(bRes, 'blocks');
+        homeFailed.transactions = !txData; homeFailed.blocks = !bData;
+        if (txData) {
             if (Array.isArray(txData.transactions)) {
                 // F-017: was a straight assignment, which erased any transfer
                 // the WebSocket had already shown but the indexer had not yet
@@ -2622,8 +2626,7 @@ async function refreshDashboardLists() {
                 renderTransactions();
             }
         }
-        if (bRes) {
-            const bData = await bRes.json();
+        if (bData) {
             if (Array.isArray(bData.blocks)) {
                 blocks = mergeRows({
                     local: blocks,
@@ -2637,8 +2640,8 @@ async function refreshDashboardLists() {
                 if (kept !== transactions) { transactions = kept; renderTransactions(); }
             }
         }
-        if (!txRes && !transactions.length) transactionsListEl.innerHTML = stateLine('failed', LIST_FAILED);
-        if (!bRes && !blocks.length) blocksListEl.innerHTML = stateLine('failed', LIST_FAILED);
+        if (!txData && !transactions.length) renderTransactions();
+        if (!bData && !blocks.length) renderBlocks();
     } catch (err) {
         console.error("Error refreshing dashboard lists:", err);
     }
@@ -2669,9 +2672,9 @@ async function fetchEvents(force = false) {
         if (!eventsTableApi) fullEventsListEl.innerHTML = stateLine('loading', 'Fetching from backend indexer…', true);
 
         const response = await fetch(routine ? '/api/events' : '/api/events?routine=0');
-        const data = await response.json();
+        const answer = await response.json();
         if (routine !== eventsRoutineBox.checked) return;   // the box changed meanwhile: its own request answers it
-        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        const data = usable(response, answer, 'events');
 
         // Audit F-020: spin only while there are no rows (see fetchBlocks).
         if (data.events.length === 0 && !eventsTableApi && (data.status === 'Initializing' || data.status === 'Syncing')) {
@@ -2682,12 +2685,16 @@ async function fetchEvents(force = false) {
 
         fullEvents = data.events;
         eventsFetched = true;
+        setText('events-note', '');
         renderFullEvents();
 
     } catch (err) {
         console.error("Error fetching events:", err);
         if (!eventsTableApi) listFailed(fullEventsListEl, eventCountEl);
-        else eventsRoutineBox.checked = eventOptionsFor;   // the rows shown are still the ones from before
+        else if (eventsRoutineBox.checked !== eventOptionsFor) {   // the box was just changed; the rows shown are still the ones from before
+            eventsRoutineBox.checked = eventOptionsFor;
+            setText('events-note', 'The list could not be changed. Try again.');
+        }
     }
 }
 
@@ -4487,8 +4494,7 @@ async function renderCalendarPage() {
     try {
         const res = await fetch('/api/governance/calendar', { cache: 'no-store' });
         const data = await parseJsonResponse(res);
-        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
-        calendarEvents = Array.isArray(data.events) ? data.events : [];
+        calendarEvents = usable(res, data, 'events').events || [];
         paintCalendarBody();
     } catch (err) {
         const body = document.getElementById('calendar-body');
@@ -7973,6 +7979,9 @@ function maybeRunWalletEntryIntent() {
 function initWalletPage(address) {
     const root = document.getElementById('wallet-dashboard');
     if (!root) return;
+    // The head of the page until an account draws its own (#wsec-head): connecting, loading, or an account that could not be read.
+    const title = document.getElementById('wallet-page-title');
+    if (title) title.textContent = /^\/stak(e|ing)\/?$/.test(window.location.pathname) ? 'Stake PDEX' : 'My Account';
     if (address) {
         // If the URL still contains a generic Polkadot/Substrate address from
         // an older link or a wallet extension's native format, rewrite it to
@@ -8796,6 +8805,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
+    pageScope.add(() => leaveDialog(modal));   // the router leaves the page
     const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
@@ -10124,13 +10134,13 @@ function initDonatePage() {
     root.innerHTML = `
         <div class="list-container glass donate-hero">
             <h1>Support the Polkadex Explorer</h1>
-            <p>This explorer is a free, community-run window into the Polkadex network — no ads, no trackers, no paywalls. Behind the scenes, though, archive RPC nodes, servers, price feeds and continuous development all cost real money and time to keep running.</p>
-            <p>If it has ever helped you check a transaction, track a validator or understand your staking rewards, please consider chipping in. A contribution of any size — in any coin, on any network — keeps the data flowing, the project independent, and the explorer free and open for the whole community. Thank you for your support; it means a great deal.</p>
+            <p>This explorer is a free, community-run window into the Polkadex network: no ads, no trackers, no paywalls. Behind the scenes, though, archive RPC nodes, servers, price feeds and continuous development all cost real money and time to keep running.</p>
+            <p>If it has ever helped you check a transaction, track a validator or understand your staking rewards, please consider chipping in. A contribution of any size, in any coin and on any network, keeps the data flowing, the project independent, and the explorer free and open for the whole community. Thank you for your support; it means a great deal.</p>
             <p class="donate-note">To donate, scan a QR code with your wallet app or copy the address for the coin and network you use. Pick whichever of the 20+ supported networks below is easiest for you.</p>
         </div>
         <div class="donate-section-title">Coins</div>
         <div class="donate-grid">${coins.map(donateCard).join('')}</div>
-        <div class="donate-section-title">Stablecoins &mdash; USDT &amp; USDC</div>
+        <div class="donate-section-title">Stablecoins: USDT &amp; USDC</div>
         <div class="donate-grid">${stables.map(donateCard).join('')}</div>
         <div class="donate-disclaimer"><i class='bx bx-info-circle'></i> Always double-check the asset, address and network before sending. Funds sent to the wrong network may be unrecoverable.</div>`;
 
