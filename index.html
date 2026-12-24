@@ -302,6 +302,9 @@
 
             <!-- Dashboard Content -->
             <div class="dashboard page-section" data-page="home">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Overview</h1></div>
+                </div>
                 <!-- Governance notice: persistent banner that appears when a
                      new referendum or public proposal has been tabled since
                      the user's last visit. JS-driven; populated by
@@ -309,70 +312,46 @@
                      button per item; close state survives reloads (localStorage). -->
                 <div id="governance-notice-zone"></div>
 
-                <!-- Top Stats Grid -->
+                <!-- Top stats. script.js writes each figure; .stat-state says where it comes from (Live from the node,
+                     Cached from the last visit). Don't hard-code a value here. -->
                 <section class="stats-grid">
                     <div class="stat-card glass">
-                        <div class="stat-icon"><i class='bx bx-dollar-circle'></i></div>
+                        <div class="stat-icon"><i class='bx bx-dollar-circle' aria-hidden="true"></i></div>
                         <div class="stat-info">
-                            <h3>Market Cap</h3>
-                            <!-- Computed live by updateMarketCapCell() as
-                                 totalIssuance × latest /api/price-latest.
-                                 Don't hard-code a value here. -->
-                            <p class="stat-value" id="home-market-cap">—</p>
+                            <h3>Market cap</h3>
+                            <p class="stat-value" id="home-market-cap">-</p>
                         </div>
                     </div>
                     <div class="stat-card glass">
-                        <div class="stat-icon"><i class='bx bx-coin-stack'></i></div>
+                        <div class="stat-icon"><i class='bx bx-coin-stack' aria-hidden="true"></i></div>
                         <div class="stat-info">
-                            <h3>Total Issuance</h3>
-                            <!-- Overwritten by fetchNetworkStats() after the
-                                 chain RPC connects. Placeholder is shown for
-                                 the second or two of cold load. -->
-                            <p class="stat-value">— <span class="unit">PDEX</span></p>
+                            <h3>Total issuance <span class="stat-state"></span></h3>
+                            <p class="stat-value">- <span class="unit">PDEX</span></p>
                         </div>
                     </div>
                     <div class="stat-card glass">
-                        <div class="stat-icon"><i class='bx bx-lock-alt'></i></div>
+                        <div class="stat-icon"><i class='bx bx-lock-alt' aria-hidden="true"></i></div>
                         <div class="stat-info">
-                            <h3>In Stake</h3>
-                            <!-- Overwritten by fetchNetworkStats() to
-                                 "<X> PDEX Live". Placeholder is shown on
-                                 cold load. -->
-                            <p class="stat-value">— <span class="unit">PDEX</span></p>
+                            <h3>In stake <span class="stat-state"></span></h3>
+                            <p class="stat-value">- <span class="unit">PDEX</span></p>
+                            <span class="ui-caption" id="network-total-bonding"></span>
                         </div>
                     </div>
                     <div class="stat-card glass">
-                        <div class="stat-icon"><i class='bx bx-trending-up'></i></div>
+                        <div class="stat-icon"><i class='bx bx-trending-up' aria-hidden="true"></i></div>
                         <div class="stat-info">
-                            <h3>AVG APY</h3>
-                            <!-- Computed live by updateAvgApyCell() as
-                                 MAX_APY_BASE × (1 - avgCommission/100) once
-                                 /api/network-info returns. Don't hard-code. -->
-                            <p class="stat-value highlight" id="home-avg-apy">—</p>
+                            <h3>Average APY</h3>
+                            <p class="stat-value" id="home-avg-apy">-</p>
                         </div>
                     </div>
                 </section>
 
-                <!-- Additional Network Info. Each value is overwritten by
-                     fetchNetworkInformation() once /api/network-info returns;
-                     the dashes shown here are the cold-load placeholder. -->
-                <section class="network-info-bar glass">
-                    <div class="info-item">
-                        <span class="label">Current Era</span>
-                        <span class="value" id="network-current-era">—</span>
-                    </div>
-                    <div class="info-item">
-                        <span class="label">Validators</span>
-                        <span class="value" id="network-validators">— / —</span>
-                    </div>
-                    <div class="info-item">
-                        <span class="label">Nominators</span>
-                        <span class="value" id="network-nominators">— / —</span>
-                    </div>
-                    <div class="info-item">
-                        <span class="label">Max Active Stake</span>
-                        <span class="value" id="network-max-active-stake">— <span class="unit">PDEX</span></span>
-                    </div>
+                <!-- Each value is written by fetchNetworkInformation() once /api/network-info returns. -->
+                <section class="staking-summary-grid ui-tiles" data-tiles="4" aria-label="Era and stakers">
+                    <div class="staking-summary-card"><div class="label">Current era</div><div class="value" id="network-current-era">-</div></div>
+                    <div class="staking-summary-card"><div class="label">Validators</div><div class="value" id="network-validators">-</div></div>
+                    <div class="staking-summary-card"><div class="label">Nominators</div><div class="value" id="network-nominators">-</div></div>
+                    <div class="staking-summary-card"><div class="label">Max active stake</div><div class="value" id="network-max-active-stake">-</div></div>
                 </section>
 
                 <!-- Lists Area -->
@@ -380,59 +359,37 @@
                     <!-- Recent Blocks -->
                     <div class="list-container glass">
                         <div class="list-header">
-                            <h2>Recent Blocks</h2>
+                            <h2>Recent blocks</h2>
                             <a href="/blocks" class="view-all">View all <i class='bx bx-right-arrow-alt'></i></a>
                         </div>
                         <div class="list-content" id="blocks-list">
-                            <!-- Blocks populated by JS -->
+                            <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading blocks…</div>
                         </div>
                     </div>
 
                     <!-- Recent Transactions -->
                     <div class="list-container glass">
                         <div class="list-header">
-                            <h2>Recent Transactions</h2>
+                            <h2>Recent transactions</h2>
                             <a href="/transactions" class="view-all">View all <i class='bx bx-right-arrow-alt'></i></a>
                         </div>
                         <div class="list-content" id="transactions-list">
-                            <!-- Transactions populated by JS -->
+                            <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading transactions…</div>
                         </div>
                     </div>
                 </section>
 
                 <section class="network-details-section">
                     <div class="section-heading">
-                        <h2>Network Information</h2>
+                        <h2>Network information</h2>
                     </div>
-                    <div class="network-details-grid" id="home-network-details">
-                        <div class="network-detail-item">
-                            <span class="label">AVG validator commission</span>
-                            <span class="value" id="network-avg-commission">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">Min Stake</span>
-                            <span class="value" id="network-min-stake">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">Average Stake</span>
-                            <span class="value" id="network-average-stake">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">AVG Stake per active nominator</span>
-                            <span class="value" id="network-avg-stake-account">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">Total bonding</span>
-                            <span class="value" id="network-total-bonding">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">Total Unbonding</span>
-                            <span class="value" id="network-total-unbonding">Loading...</span>
-                        </div>
-                        <div class="network-detail-item">
-                            <span class="label">Last Era Rewards Total</span>
-                            <span class="value" id="network-last-era-rewards">Loading...</span>
-                        </div>
+                    <div class="staking-summary-grid ui-tiles" data-tiles="6" id="home-network-details">
+                        <div class="staking-summary-card"><div class="label">Avg validator commission</div><div class="value" id="network-avg-commission">Loading…</div></div>
+                        <div class="staking-summary-card"><div class="label">Min stake</div><div class="value" id="network-min-stake">Loading…</div></div>
+                        <div class="staking-summary-card"><div class="label">Average stake</div><div class="value" id="network-average-stake">Loading…</div></div>
+                        <div class="staking-summary-card"><div class="label">Avg stake per nominator</div><div class="value" id="network-avg-stake-account">Loading…</div></div>
+                        <div class="staking-summary-card"><div class="label">Unbonding</div><div class="value" id="network-total-unbonding">Loading…</div></div>
+                        <div class="staking-summary-card"><div class="label">Last era rewards</div><div class="value" id="network-last-era-rewards">Loading…</div></div>
                     </div>
                 </section>
             </div>
@@ -440,8 +397,8 @@
             <!-- Validators Page -->
             <div class="validators-page page-section" data-page="validators" style="display: none;">
                 <div class="list-header ui-page-head">
-                    <div class="ui-page-head-title"><h1 class="ui-page-title">Active Validators</h1></div>
-                    <p class="ui-page-head-meta"><span class="validator-count">Loading...</span></p>
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Validators</h1></div>
+                    <p class="ui-page-head-meta"><span class="validator-count">Loading…</span></p>
                     <div class="ui-page-head-actions validate-flag-link" hidden>
                         <a href="/validate" class="item-link">Validator status and session keys check <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
                         <a href="/validate/node" class="item-link">Run a validator <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
@@ -451,23 +408,21 @@
                     <div id="validators-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching validators from indexer…</div>
                     </div>
-                    <div style="text-align: center; padding: 20px;">
-                    </div>
                 </div>
             </div>
 
             <!-- Staking Rewards Page -->
             <div class="staking-rewards-page page-section" data-page="staking-rewards" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Staking rewards</h1></div>
+                    <p class="ui-page-head-meta"><span class="staking-search-hint">Claimed reward history for any address. CSV or JSON.</span></p>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header is-open">
-                        <h2>Staking Rewards</h2>
-                    </div>
-                    <div id="staking-index-status" style="padding: 0 24px;"></div>
-                    <div class="staking-search-wrap" style="margin-top: 15px;">
-                        <p class="staking-search-hint">Shows your connected wallet's claimed staking reward history, or enter any Polkadex address. Download it as CSV or JSON.</p>
+                    <div id="staking-index-status"></div>
+                    <div class="staking-search-wrap">
                         <div class="staking-search-bar">
-                            <div style="flex: 1 1 320px; position: relative; display: flex; align-items: center;">
-                                <input type="text" id="staking-address-input" data-input-kind="address" placeholder="Polkadex address (e.g. esxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)" autocomplete="off" spellcheck="false" style="width: 100%;">
+                            <div class="staking-search-field">
+                                <input type="text" id="staking-address-input" data-input-kind="address" placeholder="Polkadex address" aria-label="Polkadex address" autocomplete="off" spellcheck="false">
                             </div>
                             <button id="staking-search-btn" class="validate-primary"><i class='bx bx-search'></i> Search</button>
                         </div>
@@ -476,7 +431,7 @@
                         <div id="staking-maintenance"></div>
                     </div>
                 </div>
-                <div class="list-container glass" id="staking-rewards-results" style="display: none; margin-top: 20px;"></div>
+                <div class="list-container glass" id="staking-rewards-results" style="display: none;"></div>
             </div>
 
             <!-- Democracy Page -->
@@ -1108,8 +1063,8 @@
                  No backend persistence in v1 — the data lives in the user's
                  browser only. Star icons across the explorer add/remove entries. -->
             <div class="watchlist-page page-section" data-page="watchlist" style="display: none;">
-                <div id="private-contacts" data-private-contacts></div>
                 <div id="watchlist-content" class="ui-page-stack"></div>
+                <div id="private-contacts" data-private-contacts></div>
             </div>
 
             <!-- Wallet Dashboard Page -->
@@ -1124,26 +1079,24 @@
 
             <!-- Holders Page -->
             <div class="holders-page page-section" data-page="holders" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Top holders</h1></div>
+                    <p class="ui-page-head-meta"><span class="holder-count">Loading…</span></p>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header">
-                        <h2>Top Token Holders</h2>
-                        <span class="holder-count">Loading...</span>
-                    </div>
                     <div id="holders-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching holders from indexer…</div>
-                    </div>
-                    <div style="text-align: center; padding: 20px;">
                     </div>
                 </div>
             </div>
 
             <!-- Transactions Page -->
             <div class="transactions-page page-section" data-page="transactions" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Transactions</h1></div>
+                    <p class="ui-page-head-meta"><span class="tx-count">Loading…</span></p>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header">
-                        <h2>Transactions History</h2>
-                        <span class="tx-count">Loading...</span>
-                    </div>
                     <div id="full-transactions-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching transactions…</div>
                     </div>
@@ -1152,32 +1105,29 @@
 
             <!-- Blocks Page -->
             <div class="blocks-page page-section" data-page="blocks" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Blocks</h1></div>
+                    <p class="ui-page-head-meta"><span class="block-count">Loading…</span></p>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header">
-                        <h2>Blocks History</h2>
-                        <span class="block-count">Loading...</span>
-                    </div>
                     <div id="full-blocks-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching blocks…</div>
-                    </div>
-                    <div style="text-align: center; padding: 20px;">
                     </div>
                 </div>
             </div>
 
             <!-- Events Page -->
             <div class="events-page page-section" data-page="events" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Events</h1></div>
+                    <p class="ui-page-head-meta"><span class="event-count">Loading…</span></p>
+                    <div class="ui-page-head-actions"><label class="ui-check"><input type="checkbox" id="events-routine"> Show routine events</label></div>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header is-ruled">
-                        <h2>Polkadex Events (excl transactions)</h2>
-                        <span class="event-count">Loading...</span>
-                    </div>
                     <div id="full-events-list">
-                        <!-- Custom layout populated by JS -->
-                        <div style="text-align:center; padding: 20px;">Fetching events...</div>
+                        <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching events…</div>
                     </div>
-                    <div class="list-footer">
-                    </div>
+                    <div class="list-footer"></div>
                 </div>
             </div>
 
@@ -1198,11 +1148,11 @@
                 <div id="calendar-page-content"></div>
             </div>
 
-            <!-- Full-screen PDEX price chart, reached by clicking the
-                 sidebar price ticker (and indexable as /price). Rendered
+            <!-- PDEX price, reached from the sidebar price ticker (and
+                 indexable as /price). Rendered
                  by renderPricePage() in script.js. -->
             <div class="price-page page-section" data-page="price" style="display: none;">
-                <div id="price-page-content"></div>
+                <div id="price-page-content" class="ui-page-stack"></div>
             </div>
 
             <!-- /email/preferences?token=<unsubscribeToken> — manage which
@@ -1275,7 +1225,7 @@
             </div>
 
             <div class="page-section" data-page="assets" style="display: none;">
-                <div id="asset-directory"></div>
+                <div id="asset-directory" class="ui-page-stack"></div>
             </div>
 
             <div class="page-section" data-page="bounties" style="display: none;">
