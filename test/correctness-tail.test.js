@@ -535,9 +535,10 @@ describe('F-064 — live rows carry what the chain said, or null', () => {
         }
     });
 
-    test('a null count renders as an em dash, not the text "null"', () => {
-        assert.match(scriptSrc, /row\.eventsCount == null[\s\S]{0,120}—/);
-        assert.match(scriptSrc, /row\.extrinsicsCount == null[\s\S]{0,120}—/);
+    // Amended 2026-12-24 (nav pages spec, section 0: no em or en dash in copy): an unknown count is a quiet hyphen.
+    test('a null count renders as a quiet hyphen, not the text "null"', () => {
+        assert.match(scriptSrc, /row\.eventsCount == null\s+\? '<span class="ui-quiet">-<\/span>'/);
+        assert.match(scriptSrc, /row\.extrinsicsCount == null\s+\? '<span class="ui-quiet">-<\/span>'/);
     });
 });
 

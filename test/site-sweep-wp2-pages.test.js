@@ -205,7 +205,7 @@ describe('I13, I17, P4, P6: the validators table', () => {
     test('I17: a positive APY is .ui-positive; unavailable stake and a missing APY are .ui-quiet', () => {
         assert.ok(all('val-ok', '.ui-positive').length >= 1, 'no .ui-positive');
         assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === 'unavailable'), 'unavailable is not .ui-quiet');
-        assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === '—'), 'the dash is not .ui-quiet');
+        assert.ok(all('val-ok', '.ui-quiet').some(e => text(e) === '-'), 'the hyphen is not .ui-quiet');   // amended 2026-12-24 (nav pages spec, section 0)
     });
 });
 
@@ -224,7 +224,7 @@ describe('I14, P6, I18, P9, P4: the status chips and the cells of the transactio
     });
     test('P6 blocks: age and date are .ui-quiet; an unknown author, extrinsic count and event count are a quiet dash', () => {
         const quiet = all('blocks-ok', PG.blocks + ' tbody .ui-quiet').map(text);
-        assert.ok(quiet.filter(t => t === '—').length >= 3, quiet.join('|'));
+        assert.ok(quiet.filter(t => t === '-').length >= 3, quiet.join('|'));   // amended 2026-12-24 (nav pages spec, section 0): a hyphen
         assert.ok(quiet.length >= 6, quiet.join('|'));
     });
     test('P9, P4, I14, P6 events: the tx link is a plain .item-link, the event id is .ui-caption, the status is a chip, the date is .ui-quiet', () => {
@@ -385,7 +385,7 @@ describe('I30, P1, P3, P4, P6, P9, S7: staking rewards', () => {
         const c = need('rewards-ok', '#staking-rewards-results');
         assert.equal(written(c).length, 0, written(c).map(describeEl).join('\n'));
         assert.ok(c.querySelector('span.mono'), 'the address is not span.mono');
-        const unpaid = Array.from(c.querySelectorAll('.staking-summary-card')).find(e => /Unpaid Rewards/.test(text(e)));
+        const unpaid = Array.from(c.querySelectorAll('.staking-summary-card')).find(e => /Unpaid rewards/.test(text(e)));
         assert.ok(unpaid && !unpaid.querySelector('.value').hasAttribute('style'));
         assert.ok(c.querySelectorAll('table a.item-link:not([style])').length >= 2);
     });
@@ -407,7 +407,9 @@ describe('3.3, I38, I22, I39, P1: Analytics, Watchlist, Brand, Price', () => {
     test('I38: the chart titles are .ui-section-title and the subtitles .ui-caption', () => {
         const c = need('analytics', '#analytics-content');
         assert.ok(c.querySelectorAll('.ui-section-title').length >= 6);
-        assert.ok(c.querySelectorAll('.ui-caption').length >= 12);
+        // Amended 2026-12-24 (nav pages spec, Analytics): a chart with no points says so in a .ui-empty line and needs no subtitle.
+        assert.ok(c.querySelectorAll('.ui-caption').length >= 6);
+        assert.ok(Array.from(c.querySelectorAll('.analytics-card')).every(x => x.querySelector('.ui-caption, .ui-empty')));
     });
     test('3.3 Watchlist: the head is pageHeadHtml with the count as a meta item and Clear all as its action; groups are .ui-section-title with a quiet count; "added" is .ui-caption', () => {
         const c = need('watch', '#watchlist-content');
@@ -429,11 +431,11 @@ describe('3.3, I38, I22, I39, P1: Analytics, Watchlist, Brand, Price', () => {
         assert.equal(after.getAttribute('aria-pressed'), 'true', 'the click did not turn the star on');
         assert.equal(colourStyle(after), false);
     });
-    test('I39: the empty watchlist: a neutral tile holds the star, the sentence is .ui-lede, the inline star is a muted glyph', () => {
+    // Amended 2026-12-24 (nav pages spec, Watchlist): the head stays and the empty state is one line.
+    test('I39: the empty watchlist: the head, then one .ui-empty line in the card', () => {
         const c = need('watch-empty', '#watchlist-content');
-        assert.ok(c.querySelector('.ui-tile.is-lg.is-neutral .bx-star'));
-        assert.ok(c.querySelector('p.ui-lede'));
-        assert.ok(c.querySelector('.ui-glyph.is-muted.bx-star'));
+        assert.equal(text(c.querySelector('.ui-page-head h1')), 'Watchlist');
+        assert.equal(text(c.querySelector('.list-container > p.ui-empty')), 'Nothing watched yet. Star a validator, account, block or proposal.');
     });
     test('I22: the brand page: the type sample is mono and quiet, the dark logo card is .is-dark with no inline style, the caption is .ui-caption', () => {
         const c = need('brand', '.page-section[data-page="brand"]');

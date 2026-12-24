@@ -33,7 +33,7 @@ for (const [name, value] of Object.entries({
     icon: UI.icon, chipHtml: UI.chipHtml, panelHtml: UI.panelHtml, linePanelHtml: UI.linePanelHtml, pageHeadHtml: UI.pageHeadHtml,
     stateHtml: UI.stateHtml, loadFailedHtml: UI.loadFailedHtml, setHint: UI.setHint,
     stateLine: (kind, text, roomy = false) => UI.stateHtml(kind, text, { roomy, esc: uiEscape }),
-    copyBtnHtml: UI.copyBtnHtml, showCopied: UI.showCopied, pageHasPrimary: UI.pageHasPrimary, tableParts, timeAgo: relativeTime.timeAgo, plural: relativeTime.plural
+    tileAmount: UI.tileAmount, copyBtnHtml: UI.copyBtnHtml, showCopied: UI.showCopied, pageHasPrimary: UI.pageHasPrimary, tableParts, timeAgo: relativeTime.timeAgo, plural: relativeTime.plural
 })) if (value !== undefined && !(name in globalThis)) globalThis[name] = value;
 
 // Remove comment lines so a "must not contain" or ordering check sees CODE.

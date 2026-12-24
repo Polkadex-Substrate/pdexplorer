@@ -117,7 +117,7 @@ describe('the Staking Rewards summary', () => {
         const ctx = {
             console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
             window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings, isSameAddress: (a, b) => a === b,
-            stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
+            stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine, tileAmount: globalThis.tileAmount,
             createLatest, setTimeout: () => 0, formatLocalDateTime: () => 'now', downloadStakingRewardsCSV() {}, downloadStakingRewardsJSON() {}, downloadStakingRewardsTaxCSV() {},
             makeTable: (o) => { o.container.innerHTML = '<table><tr><td>' + o.rows.length + '</td></tr></table>'; },
             ...payoutSplit
@@ -129,7 +129,7 @@ describe('the Staking Rewards summary', () => {
             'globalThis.__render = (d) => { stakingRewardsData = d; renderStakingRewards(d); };'
         ].join('\n'), ctx);
         const results = doc.getElementById('staking-rewards-results');
-        const unpaidCard = () => Array.from(results.querySelectorAll('.staking-summary-card')).find(c => /Unpaid Rewards/.test(c.querySelector('.label').textContent));
+        const unpaidCard = () => Array.from(results.querySelectorAll('.staking-summary-card')).find(c => /Unpaid rewards/.test(c.querySelector('.label').textContent));
         return { render: ctx.__render, unpaid: () => unpaidCard().querySelector('.value').textContent.trim(),
             unpaidLine: () => { const c = unpaidCard(); return c ? c.querySelector('.ui-caption') : null; }, text: () => results.textContent.replace(/\s+/g, ' ') };
     }
@@ -137,7 +137,7 @@ describe('the Staking Rewards summary', () => {
     const body = (over) => ({ address: ME, identity: 'Unknown', claimed, unclaimed: [], apr: { bondedAmount: 5, apr30d: 4.5 },
         summary: { claimedTotal: 2, claimedCount: 1, unclaimedTotal: 0, unclaimedCount: 0, totalAmount: 2, eraCount: 1 }, index: { backfillComplete: true }, ...over });
 
-    test('history but an unpaid list not indexed yet: the Unpaid Rewards card reads "--", never 0.0000 PDEX', () => {
+    test('history but an unpaid list not indexed yet: the Unpaid rewards card reads "--", never 0.0000 PDEX', () => {
         const p = page();
         p.render(body({ unclaimedFresh: false, unclaimedComputing: true, unclaimedStaleReason: 'indexing' }));
         assert.equal(p.unpaid(), '--', `the card reads ${p.unpaid()}`);
@@ -146,26 +146,26 @@ describe('the Staking Rewards summary', () => {
     test('a fresh empty list is a real zero (regression guard)', () => {
         const p = page();
         p.render(body({ unclaimedFresh: true, unclaimedComputing: false, unclaimedStaleReason: null }));
-        assert.equal(p.unpaid(), '0.0000 PDEX');
+        assert.equal(p.unpaid(), '0 PDEX');   // amended 2026-12-24 (nav pages spec 1.2): the tiles use tileAmount
         assert.equal(p.unpaidLine(), null);
     });
 
-    // #192: rewards whose validator stopped staking: one line in the Unpaid Rewards card, linked to the help paragraph.
+    // #192: rewards whose validator stopped staking: one line in the Unpaid rewards card, linked to the help paragraph.
     const gone = (n) => Array.from({ length: n }, (_, i) => ({ era: 470 + i, amount: 4, validator: V1, status: 'unclaimable', reason: 'validator-not-bonded' }));
-    test('#192: rewards that cannot be paid: one line in the Unpaid Rewards card, linked to the help; not in the figure', () => {
+    test('#192: rewards that cannot be paid: one line in the Unpaid rewards card, linked to the help; not in the figure', () => {
         const p = page();
         p.render(body({ unclaimedFresh: true, unclaimable: gone(1), summary: { ...body().summary, unclaimableCount: 1, unclaimableTotal: 4 } }));
-        assert.equal(p.unpaid(), '0.0000 PDEX');
+        assert.equal(p.unpaid(), '0 PDEX');   // amended 2026-12-24 (nav pages spec 1.2): the tiles use tileAmount
         const line = p.unpaidLine();
         assert.equal(line && line.textContent.trim(), "1 reward can't be paid because its validator stopped staking.");
         assert.equal(line.querySelector('a') && line.querySelector('a').getAttribute('href'), '/help/claiming-rewards#validator-stopped');
     });
 
-    test('#192: only rewards that cannot be paid: the page shows the line, not "No Staking Rewards"', () => {
+    test('#192: only rewards that cannot be paid: the page shows the line, not "No staking rewards"', () => {
         const p = page();
         p.render(body({ claimed: [], unclaimedFresh: true, unclaimable: gone(2),
             summary: { claimedTotal: 0, claimedCount: 0, unclaimedTotal: 0, unclaimedCount: 0, totalAmount: 0, eraCount: 0, unclaimableCount: 2, unclaimableTotal: 8 } }));
-        assert.doesNotMatch(p.text(), /No Staking Rewards/);
+        assert.doesNotMatch(p.text(), /No staking rewards/);
         const line = p.unpaidLine();
         assert.equal(line && line.textContent.trim(), "2 rewards can't be paid because their validator stopped staking.");
     });
