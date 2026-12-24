@@ -53,7 +53,7 @@ import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, leaveDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
 import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip } from './lib/discussion-links.js';
@@ -4146,6 +4146,7 @@ function routeTo(target) {
     stopCouncilPolling(); democracyView.stop(); govDetailPage.stop();
     leavePayoutModal();
     if (!target) target = 'home';
+    leavePageDialogs(document);   // Stake, Send, Unstake, Identity: with their page, unless something is being signed
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
     if (legacyGov) { try { history.replaceState(history.state, '', '/' + legacyGov); } catch (e) { /* sandboxed */ } target = legacyGov; }
@@ -8805,7 +8806,6 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    pageScope.add(() => leaveDialog(modal));   // the router leaves the page
     const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
@@ -8888,7 +8888,7 @@ function renderStakeSelected() {
     if (stakeCard) stakeCard.render();
 }
 
-async function submitStakeTx() {
+async function submitStakeTx(event, hold = null) {
     clearStakeError();
     // The card's own data (lib/stake-card-view.js press): changed under it, the card redraws and nothing is signed.
     // The plan the card shows (stakeFormPlan), a call only for what changed; the card is held still while recheck waits, then plans it again (section 4.2).
@@ -8902,6 +8902,7 @@ async function submitStakeTx() {
     const held = stakeCard ? await stakeCard.recheck(loadValidatorsForPicker, form, planNow) : () => {};
     if (!held) return;
     await submitSignedTx({
+        wait: hold,
         buildTx: (api) => buildStakeTx(api, plan, { stash: data.address }),
         label: 'Stake & nominate',
         action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
@@ -9267,7 +9268,7 @@ async function refreshWithdrawableUnbonded(address) {
     btn.textContent = 'Withdraw unbonded funds';
 }
 
-async function submitWithdrawUnbonded() {
+async function submitWithdrawUnbonded(event, hold = null) {
     const errEl = document.getElementById('unstake-modal-error');
     const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(m)); errEl.style.display = 'block'; } };
     // Clear any stale message first (submitUnstakeTx does; this didn't).
@@ -9294,6 +9295,7 @@ async function submitWithdrawUnbonded() {
     }
 
     await submitSignedTx({
+        wait: hold,
         buildTx: (api) => api.tx.staking.withdrawUnbonded(spans),
         label: 'Withdraw unbonded',
         action: { key: 'staking.withdraw' },
@@ -9305,7 +9307,7 @@ async function submitWithdrawUnbonded() {
     });
 }
 
-async function submitUnstakeTx() {
+async function submitUnstakeTx(event, hold = null) {
     const errEl = document.getElementById('unstake-modal-error');
     const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(errEl.ownerDocument.createTextNode(m)); errEl.style.display = 'block'; } };
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
@@ -9341,6 +9343,7 @@ async function submitUnstakeTx() {
         // the deployed JS matches the source.
         console.log('[unstake] full-unbond fast-path (chill + unbond) firing, planck=' + planckStr);
         await submitSignedTx({
+            wait: hold,
             buildTx: (api) => {
                 if (!api.tx.staking || !api.tx.staking.chill) {
                     throw new Error('Runtime does not expose staking.chill — cannot perform full unbond. Please upgrade the runtime or use a partial unbond.');
@@ -9415,6 +9418,7 @@ async function submitUnstakeTx() {
     }
 
     await submitSignedTx({
+        wait: hold,
         // The do_unbond rule read at signing: a validator below MinValidatorBond is told to stop validating first.
         buildTx: (api) => buildCheckedUnbondTx(api, { signer: data.address, value: pdexToPlanck(amtStr) }),
         label: 'Unstake',
@@ -9537,7 +9541,7 @@ async function openIdentityModal() {
     }
 }
 
-async function submitSetIdentity() {
+async function submitSetIdentity(event, hold = null) {
     hideIdentityError();
     const data = currentWalletData;
     if (!data || !isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this account to set its identity.');
@@ -9547,6 +9551,7 @@ async function submitSetIdentity() {
     try { change = editor.save(); }
     catch (e) { return showIdentityError(e.message); }
     await submitSignedTx({
+        wait: hold,
         buildTx: change.buildTx, beforeBroadcast: change.beforeBroadcast, expectedRevision: change.revision,
         label: 'Set identity',
         action: { key: 'identity.set', params: { display: change.display } },
@@ -9558,7 +9563,7 @@ async function submitSetIdentity() {
     });
 }
 
-async function submitClearIdentity() {
+async function submitClearIdentity(event, hold = null) {
     hideIdentityError();
     const data = currentWalletData;
     if (!data) return showIdentityError('Wallet data is not loaded.');
@@ -9566,6 +9571,7 @@ async function submitClearIdentity() {
     const expectedRevision = walletSession.revision();   // with data.address, before confirm() can hold the page
     if (!confirm('Clear your on-chain identity and reclaim the deposit? You can set a new identity at any time.')) return;
     await submitSignedTx({
+        wait: hold,
         buildTx: (api) => api.tx.identity.clearIdentity(),
         label: 'Clear identity',
         expectedWallet: data.address,   // the wallet may change while confirm() is open
@@ -9593,9 +9599,9 @@ function wireIdentityModalHandlers() {
         if (e.target === modal) modal.style.display = 'none';
     });
     const submitBtn = document.getElementById('submit-identity-tx-btn');
-    if (submitBtn) submitBtn.addEventListener('click', submitSetIdentity);
+    if (submitBtn) submitBtn.addEventListener('click', holdingDialog(modal, submitSetIdentity));
     const clearBtn = document.getElementById('clear-identity-tx-btn');
-    if (clearBtn) clearBtn.addEventListener('click', submitClearIdentity);
+    if (clearBtn) clearBtn.addEventListener('click', holdingDialog(modal, submitClearIdentity));
 }
 // Wire once at module load so the modal works even before the user opens it.
 if (document.readyState === 'loading') {
@@ -9938,7 +9944,7 @@ function openSendModal() {
     setTimeout(() => { if (toEl) toEl.focus(); }, 50);
 }
 
-async function submitSendTx() {
+async function submitSendTx(event, hold = null) {
     clearSendError();
     const data = currentWalletData;
     if (!data) return showSendError('Wallet data is not loaded.');
@@ -9978,6 +9984,7 @@ async function submitSendTx() {
     }
 
     await submitSignedTx({
+        wait: hold,
         buildTx: (api) => buildTransferTx(api, to, pdexToPlanck(amtStr), keepAlive),
         label: 'Transfer',
         action: { key: 'balances.transfer', params: { amount: amtStr, to } },
@@ -10004,7 +10011,7 @@ async function submitSendTx() {
     closeOn('multisig-review-modal', 'close-multisig-review');
 
     const stakeSubmit = document.getElementById('submit-stake-tx-btn');
-    if (stakeSubmit) stakeSubmit.addEventListener('click', submitStakeTx);
+    if (stakeSubmit) stakeSubmit.addEventListener('click', holdingDialog(document.getElementById('stake-modal'), submitStakeTx));
 
     const unstakeMax = document.getElementById('unstake-max-btn');
     if (unstakeMax) unstakeMax.addEventListener('click', () => {
@@ -10037,10 +10044,10 @@ async function submitSendTx() {
         unstakeMaxPlanck = null;
     });
     const unstakeSubmit = document.getElementById('submit-unstake-tx-btn');
-    if (unstakeSubmit) unstakeSubmit.addEventListener('click', submitUnstakeTx);
+    if (unstakeSubmit) unstakeSubmit.addEventListener('click', holdingDialog(document.getElementById('unstake-modal'), submitUnstakeTx));
     // F-057: the second half of unbonding.
     const withdrawBtn = document.getElementById('submit-withdraw-tx-btn');
-    if (withdrawBtn) withdrawBtn.addEventListener('click', submitWithdrawUnbonded);
+    if (withdrawBtn) withdrawBtn.addEventListener('click', holdingDialog(document.getElementById('unstake-modal'), submitWithdrawUnbonded));
 
     const payoutSubmit = document.getElementById('submit-payout-tx-btn');
     if (payoutSubmit) payoutSubmit.addEventListener('click', submitPayoutTx);
@@ -10064,7 +10071,7 @@ async function submitSendTx() {
         }
     });
     const sendSubmit = document.getElementById('submit-send-tx-btn');
-    if (sendSubmit) sendSubmit.addEventListener('click', submitSendTx);
+    if (sendSubmit) sendSubmit.addEventListener('click', holdingDialog(document.getElementById('send-modal'), submitSendTx));
     const sendTo = document.getElementById('send-to-input');
     if (sendTo) sendTo.addEventListener('input', () => { validateSendRecipient(); refreshSendFeeEstimate(); });
     const sendAmt = document.getElementById('send-amount-input');
