@@ -17,7 +17,8 @@ file-based handoff under issue #182 and the closed CTO notes issue #171.
 
 ## Deliver an iteration
 
-Use strict TDD, then focused tests, the full suite and production build. Include
+Follow the risk level rules in [AGENTS.md](../../AGENTS.md) (strict TDD for MONEY
+work), then focused tests, the full suite and production build. Include
 browser and accessibility checks appropriate to the change. Review the final diff,
 submit the PR and move items to In review. Record the review and validation results.
 With the CEO's authorization and all required checks passing, merge, close completed
