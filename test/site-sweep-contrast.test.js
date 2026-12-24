@@ -137,11 +137,11 @@ describe('T3: contrast (section 3), computed from the tokens', () => {
         const op = rule('.help-inline-icon').decls.opacity;
         assert.ok(op === undefined || Number(op) >= 1, `opacity ${op}`);
     });
-    test('3.2: only the four kept rules have color: var(--text-muted), at any width', () => {
-        const KEEP = ['select option:disabled, select optgroup:disabled', '.table-filter-search > i', '.table-pageellipsis', '.wallet-picker-empty-icon'];
+    test('3.2: only the three kept rules have color: var(--text-muted), at any width', () => {
+        const KEEP = ['select option:disabled, select optgroup:disabled', '.table-filter-search > i', '.wallet-picker-empty-icon'];
         const hits = RULES.filter(r => /var\(--text-muted\)/.test(r.decls.color || '')).map(r => r.selectors.join(', '));
         assert.deepEqual(hits.filter(s => !KEEP.includes(s)), []);
-        assert.deepEqual(KEEP.filter(s => !hits.includes(s)), [], 'a kept rule went missing (the guard names four)');
+        assert.deepEqual(KEEP.filter(s => !hits.includes(s)), [], 'a kept rule went missing (the guard names three)');
     });
     test('the guard measures: --text-muted is 3.85:1 on the surface, --text-secondary 7.34:1', () => {
         assert.equal(ratio(resolve('var(--text-muted)'), SURFACE).toFixed(2), '3.85');

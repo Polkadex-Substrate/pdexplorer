@@ -414,8 +414,8 @@ describe('styles: the amber Unpaid badge, governance badges untouched', () => {
         assert.ok(Math.abs(unpaid.line - claimed.line) <= 12, `the unpaid badge rule (line ${unpaid.line}) is not next to the claimed one (line ${claimed.line})`);
     });
 
-    test('.reward-badge.unclaimed and the governance badges that reuse it are unchanged; the caption keeps #9CA3AF', () => {
-        assert.deepEqual(ruleFor('.reward-badge.unclaimed').decls, { background: 'var(--accent-pink-tint)', color: 'var(--text-primary)' });
+    test('.reward-badge.unclaimed and the governance badges that reuse it are neutral, for an ordinary end; the caption keeps #9CA3AF', () => {
+        assert.deepEqual(ruleFor('.reward-badge.unclaimed').decls, { background: 'rgba(255, 255, 255, 0.08)', color: 'var(--text-primary)' });
         // Amended 2026-12-24 (nav pages WP3): a closed discussion is a neutral chip now (test/nav-gov-pages.test.js), so it left this list.
         for (const s of ['reward-badge unclaimed">Not Passed</span>', 'reward-badge unclaimed">Disapproved</span>',
             'reward-badge unclaimed">Rejected</span>', 'reward-badge unclaimed label-badge">vetoed</span>', "row.direction === 'Sent' ? 'unclaimed' : 'claimed'"]) {

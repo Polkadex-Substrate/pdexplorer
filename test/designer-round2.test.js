@@ -38,7 +38,7 @@ describe('F1: Claimed Rewards label is laid out like Unpaid Rewards', () => {
         const chip = ruleFor('#wallet-claimed-label .ui-chip.is-bare');
         const icon = ruleFor('#wallet-claimed-label .ui-chip.is-bare .bx');
         assert.ok(chip && icon, 'no chip or icon rule for #wallet-claimed-label');
-        assert.equal(chip.decls['font-size'], '0.72rem');
+        assert.equal(chip.decls['font-size'], '0.75rem');
         assert.equal(icon.decls['font-size'], '14px');
     });
 });

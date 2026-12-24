@@ -251,9 +251,9 @@ describe('one h1.ui-page-title per converted page, outside every card', () => {
         assert.deepEqual(kids(c).map(k => k.className.split(' ')[0]), ['list-header', 'list-container']);
         assert.ok(c.lastElementChild.classList.contains('analytics-skeleton'));
     });
-    test('a page whose head is still inside its card keeps its inset there', () => {
+    test('no page draws its head inside a card any more: the inset for one is gone', () => {
         const h = parse('<div class="list-container glass"><header class="ui-page-head"><div class="ui-page-head-title"><h2>Assets</h2></div></header></div>').document.querySelector('header');
-        for (const w of [1280, 375]) assert.equal(declared(h, 'padding', w), '20px var(--page-gutter) 16px');
+        for (const w of [1280, 375]) assert.equal(declared(h, 'padding', w), '0');
     });
 });
 
@@ -355,7 +355,7 @@ describe('Democracy head', () => {
         const email = h.querySelector('[data-email-subscribe="democracy"]');
         assert.ok(email && email.tagName === 'BUTTON' && email.classList.contains('ui-action'), 'Democracy: the email button is not a .ui-action button');
         assert.equal(txt(email), 'Get email alerts');
-        assert.ok(h.querySelector('.ui-page-head-actions a[href="/help/email-alerts"]'), 'Democracy: the help link is not in the actions row');
+        assert.ok(h.querySelector('.ui-page-head-title a[href="/help/democracy-and-voting"]') && !h.querySelector('.ui-page-head-actions a'), 'Democracy: the help link is not beside the title');
         const chip = h.querySelector('.ui-page-head-title .ui-chip');
         assert.ok(chip && chip.querySelector('i.bx') && txt(chip) === 'Synced', 'Democracy: the status is not an icon and a word in a .ui-chip');
         assert.equal(h.querySelectorAll('[style]').length, 0, 'Democracy: a style attribute in the head');

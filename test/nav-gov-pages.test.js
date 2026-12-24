@@ -168,7 +168,7 @@ describe('Discussions', () => {
         assert.equal(text(evil), THREADS[1].title);
         assert.equal(evil.children.length, 0, 'a title is text');
         assert.equal(evil.hasAttribute('title'), false);
-        const h = at('thread').querySelector('h2');
+        const h = at('thread').querySelector('h1');
         assert.ok(text(h).startsWith('Democracy: external propose majority'), text(h));
         assert.ok(h.outerHTML.includes(`title="${RAW}"`));
     });
