@@ -130,14 +130,6 @@ describe('R1: the dash rule in the moved strings, and one constant for the close
         assert.equal((code.match(/disableWalletActions\(WALLET_ACTIONS_CLOSED\)/g) || []).length, 3, 'the three places that close the buttons');
         assert.ok(!code.includes('Balances could not be refreshed —'), 'the old sentence with its dash is still in script.js');
     });
-    test('the price card sentence is one constant with no dash', () => {
-        assert.equal(sections.PRICE_COLLECTING, 'Collecting price history. The chart fills in as data arrives.');
-        assert.ok(!stripComments(SCRIPT).includes('Collecting price history —'), 'the old sentence with its dash is still in script.js');
-        const f = sections.createWalletSections({ doc: null, data: () => null, setData() {}, fmt: { pdex: (v) => String(v), number: (v) => String(v), esc: escapeHtml, short: (a) => a, duration: () => '' } });
-        const html = f.frameHtml({ address: 'a', balance: {}, staking: {}, rewards: {}, network: {} }, { price: { history: [], configured: true } });
-        assert.ok(html.includes('Collecting price history. The chart fills in as data arrives.'), 'the frame does not say the sentence');
-        assert.doesNotMatch(html, DASH);
-    });
 });
 
 describe('R3: S17b for a card that is not a list, and the two nouns', () => {

@@ -113,7 +113,7 @@ Access notes:
 - GET /api/search/:query — LIVE-RPC block-number / block-hash / account lookup.
   Does NOT search the SQLite index and does NOT resolve extrinsic hashes — see
   the caveat below
-- GET /api/staking-rewards/:address — per-address reward history
+- GET /api/staking-rewards/:address: per-address reward history, and staking: whether the address validates or nominates now (null when it could not be read)
 - GET /api/staking-rewards-status — reward-backfill progress
 - GET /api/wallet/:address — wallet dashboard payload (balances, staking
   incl. `activeStakedPlanck` u128 string, unpaid rewards, recent activity; recentTransactions is the newest 10, with

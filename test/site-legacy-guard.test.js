@@ -118,7 +118,7 @@ describe('G4: --text-muted as the colour of text people must read', () => {
     });
     test('the five rules of 3.2 keep it, each with its reason; deleting a reason fails ("exemption without a reason")', () => {
         const keep = need('MUTED_KEEP');
-        assert.deepEqual(Object.keys(keep).sort(), ['.table-filter-search > i', '.table-pageellipsis', '.wallet-picker-empty-icon', '.wallet-validator-row i', 'select option:disabled, select optgroup:disabled']);
+        assert.deepEqual(Object.keys(keep).sort(), ['.table-filter-search > i', '.table-pageellipsis', '.wallet-picker-empty-icon', 'select option:disabled, select optgroup:disabled']);
         for (const [sel, why] of Object.entries(keep)) assert.ok(why && why.length > 10, `${sel}: no reason`);
         const bare = { ...keep, '.table-pageellipsis': '' };
         const errs = errorsOf(fixture(() => {}), { g2: big, g3: big, g4: 1e9, keep: bare });

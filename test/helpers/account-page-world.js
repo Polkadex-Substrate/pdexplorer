@@ -10,7 +10,7 @@ import { createPayoutRefresh } from '../../lib/payout-refresh.js';
 import { createKnownResults } from '../../lib/known-results.js';
 import { renderBalanceLocks } from '../../lib/balance-locks-view.js';
 import { describeAccountLocks } from '../../lib/balance-locks.js';
-import { advancedShellHtml, proxyAddFormHtml, calculatorHtml, pendingHtml } from '../../lib/wallet-advanced-view.js';
+import * as advanced from '../../lib/wallet-advanced-view.js';
 import { mountRecovery } from '../../lib/recovery-view.js';
 import { mountIndices } from '../../lib/account-indices-view.js';
 import { createMultisigStore } from '../../lib/multisig.js';
@@ -20,6 +20,7 @@ import { KNOWN_GENESIS } from '../../lib/fixture-name.js';
 import { addr, memStorage } from './wallet-world.js';
 import { readRepo, bodyOf } from './source.js';
 
+const { advancedShellHtml, proxyAddFormHtml, calculatorHtml, pendingHtml, multisigToolsHtml = () => '' } = advanced;
 const SCRIPT = readRepo('../script.js', import.meta.url);
 export const earnings = await import('../../lib/validator-earnings.js').then(m => ({ ...m }), () => ({}));
 export const ME = addr(9), VAL = addr(41);
@@ -69,8 +70,8 @@ export function stakingAprTile(data) {
 
 export const flush = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 
-export async function accountPage({ wallet = walletOf(), rewards = rewardsOf(), validator = { validating: true, hasKeys: true }, isOwn = true, bar = true, days = 30, mount = true } = {}) {
-    const win = new Window({ url: 'https://explorer.test/wallet', settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
+export async function accountPage({ wallet = walletOf(), rewards = rewardsOf(), validator = { validating: true, hasKeys: true }, isOwn = true, bar = true, days = 30, mount = true, tab = '' } = {}) {
+    const win = new Window({ url: 'https://explorer.test/wallet' + (tab ? '?tab=' + tab : ''), settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
     const doc = win.document;
     doc.body.innerHTML = '<div class="dashboard"><div class="wallet-page page-section" data-page="wallet"><div id="wallet-dashboard"></div></div></div>';
     const root = doc.getElementById('wallet-dashboard'), get = (id) => doc.getElementById(id);
@@ -81,7 +82,7 @@ export async function accountPage({ wallet = walletOf(), rewards = rewardsOf(), 
     let serve = null;
     const sections = createWalletSections({ doc, win, post, known, data: () => data, setData: (d) => { data = d; }, fmt, payout, fetchWallet: async () => ({ ok: true, json: async () => serve }), parts: { bar: barHtml } });
     root.innerHTML = sections.frameHtml(wallet, { isOwn, canSwitch: true, help: helpIcon('switching-wallets', 'About the wallet dashboard'), historyLink: `<a href="/staking-rewards/${ME}" class="item-link wallet-history-link">Full reward history</a>`,
-        usd: '$60.00', viewing: '', price: { history: [], configured: true }, latestPrice: { price: 0.2 }, bar: isOwn ? (bar ? barHtml(wallet) : '<div class="wallet-readonly-callout">Read only</div>') : null });
+        usd: '$60.00', viewing: '', bar: isOwn ? (bar ? barHtml(wallet) : '<div class="wallet-readonly-callout">Read only</div>') : null });
     payout.paint({ reason: 'render' });
     get('wallet-locks-slot').innerHTML = renderBalanceLocks(locksModel(), { helpIcon, canSign: true, connected: ME, isSame: (a, b) => a === b, page: 'wallet', unstake: true, now: NOW });
     get('wallet-recent-rewards-table').innerHTML = `<div class="table-responsive"><table class="data-table is-stacked"><tbody>${wallet.rewards.recentClaimed.map(r => `<tr><td class="is-lead" data-label="Era">${r.era}</td><td data-label="Amount">${fmt.pdex(r.amount)} PDEX</td></tr>`).join('')}</tbody></table></div>`;
@@ -91,11 +92,12 @@ export async function accountPage({ wallet = walletOf(), rewards = rewardsOf(), 
         discover: async () => ({ wallets: [], scannedEvents: 1000, limited: true }) });
     if (isOwn) ui.mountAccounts(get('wallet-multisig-slot'), { address: ME, relatedOnly: true });
     if (isOwn && validator) get('wallet-validator-slot').innerHTML = walletValidatorCard(validator, escapeHtml);
-    get('wallet-advanced-section').innerHTML = advancedShellHtml({ isOwn });
-    get('wallet-proxy-list').innerHTML = '<p class="ui-empty">No proxies yet.</p>';
+    if (get('wallet-advanced-section')) get('wallet-advanced-section').innerHTML = advancedShellHtml({ isOwn });
+    if (get('wallet-multisig-tools')) get('wallet-multisig-tools').innerHTML = multisigToolsHtml();
+    if (get('wallet-proxy-list')) get('wallet-proxy-list').innerHTML = '<p class="ui-empty">No proxies yet.</p>';
     if (get('wallet-proxy-add')) get('wallet-proxy-add').innerHTML = proxyAddFormHtml(['Any', 'Staking'], escapeHtml);
-    get('wallet-multisig-calc').innerHTML = calculatorHtml();
-    get('wallet-multisig-pending').innerHTML = pendingHtml([], fmt);
+    if (get('wallet-multisig-calc')) get('wallet-multisig-calc').innerHTML = calculatorHtml();
+    if (get('wallet-multisig-pending')) get('wallet-multisig-pending').innerHTML = pendingHtml([], fmt);
     const api = fakeApi(), mounted = [];
     if (isOwn && mount) for (const [id, bind] of [['wallet-recovery', mountRecovery], ['wallet-indices', mountIndices]])
         mounted.push(bind(get(id), { getContext: () => ({ api, address: ME, revision: 0 }), getSigner: async () => { throw new Error('no wallet'); }, watch: () => () => {} }));

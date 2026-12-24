@@ -87,7 +87,7 @@ function world({ head = 1000, unclaimedFresh = true } = {}) {
     const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
     vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
         bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
-        optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
+        optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), optLine('const ROLE_RETRY_MS'), optBody('roleRead'), optBody('validatorIntent'), 'async ' + (optBody('stakingRole') || 'function stakingRole() {}'),
         routeSource('/api/wallet/:address'), routeSource('/api/staking-rewards/:address'), routeSource('/api/proxies/:address'), routeSource('/api/multisigs/:address')].join('\n'), ctx);
     const call = async (p, params, query = {}) => { const res = fakeRes(); await handlers[p]({ params, query, path: p }, res); return res; };
     return { api, order, recomputed, handlers, call, ctx };

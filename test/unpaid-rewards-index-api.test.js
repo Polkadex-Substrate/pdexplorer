@@ -80,7 +80,7 @@ after(() => { Date.now = realNow; for (const d of dirs) { try { fs.rmSync(d, { r
 // makes a validator's read never answer (a stalled RPC). The account's own read, which the routes make for its
 // stake and which the bond check does not, still answers.
 const VALIDATORS = new Set([V1, V2, V3].map(at88));
-function world({ unbonded = [] } = {}) {
+function world({ unbonded = [], validates = null, session = [], nominates = null } = {}) {
     const computeCalls = [];
     const reads = [];
     const bond = { unbonded: new Set(unbonded), reads: [], fail: false, stall: false };
@@ -92,7 +92,7 @@ function world({ unbonded = [] } = {}) {
             if (bond.stall && VALIDATORS.has(a)) return new Promise(() => {});
             return opt(VALIDATORS.has(a) && !bond.unbonded.has(a) ? a : null);
         },
-        nominators: async () => opt(null), ledger: async () => opt(null),
+        nominators: async (who) => opt(String(who) === nominates ? { targets: [at88(V2)] } : null), ...(validates === null ? {} : { validators: { size: async (who) => num(String(who) === validates ? 5 : 0) } }), ledger: async () => opt(null),
         activeEra: async () => opt({ index: num(511) })
     }, { get: (t, k) => { if (typeof k !== 'string') return t[k]; reads.push(k); return t[k] || (async () => null); } });
     const chain = {
@@ -100,7 +100,7 @@ function world({ unbonded = [] } = {}) {
         query: {
             system: { account: async () => ({ data: { free: num(5n * 10n ** 12n), reserved: num(0), frozen: num(0) } }) },
             staking,
-            session: { validators: async () => [] },
+            session: { validators: async () => session },
             proxy: { proxies: async () => [[], num(0)] },
             multisig: { multisigs: { entries: async () => [] } }
         },
@@ -126,11 +126,11 @@ function world({ unbonded = [] } = {}) {
     vm.createContext(ctx);
     vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
         bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
-        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
+        'async ' + bodyOf(SERVER, 'recomputeUnclaimed'), optBody('unclaimedStartFailed'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), optLine('const ROLE_RETRY_MS'), optBody('roleRead'), optBody('validatorIntent'), 'async ' + (optBody('stakingRole') || 'function stakingRole() {}'),
         routeSource('/api/wallet/:address'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const call = async (p, params) => { const res = fakeRes(); await handlers[p]({ params, query: {}, path: p }, res); assert.equal(res.statusCode, 200, JSON.stringify(res.body)); return res.body; };
     const eraReads = () => reads.filter(k => /^eras|^claimedRewards$/.test(k));
-    return { computeCalls, reads, eraReads, bond, rewards: (who) => call('/api/staking-rewards/:address', { address: who }), wallet: (who) => call('/api/wallet/:address', { address: who }) };
+    return { ctx, chain, computeCalls, reads, eraReads, bond, rewards: (who) => call('/api/staking-rewards/:address', { address: who }), wallet: (who) => call('/api/wallet/:address', { address: who }) };
 }
 
 function resetIndex() {
@@ -144,6 +144,58 @@ function completeIndex(extra = {}) {
     db.setUnpaidWatermark({ indexedEra: 510, targetEra: 510, windowStart: 427, appliedBlock: 985, backfillComplete: true, everComplete: true, updatedAt: clock, ...extra });
 }
 const row = (address, era, validator, page, amount, role = 'nominator') => ({ address, era, validator, page, amount, role });
+
+describe('whether the account validates or nominates now, for the rate on /staking-rewards', () => {
+    before(resetIndex);
+    const S = at88(V1), N = at88(ME);
+    test('the same facts as /api/wallet, and a validator waiting for a seat counts', async () => {
+        const w = world({ validates: S, session: [at88(V2)], nominates: N });
+        assert.deepEqual((await w.rewards(S)).staking, { isValidator: true, isNominator: false });
+        assert.deepEqual((await w.rewards(at88(V2))).staking, { isValidator: true, isNominator: false });
+        assert.deepEqual((await w.rewards(N)).staking, { isValidator: false, isNominator: true });
+        assert.equal((await w.wallet(N)).staking.isNominator, true);
+        for (const [who, want] of [[S, true], [at88(V2), true], [N, false]]) assert.equal((await w.wallet(who)).staking.isValidator, want, '/api/wallet says otherwise');
+    });
+    // The page asks again every 6 s while the unpaid list is computed (script.js): answered from the last read for a minute.
+    const counted = (over = {}) => {
+        const w = world({ validates: S, session: [at88(V2)], nominates: N, ...over }), n = { size: 0, session: 0, nominators: 0 }, q = w.chain.query;
+        const size = q.staking.validators.size, validators = q.session.validators, nominators = q.staking.nominators;
+        q.staking.validators.size = (a) => { n.size++; return size(a); };
+        q.session.validators = () => { n.session++; return validators(); };
+        q.staking.nominators = (a) => { n.nominators++; return nominators(a); };
+        return { w, n };
+    };
+    test('a page that polls adds no reads, and the session is one read for every account', async () => {
+        const { w, n } = counted();
+        await Promise.all([w.rewards(N), w.rewards(N), w.rewards(S)]);
+        assert.deepEqual(n, { size: 2, session: 1, nominators: 2 }, 'requests at the same moment do not share a read');
+        for (let i = 0; i < 9; i++) await w.rewards(N);
+        assert.deepEqual(n, { size: 2, session: 1, nominators: 2 });
+        w.ctx.Date = { now: () => Date.now() + 61_000 };
+        assert.deepEqual((await w.rewards(N)).staking, { isValidator: false, isNominator: true });
+        assert.deepEqual(n, { size: 3, session: 2, nominators: 3 }, 'a minute later the facts are read again');
+    });
+    for (const which of ['size', 'session', 'nominators'])
+        test(`a ${which} read that never answers: the list is served in bounded time, with null, and the next poll does not wait`, async () => {
+            const w = world({ validates: S, session: [at88(V2)], nominates: N }), q = w.chain.query, never = () => new Promise(() => {});
+            if (which === 'size') q.staking.validators.size = never; else if (which === 'session') q.session.validators = never; else q.staking.nominators = never;
+            const waits = [];
+            w.ctx.setTimeout = (f, ms) => { waits.push(ms); return setTimeout(f, 5); };   // the bound itself, not three seconds of it
+            const answer = () => Promise.race([w.rewards(N), new Promise((r, no) => setTimeout(() => no(new Error('the list waits on the read')), 1000))]);
+            const r = await answer();
+            assert.deepEqual(r.staking, { isValidator: null, isNominator: null });
+            assert.ok(Array.isArray(r.unclaimed));
+            assert.ok(waits.includes(3000), 'not bounded by BONDED_READ_TIMEOUT_MS');
+            waits.length = 0;
+            assert.deepEqual((await answer()).staking, { isValidator: null, isNominator: null });
+            assert.ok(!waits.includes(3000), 'the next poll waits on the stalled node again');
+        });
+    test('a read that fails claims nothing, and the rest of the answer stands', async () => {
+        const r = await world().rewards(N);
+        assert.deepEqual(r.staking, { isValidator: null, isNominator: null });
+        assert.ok(Array.isArray(r.claimed));
+    });
+});
 
 describe('index mode: the list comes from the table only', () => {
     before(resetIndex);

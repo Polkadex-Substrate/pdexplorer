@@ -87,7 +87,6 @@ describe('lint: greens are for positive states, never for an action', () => {
         ['.connect-wallet-btn.is-connected i', 'positive state: the connected tick in the header'],
         ['.lock-actions-msg.ok', 'positive state: a success message'],
         ['.council-vote-row.is-selected .council-vote-add-icon', 'positive state: the tick on a chosen candidate'],
-        ['.wallet-validator-row:hover', 'outside this branch (audit section 5)'],
         ['.donate-btn', 'outside this branch (audit section 5)'],
         ['.md-body a.md-link', 'outside this branch (audit section 5)'],
         ['.md-tool:focus-visible', 'outside this branch (audit section 5)'],

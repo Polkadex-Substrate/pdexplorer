@@ -641,7 +641,7 @@ describe('page wiring', () => {
         const at = SCRIPT.indexOf('async function fetchWalletDashboard(');
         const body = SCRIPT.slice(at, SCRIPT.indexOf('\n}\n', at));
         assert.match(body, /const gen = \+\+walletFetchGen;/);
-        assert.ok((body.match(/if \(stale\(\)\)/g) || []).length >= 4, 'each response handler checks for staleness');
+        assert.ok((body.match(/if \(stale\(\)\)/g) || []).length >= 3, 'each response handler checks for staleness');
     });
 
     test('the /cookies page documents the new keys and no longer the sessionStorage flag', () => {

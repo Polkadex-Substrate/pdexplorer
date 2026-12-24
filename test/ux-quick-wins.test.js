@@ -97,8 +97,8 @@ describe('Q23, Q33, Q34: My Account', () => {
         assert.ok(at('wallet-actions-slot') < at('wallet-locks-slot'), 'actions before the breakdown');
         assert.ok(at('wallet-actions-slot') < at('wallet-nominations-slot'), 'actions before the validators');
     });
-    test('Q34: the network card is "Network staking" and no longer repeats Total Staked', () => {
-        assert.ok(FRAME.includes('<div class="list-header"><h2>Network staking</h2></div>'));
+    test('Q34: Network staking is a link to its page, and nothing repeats Total Staked', () => {
+        assert.ok(FRAME.includes('<a href="/validators" class="item-link">Network staking</a>'));
         assert.ok(!(SCRIPT + FRAME).includes('<h2>Staking Overview</h2>'));
         assert.ok(!(SCRIPT + FRAME).includes('<div class="wallet-stat"><span>Total Staked</span>'));
         // stake WP4: the tile is drawn by lib/stake-refresh.js (stakedTileHtml), which the frame calls.

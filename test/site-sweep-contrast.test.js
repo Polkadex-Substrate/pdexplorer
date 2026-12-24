@@ -2,7 +2,7 @@
 // the parsed stylesheet. T1 the kit classes of 2.1 with their exact declarations; T2 the tiers (no legacy class, the
 // holding .is-solid primary, the danger text hover, a disabled .ui-action); T3 contrast computed from the :root tokens
 // with the WCAG formula: the 40 rules of 3.1 read at 4.5:1 or better on the surface at 0.75rem or more, and only the
-// five rules of 3.2 keep --text-muted. Plus the WP1 rules the signing modals need (I31, I34, I35, P13).
+// four rules of 3.2 keep --text-muted. Plus the WP1 rules the signing modals need (I31, I34, I35, P13).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -137,11 +137,11 @@ describe('T3: contrast (section 3), computed from the tokens', () => {
         const op = rule('.help-inline-icon').decls.opacity;
         assert.ok(op === undefined || Number(op) >= 1, `opacity ${op}`);
     });
-    test('3.2: only the five kept rules have color: var(--text-muted), at any width', () => {
-        const KEEP = ['select option:disabled, select optgroup:disabled', '.table-filter-search > i', '.table-pageellipsis', '.wallet-validator-row i', '.wallet-picker-empty-icon'];
+    test('3.2: only the four kept rules have color: var(--text-muted), at any width', () => {
+        const KEEP = ['select option:disabled, select optgroup:disabled', '.table-filter-search > i', '.table-pageellipsis', '.wallet-picker-empty-icon'];
         const hits = RULES.filter(r => /var\(--text-muted\)/.test(r.decls.color || '')).map(r => r.selectors.join(', '));
         assert.deepEqual(hits.filter(s => !KEEP.includes(s)), []);
-        assert.deepEqual(KEEP.filter(s => !hits.includes(s)), [], 'a kept rule went missing (the guard names five)');
+        assert.deepEqual(KEEP.filter(s => !hits.includes(s)), [], 'a kept rule went missing (the guard names four)');
     });
     test('the guard measures: --text-muted is 3.85:1 on the surface, --text-secondary 7.34:1', () => {
         assert.equal(ratio(resolve('var(--text-muted)'), SURFACE).toFixed(2), '3.85');

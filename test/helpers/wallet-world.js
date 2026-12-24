@@ -27,6 +27,7 @@ import { createDiscussAuth, signInForDiscussion } from '../../lib/discussion-aut
 import { sourceLabel } from '../../lib/wallet-picker.js';
 import { mountWalletPicker } from '../../lib/wallet-picker-view.js';
 import { safeReturnPath } from '../../lib/safe-return.js';
+const { walletEntryQuery, pickerHash } = await import('../../lib/wallet-tabs.js').then(m => m, () => ({}));
 import { createScrollMemory } from '../../lib/scroll-reset.js';
 import * as txSubmit from '../../lib/tx-submit.js';
 import { Window } from 'happy-dom';
@@ -218,7 +219,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
         stakingShortAddress: (a) => String(a).slice(0, 6) + '...' + String(a).slice(-4),
         helpIcon: () => '', closeControlHtml, detectInjectedWalletEnv: () => ({ id: 'test', name: 'Test wallet' }), isMobileDevice: () => false,
         renderMobileWalletCards: () => '', updateSeoMeta() {}, setRouteJsonLd() {}, buildWalletConnectJsonLd: () => ({}),
-        safeReturnPath, safeRouteToken: () => '',
+        safeReturnPath, walletEntryQuery, pickerHash, safeRouteToken: () => '',
         readRouteFromLocation: () => (ctx.window.location.pathname || '/').replace(/^\/+/, '').replace(/\/+$/, '') || 'home',
         democracyView: { restart() { log.democracyRestarts++; } },
         govDetailPage: { accountChanged() { log.govAccountChanged++; } },

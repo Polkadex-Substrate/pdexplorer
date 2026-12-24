@@ -372,7 +372,7 @@ describe('finding 5: /api/wallet reports a failed ledger read and the controller
         const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
         vm.runInContext([optLine('const FRESHNESS_HEAD_TIMEOUT_MS'), optLine('const FRESHNESS_HEAD_MEMO_MS'), optLine('const freshnessHeadMemo'), bodyOf(SERVER, 'withTimeout'),
             bodyOf(SERVER, 'lowestHoleFrom'), 'async ' + bodyOf(SERVER, 'freshnessHead'), 'async ' + bodyOf(SERVER, 'routeFreshness'), bodyOf(SERVER, 'freshnessNow'),
-            optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'),
+            optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), optLine('const ROLE_RETRY_MS'), optBody('roleRead'), optBody('validatorIntent'), 'async ' + (optBody('stakingRole') || 'function stakingRole() {}'),
             routeSource('/api/wallet/:address')].join('\n'), ctx);
         const res = fakeRes();
         await handlers['/api/wallet/:address']({ params: { address: ME }, query: {}, path: '/api/wallet/:address' }, res);

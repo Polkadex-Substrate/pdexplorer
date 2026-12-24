@@ -59,7 +59,7 @@ function page({ connected = ME, injected = true } = {}) {
         mountBalanceLocks: mark('LOCKS'), lockActionDeps: () => ({}), mountNominationStatus: mark('NOMINATIONS'),
         renderWalletAdvancedSection: () => mark('ADVANCED')(doc.getElementById('wallet-advanced-section')),
         refreshWalletMultisigs() {}, renderWalletAprCard: () => mark('APR')(doc.getElementById('wallet-apr-body')),
-        renderWalletPriceChart() {}, readWalletValidator: () => Promise.resolve(null), walletValidatorCard: () => '',
+        renderWalletPriceChart: () => assert.fail('My Account draws a price chart'), readWalletValidator: () => Promise.resolve(null), walletValidatorCard: () => '',
         readStakeFigures: async () => { throw new Error('no chain'); },
         fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
         openSendModal: () => opened.push('send'), openStakeModal: () => opened.push('stake'), openPayoutModal: () => opened.push('payout'),
@@ -75,7 +75,7 @@ function page({ connected = ME, injected = true } = {}) {
         'globalThis.__render = renderWalletDashboard;'
     ].join('\n');
     vm.runInContext(src, ctx);
-    return { doc, opened, render: (d) => ctx.__render(d, { history: [], configured: false, latest: { price: 2 } }, null) };
+    return { doc, opened, render: (d) => ctx.__render(d, null) };
 }
 
 const NETWORK = { minStake: 50, activeNominators: 10, totalNominators: 20, activeValidators: 5, totalValidators: 7, eraDurationMs: 86400000, unbondingMs: 2419200000, currentEra: 900 };
@@ -96,8 +96,7 @@ function signature(doc) {
     const root = doc.getElementById('wallet-dashboard');
     const firstHeader = root.querySelector('.list-header');
     const slot = root.querySelector('#wallet-actions-slot');
-    const ORDER = ['wallet-viewing-slot', 'wallet-actions-slot', 'wallet-locks-slot', 'wallet-nominations-slot', 'wallet-multisig-slot', 'wallet-validator-slot',
-        'wallet-price-chart-wrap', 'wallet-my-validators', 'wallet-recent-rewards-table', 'wallet-apr-card', 'wallet-recent-tx-table', 'wallet-advanced-section'];
+    const ORDER = ORDER_FULL;
     const all = Array.from(root.querySelectorAll('[id]')).map(e => e.id);
     return {
         heading: t(firstHeader.querySelector('h2')),
@@ -107,19 +106,16 @@ function signature(doc) {
         actions: slot ? (slot.querySelector('#wallet-action-bar') ? Array.from(slot.querySelectorAll('#wallet-action-bar > button')).map(b => ({ id: b.id, label: `${t(b.querySelector('strong'))} | ${t(b.querySelector('span'))}`, disabled: !!b.disabled, title: b.getAttribute('title'), aria: b.getAttribute('aria-disabled') })) : t(slot)) : null,
         order: ORDER.filter(id => all.includes(id)),
         headings: Array.from(root.querySelectorAll('.list-header h2')).map(t),
-        network: Array.from(root.querySelectorAll('.wallet-stat')).map(e => `${t(e.querySelector('span'))}: ${t(e.querySelector('strong'))}`),
-        validators: `${t(root.querySelector('#wallet-my-validators-count'))}: ${t(root.querySelector('#wallet-my-validators'))}`,
         rewards: t(root.querySelector('#wallet-recent-rewards-table')),
         tx: t(root.querySelector('#wallet-recent-tx-table')),
-        slots: ['wallet-locks-slot', 'wallet-nominations-slot', 'wallet-apr-body', 'wallet-advanced-section'].map(id => `${id}=${t(doc.getElementById(id))}`),
-        price: t(root.querySelector('#wallet-price-header-price'))
+        slots: ['wallet-locks-slot', 'wallet-nominations-slot', 'wallet-apr-body', 'wallet-advanced-section'].map(id => `${id}=${t(doc.getElementById(id))}`)
     };
 }
 
-const ORDER_FULL = ['wallet-viewing-slot', 'wallet-actions-slot', 'wallet-locks-slot', 'wallet-nominations-slot', 'wallet-multisig-slot', 'wallet-validator-slot',
-    'wallet-price-chart-wrap', 'wallet-my-validators', 'wallet-recent-rewards-table', 'wallet-apr-card', 'wallet-recent-tx-table', 'wallet-advanced-section'];
-const HEADINGS = ['Alice Node ?', 'PDEX Price (30d)', 'Network staking', 'My Validators', 'Recent Staking Rewards', 'Average APR', 'Recent Transactions'];
-const NETWORK_TEXT = ['Minimum Stake: 50.0000 PDEX', 'Active Nominators: 10 / 20', 'Active Validators: 5 / 7', 'Staking Period (era): 24h', 'Unstaking Period: 672h', 'Current Era: 900'];
+// Re-ordered into the four tabs, without the price chart, Network staking and My Validators (tabs spec 2026-12-23, section 3).
+const ORDER_FULL = ['wallet-viewing-slot', 'wallet-actions-slot', 'wallet-locks-slot', 'wallet-nominations-slot', 'wallet-apr-card', 'wallet-validator-slot',
+    'wallet-recent-rewards-table', 'wallet-recent-tx-table', 'wallet-multisig-slot', 'wallet-advanced-section'];
+const HEADINGS = ['Alice Node ?', 'Average APR', 'Recent Staking Rewards', 'Recent Transactions'];
 const SLOTS = ['wallet-locks-slot=LOCKS', 'wallet-nominations-slot=NOMINATIONS', 'wallet-apr-body=APR', 'wallet-advanced-section=ADVANCED'];
 
 describe('My Account before the R3 move: the dashboard as drawn', () => {
@@ -139,17 +135,14 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
         ]);
         assert.deepEqual(s.order, ORDER_FULL);
         assert.deepEqual(s.headings, HEADINGS);
-        assert.deepEqual(s.network, NETWORK_TEXT);
-        assert.equal(s.validators, '2 nominated: Val One ' + V2.slice(0, 6) + '...');
         assert.equal(s.rewards, 'TABLE rewards 2: 800/1.2500 PDEX/D7 | 799/1.0000 PDEX/D6');
         assert.equal(s.tx, 'TABLE transactions 1: 0xaa.../Sent/3 PDEX/D9');
         assert.equal(p.doc.querySelector('#wallet-recent-tx-table a').getAttribute('href'), '/tx/5/0xaa');
         assert.equal(p.doc.querySelector('a.item-link[href="/staking-rewards/' + ME + '"]').textContent, 'View all');
         assert.deepEqual(s.slots, SLOTS);
-        assert.equal(s.price, '$2');
         // The ids other code paints by (the stake and payout parts, the price ticker, the APR card) and the links.
         for (const id of ['wallet-total-value', 'wallet-staked-label', 'wallet-staked-value', 'wallet-unpaid-tile', 'wallet-unpaid-label', 'wallet-unpaid-value',
-            'wallet-action-bar', 'wallet-payout-why', 'wallet-price-header-price', 'wallet-apr-periods', 'wallet-apr-body', 'wallet-my-validators-count']) assert.ok(p.doc.getElementById(id), 'missing #' + id);
+            'wallet-action-bar', 'wallet-payout-why', 'wallet-apr-periods', 'wallet-apr-body']) assert.ok(p.doc.getElementById(id), 'missing #' + id);
         assert.equal(p.doc.querySelector('#wallet-total-value + .value-usd').getAttribute('data-pdex-amount'), '1000');
         assert.equal(p.doc.querySelector('a.item-link[href="/account/' + ME + '"].is-inline').textContent, 'View all on the account page');
     });
@@ -174,7 +167,6 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
             { id: 'wallet-act-unstake', label: 'Unstake | Begin the unbonding period', disabled: true, title: 'No active bond to unstake.', aria: null }
         ]);
         assert.ok(s.headLinks.includes('wallet-act-identity=Set identity'));
-        assert.equal(s.validators, '0 nominated: This wallet is not nominating any validators.');
         assert.equal(s.rewards, 'TABLE rewards 0:');
         assert.equal(s.tx, 'TABLE transactions 0:');
         for (const id of ['wallet-act-send', 'wallet-act-payout', 'wallet-act-unstake']) p.doc.getElementById(id).click();
@@ -186,7 +178,7 @@ describe('My Account before the R3 move: the dashboard as drawn', () => {
         const s = signature(p.doc);
         assert.equal(s.actions, null);
         assert.deepEqual(s.headLinks, ['wallet-history-link=Full reward history', 'wallet-switch-btn=Switch wallet']);
-        assert.deepEqual(s.order, ORDER_FULL.filter(id => id !== 'wallet-actions-slot'));
+        assert.deepEqual(s.order, ORDER_FULL.filter(id => !['wallet-actions-slot', 'wallet-multisig-slot', 'wallet-advanced-section'].includes(id)));
         assert.deepEqual(s.tiles, ['Total Balance = 1000.0000 PDEX $1000.00', 'Total Staked = 500.0000 PDEX', 'Claimed Rewards = 12.5000 PDEX', 'Unpaid Rewards = 3.7500 PDEX']);
     });
     test('no wallet connected: Switch wallet is hidden and there is no action bar', () => {

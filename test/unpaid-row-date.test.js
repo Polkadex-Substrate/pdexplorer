@@ -222,7 +222,7 @@ async function stakingRewards(address) {
         setTimeout, clearTimeout, process: { env: {} }
     };
     vm.createContext(ctx);
-    vm.runInContext([bodyOf(SERVER, 'withTimeout'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
+    vm.runInContext([bodyOf(SERVER, 'withTimeout'), optLine('const BONDED_TTL_MS'), optBody('validatorsNotBonded'), optLine('const ROLE_RETRY_MS'), optBody('roleRead'), optBody('validatorIntent'), 'async ' + (optBody('stakingRole') || 'function stakingRole() {}'), routeSource('/api/staking-rewards/:address')].join('\n'), ctx);
     const res = fakeRes();
     await handlers['/api/staking-rewards/:address']({ params: { address }, query: {}, path: 'x' }, res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));

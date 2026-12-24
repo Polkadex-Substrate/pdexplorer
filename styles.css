@@ -1773,22 +1773,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .wallet-stat:last-child { border-bottom: none; }
 .wallet-stat span { color: var(--text-secondary); }
 .wallet-stat strong { color: var(--text-primary); font-weight: 600; }
-.wallet-validator-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 11px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-    font-size: 0.86rem;
-    color: var(--text-primary);
-    text-decoration: none;
-}
-.wallet-validator-row:last-child { border-bottom: none; }
-.wallet-validator-row:hover { color: var(--brand-secondary); }
-.wallet-validator-row i { color: var(--text-muted); }
 /* The wallet Validator card (validator design 5.1): only for an account that validates or has session keys. */
 .wallet-validator-card { margin: 0; padding: 16px 24px; border-left: 3px solid var(--brand-primary); }
-.wallet-validator-card h3 { margin: 0 0 8px; font-size: 0.95rem; color: var(--text-primary); }
+.wallet-validator-card h2 { margin: 0 0 8px; font-size: 0.95rem; color: var(--text-primary); }
 .wallet-validator-card p { margin: 0; font-size: 0.86rem; line-height: 1.6; color: var(--text-secondary); }
 .wallet-account-btn {
     display: flex;
@@ -4636,9 +4623,10 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .multisig-panel:not(.list-container) { margin: 16px 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .multisig-panel.list-container { margin-bottom: 24px; }
 .multisig-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 4px; }
-.multisig-head h3 { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
-.multisig-panel h3, .multisig-panel h4, .multisig-dialog h4 { margin: 12px 0; }
-.multisig-panel .multisig-head h3 { margin: 0; }
+.multisig-head h2 { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
+.multisig-panel h2, .multisig-panel h3, .multisig-panel h4, .multisig-dialog h4 { margin: 12px 0; }
+.multisig-panel > h2 { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
+.multisig-panel .multisig-head h2 { margin: 0; }
 .multisig-panel p, .multisig-dialog p { color: var(--text-secondary); font-size: .85rem; line-height: 1.6; margin: 12px 0; overflow-wrap: anywhere; }
 .multisig-panel .ui-panel, .multisig-panel p.ui-field-hint, .multisig-panel p.ui-field-error { margin: 0; }
 .multisig-panel summary { cursor: pointer; padding: 12px 0; color: var(--text-primary); }
@@ -4664,7 +4652,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .multisig-panel ul.multisig-saved-list { padding-left: 0; }
 .multisig-address { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: .8rem; }
 .multisig-pending-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 8px; }
-.multisig-pending-head h4 { margin: 0; }
+.multisig-pending-head h3 { margin: 0; font-size: 0.95rem; }
 .multisig-pending-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px 0; border-bottom: 1px solid var(--border-color); }
 .multisig-pending-row > code, .multisig-pending-row > p, .multisig-pending-row > details { flex: 1 1 100%; margin: 0; }
 .multisig-new-form { display: grid; gap: 12px; justify-items: start; margin-top: 8px; }
@@ -5150,6 +5138,8 @@ a.ui-action { text-decoration: none; }
 .wallet-advanced-sub { margin: 0; flex: 1 1 100%; font-size: 0.82rem; color: var(--text-secondary); }
 .wallet-advanced-subtitle { display: block; margin: 16px 0 8px; font-size: 0.9rem; font-weight: 600; }
 #adv-pending-section:has(#wallet-multisig-pending:empty) { display: none; }
+#wallet-public-section[hidden], #wallet-public-section .ui-section[hidden] { display: none; }
+#wallet-public-section .ui-section[hidden] + .ui-section { border-top: 0; }
 .wallet-advanced .ui-form { margin-bottom: 12px; justify-items: start; }
 .wallet-advanced .ui-form .ui-field { width: 100%; }
 .wallet-advanced .api-error, .api-error { display: grid; gap: 12px; justify-items: start; }
@@ -5179,8 +5169,17 @@ a.ui-action { text-decoration: none; }
 
 /* My Account's rhythm (spec 2026-12-23-account-page-spec.md, section 2): 24 px between the blocks, from the page's gap
    alone. Every rule is scoped to #wallet-dashboard: the parts are shared with other pages, which keep theirs. */
-#wallet-dashboard > div:empty { display: none; }
+#wallet-dashboard > div:empty, .wallet-panel > div:empty { display: none; }
+/* The tabs (lib/wallet-tabs.js): one panel shown, the row scrolls in itself, and the columns follow their content. */
+.wallet-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.wallet-panel[hidden] { display: none; }
+#wallet-dashboard > .account-tabs { min-width: 0; margin: 0; }
+.wallet-tab-count { margin-left: 4px; }
+#wallet-dashboard .validate-secondary { min-height: 44px; }
+#wallet-dashboard .wallet-more { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0; }
+#wallet-dashboard .wallet-more a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.86rem; }
 #wallet-dashboard .wallet-grid { gap: 24px; align-items: start; }
+#wallet-apr-body { padding: 24px; }
 #wallet-dashboard .wallet-action-bar, #wallet-dashboard .balance-locks, #wallet-dashboard .nom-status, #wallet-multisig-slot > .multisig-panel { margin: 0; }
 #wallet-dashboard .staking-summary-grid { padding: 24px; gap: 12px; }
 #wallet-dashboard .wallet-head-actions { flex-wrap: wrap; justify-content: flex-end; }
@@ -5218,16 +5217,7 @@ a.ui-action { text-decoration: none; }
 }
 
 /* The wallet page body (spec 2026-11-25, sweep rows 5 to 15): classes, not colours written in markup. */
-.wallet-header-figure { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
-.wallet-header-note { font-size: 0.82rem; color: var(--text-secondary); }
-.wallet-chart-empty { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 20px; text-align: center; font-size: 0.85rem; color: var(--text-secondary); }
 #wallet-apr-card .list-header h2 .bx { color: var(--accent-violet-text); vertical-align: middle; }
-.wallet-apr-figure { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.wallet-apr-period { font-size: 0.82rem; color: var(--text-secondary); }
-.wallet-apr-value { font-size: 2.8rem; font-weight: 700; line-height: 1; color: var(--text-primary); }
-.wallet-apr-unit { font-size: 1.4rem; color: var(--text-secondary); }
-.wallet-apr-detail { margin-top: 6px; text-align: center; font-size: 0.85rem; color: var(--text-secondary); }
-.wallet-apr-bonded { font-size: 0.82rem; }
 .wallet-date-cell { white-space: nowrap; }
 .payout-validator { font-size: 0.78rem; }
 .staking-summary-card .value.is-positive { color: var(--accent-green); }

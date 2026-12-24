@@ -18,11 +18,11 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const WALLET_FILES = Object.freeze([
-    'lib/multisig-view.js', 'lib/wallet-sections.js', 'lib/wallet-advanced-view.js',
+    'lib/multisig-view.js', 'lib/wallet-sections.js', 'lib/wallet-tabs.js', 'lib/wallet-advanced-view.js',
     'lib/nomination-status-view.js', 'lib/recipient-network.js', 'lib/payout-refresh.js', 'lib/stake-refresh.js'
 ]);
 export const WALLET_FUNCTIONS = Object.freeze([
-    'renderApiError', 'fetchWalletDashboard', 'repaintWalletPriceCard', 'renderWalletDashboard', 'mountWalletRewardsTable',
+    'renderApiError', 'fetchWalletDashboard', 'renderWalletDashboard', 'mountWalletRewardsTable',
     'mountWalletTxTable', 'renderWalletAprCard', 'openIdentityModal', 'renderWalletAdvancedSection', 'renderProxyList',
     'renderAddProxyForm', 'renderMultisigCalculator', 'renderMultisigPending'
 ]);

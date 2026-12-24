@@ -52,7 +52,6 @@ export const MUTED_KEEP = Object.freeze({
     'select option:disabled, select optgroup:disabled': 'disabled content is outside the contrast rule and must look unavailable',
     '.table-filter-search > i': 'decorative glyph beside a labelled field; 3.85:1 passes the 3:1 for glyphs',
     '.table-pageellipsis': 'decoration between page buttons',
-    '.wallet-validator-row i': 'decorative chevron',
     '.wallet-picker-empty-icon': '24 px decorative glyph'
 });
 

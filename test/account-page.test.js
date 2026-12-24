@@ -35,7 +35,7 @@ describe('check 1: recovery and indices sit in padded sections', () => {
             assert.equal(slot.childNodes.length, 0);
             for (const w of WIDTHS) assert.ok(undrawn(slot, w), `an empty bordered box for #${id} at ${w}`);
         }
-    }, { mount: false });
+    }, { mount: false, tab: 'security' });
 });
 
 describe('check 2: every disclosure starts closed', () => {
@@ -93,7 +93,7 @@ describe('check 3: one field part, every field labelled', () => {
         assert.ok(!undrawn(p.q('[data-remove-guardian]'), 1280));
         p.q('[data-remove-guardian]').click();
         assert.deepEqual(names(), ['Guardian 1']);
-    });
+    }, { tab: 'security' });
     world('Paste and contacts still wrap the fields, and the label still names the field', async (p) => {
         await openAll(p);
         const el = p.q('[data-guardian]');
@@ -110,7 +110,7 @@ describe('check 3: one field part, every field labelled', () => {
         }
         await openAll(p);
         assert.ok(!undrawn(p.q('[data-index-controls]'), 1280), 'an owned index opens its actions');
-    });
+    }, { tab: 'security' });
     world('the bodies are spaced by the form gap: 16 px between any two parts, and no margins of their own', async (p) => {
         await openAll(p);
         for (const s of ['#wallet-recovery > details > .ui-form', '#wallet-indices > details > .ui-form', '[data-attempt-panel] > .ui-form', '[data-ms-backup] > .ui-form', '[data-index-lookup].ui-form', '[data-index-controls].ui-form', '[data-guardians] > .ui-form']) {
@@ -263,7 +263,7 @@ describe('check 10: validator earnings, never a percentage', () => {
     test('a nominator keeps Average APR, one %', async () => {
         const { body, title } = await aprOf(nominated(), rewardsOf({ claimed: rows(20, { validator: VAL }), apr: { bondedAmount: 200, apr30d: 17.42 } }));
         assert.equal((body.match(/%/g) || []).length, 1);
-        assert.match(body, /^30d average ?17\.42%/);
+        assert.match(body, /^Average APR, 30d: 17\.42%\. /);
         assert.equal(title, 'Average APR');
     });
     test('a nominator who validated earlier: the recent period has a rate, a period with own-validator payouts has none', async () => {
