@@ -1284,10 +1284,10 @@ docker compose exec backend sqlite3 /app/data/explorer.db \
 
 ## Contributing
 
-All behavior changes use **strict test-driven development**: write and observe a
-failing test, implement the smallest passing change, then refactor with tests
-passing. Follow the [development workflow](./AGENTS.md) and include red/green
-evidence with your change.
+Testing and review match the risk of the change: **MONEY**, **NORMAL** or **LIGHT**.
+MONEY work uses strict test-driven development. Follow the
+[development workflow](./AGENTS.md) for the level that applies, and state the level
+and a one-line reason in your PR, with the test evidence.
 
 PRs welcome. Local dev:
 
