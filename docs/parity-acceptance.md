@@ -69,7 +69,8 @@ Axe checks cannot replace a screen reader or a physical-device pass.
 
 For each future parity delivery:
 
-1. Record a meaningful failing test **before** behavior changes; implement and
+1. Set the risk level and test as [AGENTS.md](../AGENTS.md) requires for it. For MONEY
+   work, record a meaningful failing test **before** behavior changes; implement and
    refactor with it green. Include commands, assertion failure and results in the PR.
 2. Update PAR-01 and this contract together. Retain unresolved rows and issue links.
 3. Add a workflow with its baseline fixture, reciprocal feature links, Node tests
