@@ -6594,9 +6594,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .developers-section :is(th, pre) code { font-size: 0.75rem; }
 .preimage-page .preimage-facts ~ p { margin-block: 8px; }
 @media (min-width: 641px) {
-    .data-table td.is-end, .holders-page .address-cell { white-space: nowrap; }
+    .data-table :is(td.is-end, td[data-label="Deposit"], .staking-amount), .holders-page .address-cell { white-space: nowrap; }
     /* A name of two lines leaves the figures of its row on one line. */
-    .ui-tiles > .staking-summary-card:not(:has(.ui-caption)) { display: flex; flex-direction: column; justify-content: space-between; }
+    .ui-tiles[data-tiles="5"] > .staking-summary-card { display: flex; flex-direction: column; justify-content: space-between; }
     .ui-tiles[data-tiles="5"] .value { font-size: 1rem; }
     .developers-table :is(th, td):last-child { min-width: 180px; }
 }
@@ -6610,7 +6610,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     #council-motions-content .data-table.is-stacked td.is-lead, #tc-motions-content .data-table.is-stacked td.is-lead { grid-column: 1; }
     #council-motions-content .data-table.is-stacked td.is-tag, #tc-motions-content .data-table.is-stacked td.is-tag { grid-row: 1; grid-column: 2; }
     .data-table.is-stacked td.is-lead :is(.gov-proposal-link, .gov-item-link) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-    .ui-page-head-actions > .validate-text-btn, .ui-page-head-actions > .item-link { justify-content: flex-start; padding-inline: 0; }
+    .ui-page-head .ui-page-head-actions > :is(.validate-text-btn, .item-link) { justify-content: flex-start; padding-inline: 0; }
     .asset-directory summary span, .asset-directory summary .ui-chip { margin-inline-start: 8px; }
     #staking-rewards-results > .list-header { flex-wrap: wrap; padding-inline: 0; }
     .staking-result-account { flex: 1 1 100%; justify-content: space-between; }
@@ -6642,7 +6642,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .wallet-btn-group > .disconnect-wallet-btn { display: none !important; }
     /* The footer: links a thumb can hit, in two columns. */
     .footer-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .footer-groups a, .footer-legal a { display: flex; align-items: center; min-height: 44px; margin: 0; }
+    .footer-groups a, .footer-legal a { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; }
 }
 @media (max-width: 360px) {
     .calendar-cell { padding: 2px; }

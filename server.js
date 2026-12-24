@@ -3475,9 +3475,9 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #23232E;vertical-
 th{color:#B9B9C9;font-weight:600}
 footer{margin-top:48px;padding-top:20px;border-top:1px solid #23232E;color:#8A8A9A;font-size:.9rem}
 footer a{margin-right:16px}
+@media (max-width:640px){
 main,code{overflow-wrap:anywhere}
 pre code{overflow-wrap:normal}
-@media (max-width:640px){
 .wrap{padding:16px 16px 48px}
 h1{font-size:1.35rem}
 header.site nav a{display:inline-flex;align-items:center;min-height:44px;margin:0 16px 0 0}
