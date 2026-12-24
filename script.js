@@ -141,6 +141,7 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { showPendingPage } from './lib/route-pending.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
@@ -214,7 +215,7 @@ function commissionCell(row) {
         // The live commission has already moved past the newest era we hold
         // history for. This is the sharpest version of the reported case: the
         // raise has happened on chain and has not reached an era boundary yet.
-        html += ` <span class="badge commission-raised" title="The validator's current commission is higher than the last era we have history for — a raise that has not yet reached an era boundary.">RAISING NOW</span>`;
+        html += ` <span class="badge commission-raised" title="The validator's current commission is higher than the last era we have history for: a raise that has not yet reached an era boundary.">Raising now</span>`;
     } else if (h && h.raisedRecently && h.lastChange) {
         // A raise you may not have seen yet. `certain` distinguishes "we saw
         // consecutive eras, so this IS when it happened" from "somewhere in a
@@ -231,13 +232,13 @@ function commissionCell(row) {
         html += ` <span class="badge commission-raised" title="Raised from `
              + `${stakingEscapeHtml(Number(h.lastChange.from).toFixed(2))}% to `
              + `${stakingEscapeHtml(Number(h.lastChange.to).toFixed(2))}% `
-             + `${stakingEscapeHtml(when)} — recently enough that it may postdate an existing nomination.">`
-             + `RAISED RECENTLY</span>`;
+             + `${stakingEscapeHtml(when)}, recently enough that it may postdate an existing nomination.">`
+             + `Raised recently</span>`;
     }
     if (h && h.note) {
         // No white-space:nowrap — the note runs to ~55 characters and forcing
         // it onto one line widened the entire validators table.
-        html += (h.volatility === 'volatile' ? '<div class="ui-caption is-warn" style="max-width:22ch;">' : '<div class="ui-caption" style="max-width:22ch;">')
+        html += (h.volatility === 'volatile' ? '<div class="ui-caption is-warn commission-note">' : '<div class="ui-caption commission-note">')
              + `${stakingEscapeHtml(h.note)}</div>`;
     } else if (h && h.volatility === 'unknown') {
         // Say so rather than implying stability we have not observed.
@@ -870,6 +871,7 @@ async function init() {
     startGovernancePolling();
     startPriceTickerPolling();
     bootstrapRecentListsFromRest();
+    showPendingPage({ path: readRouteFromLocation(), sections: pageSections, navItems, loading: `<div class="list-container glass">${stateLine('loading', 'Loading…', true)}</div>` });
 
     try {
         networkStatusText.innerText = "Connecting...";
@@ -1261,6 +1263,7 @@ async function fetchNetworkInformation() {
         // stalled even though it's still accepting WS connections. Surface
         // it so users aren't silently looking at stale data.
         renderChainStaleBanner(data.chainHead);
+        if (data.error) throw new Error(data.error);
         if (!data.networkInfo) return;
         const info = data.networkInfo;
 
@@ -2316,6 +2319,7 @@ async function fetchTransactions(force = false) {
 function renderFullTransactions() {
     if (!fullTransactionsListEl) return;
     const rows = financialTransactionRows(transactions).map(normalizeTransactionRow);
+    if (!rows.length && !txFetched) return;   // nothing read yet: the line that says so stays, not "No transactions"
 
     if (!transactionsTableApi) {
         transactionsTableApi = makeTable({
@@ -2667,6 +2671,7 @@ async function fetchEvents(force = false) {
         const response = await fetch(routine ? '/api/events' : '/api/events?routine=0');
         const data = await response.json();
         if (routine !== eventsRoutineBox.checked) return;   // the box changed meanwhile: its own request answers it
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
 
         // Audit F-020: spin only while there are no rows (see fetchBlocks).
         if (data.events.length === 0 && !eventsTableApi && (data.status === 'Initializing' || data.status === 'Syncing')) {
@@ -2674,7 +2679,6 @@ async function fetchEvents(force = false) {
             setTimeout(() => { eventsFetched = false; fetchEvents(); }, 5000);
             return;
         }
-        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
 
         fullEvents = data.events;
         eventsFetched = true;
@@ -2722,13 +2726,13 @@ function renderFullEvents() {
                     sort: (a, b) => (a.block || 0) - (b.block || 0),
                     format: row => {
                         const displayHash = row.txHash || row.hash || '';
-                        const shortHash = displayHash.substring(0, 15) + '…';
+                        const shortHash = displayHash.substring(0, 10) + '…';
                         // Only render the /tx/ link when txHash is a real hash
                         // shape. Reward events without an enclosing extrinsic
                         // fall through to the event-id span.
                         const link = (row.txHash && looksLikeTxHash(row.txHash))
-                            ? `<a href="/tx/${row.block}/${row.txHash}" class="item-link">tx: ${stakingEscapeHtml(shortHash)}</a>`
-                            : `<span class="ui-caption">event: ${stakingEscapeHtml(shortHash)}</span>`;
+                            ? `<a href="/tx/${row.block}/${row.txHash}" class="item-link ui-nowrap">tx: ${stakingEscapeHtml(shortHash)}</a>`
+                            : `<span class="ui-caption ui-nowrap">event: ${stakingEscapeHtml(shortHash)}</span>`;
                         return `<a href="/block/${row.block}" class="item-link">${row.block}</a><br>${link}`;
                     }
                 },
@@ -2749,8 +2753,9 @@ function renderFullEvents() {
                     sort: (a, b) => String(a.signerName || a.signerAddress || '').localeCompare(String(b.signerName || b.signerAddress || '')),
                     filter: { type: 'text', placeholder: 'Signer name/address…' },
                     format: row => {
-                        const identityStr = (row.signerName && row.signerName !== 'Unknown') ? row.signerName : row.signerAddress;
-                        return `<a href="/account/${row.signerAddress}" class="item-link">${stakingEscapeHtml(identityStr || '')}</a>`;
+                        const named = row.signerName && row.signerName !== 'Unknown';
+                        const text = named ? row.signerName : stakingShortAddress(row.signerAddress || '');
+                        return `<a href="/account/${row.signerAddress}" class="item-link${named ? '' : ' ui-nowrap'}" title="${stakingEscapeHtml(row.signerAddress || '')}">${stakingEscapeHtml(text)}</a>`;
                     }
                 },
                 {
@@ -4434,7 +4439,7 @@ async function renderCalendarPage() {
         ${pageHeadHtml({
             title: 'Governance calendar', esc: stakingEscapeHtml, help: helpIcon('governance-calendar', 'About this page'),
             meta: ['Referenda, treasury proposals and council motions with their dates.'],
-            actions: `<button type="button" class="ui-action" data-email-subscribe="calendar">${icon('bx-envelope')}Get email alerts</button>${helpIcon('email-alerts', 'About email alerts')}`
+            actions: `<button type="button" class="ui-action" data-email-subscribe="calendar">${icon('bx-envelope')}Get email alerts</button>`
         })}
         <div class="calendar-controls">
             <div class="calendar-pills" role="tablist" aria-label="Filter by event type">
@@ -4482,6 +4487,7 @@ async function renderCalendarPage() {
     try {
         const res = await fetch('/api/governance/calendar', { cache: 'no-store' });
         const data = await parseJsonResponse(res);
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
         calendarEvents = Array.isArray(data.events) ? data.events : [];
         paintCalendarBody();
     } catch (err) {
@@ -4524,7 +4530,7 @@ function paintCalendarList(body, events) {
             { key: 'title', label: 'Item', searchable: true, sort: (a, b) => String(a.title).localeCompare(String(b.title), 'en', { numeric: true }),
                 format: row => `<a href="${stakingEscapeHtml(row.link)}" class="item-link">${stakingEscapeHtml(row.title)}</a>` },
             { key: 'status', label: 'Status', searchable: true, sort: text('status'),
-                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(row.status || '-')}</span>` },
+                format: row => `<span class="calendar-status ${row.isActive ? 'active' : 'resolved'}">${stakingEscapeHtml(String(row.status || '-').replace(/([a-z])([A-Z])/g, (m, a, b) => a + ' ' + b.toLowerCase()))}</span>` },
             { key: 'startTime', label: 'Tabled', directional: true, sort: byTime('startTime'),
                 format: row => row.startTime ? formatLocalDate(new Date(row.startTime)) : '-' },
             { key: 'endTime', label: 'Ends / Ended', directional: true, sort: byTime('endTime'),
@@ -5287,7 +5293,7 @@ function renderDecodeResult(d) {
                 <div class="dec-ext-head">
                     <span class="dec-ext-idx">#${x.index}</span>
                     <strong>${stakingEscapeHtml(x.section)}.${stakingEscapeHtml(x.method)}</strong>
-                    <span class="${x.isSigned ? 'cs-count' : 'cs-warn'}">${x.isSigned ? 'signed' : 'UNSIGNED'}</span>
+                    <span class="${x.isSigned ? 'cs-count' : 'cs-warn'}">${x.isSigned ? 'signed' : 'unsigned'}</span>
                     ${x.signer ? `<span class="cs-echo">by ${shortAddressLink(x.signer)}</span>` : ''}
                 </div>
                 ${x.callTree ? `<details class="dec-human" open><summary>Human-readable</summary>${renderCallHtml(x.callTree, {}, { raw: false })}</details>` : ''}
@@ -5778,7 +5784,7 @@ async function fetchAccountDetails(address) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px;">Account Details</h2>
+                <h1 class="ui-detail-title">Account details</h1>
                 <a href="#" data-close-detail="holders" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             <div class="ui-kv-wrap">
@@ -5812,7 +5818,7 @@ async function fetchAccountDetails(address) {
                     </tr>
                     <tr>
                         <td>balance frozen</td>
-                        <td>${Number(data.balanceFrozen ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting/staking) — overlaps free, not additional to it</span></td>
+                        <td>${Number(data.balanceFrozen ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting, staking): part of free, not added to it</span></td>
                     </tr>
                     <tr>
                         <td>balance free</td>
@@ -5957,7 +5963,7 @@ async function fetchBlockDetails(id) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2>Block ${data.block.header.number}</h2>
+                <h1 class="ui-detail-title">Block ${data.block.header.number}</h1>
                 <a href="#" data-close-detail="blocks" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             <div style="padding: 20px;">
@@ -6012,7 +6018,7 @@ async function fetchTxDetails(block, hash) {
 
         let html = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h2>Tx: ${data.hash}</h2>
+                <h1 class="ui-detail-title">Tx: ${data.hash}</h1>
                 <a href="#" data-close-detail="transactions" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             ${correctionBanner}
@@ -6207,7 +6213,7 @@ function renderValidatorScorecard(scorecard) {
     const avgComm = pad(scorecard.avgCommission).toFixed(2);
     const commBand = (scorecard.minCommission === scorecard.maxCommission)
         ? `${avgComm}%`
-        : `${pad(scorecard.minCommission).toFixed(1)}% – ${pad(scorecard.maxCommission).toFixed(1)}%`;
+        : `${pad(scorecard.minCommission).toFixed(1)}% to ${pad(scorecard.maxCommission).toFixed(1)}%`;
     const activeRate = (pad(scorecard.activeEraRate) * 100).toFixed(0);
     // Audit F-115: this card was labelled "Slash history" and coloured red on a
     // non-zero value, but the number counts COMMISSION SPIKES — eras where the
@@ -6417,7 +6423,7 @@ async function fetchValidatorDetails(address) {
 
         container.innerHTML = `
             <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h2 style="font-size: 18px;">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h2><span id="validator-add-slot" class="validator-add"></span></div>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;"><h1 class="ui-detail-title">Validator history - ${identityStr} ${watchlistStarButton('validator', data.address, (data.identity && data.identity !== 'Unknown') ? data.identity : data.address)}</h1><span id="validator-add-slot" class="validator-add"></span></div>
                 <a href="#" data-close-detail="validators" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
             
@@ -10215,7 +10221,7 @@ function initDiscussionsPage(threadId) {
 async function fetchDiscussionThreads() {
     const root = document.getElementById('discussions-content');
     if (!root) return;
-    root.innerHTML = `<div class="list-container glass">${stateLine('loading', 'Loading discussions…', true)}</div>`;
+    root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + `<div class="list-container glass">${stateLine('loading', 'Loading discussions…', true)}</div>`;
     try {
         const res = await fetch('/api/discussions');
         // parseJsonResponse converts an upstream HTML error page (502 / 504)
@@ -10224,7 +10230,7 @@ async function fetchDiscussionThreads() {
         if (!res.ok || data.error) throw new Error(data.error || ('Request failed (' + res.status + ')'));
         renderThreadList(data.threads || []);
     } catch (e) {
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load discussions", detail: e.message, hint: 'The backend is likely restarting or timing out. Try again in a moment.', retryId: 'discussions-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load discussions", detail: e.message, hint: 'The backend is likely restarting or timing out. Try again in a moment.', retryId: 'discussions-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('discussions-retry-btn');
         if (retry) retry.addEventListener('click', fetchDiscussionThreads);
     }
@@ -10245,7 +10251,7 @@ function renderThreadList(threads) {
     makeTable({
         container: document.getElementById('discussions-threads-table'),
         rows: threads,
-        defaultSort: { key: 'status', dir: 'asc' },  // 'closed' < 'open' alphabetically, but a stable secondary by title gives a deterministic order
+        defaultSort: { key: 'status', dir: 'asc' },   // the open threads first, each part newest first as the server sends it
         globalSearch: true,
         summarySuffix: 'threads',
         emptyMessage: 'No threads yet. One is created automatically for each public proposal, council motion, external proposal and referendum.',
@@ -10267,8 +10273,8 @@ function renderThreadList(threads) {
                 format: row => `<span class="ui-quiet">${stakingEscapeHtml(kindLabel(row.kind))}</span>`
             },
             {
-                key: 'status', label: 'Status',
-                sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
+                key: 'status', label: 'Status', sortWords: ['open first', 'closed first'],
+                sort: (a, b) => (b.status === 'open') - (a.status === 'open'),
                 filter: { type: 'select', options: ['open', 'closed'] },
                 format: row => threadStatusChip(row.status, stakingEscapeHtml)
             },
@@ -10331,7 +10337,7 @@ function renderThread(thread, posts, root = document.getElementById('discussions
     root.innerHTML = `
         <div class="list-container glass">
             <div class="list-header">
-                <h2 class="discussion-head">${opts.embedded ? 'Discussion' : `<span${threadTitleAttr(thread, stakingEscapeHtml)}>${stakingEscapeHtml(threadTitleText(thread))}</span>`} ${badge} ${helpIcon('discussions', 'Posting, editing and linking to comments')}</h2>
+                <${opts.embedded ? 'h2' : 'h1'} class="ui-detail-title discussion-head">${opts.embedded ? 'Discussion' : `<span${threadTitleAttr(thread, stakingEscapeHtml)}>${stakingEscapeHtml(threadTitleText(thread))}</span>`} ${badge} ${helpIcon('discussions', 'Posting, editing and linking to comments')}</${opts.embedded ? 'h2' : 'h1'}>
                 <a href="/discussions${opts.embedded ? '/' + encodeURIComponent(thread.id) : ''}" class="item-link">${opts.embedded ? 'Open as a thread page' : 'All discussions'}</a>
                 ${opts.embedded ? '' : closeControlHtml({ parent: 'discussions' })}
             </div>
@@ -10486,7 +10492,7 @@ async function fetchDemocracyData(opts = {}) {
     if (!root) return;
     const quiet = !!(opts.quiet && democracyData);
     const generation = routeGeneration;   // a response that lands after the user left paints nothing
-    if (!quiet) root.innerHTML = `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading democracy data...</div></div>`;
+    if (!quiet) root.innerHTML = pageHeadHtml({ title: 'Democracy', esc: stakingEscapeHtml }) + `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading democracy data…</div></div>`;
     try {
         const res = await democracyView.fetchRest(opts.fresh);
         // Use parseJsonResponse so an upstream HTML error page (Cloudflare
@@ -10502,7 +10508,7 @@ async function fetchDemocracyData(opts = {}) {
         return data.freshness;
     } catch (e) {
         if (quiet) return console.warn('[democracy] refresh failed:', e && e.message);
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load democracy data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'democracy-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Democracy', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load democracy data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'democracy-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('democracy-retry-btn');
         if (retry) retry.addEventListener('click', fetchDemocracyData);
     }
@@ -10522,8 +10528,8 @@ function renderDemocracy() {
     root.innerHTML = `
         ${pageHeadHtml({
             title: 'Democracy', esc: stakingEscapeHtml,
-            titleExtra: indexerStatusBadge(d.status, d.error),
-            actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>${helpIcon('email-alerts', 'About email alerts')}`
+            titleExtra: indexerStatusBadge(d.status, d.error), help: helpIcon('democracy-and-voting', 'About democracy and voting'),
+            actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>`
         })}
         <div class="list-container glass">
             ${tabsHtml([
@@ -10916,11 +10922,11 @@ async function fetchCouncilData(opts) {
                 const addr = stakingEscapeHtml(item.address);
                 return `
                 <tr>
-                    <td>
+                    <td class="is-lead">
                         <div class="ui-strong" style="margin-bottom: 4px;">${stakingEscapeHtml(item.name || 'Unknown')}</div>
                         <div class="address-cell" data-address="${addr}" style="font-size: 13px;">${addr} ${copyBtnHtml('Copy address')}</div>
                     </td>
-                    <td style="text-align: right; font-weight: 600;">
+                    <td class="is-figure ui-strong" data-label="Backing stake">
                         ${Number(item.stake || 0).toLocaleString('en-US', { maximumFractionDigits: 4 })} PDEX
                     </td>
                 </tr>`;
@@ -11273,23 +11279,23 @@ function renderResolvedMotions(resolved, view = COLLECTIVE_VIEWS.council) {
             : idxLabel;
         const call = (m.section && m.method) ? `${m.section}.${m.method}` : view.motionLabel;
         const proposer = m.proposer
-            ? `<a href="/account/${encodeURIComponent(m.proposer)}" class="item-link">${stakingEscapeHtml(treasuryPartyName(m.proposerName, m.proposer))}</a>`
+            ? `<a href="/account/${encodeURIComponent(m.proposer)}" class="item-link${m.proposerName && m.proposerName !== 'Unknown' ? '' : ' ui-nowrap'}">${stakingEscapeHtml(treasuryPartyName(m.proposerName, m.proposer))}</a>`
             : '<span class="ui-quiet">-</span>';
         const tally = (m.ayes == null && m.nays == null) ? '-' : `${m.ayes || 0} / ${m.nays || 0}`;
         return `<tr class="${GOV_ROW_CLASS}">
-            <td>${idx}</td>
-            <td><span class="motion-title" style="font-size:0.82rem;">${stakingEscapeHtml(call)}</span></td>
-            <td>${proposer}</td>
-            <td style="text-align:right;">${m.threshold == null ? '-' : m.threshold}</td>
-            <td style="text-align:right;">${tally}</td>
-            <td style="text-align:right;">${stakingFormatNumber(m.resolvedBlock)}</td>
-            <td style="text-align:right;">${resolvedMotionBadge(m.status)}</td>
+            <td class="is-lead" data-label="Motion">${idx}</td>
+            <td data-label="Call"><span class="motion-title">${stakingEscapeHtml(call)}</span></td>
+            <td data-label="Proposer">${proposer}</td>
+            <td class="is-figure" data-label="Threshold">${m.threshold == null ? '-' : m.threshold}</td>
+            <td class="is-figure" data-label="Ayes / Nays">${tally}</td>
+            <td class="is-figure" data-label="Resolved block">${stakingFormatNumber(m.resolvedBlock)}</td>
+            <td class="is-tag" data-label="Outcome">${resolvedMotionBadge(m.status)}</td>
         </tr>`;
     }).join('');
     return `<div style="margin-top:26px;">
         <h3 class="ui-strong" style="margin-bottom:12px;">Resolved Motions <span class="ui-quiet">(${resolved.length})</span></h3>
-        <div class="table-responsive"><table class="data-table">
-            <thead><tr><th>Motion</th><th>Call</th><th>Proposer</th><th style="text-align:right;">Threshold</th><th style="text-align:right;">Ayes / Nays</th><th style="text-align:right;">Resolved Block</th><th style="text-align:right;">Outcome</th></tr></thead>
+        <div class="table-responsive"><table class="data-table is-stacked">
+            <thead><tr><th>Motion</th><th>Call</th><th>Proposer</th><th class="is-figure">Threshold</th><th class="is-figure">Ayes / Nays</th><th class="is-figure">Resolved block</th><th>Outcome</th></tr></thead>
             <tbody>${rows}</tbody>
         </table></div>
     </div>`;
@@ -11967,7 +11973,7 @@ async function fetchTreasuryData(o = {}) {
     if (!o.fresh) treasuryTab = 'overview';
     const root = document.getElementById('treasury-content');
     if (!root) return;
-    if (!o.fresh) root.innerHTML = `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading treasury data…</div></div>`;
+    if (!o.fresh) root.innerHTML = pageHeadHtml({ title: 'Treasury', esc: stakingEscapeHtml }) + `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading treasury data…</div></div>`;
     try {
         const res = await (o.fresh ? fetch('/api/treasury?fresh=1', { cache: 'no-store' }) : fetch('/api/treasury'));
         const data = await parseJsonResponse(res);
@@ -11981,7 +11987,7 @@ async function fetchTreasuryData(o = {}) {
         tryOpenFromQueryString('treasury');
     } catch (e) {
         if (o.fresh) return null;   // a poll that failed leaves the page as it is
-        root.innerHTML = loadFailedHtml({ title: "Couldn't load treasury data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'treasury-retry-btn', esc: stakingEscapeHtml });
+        root.innerHTML = pageHeadHtml({ title: 'Treasury', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load treasury data", detail: e.message, hint: 'The chain indexer is likely restarting or timing out. Try again in a moment.', retryId: 'treasury-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('treasury-retry-btn');
         if (retry) retry.addEventListener('click', fetchTreasuryData);
     }
@@ -12090,7 +12096,7 @@ function treasuryStatusBadge(status) {
 
 function treasuryPartyCell(name, address) {
     if (!address) return '<span class="ui-quiet">-</span>';
-    return `<a href="/account/${encodeURIComponent(address)}" class="item-link">${stakingEscapeHtml(treasuryPartyName(name, address))}</a>`;
+    return `<a href="/account/${encodeURIComponent(address)}" class="item-link${name && name !== 'Unknown' ? '' : ' ui-nowrap'}">${stakingEscapeHtml(treasuryPartyName(name, address))}</a>`;
 }
 
 // Shared makeTable column factory for treasury proposals. `showStatus` adds
@@ -12120,12 +12126,12 @@ function buildTreasuryColumns(showStatus, opts = {}) {
         {
             key: 'bond', label: 'Bond',
             sort: (a, b) => (Number(a.bond) || 0) - (Number(b.bond) || 0),
-            format: row => row.bond == null ? '-' : stakingFormatPDEX(row.bond) + ' PDEX'
+            format: row => row.bond == null ? '-' : `<span class="ui-nowrap">${stakingFormatPDEX(row.bond)} PDEX</span>`
         },
         {
             key: 'value', label: 'Requested',
             sort: (a, b) => (Number(a.value) || 0) - (Number(b.value) || 0),
-            format: row => row.value == null ? '-' : `<strong>${stakingFormatPDEX(row.value)} PDEX</strong>`
+            format: row => row.value == null ? '-' : `<strong class="ui-nowrap">${stakingFormatPDEX(row.value)} PDEX</strong>`
         },
         ...(showStatus ? [{
             key: 'status', label: showStatus === 'outcome' ? 'Outcome' : 'Status',
@@ -12235,7 +12241,7 @@ function renderTreasuryDetail(row) {
         ${govDetailRow('Status', treasuryStatusBadge(row.status))}
         ${govDetailRow('Proposer', formatGovAccountLink(row.proposer, row.proposerName))}
         ${govDetailRow('Beneficiary', formatGovAccountLink(row.beneficiary, row.beneficiaryName))}
-        ${govDetailRow('Requested', row.value == null ? '<span class="ui-quiet">—</span>' : `<strong>${stakingFormatPDEX(row.value)} PDEX</strong>`)}
+        ${govDetailRow('Requested', row.value == null ? '<span class="ui-quiet">-</span>' : `<strong class="ui-nowrap">${stakingFormatPDEX(row.value)} PDEX</strong>`)}
         ${govDetailRow('Bond', row.bond == null ? '<span class="ui-quiet">—</span>' : stakingFormatPDEX(row.bond) + ' PDEX')}
         ${govDetailRow('Proposed at block', formatGovBlockLink(row.proposedBlock))}
         ${govDetailRow('Proposed at', formatGovTime(row.proposedAt))}

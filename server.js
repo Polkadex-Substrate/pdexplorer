@@ -3467,14 +3467,26 @@ h3{font-size:1.05rem;margin:1.4em 0 .4em}
 code{font-family:"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:#15151F;border:1px solid #23232E;border-radius:4px;padding:1px 5px}
 pre{background:#101018;border:1px solid #23232E;border-radius:8px;padding:16px;overflow:auto}
 pre code{background:none;border:none;padding:0;font-size:.82rem;line-height:1.5}
-ul.endpoints{list-style:none;padding:0;margin:0}
-ul.endpoints li{padding:7px 0;border-bottom:1px solid #15151F}
-ul.endpoints li code{color:#9FE6C0}
+ul.developers-endpoints{list-style:none;padding:0;margin:0}
+ul.developers-endpoints li{padding:7px 0;border-bottom:1px solid #15151F}
+ul.developers-endpoints li code{color:#9FE6C0}
 table{border-collapse:collapse;width:100%;margin:.6em 0}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #23232E;vertical-align:top;font-size:.93rem}
 th{color:#B9B9C9;font-weight:600}
 footer{margin-top:48px;padding-top:20px;border-top:1px solid #23232E;color:#8A8A9A;font-size:.9rem}
 footer a{margin-right:16px}
+main,code{overflow-wrap:anywhere}
+pre code{overflow-wrap:normal}
+@media (max-width:640px){
+.wrap{padding:16px 16px 48px}
+h1{font-size:1.35rem}
+header.site nav a{display:inline-flex;align-items:center;min-height:44px;margin:0 16px 0 0}
+table,tbody,tr,td{display:block}
+thead{display:none}
+tr{padding:8px 0;border-bottom:1px solid #23232E}
+td{padding:4px 0;border:0}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+}
 </style>
 </head>
 <body>
