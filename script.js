@@ -149,7 +149,9 @@ import { mountStashesPage } from './lib/stashes-view.js';
 import { mountPayoutGuide } from './lib/payout-guide-view.js';
 import { runWalletIntent } from './lib/wallet-intent.js';
 import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
-import { headerLook, PAGE_PRIMARY_SELECTOR, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
+import { headerLook, pageHasPrimary, copyBtnHtml, showCopied, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
+import * as tableParts from './lib/table-parts.js';
+import { timeAgo } from './lib/relative-time.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
 import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-manage-chain.js';
@@ -269,28 +271,7 @@ function statusBadge(status, extraClass = '', { soft = false, icon = false } = {
 function stateLine(kind, text, roomy = false) { return stateHtml(kind, text, { roomy, esc: stakingEscapeHtml }); }
 
 function liveBadge() {
-    return '<span class="live-badge" title="Seen live over the node connection. Not yet confirmed by the indexer; the author and event count fill in once it is.">live</span>';
-}
-
-function timeAgo(timestamp) {
-    // F-114 made getBlockTimestamp return null for a block whose timestamp
-    // couldn't be read — correct, but a review caught the interaction: with
-    // the new day/month/year buckets, Date.now() - null landed in the years
-    // branch and rendered a confident "56.6 years ago". An unknown time must
-    // look unknown.
-    const ts = Number(timestamp);
-    if (!Number.isFinite(ts) || ts <= 0) return '—';
-    const seconds = Math.floor((Date.now() - ts) / 1000);
-    if (seconds < 0) return 'just now';   // clock skew between browser and chain
-    if (seconds < 60) return `${seconds} secs ago`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)} mins ago`;
-    // Audit F-127: this stopped at hours, so with the transactions table now
-    // reaching back to 2021 (F-008) a four-year-old transfer read
-    // "35,000 hrs ago". Say days/months/years like a person would.
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)} hrs ago`;
-    if (seconds < 30 * 86400) return `${Math.floor(seconds / 86400)} days ago`;
-    if (seconds < 365 * 86400) return `${Math.floor(seconds / (30 * 86400))} months ago`;
-    return `${(seconds / (365.25 * 86400)).toFixed(1)} years ago`;
+    return chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml, 'Seen live over the node connection. Not yet confirmed by the indexer; the author and event count fill in once it is.');
 }
 
 // Format PDEX balances (12 decimals).
@@ -343,7 +324,9 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //               format:     row => `<a href="...">${row.block}</a>`,  // cell HTML
 //               searchable: true,                          // included in the global search box
 //               search:     row => '...',                  // optional. the text it searches, when not row[key]
-//               filter:     { type: 'text' } | { type: 'select', options: [...] }
+//               filter:     { type: 'text' } | { type: 'select', options: [...] },
+//               cell:       'is-lead' | 'is-tag' | 'is-end',  // its place in the stacked row on a phone
+//               sortWords:  ['best first', 'worst first']  // the phone sort select, when the default words do not fit
 //           },
 //           ...
 //       ],
@@ -351,7 +334,7 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //       defaultSort:    { key: 'timestamp', dir: 'desc' },
 //       globalSearch:   true,
 //       emptyMessage:   'No rows yet.',
-//       summarySuffix:  'transactions',  // appears after the count: "Showing X of Y transactions"
+//       summarySuffix:  'transactions',  // appears after the count: "Showing 1 to 50 of 2,000 transactions"
 //       pagination:     {                // optional. omit to render every row (legacy behavior)
 //           pageSize:     50,            // rows per page / show-more increment
 //           showMoreMax:  200            // cumulative cap; beyond this the UI switches to
@@ -377,9 +360,8 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //   api.refresh();          // re-render with current state (e.g. after a format change)
 //
 // Implementation notes:
-//   * Re-rendering on every keystroke would steal focus, so we record which
-//     filter input has focus + caret position before innerHTML replacement
-//     and restore them afterwards.
+//   * The markup comes from lib/table-parts.js. The filter bar is replaced only when its own markup changed, so a
+//     refresh never closes an open select; whatever else held the focus gets it back (saveFocus, restoreFocus).
 //   * The global search matches any column flagged `searchable`. Per-column
 //     filters apply on top of the global search.
 //   * Sort cycle on header click: unsorted → asc → desc → unsorted.
@@ -406,8 +388,9 @@ function makeTable(config) {
     const emptyMessage = config.emptyMessage || 'No matching rows.';
     const summarySuffix = config.summarySuffix || 'rows';
     const rowClass = config.rowClass || null;       // optional fn(row) => string
-    // Opt-in phone layout (sprint 11 spec 4.1): stacked rows at 640 px and below; each body cell carries its column label.
-    const stacked = config.stacked === true;
+    const plain = config.stacked === false;   // without the phone layout (stacked rows at 640 px and below, a sort select)
+    const inAccount = !!(container.closest && container.closest('#wallet-dashboard'));   // My Account keeps its filter bar as it was
+    let barHtml = null;   // the filter bar on screen, as it was drawn
 
     // Pagination config — when present, the table progressively reveals rows
     // instead of dumping the whole filtered set into the DOM. Two modes share
@@ -508,100 +491,8 @@ function makeTable(config) {
         return sorted;
     }
 
-    function buildHeaderHTML() {
-        let html = '';
-        for (const col of columns) {
-            const isSortKey = sortKey === col.key;
-            let indicator = '';
-            if (col.sort) {
-                indicator = isSortKey
-                    ? (sortDir === 'asc' ? ' <i class="bx bx-up-arrow-alt"></i>' : ' <i class="bx bx-down-arrow-alt"></i>')
-                    : ' <i class="bx bx-sort"></i>';
-            }
-            const classes = ['table-th'];
-            if (col.sort) classes.push('sortable');
-            if (isSortKey) classes.push('sorted');
-            html += `<th class="${classes.join(' ')}" data-col="${stakingEscapeHtml(col.key)}"${col.title ? ` title="${stakingEscapeHtml(col.title)}"` : ''}>${stakingEscapeHtml(col.label || col.key)}${indicator}</th>`;
-        }
-        return html;
-    }
-
-    function buildFilterBarHTML() {
-        const filterableCols = columns.filter(c => c.filter);
-        if (!showGlobalSearch && !filterableCols.length) return '';
-        const hasActiveFilter = !!globalSearch || Object.values(colFilters).some(v => v);
-        let parts = [];
-        if (showGlobalSearch) {
-            const anySearchable = columns.some(c => c.searchable);
-            if (anySearchable) {
-                parts.push(`<div class="table-filter-search">
-                    <i class='bx bx-search'></i>
-                    <input type="text" class="table-global-search" data-input-kind="search" placeholder="Search…" value="${stakingEscapeHtml(globalSearch)}" autocomplete="off">
-                </div>`);
-            }
-        }
-        for (const col of filterableCols) {
-            const val = colFilters[col.key] || '';
-            if (col.filter.type === 'text') {
-                parts.push(`<input type="text" class="table-col-filter" data-input-kind="search" data-input-actions="compact" data-col="${stakingEscapeHtml(col.key)}" placeholder="${stakingEscapeHtml(col.filter.placeholder || col.label)}" value="${stakingEscapeHtml(val)}" autocomplete="off">`);
-            } else if (col.filter.type === 'select') {
-                const opts = ['<option value="">All ' + stakingEscapeHtml(col.label) + '</option>']
-                    .concat((col.filter.options || []).map(o => {
-                        const v = typeof o === 'object' ? o.value : o;
-                        const lab = typeof o === 'object' ? o.label : o;
-                        return `<option value="${stakingEscapeHtml(v)}" ${String(val) === String(v) ? 'selected' : ''}>${stakingEscapeHtml(lab)}</option>`;
-                    }));
-                parts.push(`<select class="table-col-filter" data-col="${stakingEscapeHtml(col.key)}">${opts.join('')}</select>`);
-            }
-        }
-        if (hasActiveFilter) {
-            parts.push('<button type="button" class="table-filter-clear">Clear filters</button>');
-        }
-        return `<div class="table-filter-bar">${parts.join('')}</div>`;
-    }
-
-    function snapshotFocus() {
-        const ae = document.activeElement;
-        if (!ae || !container.contains(ae)) return null;
-        const col = ae.getAttribute && ae.getAttribute('data-col');
-        const isGlobal = ae.classList && ae.classList.contains('table-global-search');
-        const caret = (typeof ae.selectionStart === 'number') ? ae.selectionStart : null;
-        return { col, isGlobal, caret };
-    }
-    function restoreFocus(snap) {
-        if (!snap) return;
-        let target = null;
-        if (snap.isGlobal) target = container.querySelector('.table-global-search');
-        else if (snap.col) target = container.querySelector(`.table-col-filter[data-col="${snap.col}"]`);
-        if (!target) return;
-        target.focus();
-        if (snap.caret != null && typeof target.setSelectionRange === 'function') {
-            try { target.setSelectionRange(snap.caret, snap.caret); } catch (e) { /* ignore */ }
-        }
-    }
-
-    // Compact "Prev 1 … 4 5 6 … 23 Next" strip used in paginated mode.
-    // Always renders 1 + total and a 2-wide window around the current page,
-    // collapsing the rest into ellipses so the strip stays a single row even
-    // for huge result sets.
-    function buildPaginationNav(current, totalPages) {
-        if (totalPages <= 1) return '';
-        const wanted = new Set([1, totalPages, current, current - 1, current + 1, current - 2, current + 2]);
-        const list = [...wanted].filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
-        const parts = [];
-        parts.push(`<button type="button" class="table-pagebtn" data-page="${current - 1}"${current === 1 ? ' disabled' : ''}>‹ Prev</button>`);
-        let last = 0;
-        for (const p of list) {
-            if (last && p - last > 1) parts.push(`<span class="table-pageellipsis">…</span>`);
-            parts.push(`<button type="button" class="table-pagebtn${p === current ? ' active' : ''}" data-page="${p}">${p}</button>`);
-            last = p;
-        }
-        parts.push(`<button type="button" class="table-pagebtn" data-page="${current + 1}"${current === totalPages ? ' disabled' : ''}>Next ›</button>`);
-        return `<div class="table-pagination">${parts.join('')}</div>`;
-    }
-
     function render() {
-        const focusSnap = snapshotFocus();
+        const focused = tableParts.saveFocus(container, document.activeElement);
         const filtered = applyFilters(rows);
         const sorted = applySort(filtered);
         const total = rows.length;
@@ -625,12 +516,7 @@ function makeTable(config) {
                 lastIdx = limit;
                 const remaining = matched - limit;
                 if (remaining > 0) {
-                    const step = Math.min(pageSize, remaining);
-                    extraHTML = `<div class="table-showmore">
-                        <button type="button" class="table-showmore-btn">Show ${step} more
-                            <span class="table-showmore-remaining">(${remaining.toLocaleString()} remaining)</span>
-                        </button>
-                    </div>`;
+                    extraHTML = tableParts.showMoreHtml(Math.min(pageSize, remaining), remaining);
                 }
             } else {
                 mode = 'paginated';
@@ -642,49 +528,29 @@ function makeTable(config) {
                 visible = sorted.slice(start, end);
                 firstIdx = start + 1;
                 lastIdx = end;
-                extraHTML = buildPaginationNav(page, totalPages);
+                extraHTML = tableParts.paginationHtml(page, totalPages);
             }
         }
 
-        const shown = visible.length;
-        let bodyHTML = '';
-        if (!shown) {
-            bodyHTML = `<tr><td colspan="${columns.length}" class="table-empty-row">${stakingEscapeHtml(total === 0 ? emptyMessage : (hooks.filteredEmpty && hooks.filteredEmpty()) || 'No rows match the current filters.')}</td></tr>`;
-        } else {
-            for (const row of visible) {
-                const rc = rowClass ? rowClass(row) : '';
-                bodyHTML += `<tr${rc ? ` class="${rc}"` : ''}>`;
-                for (const col of columns) {
-                    const td = stacked ? `<td${col.cell ? ` class="${col.cell}"` : ''} data-label="${stakingEscapeHtml(col.label || col.key)}">` : '<td>';
-                    bodyHTML += td + (col.format ? col.format(row) : (row[col.key] != null ? stakingEscapeHtml(String(row[col.key])) : '')) + '</td>';
-                }
-                bodyHTML += '</tr>';
-            }
-        }
-
-        const suffixEsc = stakingEscapeHtml(summarySuffix);
-        const filteredFrom = (matched !== total) ? ` <span class="table-summary-muted">(filtered from ${total.toLocaleString()})</span>` : '';
-        let summary;
-        if (mode === 'paginated') {
-            summary = `<div class="table-summary">Showing <strong>${firstIdx.toLocaleString()}–${lastIdx.toLocaleString()}</strong> of ${matched.toLocaleString()} ${suffixEsc}${filteredFrom}</div>`;
-        } else if (mode === 'showmore') {
-            summary = `<div class="table-summary">Showing <strong>${lastIdx.toLocaleString()}</strong> of ${matched.toLocaleString()} ${suffixEsc}${filteredFrom}</div>`;
-        } else {
-            summary = (matched === total)
-                ? `<div class="table-summary">${total.toLocaleString()} ${suffixEsc}</div>`
-                : `<div class="table-summary">Showing <strong>${matched.toLocaleString()}</strong> of ${total.toLocaleString()} ${suffixEsc}</div>`;
-        }
-
-        container.innerHTML = `
-            ${buildFilterBarHTML()}
-            ${summary}
+        const emptyText = total === 0 ? emptyMessage : (hooks.filteredEmpty && hooks.filteredEmpty()) || 'No rows match the current filters.';
+        const windowed = mode !== 'all', filterOn = !!globalSearch || Object.values(colFilters).some(v => v), clearInBar = plain || inAccount;
+        const bar = tableParts.filterBarHtml({ columns, rows, colFilters, globalSearch, showGlobalSearch, sortKey, sortDir, plain, clearInBar, filtered: filterOn });
+        const rest = `
+            ${tableParts.summaryHtml({ first: windowed ? firstIdx : null, last: windowed ? lastIdx : null, matched, total, suffix: summarySuffix, clear: filterOn && !clearInBar })}
             <div class="table-responsive">
-                <table class="data-table${stacked ? ' is-stacked' : ''}">
-                    <thead><tr>${buildHeaderHTML()}</tr></thead>
-                    <tbody>${bodyHTML}</tbody>
+                <table class="data-table${plain ? '' : ' is-stacked'}">
+                    <thead><tr>${tableParts.headRowHtml({ columns, sortKey, sortDir, plain })}</tr></thead>
+                    <tbody>${tableParts.bodyRowsHtml({ columns, rows: visible, rowClass, plain, emptyText })}</tbody>
                 </table>
             </div>
             ${extraHTML}`;
+        const shownBar = bar && bar === barHtml ? container.querySelector('.table-filter-bar') : null;
+        if (shownBar) {
+            while (shownBar.nextSibling) shownBar.nextSibling.remove();
+            shownBar.insertAdjacentHTML('afterend', rest);
+        } else container.innerHTML = `
+            ${bar}${rest}`;
+        barHtml = bar;
 
         // Wire up handlers on freshly-rendered elements. Filter/search/sort all
         // reset pagination state so a narrowing filter doesn't strand the user
@@ -704,15 +570,17 @@ function makeTable(config) {
                 render();
             });
         });
-        const gs = container.querySelector('.table-global-search');
+        const pick = shownBar ? null : container.querySelector('.table-sort-select');   // a bar that stayed has its handlers
+        if (pick) pick.addEventListener('change', () => { ({ key: sortKey, dir: sortDir } = tableParts.parseSort(pick.value)); page = 1; render(); });
+        const gs = shownBar ? null : container.querySelector('.table-global-search');
         if (gs) gs.addEventListener('input', e => { globalSearch = e.target.value; resetPaginationState(); render(); });
-        container.querySelectorAll('.table-col-filter').forEach(el => {
+        if (!shownBar) container.querySelectorAll('.table-col-filter').forEach(el => {
             const handler = () => { colFilters[el.getAttribute('data-col')] = el.value; resetPaginationState(); render(); };
             el.addEventListener('input', handler);
             el.addEventListener('change', handler);
         });
         const clearBtn = container.querySelector('.table-filter-clear');
-        if (clearBtn) clearBtn.addEventListener('click', () => {
+        if (clearBtn && !(shownBar && clearInBar)) clearBtn.addEventListener('click', () => {
             globalSearch = '';
             for (const k of Object.keys(colFilters)) colFilters[k] = '';
             resetPaginationState();
@@ -733,7 +601,7 @@ function makeTable(config) {
 
         // Buttons go in now, not a frame later, so the focused filter box never shifts.
         enhanceInputActions(container);
-        restoreFocus(focusSnap);
+        tableParts.restoreFocus(container, focused);
         if (hooks.onRender) hooks.onRender();
     }
 
@@ -1272,11 +1140,11 @@ function paintHomeFromCache() {
         // cannot reach the node's WebSocket (a corporate proxy, or the F-063
         // case), fetchNetworkStats never overwrites this, and the badge is the
         // only thing telling the visitor the figure is from last visit.
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.totalIssuancePdex, 0)} <span class="unit">PDEX</span> <span class="badge small">Cached</span>`;
+        if (el) el.innerHTML = `${formatNetworkNumber(cached.totalIssuancePdex, 0)} <span class="unit">PDEX</span> ${chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml)}`;
     }
     if (cached.inStakePdex > 0) {
         const el = document.querySelector('.stat-card:nth-child(3) .stat-value');
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.inStakePdex, 0)} <span class="unit">PDEX</span> <span class="badge small">Cached</span>`;
+        if (el) el.innerHTML = `${formatNetworkNumber(cached.inStakePdex, 0)} <span class="unit">PDEX</span> ${chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml)}`;
     }
     if (Number.isFinite(cached.avgApyPercent) && cached.avgApyPercent >= 0) {
         const el = document.getElementById('home-avg-apy');
@@ -1305,7 +1173,7 @@ async function fetchNetworkStats(api) {
         const totalIssuance = await api.query.balances.totalIssuance();
         // F-068: and the matching "Live" badge, so the two states are told
         // apart by presence of a word rather than by the visitor guessing.
-        issuanceEl.innerHTML = `${formatPDEX(totalIssuance)} <span class="unit">PDEX</span> <span class="badge small">Live</span>`;
+        issuanceEl.innerHTML = `${formatPDEX(totalIssuance)} <span class="unit">PDEX</span> ${chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml)}`;
         // Stash the parsed whole-PDEX value for the market cap calculation.
         // formatPDEX returns a string; reuse the raw chain figure for math.
         let issuancePdex = 0;
@@ -1328,7 +1196,7 @@ async function fetchNetworkStats(api) {
 
             // Total Stake
             const totalStake = await api.query.staking.erasTotalStake(activeEra);
-            stakeEl.innerHTML = `${formatPDEX(totalStake)} <span class="unit">PDEX</span> <span class="badge small">Live</span>`;
+            stakeEl.innerHTML = `${formatPDEX(totalStake)} <span class="unit">PDEX</span> ${chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml)}`;
             let stakePdex = 0;
             // F-067: as above — erasTotalStake is planck-scale.
             try { stakePdex = formatLivePDEX(totalStake); } catch (_) {}
@@ -2312,7 +2180,7 @@ function renderValidators() {
                     // #198 Payouts health (lib/payout-health.js): words rendered by the server, one chip and a quiet
                     // second line; best first on the first click, No data yet last both ways.
                     key: 'payouts', label: PAYOUTS_LABEL, title: PAYOUTS_HEADER_TITLE,
-                    sort: comparePayouts, directional: true,
+                    sort: comparePayouts, directional: true, sortWords: ['best first', 'worst first'],
                     filter: { type: 'select', options: PAYOUT_FILTER_OPTIONS, derive: payoutFilterTag },
                     format: row => payoutCellHtml(row.payouts, stakingEscapeHtml)
                 },
@@ -4568,6 +4436,7 @@ function routeTo(target) {
             page.style.display = 'none';
         }
     });
+    markHeaderOutline();
 }
 
 // ─── Governance calendar ─────────────────────────────────────────────────────
@@ -6016,7 +5885,7 @@ async function fetchAccountDetails(address) {
                 <table class="ui-kv" style="text-align: left; font-size: 14px;">
                     <tr>
                         <td>account</td>
-                        <td class="address-cell address-with-label" data-address="${stakingEscapeHtml(data.account)}">${stakingEscapeHtml(data.account)} <button type="button" class="validate-text-btn js-copy-address">Copy</button> ${watchlistStarButton('address', data.account, (data.display && data.display !== 'Unknown') ? data.display : data.account)}
+                        <td class="address-cell address-with-label" data-address="${stakingEscapeHtml(data.account)}">${stakingEscapeHtml(data.account)} ${copyBtnHtml('Copy address')} ${watchlistStarButton('address', data.account, (data.display && data.display !== 'Unknown') ? data.display : data.account)}
                             <div id="account-label-editor"></div>
                         </td>
                     </tr>
@@ -6403,11 +6272,7 @@ window.addEventListener('hashchange', () => {
 
 window.copyToClipboard = function (element, text) {
     navigator.clipboard.writeText(text).then(() => {
-        const originalText = element.innerText;
-        element.innerText = 'Copied';
-        setTimeout(() => {
-            element.innerText = originalText;
-        }, 1500);
+        setTimeout(showCopied(element), 1500);
     }).catch(err => {
         console.error('Failed to copy: ', err);
     });
@@ -6667,11 +6532,11 @@ async function fetchValidatorDetails(address) {
                 
                 <div style="margin-bottom: 15px;" data-address="${stakingEscapeHtml(data.address)}">
                     <strong style="display: block; margin-bottom: 5px;">Address:</strong>
-                    <span class="address-cell">${stakingEscapeHtml(data.address)}</span> <button type="button" class="validate-text-btn js-copy-address">Copy</button>
+                    <span class="address-cell">${stakingEscapeHtml(data.address)}</span> ${copyBtnHtml('Copy address')}
                 </div>
                 <div style="margin-bottom: 25px;" data-address="${stakingEscapeHtml(data.controller)}">
                     <strong style="display: block; margin-bottom: 5px;">Controller account:</strong>
-                    <span class="address-cell">${stakingEscapeHtml(data.controller)}</span> <button type="button" class="validate-text-btn js-copy-address">Copy</button>
+                    <span class="address-cell">${stakingEscapeHtml(data.controller)}</span> ${copyBtnHtml('Copy address')}
                 </div>
                 <div id="validator-manage-link-slot" class="validator-manage-link"></div>
 
@@ -7124,8 +6989,6 @@ function initValidatePage(address) {
     if (manageStart) { const u = new URL(window.location.href); u.searchParams.delete('manage'); try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { /* sandboxed */ } }
     const setNodeParam = (n) => { const u = new URL(window.location.href); u.searchParams.set('node', n); try { history.replaceState(history.state, '', u.pathname + u.search); } catch (e) { /* sandboxed */ } };
     // The page draws its own primary on most views: the header button follows (markHeaderOutline).
-    validatePageOpen = true;
-    pageScope.add(() => { validatePageOpen = false; markHeaderOutline(); });
     const settleHeader = (p) => { markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); return p; };
     if (address === 'node') return settleHeader(mountNodeGuide(document.getElementById('validate-root'), { fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, nodeName, setNodeParam }));
     if (address === 'setup') { updateSeoMeta('validate', { canonicalPath: '/validate/setup', noindex: true }); }   // a tool page: not indexed
@@ -7909,14 +7772,12 @@ function refreshWalletPageTitle() {
 
 // One primary per view (BRAND.md), and the header button counts as one (fidelity review 4): with no wallet
 // connected, a page that draws its own primary (the chooser's lead row, a .validate-primary) turns the
-// header Connect Wallet into an outline. Re-read after every validate mount and on every wallet change.
+// header Connect Wallet into an outline. Re-read on every route change, after every validate mount and on every wallet change.
 let walletChooserOpen = false;
-let validatePageOpen = false;
 function markHeaderOutline() {
     const btn = document.getElementById('connect-wallet-btn');
     if (!btn) return;
-    const root = validatePageOpen ? document.getElementById('validate-root') : null;
-    const pagePrimary = walletChooserOpen || !!(root && root.querySelector(PAGE_PRIMARY_SELECTOR));
+    const pagePrimary = walletChooserOpen || pageHasPrimary(document);
     btn.classList.toggle('is-outline', headerLook({ connected: !!walletSession.getActiveAccount().address, pagePrimary }) === 'outline');
 }
 function markWalletChooserOpen(open) {
@@ -10766,12 +10627,12 @@ function renderDemocracy() {
 
     releaseCharts(Object.values(democracySlots));   // the page is redrawn: its canvases go
     root.innerHTML = `
+        ${pageHeadHtml({
+            title: 'Democracy', esc: stakingEscapeHtml,
+            titleExtra: indexerStatusBadge(d.status, d.error),
+            actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>${helpIcon('email-alerts', 'About email alerts')}`
+        })}
         <div class="list-container glass">
-            ${pageHeadHtml({
-                title: 'Democracy', esc: stakingEscapeHtml,
-                titleExtra: indexerStatusBadge(d.status, d.error),
-                actions: `<button type="button" class="ui-action" data-email-subscribe="democracy">${icon('bx-envelope')}Get email alerts</button>${helpIcon('email-alerts', 'About email alerts')}`
-            })}
             ${tabsHtml([
                 { key: 'overview', label: 'Overview' }, { key: 'referenda', label: 'Referenda' },
                 { key: 'proposals', label: 'Public Proposals' }, { key: 'statistics', label: 'Statistics' }
@@ -11164,7 +11025,7 @@ async function fetchCouncilData(opts) {
                 <tr>
                     <td>
                         <div class="ui-strong" style="margin-bottom: 4px;">${stakingEscapeHtml(item.name || 'Unknown')}</div>
-                        <div class="address-cell" data-address="${addr}" style="font-size: 13px;">${addr} <button type="button" class="validate-text-btn js-copy-address">Copy</button></div>
+                        <div class="address-cell" data-address="${addr}" style="font-size: 13px;">${addr} ${copyBtnHtml('Copy address')}</div>
                     </td>
                     <td style="text-align: right; font-weight: 600;">
                         ${Number(item.stake || 0).toLocaleString('en-US', { maximumFractionDigits: 4 })} PDEX
@@ -12250,13 +12111,13 @@ function renderTreasury() {
     else body = renderTreasuryOverview(d, openProposals.length, approvedProposals.length, historyProposals);
 
     root.innerHTML = `
+        ${pageHeadHtml({
+            title: 'Treasury', esc: stakingEscapeHtml,
+            help: helpIcon('treasury', 'Who can spend from the treasury'),
+            meta: [`${stakingFormatNumber(d.proposalCount)} lifetime proposals`, stakingEscapeHtml(SPEND_RULE_TEXT)],
+            actionsAttrs: ' id="treasury-spend-action" aria-live="polite"'
+        })}
         <div class="list-container glass">
-            ${pageHeadHtml({
-                title: 'Treasury', esc: stakingEscapeHtml,
-                help: helpIcon('treasury', 'Who can spend from the treasury'),
-                meta: [`${stakingFormatNumber(d.proposalCount)} lifetime proposals`, stakingEscapeHtml(SPEND_RULE_TEXT)],
-                actionsAttrs: ' id="treasury-spend-action" aria-live="polite"'
-            })}
             ${tabsHtml([
                 { key: 'overview', label: 'Overview' }, { key: 'proposals', label: `Open (${openProposals.length})` },
                 { key: 'approved', label: `Approved (${approvedProposals.length})` }, { key: 'history', label: `History (${historyProposals.length})` },
@@ -13364,8 +13225,8 @@ async function fetchAnalyticsData() {
     const skelCharts = Array(6).fill('<div class="skel skel-chart"></div>').join('');
     releaseCharts(Object.values(analyticsSlots));   // the skeleton replaces every canvas
     el.innerHTML =
+        pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: ['Loading…'] }) +
         '<div class="list-container glass analytics-skeleton" aria-busy="true">' +
-            pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: ['Loading…'], ruled: true }) +
             '<div class="skel-kpis">' + skelKpis + '</div>' +
             '<div style="padding:14px 24px;"><div class="skel" style="height:32px;width:280px;max-width:70%;"></div></div>' +
             '<div class="skel-charts">' + skelCharts + '</div>' +
@@ -13446,8 +13307,8 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
         `<button class="reward-filter-btn${analyticsRangeDays === days ? ' active' : ''}" data-analytics-range="${days}">${label}</button>`;
 
     el.innerHTML = `
+        ${pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '-')}`] })}
         <div class="list-container glass">
-            ${pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '—')}`], ruled: true })}
             <div class="ui-page-body">
                 <div class="staking-summary-grid">
                     ${kpiCard('Indexed blocks',       formatCountOrUnknown(snapshot.indexedBlocks),
@@ -13667,9 +13528,9 @@ function renderWatchlistPage() {
         'public-proposal':{ label: 'Public Proposals',     pathFor: () => `/democracy` },
         block:            { label: 'Blocks',               pathFor: id => `/block/${encodeURIComponent(id)}` }
     };
-    let html = `<div class="list-container glass">
-        ${pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [`${items.length} item${items.length === 1 ? '' : 's'}`], ruled: true,
-            actions: `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` })}`;
+    let html = `${pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [`${items.length} item${items.length === 1 ? '' : 's'}`],
+            actions: `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` })}
+        <div class="list-container glass">`;
     for (const [kind, meta] of Object.entries(groups)) {
         const ofKind = items.filter(i => i.kind === kind);
         if (!ofKind.length) continue;

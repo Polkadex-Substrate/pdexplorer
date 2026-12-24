@@ -202,9 +202,9 @@
                 <a href="/blocks" class="nav-item" data-target="blocks"><i class='bx bx-cube'></i> Blocks</a>
                 <a href="/events" class="nav-item" data-target="events"><i class='bx bx-calendar-event'></i> Events</a>
                 <a href="/validators" class="nav-item" data-target="validators"><i class='bx bx-check-shield'></i> Validators</a>
-                <a href="/staking-rewards" class="nav-item" data-target="staking-rewards"><i class='bx bx-coin-stack'></i> Staking Rewards <span class="badge">NEW</span></a>
-                <a href="/analytics" class="nav-item" data-target="analytics"><i class='bx bx-line-chart'></i> Analytics <span class="badge">NEW</span></a>
-                <a href="/watchlist" class="nav-item" data-target="watchlist"><i class='bx bx-star'></i> Watchlist <span class="badge">NEW</span></a>
+                <a href="/staking-rewards" class="nav-item" data-target="staking-rewards"><i class='bx bx-coin-stack'></i> Staking Rewards</a>
+                <a href="/analytics" class="nav-item" data-target="analytics"><i class='bx bx-line-chart'></i> Analytics</a>
+                <a href="/watchlist" class="nav-item" data-target="watchlist"><i class='bx bx-star'></i> Watchlist</a>
 
                 <div class="nav-section-title">My Wallet</div>
                 <a href="/wallet" class="nav-item" data-target="wallet" id="nav-my-account"><i class='bx bx-user-circle'></i> My Account</a>
@@ -214,7 +214,7 @@
                      drops Polkadex from its own Staking tab on 25 Oct 2026 and
                      points stakers at this explorer instead. routeTo() resolves
                      /stake to the wallet page and opens Stake & Nominate. -->
-                <a href="/stake" class="nav-item" data-target="stake" id="nav-stake"><i class='bx bx-coin'></i> Stake PDEX <span class="badge">NEW</span></a>
+                <a href="/stake" class="nav-item" data-target="stake" id="nav-stake"><i class='bx bx-coin'></i> Stake PDEX <span class="ui-chip is-step">New</span></a>
                 <!-- Validator status (lib/validator-status-view.js). Shown by script.js
                      while FEATURE_FLAGS.validate is on (lib/validate-gate.js). -->
                 <a href="/validate" class="nav-item" data-target="validate" id="nav-validate" hidden><i class='bx bx-server'></i> Validate</a>
@@ -439,15 +439,15 @@
 
             <!-- Validators Page -->
             <div class="validators-page page-section" data-page="validators" style="display: none;">
-                <div class="list-container glass">
-                    <div class="list-header ui-page-head is-ruled">
-                        <div class="ui-page-head-title"><h2>Active Validators</h2></div>
-                        <p class="ui-page-head-meta"><span class="validator-count">Loading...</span></p>
-                        <div class="ui-page-head-actions validate-flag-link" hidden>
-                            <a href="/validate" class="item-link">Validator status and session keys check <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
-                            <a href="/validate/node" class="item-link">Run a validator <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
-                        </div>
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Active Validators</h1></div>
+                    <p class="ui-page-head-meta"><span class="validator-count">Loading...</span></p>
+                    <div class="ui-page-head-actions validate-flag-link" hidden>
+                        <a href="/validate" class="item-link">Validator status and session keys check <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
+                        <a href="/validate/node" class="item-link">Run a validator <i class="bx bx-chevron-right" aria-hidden="true"></i></a>
                     </div>
+                </div>
+                <div class="list-container glass">
                     <div id="validators-table">
                         <div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Fetching validators from indexer…</div>
                     </div>
@@ -481,7 +481,7 @@
 
             <!-- Democracy Page -->
             <div class="democracy-page page-section" data-page="democracy" style="display: none;">
-                <div id="democracy-content"></div>
+                <div id="democracy-content" class="ui-page-stack"></div>
             </div>
 
             <!-- Council Page -->
@@ -692,7 +692,7 @@
 
             <!-- Treasury Page -->
             <div class="treasury-page page-section" data-page="treasury" style="display: none;">
-                <div id="treasury-content"></div>
+                <div id="treasury-content" class="ui-page-stack"></div>
             </div>
 
             <!-- Propose a spend: a council motion wrapping treasury.spend,
@@ -1100,7 +1100,7 @@
                  from the chain index. Charts are rendered with Chart.js
                  (already loaded for the price chart). -->
             <div class="analytics-page page-section" data-page="analytics" style="display: none;">
-                <div id="analytics-content"></div>
+                <div id="analytics-content" class="ui-page-stack"></div>
             </div>
 
             <!-- Watchlist Page — localStorage-backed list of starred items
@@ -1109,7 +1109,7 @@
                  browser only. Star icons across the explorer add/remove entries. -->
             <div class="watchlist-page page-section" data-page="watchlist" style="display: none;">
                 <div id="private-contacts" data-private-contacts></div>
-                <div id="watchlist-content"></div>
+                <div id="watchlist-content" class="ui-page-stack"></div>
             </div>
 
             <!-- Wallet Dashboard Page -->
@@ -1167,7 +1167,7 @@
 
             <!-- Events Page -->
             <div class="events-page page-section" data-page="events" style="display: none;">
-                <div class="list-container glass" style="padding: 0;">
+                <div class="list-container glass">
                     <div class="list-header is-ruled">
                         <h2>Polkadex Events (excl transactions)</h2>
                         <span class="event-count">Loading...</span>
