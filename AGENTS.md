@@ -104,7 +104,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/walletconnect-view.js`, `lib/discussion-auth.js`, `lib/discussion-edit.js`,
   `lib/safe-return.js`, `lib/client-ip.js`, `lib/rate-limit.js`.
 - **Multisig, proxy, recovery, identity and account index:** `lib/multisig.js`,
-  `lib/multisig-view.js`, `lib/multisig-draft.js`, `lib/multisig-discovery.js`,
+  `lib/multisig-view.js`, `lib/multisig-end-text.js`, `lib/multisig-draft.js`, `lib/multisig-discovery.js`,
   `lib/multisig-backup.js`, `lib/multisig-backup-view.js`, `lib/proxy-review.js`,
   `lib/pure-proxy.js`, `lib/pure-proxy-view.js`, `lib/proxied-stashes.js`,
   `lib/recovery-attempt.js`, `lib/recovery-attempt-view.js`, `lib/recovery-config.js`,
@@ -116,7 +116,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/asset-lifecycle-view.js`, `lib/asset-directory.js`,
   `lib/asset-directory-view.js`, `lib/mobile-wallet-api.js`.
 - **Staking and validator actions:** `lib/stake-plan.js`, `lib/stake-card-view.js`,
-  `lib/stake-advanced-view.js`, `lib/stake-refresh.js`, `lib/stake-pick.js`,
+  `lib/stake-advanced-view.js`, `lib/stake-refresh.js`, `lib/drawn-log.js`, `lib/stake-pick.js`,
   `lib/stake-picker-view.js`, `lib/stake-filters.js`, `lib/stake-apr.js`,
   `lib/stake-choice-sync.js`, `lib/stake-display.js`, `lib/validator-add-view.js`,
   `lib/nominator-apy.js`, `lib/era-exposure.js`, `lib/staking-maintenance.js`,

@@ -9,6 +9,8 @@
 //               the signer transaction ended without success after a close
 //   'approved'  an approval was recorded; the call waits for other signers
 //   'executed'  the call was executed (onSuccess runs too)
+// The model also says ranFailed: true when the latest signature ran the call
+// and the call failed as a whole (its text stays empty).
 //
 // No happy-dom (not always installed): a small stand-in for the elements the
 // review touches, and a MutationObserver that sees style.display changes.
@@ -201,6 +203,108 @@ describe('the multisig review reports how it ended', () => {
         assert.deepEqual(w.ends, []);
         await w.close();
         assert.deepEqual(w.ends.map(e => [e.outcome, e.model.text]), [['closed', '']]);
+    });
+    // ranFailed: a caller must not say "closed without recording an approval" of a call that ran and failed.
+    const wholeFailure = () => failedModel([ev('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: true, asErr: moduleError }])]);
+    const fails = (o, m = wholeFailure()) => { o.onStage('failed', m); o.onError(m.text, m); };
+    const again = async (w) => { await w.parts()['#multisig-review-load'].fire('click'); await w.sign(); };
+    const seen = (ends) => ends.map(e => [e.outcome, e.model.text, e.model.ranFailed === true]);
+    test('the call ran and failed as a whole: the end says ranFailed, closed after it or while in flight, or replaced', async () => {
+        const after = world();
+        await after.open();
+        await after.sign();
+        fails(after.last());
+        assert.deepEqual(after.ends, [], 'the review stays open');
+        await after.close();
+        assert.deepEqual(seen(after.ends), [['closed', '', true]]);
+        const before = world();
+        await before.open();
+        await before.sign();
+        await before.close();
+        fails(before.last());
+        assert.deepEqual(seen(before.ends), [['closed', '', true]], 'closed while in flight');
+        const replaced = world();
+        await replaced.open();
+        await replaced.sign();
+        fails(replaced.last());
+        await replaced.open({ onEnd() {} });
+        assert.deepEqual(seen(replaced.ends), [['closed', '', true]], 'replaced by a new review');
+    });
+    test('ranFailed belongs to the latest signature: a new one in the same review clears it, however it ends', async () => {
+        const ends = {
+            cancelled: (o) => { o.onStage('cancelled', { stage: 'cancelled' }); o.onError('Cancelled.', { stage: 'cancelled' }); },
+            'failed without running': (o) => fails(o, { stage: 'failed', text: 'Nope.' })
+        };
+        for (const [name, finish] of Object.entries(ends)) {
+            for (const closedBefore of [false, true]) {
+                const w = world();
+                await w.open();
+                await w.sign();
+                fails(w.last());
+                await again(w);
+                assert.equal(w.submits.length, 2);
+                if (closedBefore) await w.close();
+                finish(w.last());
+                await w.close();
+                assert.deepEqual(seen(w.ends), [['closed', '', false]], `${name}, ${closedBefore ? 'closed while in flight' : 'then closed'}`);
+            }
+        }
+        const twice = world();
+        await twice.open();
+        await twice.sign();
+        fails(twice.last(), { stage: 'failed', text: 'Nope.' });
+        await again(twice);
+        fails(twice.last());
+        await twice.close();
+        assert.deepEqual(seen(twice.ends), [['closed', '', true]], 'the second signature is the one that ran');
+    });
+    test('a late report from an earlier signature does not mark the latest one as failed', async () => {
+        const w = world();
+        await w.open();
+        await w.sign();
+        fails(w.last());
+        await again(w);
+        w.submits[0].onStage('failed', wholeFailure());
+        w.last().onStage('cancelled', { stage: 'cancelled' });
+        await w.close();
+        assert.deepEqual(seen(w.ends), [['closed', '', false]]);
+    });
+    test('an unconfirmed submission outranks a failed run, in either order: the text says so, and ranFailed is not claimed', async () => {
+        const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const w = world();
+        await w.open();
+        await w.sign();
+        fails(w.last());
+        await again(w);
+        w.last().onStage('waiting', {});
+        await w.close();
+        assert.deepEqual(seen(w.ends), [['closed', NOT_CONFIRMED, false]], 'failed, then unsure');
+        const v = world();
+        await v.open();
+        await v.sign();
+        v.last().onStage('waiting', {});
+        await again(v);
+        fails(v.last());
+        await v.close();
+        assert.deepEqual(seen(v.ends), [['closed', NOT_CONFIRMED, false]], 'unsure, then failed');
+    });
+    test('no other end says ranFailed: closed unsigned, ran in part, approved after a failed run', async () => {
+        const idle = world();
+        await idle.open();
+        await idle.close();
+        assert.deepEqual(seen(idle.ends), [['closed', '', false]]);
+        const part = world();
+        await part.open();
+        await part.sign();
+        fails(part.last(), failedModel([DONE, BAD, RAN]));
+        assert.deepEqual(seen(part.ends), [['closed', PART_RAN, false]]);
+        const ok = world();
+        await ok.open();
+        await ok.sign();
+        fails(ok.last());
+        await again(ok);
+        await ok.last().onSuccess();
+        assert.deepEqual(seen(ok.ends), [['approved', 'Approval submitted; waiting for the other signers.', false]]);
     });
     test('a new review replacing an idle one ends the old one', async () => {
         const w = world();

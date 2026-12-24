@@ -1,0 +1,54 @@
+// The real multisig review (lib/multisig-view.js) on a happy-dom page, for the tests of the views that wait for
+// its end: what a view gets in onMultisigEnd is the model the review emits, not one written by the test.
+// open(opts) takes the options a view gives to submitSignedTx and hands them over the way script.js does.
+
+import { Window } from 'happy-dom';
+import { createMultisigUI } from '../../lib/multisig-view.js';
+import { normalizeMultisig } from '../../lib/multisig.js';
+import { buildTxModel } from '../../lib/tx-status.js';
+import { A, B, C } from './wallet-world.js';
+
+const tick = () => new Promise(r => setTimeout(r, 5));
+const event = (section, method, data = []) => ({ event: { section, method, data } });
+const otherError = { isModule: false, type: 'Other', toString: () => 'Other' };
+const card = (events) => buildTxModel({ key: 'multisig.transaction', params: { kind: 'execute', threshold: 2 } }, 'inBlock', events, null, { registry: {} });
+
+// The status card models of a call that ran and failed as a whole, and of one that ran in part.
+export const ranAndFailed = () => card([event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: true, asErr: otherError }])]);
+export const ranInPart = () => card([event('utility', 'ItemCompleted'), event('utility', 'ItemFailed', [otherError]), event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: false, isOk: true }])]);
+
+export function reviewDom() {
+    const saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver };
+    const win = new Window({ url: 'http://localhost/' });
+    win.document.body.innerHTML = '<div class="modal" id="multisig-review-modal"><div id="multisig-review-content"></div></div>';
+    globalThis.document = win.document;
+    globalThis.MutationObserver = win.MutationObserver;
+    const multisig = normalizeMultisig({ signers: [A, B, C], threshold: 2, name: 'Team wallet' });
+    const tx = { method: { toHex: () => '0xabcd' }, paymentInfo: async () => ({ partialFee: { toString: () => '15000000000' } }) };
+    const api = {
+        genesisHash: { toHex: () => '0x' + '00'.repeat(32) },
+        runtimeVersion: { specVersion: { toString: () => '392' } },
+        registry: { createType: (_t, hex) => ({ toHex: () => hex, toU8a: () => new Uint8Array([4, 0]), section: 'staking', method: 'chill', toHuman: () => ({}) }) },
+        query: { multisig: { multisigs: async () => ({ isNone: true }) } },
+        consts: { multisig: { maxSignatories: 100, depositBase: '1', depositFactor: '1' } },
+        tx: Object.assign(() => ({ paymentInfo: async () => ({ weight: { refTime: 1000, proofSize: 100 } }) }), { multisig: { asMulti: () => tx, asMultiThreshold1: () => tx, approveAsMulti: () => tx } })
+    };
+    const signed = [];
+    const ui = createMultisigUI({
+        store: { find: () => multisig }, storage: { getItem: () => null, setItem() {} }, api: () => api,
+        accounts: async () => [{ address: A, name: 'Alice', source: 'talisman' }], selected: () => multisig.address, select() {},
+        submit: async (o) => { signed.push(o); }, refresh() {}, fetchJson: async () => ({})
+    });
+    const press = async (id) => { win.document.getElementById(id).click(); await tick(); };
+    return {
+        open: (o) => ui.review({ multisig, callHex: '0x0400', onSuccess: o.onSuccess, onEnd: o.onMultisigEnd, inner: o.action }),
+        load: () => press('multisig-review-load'),
+        sign: () => press('multisig-review-sign'),
+        // The tracker's end of the latest signature, as lib/tx-submit.js reports it.
+        fail: async (m) => { const o = signed[signed.length - 1]; o.onStage(m.stage, m); o.onError(m.text, m); await tick(); },
+        stage: async (s) => { signed[signed.length - 1].onStage(s, {}); await tick(); },
+        close: async () => { win.document.getElementById('multisig-review-modal').style.display = 'none'; await tick(); },
+        signed,
+        async done() { Object.assign(globalThis, saved); await win.happyDOM.close(); }
+    };
+}

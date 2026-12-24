@@ -537,6 +537,7 @@ describe('review round 5: /unstake route card and the Max warning in the Unstake
 import { normalizeMultisig } from '../lib/multisig.js';
 import { MULTISIG_CHANGE_WARNING, MULTISIG_FEE_NOTE, PROXY_FEE_NOTE } from '../lib/validator-delegate.js';
 import { blake2AsHex } from '@polkadot/util-crypto';
+import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 const SA = addr(141), SB = addr(142), SC = addr(143);
 const enabled = (el) => Array.from(el.querySelectorAll('[data-manage-action]')).filter(b => !b.disabled).map(b => b.getAttribute('data-manage-action'));
 const describedBy = (el, kind) => { const b = el.querySelector(`[data-manage-action="${kind}"]`); const id = b && b.getAttribute('aria-describedby'); return id ? el.querySelector('#' + id).textContent : ''; };
@@ -635,6 +636,78 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         d.submits[1].onMultisigEnd('closed', { stage: 'closed', text: '' });
         await settle();
         assert.match(el.querySelector('#validate-manage-sign-msg').textContent, /closed without recording an approval/);
+    });
+    test('the real review closes: the panel says what the review knows, and only an end with nothing run is called one', async () => {
+        const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const PART_RAN = 'The multisig call ran, but not all of it succeeded. Check the status card.';
+        const PLAIN = 'The multisig review closed without recording an approval. Start again when you are ready.';
+        const FAILED = 'The multisig call ran and failed. The stash was not changed. Start again when you are ready.';
+        const cases = [
+            ['closed unsigned', async (r) => { await r.close(); }, PLAIN],
+            ['cancelled in the wallet', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN],
+            ['not confirmed', async (r) => { await r.sign(); await r.stage('waiting'); await r.close(); }, NOT_CONFIRMED],
+            ['not confirmed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED],
+            ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN],
+            ['ran and failed', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.close(); }, FAILED],
+            ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED],
+            ['ran and failed, signed again, then cancelled', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.load(); await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN]
+        ];
+        for (const [name, act, text] of cases) {
+            const review = reviewDom();
+            try {
+                const { el } = await mountMs(msApi(), { extra: { submit: (o) => review.open(o) } });
+                await click(el, '[data-manage-action="chill"]');
+                await click(el, '[data-manage-action="sign"]');
+                await act(review);
+                await settle();
+                assert.equal(el.querySelector('#validate-manage-sign-msg').textContent, text, name);
+                assert.equal(el.querySelector('[data-manage-action="sign"]').disabled, false, name);
+            } finally { await review.done(); }
+        }
+    });
+    test('a late end of an earlier attempt: a plain close does not replace what a newer attempt said; a text does show', async () => {
+        const { el, d } = await mountMs(msApi());
+        await click(el, '[data-manage-action="chill"]');
+        await click(el, '[data-manage-action="sign"]');
+        await click(el, '[data-manage-action="sign"]');
+        const said = () => el.querySelector('#validate-manage-sign-msg').textContent;
+        d.submits[1].onMultisigEnd('closed', { stage: 'closed', text: 'Not sure.', ranFailed: false });
+        assert.equal(said(), 'Not sure.');
+        d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: false });
+        assert.equal(said(), 'Not sure.');
+        d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: true });
+        assert.equal(said(), 'Not sure.');
+        d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: 'Ran in part.', ranFailed: false });
+        assert.equal(said(), 'Ran in part.');
+    });
+    test('the newest review closed unsigned does not replace a warning an earlier attempt gave meanwhile', async () => {
+        const review = reviewDom();
+        try {
+            const { el } = await mountMs(msApi(), { extra: { submit: (o) => review.open(o) } });
+            const said = () => el.querySelector('#validate-manage-sign-msg').textContent;
+            const NOT_CONFIRMED = /^Submission is not confirmed\./;
+            await click(el, '[data-manage-action="chill"]');
+            await click(el, '[data-manage-action="sign"]');
+            await review.sign();
+            await review.close();   // its transaction is still on its way
+            await click(el, '[data-manage-action="sign"]');
+            await review.stage('unconfirmed');
+            assert.match(said(), NOT_CONFIRMED);
+            await review.close();
+            assert.match(said(), NOT_CONFIRMED);
+            await click(el, '[data-manage-action="sign"]');   // a new attempt speaks for itself again
+            await review.close();
+            assert.match(said(), /closed without recording an approval/);
+        } finally { await review.done(); }
+    });
+    test('a plain end of a review does not speak on the panel of another change opened since', async () => {
+        const { el, d } = await mountMs(msApi());
+        await click(el, '[data-manage-action="chill"]');
+        await click(el, '[data-manage-action="sign"]');
+        await click(el, '[data-manage-action="cancel"]');
+        await click(el, '[data-manage-action="chill"]');
+        d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: false });
+        assert.equal(el.querySelector('#validate-manage-sign-msg').textContent, '');
     });
     test('pending validator changes for the multisig: the change, approvals of threshold, who approved, who has not; Review and approve opens the multisig review', async () => {
         const chill = ex.staking.chill();
