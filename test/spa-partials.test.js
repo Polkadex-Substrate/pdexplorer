@@ -206,7 +206,7 @@ describe('F-068 — cached and live home figures are labelled', () => {
     test('both cached cards carry a Cached badge', () => {
         const fn = src.slice(src.indexOf('function paintHomeFromCache('),
                              src.indexOf('function paintHomeFromCache(') + 2000);
-        const badges = (fn.match(/badge small">Cached/g) || []).length;
+        const badges = (fn.match(/chipHtml\('is-wait', 'bx-time-five', 'Cached'/g) || []).length;   // amended 2026-12-24 (nav pages spec 1.4): a chip with an icon, not a pink badge
         assert.equal(badges, 2,
             'issuance and in-stake must both be badged — one badged and one not is worse than neither, it implies the unbadged one is live');
     });
@@ -214,7 +214,7 @@ describe('F-068 — cached and live home figures are labelled', () => {
     test('both live cards carry a Live badge', () => {
         const fn = src.slice(src.indexOf('async function fetchNetworkStats('),
                              src.indexOf('async function fetchNetworkStats(') + 3000);
-        assert.equal((fn.match(/badge small">Live/g) || []).length, 2);
+        assert.equal((fn.match(/chipHtml\('is-positive', 'bx-broadcast', 'Live'/g) || []).length, 2);   // amended 2026-12-24 (nav pages spec 1.4)
     });
 });
 

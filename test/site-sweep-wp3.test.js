@@ -14,7 +14,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { runPage } from './helpers/head-page.js';
-import { bodyOf } from './helpers/source.js';
+import { bodyOf, tableParts } from './helpers/source.js';
 import { declsAt, declsIn, declared, RULES } from './helpers/phone-width.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { checkSite, repoReader, G2_CEILING, G3_CEILING, G4_SOURCE_CEILING, EXEMPT } from '../scripts/check-ui-legacy.mjs';
@@ -349,7 +349,7 @@ function tableWorld() {
     const ctx = vm.createContext({ document: doc, window: win, console, Array, Object, String, Number, Math, Date, JSON, Map, Set, Promise, setTimeout, clearTimeout,
         stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 8) + '…' + String(a).slice(-6), stakingFormatPDEX: (n) => Number(n || 0).toFixed(4),
         formatLocalDate: (ts) => new Date(ts).toISOString().slice(0, 10), looksLikeTxHash: (h) => /^0x[0-9a-f]{64}$/i.test(String(h)),
-        enhanceInputActions: () => {}, walletFetchGen: 1, walletRecentStore: {}, fetchApiJson: async () => ({}), mountWalletRecentTx: ({ buildTable, data }) => buildTable(data.recentTransactions) });
+        enhanceInputActions: () => {}, tableParts, walletFetchGen: 1, walletRecentStore: {}, fetchApiJson: async () => ({}), mountWalletRecentTx: ({ buildTable, data }) => buildTable(data.recentTransactions) });
     vm.runInContext(['makeTable', 'mountWalletTxTable', 'mountWalletRewardsTable'].map(n => bodyOf(SCRIPT, n)).join('\n'), ctx);
     return { doc, ctx };
 }
@@ -358,12 +358,14 @@ const TX_ROWS = [{ hash: TXH, block: 7, direction: 'Sent', amount: '1.5000 PDEX'
 const PLAIN = { rows: [{ a: 'x', b: 2 }, { a: 'y', b: 1 }], columns: [{ key: 'a', label: 'A', sort: (p, q) => p.a.localeCompare(q.a), filter: { type: 'text' } }, { key: 'b', label: 'B', format: (r) => `<em>${r.b}</em>` }],
     defaultSort: { key: 'a', dir: 'asc' }, summarySuffix: 'rows' };
 describe('T14 and S8: the opt-in stacked table and Recent Transactions', () => {
-    test('T14: without stacked, makeTable draws byte for byte what it drew on the parent commit (fixed fixture, and the empty table)', () => {
+    // Amended 2026-12-24 (nav pages spec, section 1.3: stacked defaults to true): the plain table is now asked for by name.
+    // The snapshot is unchanged.
+    test('T14: with stacked: false, makeTable draws byte for byte what it drew on the parent commit (fixed fixture, and the empty table)', () => {
         const w = tableWorld();
         const el = w.doc.getElementById('plain');
-        w.ctx.makeTable({ container: el, ...PLAIN });
+        w.ctx.makeTable({ container: el, stacked: false, ...PLAIN });
         const full = el.innerHTML;
-        w.ctx.makeTable({ container: el, ...PLAIN, rows: [] });
+        w.ctx.makeTable({ container: el, stacked: false, ...PLAIN, rows: [] });
         const want = JSON.parse(readFileSync(new URL('./snapshots/s11-maketable-plain.json', import.meta.url), 'utf8'));
         assert.deepEqual({ full, empty: el.innerHTML }, want);
     });

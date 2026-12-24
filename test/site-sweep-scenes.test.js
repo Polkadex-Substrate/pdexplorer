@@ -41,7 +41,7 @@ const SCENES = [
     ['blocks-loaded', '#full-blocks-table', '#full-blocks-table table.data-table'],
     ['search-nothing-found', '#search-results-container', '#search-results-container .ui-state.is-empty'],
     ['search-deep-failed', '#search-results-container', '#search-results-container .ui-state.is-failed'],
-    ['account-summary', '#account-details-container', '#account-details-container .ui-kv-wrap .js-copy-address.validate-text-btn'],
+    ['account-summary', '#account-details-container', '#account-details-container .ui-kv-wrap .js-copy-address.ui-icon-btn'],
     ['tx-found', '#tx-details-container', '#tx-details-container .ui-chip.is-positive'],
     ['validator-commission-alert', '#validator-details-container', '#validator-details-container .ui-panel.is-error'],
     ['rewards-empty', '#staking-rewards-results', '#staking-rewards-results .ui-state'],
