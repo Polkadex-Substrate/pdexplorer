@@ -313,7 +313,9 @@ are historical records, not daily inboxes.
 For each iteration:
 1. Select the highest-priority ready issues and verify their dependencies against
    current code. Move selected items to In progress in the current iteration.
-2. Read BRAND.md before UI work. Write and review a short design before building.
+2. Read BRAND.md and docs/design-standards.md before UI work, and go through the
+   checklist in the standards before review. The reviewer checks the change against
+   them. Write and review a short design before building.
    Keep the main task obvious, use one primary action, and put optional detail
    behind disclosure. Use short labels and concise, actionable errors. Preserve
    necessary fee, authority and transaction-outcome information.
