@@ -6557,3 +6557,45 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 /* nav WP2 */
 
 /* nav WP3 */
+/* A page drawn into one element (.ui-page-stack): the page gap is the only gap between its blocks. */
+#calendar-page-content, #developers-page-content { padding: 0; margin: 0; max-width: none; }
+.ui-page-stack > :is(.cs-result, .calendar-controls, .developers-toc, .developers-section), .ui-page-stack > #dec-raw, .ui-page-stack > #rt-call-editor { margin-top: 0; margin-bottom: 0; }
+.ui-page-stack > .cs-result:empty, .cs-panel > .cs-result:empty { display: none; }
+/* Council: three tiles, then the term with its ring. The ring shows progress, so it is violet. */
+.council-page .ui-tiles { margin: 0 0 24px; }
+.council-page .item-link + .ui-tiles { margin-top: 12px; }
+.council-page #council-members > .ui-tiles { margin-bottom: 12px; }
+.council-page .council-term-card { justify-content: flex-start; margin-bottom: 24px; }
+.council-term-card .progress-circle { flex-shrink: 0; }
+.council-term-card .progress-circle .circle { stroke: var(--accent-violet-text); }
+.council-term-card .progress-text { font-size: 0.75rem; }
+/* Preimages: the Find row, and a record as its hash, a chip and a size. */
+.preimage-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.preimage-find .scale-field { margin: 0; }
+.preimage-page .preimage-hash { font-family: monospace; font-size: 0.9rem; overflow-wrap: anywhere; }
+.preimage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; font-size: 0.9rem; color: var(--text-secondary); }
+.preimage-owner { font-size: 0.85rem; color: var(--text-secondary); }
+.preimage-page [data-list]:not(:empty) { margin-top: 16px; }
+/* Calendar: a week always fits the width, and no label is under 12 px. */
+.calendar-weekheader, .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar-dot, .calendar-dot-more { font-size: 0.75rem; }
+/* Discussions */
+.list-header h2.discussion-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+/* Chain state, Decoder, Runtime & RPC, Utilities: long types and values wrap, and no column is wider than the phone. */
+.cs-controls, .cs-keys { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.cs-nokeys code, .cs-field > span em, .cs-result-head, .cs-entry-key, .cs-result table.ui-kv td { overflow-wrap: anywhere; }
+.cs-nokeys .ui-readout { margin-top: 6px; }
+.cs-panel .ui-section-title { margin-bottom: 12px; }
+.cs-panel .ui-section-title + .ui-section-caption { margin-top: -8px; }
+.cs-result table.ui-kv td { padding: 10px 12px; }
+.cs-result table.ui-kv td:first-child { width: 40%; }
+.cs-result .ui-disclosure { margin-top: 12px; }
+/* Developers: a reading width, and paths that wrap. */
+#developers-page-content > :is(.developers-toc, .developers-section) { max-width: 920px; }
+.developers-section code { overflow-wrap: anywhere; }
+/* Validate: a slot with nothing in it takes no gap. */
+.validate-hub > :is(:empty, [hidden]), .validate-hub > .validate-cards:not(:has(> :not(:empty))) { display: none; }
+@media (max-width: 640px) {
+    .preimage-find { grid-template-columns: minmax(0, 1fr); }
+    .developers-toc a { display: inline-flex; align-items: center; min-height: 44px; }
+}

@@ -953,7 +953,7 @@ cannot pin it:
 
 ```json
 {
-  "error": "Live blockchain data is not available right now — the explorer is still connecting to the Polkadex node. Please refresh in a few seconds.",
+  "error": "Live blockchain data is not available right now. The explorer is still connecting to the Polkadex node. Please refresh in a few seconds.",
   "code": "RPC_NOT_READY"
 }
 ```

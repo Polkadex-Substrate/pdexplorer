@@ -3452,12 +3452,14 @@ const DEVELOPERS_HTML = `<!DOCTYPE html>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:#08080C;color:#E6E6F0;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:#8B7CFF;text-decoration:none}
+a{color:#A48FE4;text-decoration:none}
 a:hover{text-decoration:underline}
 .wrap{max-width:920px;margin:0 auto;padding:32px 20px 80px}
 header.site{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:20px;border-bottom:1px solid #23232E;margin-bottom:28px;flex-wrap:wrap}
 header.site nav a{margin-left:16px;color:#B9B9C9;font-size:.92rem}
 h1{font-size:1.9rem;margin:.2em 0}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px 16px}
+nav.toc a{display:inline-flex;align-items:center;min-height:44px}
 h2{font-size:1.3rem;margin:2em 0 .5em;padding-top:.4em;border-top:1px solid #1C1C26}
 h3{font-size:1.05rem;margin:1.4em 0 .4em}
 .tag{color:#B9B9C9;font-size:1.02rem}
@@ -3480,14 +3482,14 @@ footer a{margin-right:16px}
   <strong><a href="${SITE_URL}/">Polkadex Mainnet Explorer</a></strong>
   <nav>
     <a href="${SITE_URL}/">Home</a>
-    <a href="${SITE_URL}/llms.txt">llms.txt</a>
     <a href="${SITE_URL}/help">Help</a>
+    <a href="${SITE_URL}/llms.txt">llms.txt</a>
   </nav>
 </header>
 
 <main>
-<h1>Developers — Polkadex Mainnet Explorer API</h1>
-<p class="tag">Public read-only JSON API for the Polkadex Mainnet (a Polkadot-SDK / Substrate Layer-1). Used by this explorer and freely consumable by external apps, native mobile clients, servers, and AI assistants.</p>
+<h1>Developers</h1>
+<p class="tag">JSON API for Polkadex Mainnet. Read only.</p>
 
 ${renderToc()}
 
@@ -3498,6 +3500,8 @@ ${renderOutline((entry) => DEVELOPERS_BODIES[entry.id] || '')}
 <a href="${SITE_URL}/">Explorer</a>
 <a href="${SITE_URL}/llms.txt">llms.txt</a>
 <a href="${SITE_URL}/help">Help center</a>
+<a href="${SITE_URL}/privacy">Privacy</a>
+<a href="${SITE_URL}/cookies">Cookies</a>
 <a href="https://github.com/Polkadex-Substrate" rel="noopener">GitHub</a>
 </footer>
 </div>
