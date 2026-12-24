@@ -99,6 +99,11 @@ describe('Council on a phone', () => {
     });
 });
 
+test('a text link in the head of a page starts at the left on a phone, as the title does; a button keeps its words in the middle', () => {
+    const h = el('<div class="page-section"><div class="list-header ui-page-head"><div class="ui-page-head-actions"><a class="item-link">Run a validator</a><button type="button" class="validate-text-btn">Clear all</button><button type="button" class="ui-action">Propose</button></div></div></div>', '.ui-page-head-actions');
+    assert.deepEqual(Array.from(h.children).map(c => declared(c, 'justify-content', 375)), ['flex-start', 'flex-start', 'center']);
+});
+
 describe('the top bar on a phone', () => {
     const d = parse(INDEX_HTML).document;
     test('its controls are 44 px and have no gap written in the page', () => {
@@ -117,8 +122,9 @@ describe('the top bar on a phone', () => {
         assert.equal(undrawn(d.querySelector('.network-status'), 375), false);
     });
     test('from 601 to 900 the logo is the mark alone: its words broke into two lines', () => assert.equal(undrawn(d.querySelector('.mobile-top-bar .logo span'), 768), true));
-    test('the links of the footer are 44 px', () => {
+    test('the links of the footer are 44 px, an icon apart from its words', () => {
         for (const s of ['.footer-groups a', '.footer-legal a']) assert.equal(declared(d.querySelector(s), 'min-height', 375), '44px', s);
+        assert.equal(declared(d.querySelector('#footer-replay-tour'), 'gap', 375), '6px');
     });
 });
 
@@ -151,6 +157,11 @@ describe('colours and sizes', () => {
     test('five tiles hold a treasury of eight digits on one line', () => {
         const v = el('<div class="page-section"><div class="staking-summary-grid ui-tiles" data-tiles="5"><div class="staking-summary-card"><div class="value">2,619,065 PDEX</div></div></div></div>', '.value');
         assert.deepEqual([declared(v, 'font-size', 1280), declared(v, 'white-space', 1280)], ['1rem', 'nowrap']);
+    });
+    test('figures sit on the bottom line only where no tile of the row has a note under it', () => {
+        const c = (n) => el(`<div class="page-section"><div class="staking-summary-grid ui-tiles" data-tiles="${n}"><div class="staking-summary-card"><div class="value">1</div></div></div></div>`, '.staking-summary-card');
+        assert.equal(declared(c(5), 'justify-content', 1280), 'space-between');
+        assert.equal(declared(c(6), 'justify-content', 1280), null, 'the reward tiles: one has a note, so the figures of its row were on two lines');
     });
     test('the rules of parts that are gone are gone', () => {
         const DEAD = /\.(price-page-close|price-page-header|price-page-title|network-info-bar|info-item|network-detail-item|network-details-grid|watchlist-empty|calendar-header|developers-hero|developers-tagline|rt-h2)(?![\w-])|^header\.ui-page-head/;
@@ -193,6 +204,8 @@ describe('lists', () => {
         const c = at('treasury').querySelectorAll('tbody td');
         assert.equal(text(c[3].querySelector('.ui-nowrap')), '109,339.6500 PDEX');
         assert.equal(text(c[4].querySelector('.ui-nowrap')), '2,186,793.0000 PDEX');
+        const d = parse('<div class="page-section"><table class="data-table is-stacked"><tbody><tr><td data-label="Deposit">1</td><td><span class="staking-amount">1</span></td></tr></tbody></table></div>').document;
+        for (const s of ['td', '.staking-amount']) assert.equal(declared(d.querySelector(s), 'white-space', 1280), 'nowrap', s);
     });
 });
 
@@ -259,7 +272,9 @@ describe('the API reference fits a phone', () => {
     });
     test('the static document does the same, wraps its code, and styles the lists it really has', () => {
         assert.match(css(), /@media \(max-width:640px\)\{[\s\S]*table,tbody,tr,td\{display:block\}/);
-        assert.match(css(), /main,code\{overflow-wrap:anywhere\}/);
+        const [wide, narrow] = css().split('@media (max-width:640px)');
+        assert.match(narrow, /main,code\{overflow-wrap:anywhere\}/);
+        assert.doesNotMatch(wide, /overflow-wrap:anywhere/, 'on a wide page it lets a column shrink to two letters');
         assert.match(css(), /ul\.developers-endpoints\{list-style:none/);
         assert.doesNotMatch(css(), /ul\.endpoints/);
     });
