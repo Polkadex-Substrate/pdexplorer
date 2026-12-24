@@ -224,7 +224,7 @@ describe('a failed read is said, not shown as an empty list', () => {
     test('events: the status is read before the rows', () => {
         assert.match(text(at('eventsBusy')), /This list could not be loaded/);
         const s = readRepo('script.js', import.meta.url), f = s.slice(s.indexOf('async function fetchEvents('));
-        assert.ok(f.indexOf('!response.ok') > 0 && f.indexOf('!response.ok') < f.indexOf('data.events.length'));
+        assert.ok(f.indexOf('usable(response') > 0 && f.indexOf('usable(response') < f.indexOf('data.events.length'));   // the status is judged in lib/rest-answer.js
     });
     test('home: the network figures stop loading', () => {
         const v = Array.from(at('homeBusy').querySelectorAll('#home-network-details .value')).map(text);

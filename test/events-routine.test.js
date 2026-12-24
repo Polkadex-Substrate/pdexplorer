@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { DatabaseSync } from 'node:sqlite';
 import * as db from '../db.js';
 import { plural } from '../lib/relative-time.js';
 import { API_SECTIONS } from '../lib/api-reference.js';
@@ -26,12 +27,14 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function get(query) {
     let handler;
-    const at = SERVER.indexOf("\napp.get('/api/events'"), ctx = vm.createContext({ app: { get: (_, f) => { handler = f; } }, db, console, coverageOf: () => null });
-    vm.runInContext(bodyOf(SERVER, 'cacheShort') + SERVER.slice(at, SERVER.indexOf('\n});', at) + 4), ctx);
+    const at = SERVER.indexOf("\napp.get('/api/events'"), ctx = vm.createContext({ app: { get: (_, f) => { handler = f; } }, db, console, Date, Map, coverageOf: () => null });
+    vm.runInContext(bodyOf(SERVER, 'cacheShort') + newestEvents() + SERVER.slice(at, SERVER.indexOf('\n});', at) + 4), ctx);
     const res = { headers: {}, set(k, v) { this.headers[k] = v; return this; }, status() { return this; }, json(b) { this.body = b; } };
     handler({ query }, res);
     return res;
 }
+// The store of the newest answers beside the handler (absent before the bound was added).
+const newestEvents = () => { const i = SERVER.indexOf('\nconst newestEvents = '); return i < 0 ? '' : SERVER.slice(i, SERVER.indexOf('\n})();', i) + 6); };
 const names = (r) => r.body.events.map(e => e.hash);
 
 describe('GET /api/events', () => {
@@ -51,6 +54,33 @@ describe('GET /api/events', () => {
     test('both answers have the same shared-cache lifetime, and nothing drops the query string from a cache key', () => {
         assert.deepEqual(get({}).headers, get({ routine: '0' }).headers);
         assert.ok(!/proxy_cache_key/.test(readRepo('nginx.conf', import.meta.url)));
+    });
+    test('?routine=0 looks at the newest EVENT_SCAN_ROWS rows and no further, on the index of the block, and answers with what it found', () => {
+        assert.ok(Number.isInteger(db.EVENT_SCAN_ROWS) && db.EVENT_SCAN_ROWS <= 50000, 'no bound');
+        assert.deepEqual(db.getRecentEvents(500, { routine: false, scanRows: 5 }).map(e => e.hash), ['f', 'odd', 'u'], 'rows 4 and 5 are routine, and it went on');
+        assert.deepEqual(db.getRecentEvents(2, { routine: false, scanRows: 5 }).map(e => e.hash), ['f', 'odd']);
+        assert.match(db.RECENT_EVENTS_SQL, /INDEXED BY idx_events_block/);
+        const raw = new DatabaseSync(path.join(dir, fs.readdirSync(dir).find(f => /\.(db|sqlite)$/.test(f))), { readOnly: true });
+        const plan = raw.prepare('EXPLAIN QUERY PLAN ' + db.RECENT_EVENTS_SQL).all(db.EVENT_SCAN_ROWS, 500).map(r => r.detail).join(' | ');
+        raw.close();
+        assert.match(plan, /CO-ROUTINE/, plan);
+        assert.doesNotMatch(plan, /MATERIALIZE/, plan);
+        assert.ok(!/USE TEMP B-TREE FOR ORDER BY/.test(plan), 'it sorts the whole window: ' + plan);
+    });
+    test('the bound is part of what the API says', () => {
+        const r = API_SECTIONS.flatMap(s => s.routes).find(x => x.path === '/api/events');
+        assert.ok(db.EVENT_SCAN_ROWS, 'no bound');
+        assert.ok(r.summary.includes('newest ' + db.EVENT_SCAN_ROWS.toLocaleString('en-US') + ' events'), r.summary);
+    });
+    test('the store of answers knows two questions only: an unknown parameter reads the database no more often', () => {
+        let reads = [];
+        const counting = { getSyncState: () => ({}), getRecentEvents: (n, o) => { reads.push(o.routine); return [{ hash: 'x' }]; } };
+        let handler;
+        const at = SERVER.indexOf("\napp.get('/api/events'"), ctx = vm.createContext({ app: { get: (_, f) => { handler = f; } }, db: counting, console, Date, Map, coverageOf: () => null });
+        vm.runInContext(bodyOf(SERVER, 'cacheShort') + newestEvents() + SERVER.slice(at, SERVER.indexOf('\n});', at) + 4), ctx);
+        const ask = (query) => { const res = { set() { return this; }, status() { return this; }, json(b) { this.body = b; } }; handler({ query }, res); return res.body.events.length; };
+        for (const q of [{ routine: '0' }, { routine: '0', x: '1' }, { routine: '0', x: '2', y: 'z' }, {}, { x: '3' }, { routine: '7' }]) assert.equal(ask(q), 1);
+        assert.deepEqual(reads, [false, true]);
     });
     test('it is documented for people and for agents', () => {
         const r = API_SECTIONS.flatMap(s => s.routes).find(x => x.path === '/api/events');

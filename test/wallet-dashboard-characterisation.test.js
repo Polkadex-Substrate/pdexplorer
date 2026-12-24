@@ -92,6 +92,7 @@ const empty = () => ({ address: ME, identity: 'Unknown', balance: { free: 0, res
     staking: { totalStaked: 0, activeStaked: 0, ledgerRead: 'ok', nominating: [] },
     rewards: { claimedTotal: 0, unpaidTotal: 0, unpaidCount: 0, unclaimedFresh: false, unpaidEntries: [], recentClaimed: [] }, recentTransactions: [], network: NETWORK });
 
+const title = (e) => (e && e.matches('.ui-page-head-title') ? Array.from(e.children).map(t).join(' ') : t(e));   // the h1 and the help link beside it
 function signature(doc) {
     const root = doc.getElementById('wallet-dashboard');
     const firstHeader = root.querySelector('.list-header');
@@ -99,13 +100,13 @@ function signature(doc) {
     const ORDER = ORDER_FULL;
     const all = Array.from(root.querySelectorAll('[id]')).map(e => e.id);
     return {
-        heading: t(firstHeader.querySelector('h2')),
+        heading: title(firstHeader.querySelector('.ui-page-head-title')),
         headLinks: Array.from(firstHeader.querySelectorAll('a, button')).map(b => `${b.id || b.className}${b.hidden ? ':hidden' : ''}=${t(b)}`),
         address: t(root.querySelector('a.item-link[href^="/account/"]')),
         tiles: Array.from(root.querySelectorAll('.staking-summary-grid > .staking-summary-card')).map(c => `${t(c.querySelector('.label'))} = ${t(c.querySelector('.value'))}${c.querySelector('.value-usd') ? ' ' + t(c.querySelector('.value-usd')) : ''}`),
         actions: slot ? (slot.querySelector('#wallet-action-bar') ? Array.from(slot.querySelectorAll('#wallet-action-bar > button')).map(b => ({ id: b.id, label: `${t(b.querySelector('strong'))} | ${t(b.querySelector('span'))}`, disabled: !!b.disabled, title: b.getAttribute('title'), aria: b.getAttribute('aria-disabled') })) : t(slot)) : null,
         order: ORDER.filter(id => all.includes(id)),
-        headings: Array.from(root.querySelectorAll('.list-header h2')).map(t),
+        headings: Array.from(root.querySelectorAll('.list-header .ui-page-head-title, .list-header h2')).map(title),
         rewards: t(root.querySelector('#wallet-recent-rewards-table')),
         tx: t(root.querySelector('#wallet-recent-tx-table')),
         slots: ['wallet-locks-slot', 'wallet-nominations-slot', 'wallet-apr-body', 'wallet-advanced-section'].map(id => `${id}=${t(doc.getElementById(id))}`)

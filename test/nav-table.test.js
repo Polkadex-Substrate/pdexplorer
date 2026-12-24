@@ -257,7 +257,8 @@ describe('the stylesheet, at 1280, 375 and 320', () => {
             assert.equal(d(w, s, 'width', 1280), '100%', s);
         }
         assert.ok(undrawn(sortSelect(w), 1280), 'the sort select shows on a desktop');
-        assert.ok(undrawn(sortSelect(w), 641));
+        assert.ok(undrawn(sortSelect(w), 1200));
+        assert.equal(undrawn(sortSelect(w), 1199), false, 'the headings are hidden from 641 to 1199 too, so it is how a list is sorted');
     });
     for (const width of [375, 320]) {
         test(`at ${width}: one column of 44 px controls in 16 px text, the sort select drawn`, () => {
