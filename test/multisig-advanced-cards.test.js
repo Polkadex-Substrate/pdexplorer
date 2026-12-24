@@ -9,6 +9,7 @@
 // The signing paths (the multisig review and Add proxy) are pinned by spies: the same pallet, method and arguments.
 // Addresses are synthetic (32 repeated bytes).
 
+import { holdingDialog } from '../lib/close-control.js';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -1123,7 +1124,7 @@ describe('sweep rows 40 and 41: the stake, payout, send, unstake and identity mo
     test('identity: opening paints the pill as a chip with a role class, never an inline colour; close still toggles display', async () => {
         const d = doc();
         const w = scriptWorld({ names: ['openIdentityModal', 'showIdentityError', 'hideIdentityError', 'wireIdentityModalHandlers'], answer: async () => ({ hasIdentity: true, info: { display: 'Al' }, basicDeposit: 1, fieldDeposit: 1, deposit: 1 }),
-            extra: { document: d, getStoredWallet: () => A, showTxNotice() {}, mountIdentityEditor:async()=>({hasIdentity:true}), submitSetIdentity() {}, submitClearIdentity() {} } });
+            extra: { document: d, getStoredWallet: () => A, showTxNotice() {}, mountIdentityEditor:async()=>({hasIdentity:true}), submitSetIdentity() {}, submitClearIdentity() {}, holdingDialog } });
         vm.runInContext(line('const IDENTITY_FIELD_KEYS = '), w.ctx);
         w.ctx.wireIdentityModalHandlers();
         await w.ctx.openIdentityModal();
