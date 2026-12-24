@@ -47,7 +47,7 @@ const SCENES = [
     ['rewards-empty', '#staking-rewards-results', '#staking-rewards-results .ui-state'],
     ['thread-composer', '#discussions-content', '#discuss-post-btn.ui-action'],
     ['analytics', '.page-section[data-page="analytics"]', '.page-section[data-page="analytics"] .ui-page-head'],
-    ['watchlist-empty', '.page-section[data-page="watchlist"]', '.page-section[data-page="watchlist"] .ui-tile.is-lg.is-neutral'],
+    ['watchlist-empty', '.page-section[data-page="watchlist"]', '.page-section[data-page="watchlist"] .ui-page-head + .list-container > .ui-empty'],   // amended 2026-12-24 (nav pages spec, Watchlist): the head and one line
     ['cookies', '.page-section[data-page="cookies"]', '.page-section[data-page="cookies"] .legal-body'],
     ['tour-first-slide', '#onboarding-tour-modal', '#onboarding-tour-next.validate-primary'],
     // WP3b (spec 6.3, Q3): a primary in the top bar, in a dialog and in a page head.

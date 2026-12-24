@@ -84,9 +84,10 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
         assert.equal(base['text-decoration'], 'none');
         assert.deepEqual([declsIn('.topbar .logo', '').gap, declsIn('.topbar .logo', '')['font-weight']], ['8px', '700']);
     });
-    test('I4: the Reward history head is .list-header.is-open (no border, no bottom padding) with no style', () => {
+    // Amended 2026-12-24 (nav pages spec, WP2): the head is the shared page head above the card; it has no border and no padding of its own.
+    test('I4: the Staking rewards head is .ui-page-head with no style; .list-header.is-open stays as it was', () => {
         const head = IDX.querySelector('.staking-rewards-page .list-header');
-        assert.ok(cls(head, 'is-open') && !head.hasAttribute('style'), describeEl(head));
+        assert.ok(cls(head, 'ui-page-head') && !head.closest('.glass') && !head.hasAttribute('style'), describeEl(head));
         assert.deepEqual([declsIn('.list-header.is-open', '')['border-bottom'], declsIn('.list-header.is-open', '')['padding-bottom']], ['0', '0']);
     });
     test('I7: the glossary popover: .glossary-popover (dark, hairline), the term .glossary-popover-term (white, bold, not pink), the body .ui-quiet', () => {
@@ -167,11 +168,12 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
         assert.equal(declsIn('.legal-body code', '').color, 'var(--accent-violet-text)');
         assert.equal(declsAt('.legal-page .legal-body', 375).padding, '16px', 'the legal body keeps 32 px of padding on a phone');
     });
-    test('P13, P15: the tour footer is .ui-ruled-top; the Events head is .list-header.is-ruled', () => {
+    // Amended 2026-12-24 (nav pages spec, WP2): the Events head is the shared page head above the card, without a rule.
+    test('P13, P15: the tour footer is .ui-ruled-top; the Events head is .list-header.ui-page-head', () => {
         const foot = byId('onboarding-tour-dots').parentElement;
         assert.ok(cls(foot, 'ui-ruled-top') && !COLOUR.test(';' + (foot.getAttribute('style') || '')), describeEl(foot));
         const ev = IDX.querySelector('.events-page .list-header');
-        assert.ok(cls(ev, 'is-ruled') && !ev.hasAttribute('style'), describeEl(ev));
+        assert.ok(cls(ev, 'ui-page-head') && !ev.closest('.glass') && !ev.hasAttribute('style'), describeEl(ev));
     });
 });
 

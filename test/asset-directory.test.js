@@ -173,3 +173,41 @@ test('name search advances past an empty page on the same finalized snapshot',as
         assert.equal(w.stats.heads,1);
     }finally{await x.close();}
 });
+// Nav pages spec 2026-12-24, WP2, "Assets".
+const signing={getContext:()=>({api:null,address:null,source:null,revision:0}),multisigs:()=>[],watch(){},getSigner:async()=>null};
+const words=e=>e.textContent.replace(/\s+/g,' ').trim();
+test('the head stands above the card; then the search, the notice, the list, the pager and last Create asset',async()=>{
+    const x=await screen(world(),'',{signing});
+    try{
+        assert.deepEqual([...x.root.children].map(e=>e.className),['list-header ui-page-head','list-container glass asset-directory']);
+        assert.equal(words(x.q('h1.ui-page-title')),'Assets');
+        const card=[...x.q('.asset-directory').children];
+        assert.equal(card[0].tagName,'FORM');
+        assert.equal(card[1].getAttribute('role'),'status');
+        assert.equal(words(card[1]),'Page 1, finalized');
+        assert.equal(card[2].querySelectorAll(':scope > details').length,12);
+        assert.equal(card[3].className,'asset-pager');
+        assert.ok(card[4].querySelector('[data-asset-admin]')&&card.length===5);
+        assert.equal(words(card[4].querySelector('summary')),'Create asset');
+    }finally{await x.close();}
+});
+test('a row is a name, a short id with the whole one in its title, and a status chip; the open record has the whole id',async()=>{
+    const w=world();
+    const read=async(search)=>{const x=await screen(w,search);const s=x.q('details > summary');const r=[words(s.children[0]),words(s.querySelector('.asset-id')),s.querySelector('.asset-id').title,s.querySelector('.ui-chip').className,words(s.querySelector('.ui-chip')),words(x.q('dl')).startsWith('ID'+id)];await x.close();return r;};
+    assert.deepEqual(await read(''),['ABC','900719\u20266789',id,'ui-chip is-positive','Live',true]);
+    w.details.status='Frozen';assert.deepEqual((await read('?pool=1')).slice(0,5),['LP token ABC','900719\u20266789',id,'ui-chip is-wait','Frozen']);
+    w.details.status='Destroying';w.stats.size=0;
+    assert.deepEqual((await read('')).slice(0,5),['Unnamed asset','900719\u20266789',id,'ui-chip is-neutral','Destroying']);
+    assert.equal((await read('?pool=1'))[0],'Unnamed LP token');
+    const x=await screen(w,'');
+    try{assert.equal(words([...x.root.querySelectorAll('.asset-id')][1]),'1','a short id is whole');}finally{await x.close();}
+});
+test('an empty directory says so, and the page is told each time it has drawn (its header button follows a primary that loads later)',async()=>{
+    const w=world();let drawn=0;
+    const x=await screen(w,'',{drawn:()=>{drawn++;}});
+    try{assert.equal(drawn,1);await x.q('[data-next]').onclick();assert.equal(drawn,2);}finally{await x.close();}
+    w.query.assets.asset.entriesPaged=async()=>[];
+    const y=await screen(w,'');
+    try{assert.equal(words(y.q('[role="status"]')),'No assets yet.');}finally{await y.close();}
+    assert.match(readFileSync(new URL('../script.js',import.meta.url),'utf8'),/mountAssetDirectory\([\s\S]{0,1200}?drawn: markHeaderOutline/);
+});

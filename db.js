@@ -1902,8 +1902,11 @@ export function getEventRowsRange(fromBlock, toBlock) {
 export function getEventBlockSpan() {
     return db.prepare('SELECT (SELECT MIN(block) FROM events) AS lo, (SELECT MAX(block) FROM events) AS hi').get();
 }
-export function getRecentEvents(limit) {
-    return db.prepare(`SELECT ${EVENT_COLS} FROM events ORDER BY block DESC, event_index DESC LIMIT ?`).all(limit).map(mapEventRow);
+// routine: false leaves out system.ExtrinsicSuccess, the result every extrinsic that worked reports. IS NOT, so a row with
+// no section or method is still listed.
+export function getRecentEvents(limit, { routine = true } = {}) {
+    const where = routine ? '' : "WHERE section IS NOT 'system' OR method IS NOT 'ExtrinsicSuccess' ";
+    return db.prepare(`SELECT ${EVENT_COLS} FROM events ${where}ORDER BY block DESC, event_index DESC LIMIT ?`).all(limit).map(mapEventRow);
 }
 // An account's events: the ones it signed, plus the ones naming it (event_accounts). Each branch reads one page in
 // index order and the outer query merges them; UNION drops an event both branches return, so a linker regression

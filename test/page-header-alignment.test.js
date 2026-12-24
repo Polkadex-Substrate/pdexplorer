@@ -230,8 +230,8 @@ describe('pageHeadHtml', () => {
     });
 });
 describe('one h1.ui-page-title per converted page, outside every card', () => {
-    const PAGES = { treasury: ['Treasury', treasuryApi()], democracy: ['Democracy', democracyApi()], validators: ['Active Validators', {}],
-        analytics: ['Network Analytics', { '/api/analytics/snapshot': { validatorCount: 1 }, '/api/analytics/timeseries': { series: {} }, '/api/price-history': { history: [] } }],
+    const PAGES = { treasury: ['Treasury', treasuryApi()], democracy: ['Democracy', democracyApi()], validators: ['Validators', {}],   // WP2 of the same spec renames these two
+        analytics: ['Analytics', { '/api/analytics/snapshot': { validatorCount: 1 }, '/api/analytics/timeseries': { series: {} }, '/api/price-history': { history: [] } }],
         watchlist: ['Watchlist', {}] };
     for (const [path, [title, api]] of Object.entries(PAGES)) test(path, async () => {
         const seed = path === 'watchlist' ? { pdex_watchlist_v1: JSON.stringify({ 'block:5': { kind: 'block', id: '5', label: 'Block 5', addedAt: 1 } }) } : {};
@@ -402,7 +402,7 @@ describe('Active Validators head', () => {
         const d = parse(INDEX_HTML).document;
         const h = d.querySelector('.validators-page').firstElementChild;
         assert.equal(h.className, 'list-header ui-page-head', 'Active Validators: the first block of the page is the head');
-        assert.equal(txt(h.querySelector('h1.ui-page-title')), 'Active Validators');
+        assert.equal(txt(h.querySelector('h1.ui-page-title')), 'Validators');
         assert.ok(h.querySelector('.ui-page-head-meta .validator-count'), 'Active Validators: .validator-count is not in the meta line');
         const row = h.querySelector('.ui-page-head-actions');
         assert.ok(row && row.classList.contains('validate-flag-link'), 'Active Validators: the actions row does not carry validate-flag-link');

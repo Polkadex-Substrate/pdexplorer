@@ -42,7 +42,7 @@ import { pdexToPlanck, isPositiveNumberInput, isValidPolkadexAddress,
          buildTransferTx } from './lib/wallet-safety.js';
 // Audit F-017 — folding REST snapshots into the live arrays instead of
 // replacing them. See lib/merge-rows.js for the rules.
-import { mergeRows, blockRank, txRank, txIdentity } from './lib/merge-rows.js';
+import { mergeRows, blockRank, txRank, txIdentity, latestHeads, upsertLiveBlock, dropReplacedTxs, addLiveTxs } from './lib/merge-rows.js';
 import { compareRewardDate, unpaidDateCellHtml } from './lib/reward-date.js';
 // Audit F-107 — same-origin redirect validation. Deliberately NOT a regex:
 // see lib/safe-return.js for why every string-shaped check of a URL loses.
@@ -150,9 +150,10 @@ import { mountStashesPage } from './lib/stashes-view.js';
 import { mountPayoutGuide } from './lib/payout-guide-view.js';
 import { runWalletIntent } from './lib/wallet-intent.js';
 import { mountValidatorAdd, readValidatorAddFacts } from './lib/validator-add-view.js';
-import { headerLook, pageHasPrimary, copyBtnHtml, showCopied, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint, tileAmount } from './lib/ui-parts.js';
+import { headerLook, pageHasPrimary, tileAmount, copyBtnHtml, showCopied, icon, panelHtml, linePanelHtml, chipHtml, pageHeadHtml, tabsHtml, revealActiveTab, loadFailedHtml, stateHtml, setHint } from './lib/ui-parts.js';
 import * as tableParts from './lib/table-parts.js';
 import { timeAgo, plural } from './lib/relative-time.js';
+import { priceFacts, priceSummaryHtml, priceSourceText, priceStatsHtml } from './lib/price-view.js';
 import { mountNodeGuide } from './lib/validator-node-guide.js';
 import { mountValidatorSetup } from './lib/validator-setup-view.js';
 import { buildCheckedUnbondTx, readMaxUnbondWarning } from './lib/validator-manage-chain.js';
@@ -275,33 +276,6 @@ function liveBadge() {
     return chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml, 'Seen live over the node connection. Not yet confirmed by the indexer; the author and event count fill in once it is.');
 }
 
-// Format PDEX balances (12 decimals).
-//
-// Audit F-067 (round 2). This used to be `Number(balance) / 10 ** 12`, and both
-// call sites pass a raw u128 straight off the chain — `balances.totalIssuance()`
-// and `staking.erasTotalStake`, both ~10¹⁹ planck, well past
-// Number.MAX_SAFE_INTEGER (9.007×10¹⁵).
-//
-// Being accurate about the impact, because the obvious claim is wrong: at
-// Polkadex's actual issuance this did NOT visibly misprint. Double precision at
-// 10¹⁹ is ~2200 planck, i.e. ~2×10⁻⁹ PDEX, and the card shows two decimals — the
-// error only reaches the last displayed digit above ~10¹⁴ PDEX, which the chain
-// will never have. So this is not a "the home page showed the wrong number" fix.
-//
-// What IS a live difference is the input shape. `Number()` returns NaN for a
-// comma-grouped string, and polkadot.js `toHuman()` produces exactly those
-// ("10,589,041,095,890,410,958,904"). Anything that reached this function with a
-// humanised value rendered "NaN PDEX"; formatLivePDEX strips separators before
-// parsing. That, plus removing a truncation that is only invisible by accident
-// of the current supply, is the reason to route through one BigInt path rather
-// than keep two conversions with different failure modes.
-//
-// Both are `function` declarations, so the call at line ~1055 resolves the
-// later declaration by hoisting. Do not convert either to a const arrow.
-function formatPDEX(balance) {
-    return formatLivePDEX(balance).toLocaleString('en-US', { maximumFractionDigits: 2 });
-}
-
 function formatNetworkNumber(value, maximumFractionDigits = 1) {
     const number = Number(value);
     if (!Number.isFinite(number)) return 'Loading...';
@@ -326,6 +300,7 @@ function formatNetworkNumber(value, maximumFractionDigits = 1) {
 //               searchable: true,                          // included in the global search box
 //               search:     row => '...',                  // optional. the text it searches, when not row[key]
 //               filter:     { type: 'text' } | { type: 'select', options: [...] },
+//               when:       rows => boolean,               // optional. drawn only while this holds for the rows
 //               cell:       'is-lead' | 'is-tag' | 'is-end',  // its place in the stacked row on a phone
 //               sortWords:  ['best first', 'worst first']  // the phone sort select, when the default words do not fit
 //           },
@@ -370,8 +345,9 @@ function makeTable(config) {
     const container = config.container;
     if (!container) return { setData() {}, refresh() {} };
 
-    const columns = config.columns || [];
     let rows = Array.isArray(config.rows) ? config.rows : [];
+    const drawnColumns = () => (config.columns || []).filter(c => !c.when || c.when(rows));   // when(rows): a column only some rows fill
+    let columns = drawnColumns();
     let sortKey = config.defaultSort ? config.defaultSort.key : null;
     let sortDir = config.defaultSort ? (config.defaultSort.dir || 'asc') : 'asc';
     const colFilters = {};
@@ -625,6 +601,7 @@ function makeTable(config) {
         // problem the original reset was guarding against.
         setData(newRows, opts) {
             rows = Array.isArray(newRows) ? newRows : [];
+            columns = drawnColumns();
             if (opts && opts.resetPagination) resetPaginationState();
             render();
         },
@@ -641,7 +618,7 @@ function makeTable(config) {
 
 function setText(id, value) {
     const el = document.getElementById(id);
-    if (el) el.innerText = value;
+    if (el) el.innerText = String(value ?? '');
 }
 
 function setHtml(id, value) {
@@ -656,8 +633,6 @@ const sidebar = document.querySelector('.sidebar');
 const statusIndicator = document.querySelector('.status-indicator');
 const networkStatusText = document.querySelector('.network-status span');
 
-const issuanceEl = document.querySelector('.stat-card:nth-child(2) .stat-value');
-const stakeEl = document.querySelector('.stat-card:nth-child(3) .stat-value');
 const currentEraEl = document.getElementById('network-current-era');
 
 const validatorsListEl = document.getElementById('validators-table');
@@ -1124,6 +1099,14 @@ function evictExpiredWalletCaches(keepAddress = null) {
     return removed;
 }
 
+// A headline PDEX figure of Home (the nth card) and, in its label row, where it comes from: the node, or the last visit.
+function paintStat(nth, pdex, live) {
+    const card = document.querySelector(`.stat-card:nth-child(${nth})`);
+    if (!card) return;
+    card.querySelector('.stat-value').innerHTML = tileAmount(pdex);
+    card.querySelector('.stat-state').innerHTML = live ? chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml) : chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml);
+}
+
 // Hydrate every home-page cell from cache (if any). Safe to call early in
 // startup — no-op when no cache exists, no-op for cells that aren't in the
 // DOM yet. Each field is guarded so a partial cache (e.g. only price was
@@ -1133,7 +1116,6 @@ function paintHomeFromCache() {
     if (!cached) return;
     if (cached.totalIssuancePdex > 0) {
         lastKnownTotalIssuancePdex = cached.totalIssuancePdex;
-        const el = document.querySelector('.stat-card:nth-child(2) .stat-value');
         // Audit F-068 (round 2). The in-stake card below has carried a "Cached"
         // badge since round 1; issuance was left without one, so the same stale
         // value looked authoritative on one card and provisional on the other.
@@ -1141,12 +1123,9 @@ function paintHomeFromCache() {
         // cannot reach the node's WebSocket (a corporate proxy, or the F-063
         // case), fetchNetworkStats never overwrites this, and the badge is the
         // only thing telling the visitor the figure is from last visit.
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.totalIssuancePdex, 0)} <span class="unit">PDEX</span> ${chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml)}`;
+        paintStat(2, cached.totalIssuancePdex, false);
     }
-    if (cached.inStakePdex > 0) {
-        const el = document.querySelector('.stat-card:nth-child(3) .stat-value');
-        if (el) el.innerHTML = `${formatNetworkNumber(cached.inStakePdex, 0)} <span class="unit">PDEX</span> ${chipHtml('is-wait', 'bx-time-five', 'Cached', stakingEscapeHtml)}`;
-    }
+    if (cached.inStakePdex > 0) paintStat(3, cached.inStakePdex, false);
     if (Number.isFinite(cached.avgApyPercent) && cached.avgApyPercent >= 0) {
         const el = document.getElementById('home-avg-apy');
         if (el) el.textContent = cached.avgApyPercent.toFixed(2) + '%';
@@ -1164,7 +1143,7 @@ function paintHomeFromCache() {
         setText('network-nominators', `${cached.nominatorsActive} / ${cached.nominatorsTotal}`);
     }
     if (cached.maxActiveStakePdex > 0) {
-        setHtml('network-max-active-stake', `${formatNetworkNumber(cached.maxActiveStakePdex, 0)} <span class="unit">PDEX</span>`);
+        setHtml('network-max-active-stake', tileAmount(cached.maxActiveStakePdex));
     }
 }
 
@@ -1174,7 +1153,7 @@ async function fetchNetworkStats(api) {
         const totalIssuance = await api.query.balances.totalIssuance();
         // F-068: and the matching "Live" badge, so the two states are told
         // apart by presence of a word rather than by the visitor guessing.
-        issuanceEl.innerHTML = `${formatPDEX(totalIssuance)} <span class="unit">PDEX</span> ${chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml)}`;
+        paintStat(2, formatLivePDEX(totalIssuance), true);
         // Stash the parsed whole-PDEX value for the market cap calculation.
         // formatPDEX returns a string; reuse the raw chain figure for math.
         let issuancePdex = 0;
@@ -1197,7 +1176,7 @@ async function fetchNetworkStats(api) {
 
             // Total Stake
             const totalStake = await api.query.staking.erasTotalStake(activeEra);
-            stakeEl.innerHTML = `${formatPDEX(totalStake)} <span class="unit">PDEX</span> ${chipHtml('is-positive', 'bx-broadcast', 'Live', stakingEscapeHtml)}`;
+            paintStat(3, formatLivePDEX(totalStake), true);
             let stakePdex = 0;
             // F-067: as above — erasTotalStake is planck-scale.
             try { stakePdex = formatLivePDEX(totalStake); } catch (_) {}
@@ -1220,7 +1199,7 @@ function updateMarketCapCell() {
     const cell = document.getElementById('home-market-cap');
     if (!cell) return;
     if (!(lastKnownTotalIssuancePdex > 0) || !(lastKnownPriceUsd > 0)) {
-        cell.textContent = '—';
+        cell.textContent = '-';
         return;
     }
     const mcap = lastKnownTotalIssuancePdex * lastKnownPriceUsd;
@@ -1269,7 +1248,7 @@ function updateAvgApyCell(avgCommissionPercent) {
     // meant two copies of the same validation, which is how a commission of
     // 105 would have printed a negative APY at one site and a dash at the other.
     const apy = estimatedApy(avgCommissionPercent);
-    cell.textContent = apy == null ? '—' : apy.toFixed(2) + '%';
+    cell.textContent = apy == null ? '-' : apy.toFixed(2) + '%';
 }
 
 async function fetchNetworkInformation() {
@@ -1288,7 +1267,7 @@ async function fetchNetworkInformation() {
         setText('network-current-era', info.activeEra);
         setText('network-validators', `${info.validators.active} / ${info.validators.total}`);
         setText('network-nominators', `${info.nominators.active} / ${info.nominators.total}`);
-        setHtml('network-max-active-stake', `${formatNetworkNumber(info.maxActiveStake, 0)} <span class="unit">PDEX</span>`);
+        setHtml('network-max-active-stake', tileAmount(info.maxActiveStake));
         setText('network-avg-commission', `${formatNetworkNumber(info.avgValidatorCommission, 3)}%`);
         // AVG APY card (top stats strip). Same avg-commission figure drives
         // it via updateAvgApyCell — keeps the two cells consistent without
@@ -1306,14 +1285,15 @@ async function fetchNetworkInformation() {
             maxActiveStakePdex:   Number(info.maxActiveStake) || 0,
             avgApyPercent:        apyForCache,
         });
-        setText('network-min-stake', `${formatNetworkNumber(info.minStake, 0)} PDEX`);
-        setText('network-average-stake', `${formatNetworkNumber(info.averageStake, 1)} PDEX`);
-        setText('network-avg-stake-account', `${formatNetworkNumber(info.avgStakePerAccount, 1)} PDEX`);
-        setText('network-total-bonding', `${formatNetworkNumber(info.totalBonding, 0)} PDEX / ${formatNetworkNumber(info.totalBondingPercent, 0)}%`);
-        setText('network-total-unbonding', `-${formatNetworkNumber(info.totalUnbonding, 0)} PDEX`);
-        setText('network-last-era-rewards', `${formatNetworkNumber(info.lastEraRewardsTotal, 0)} PDEX`);
+        setHtml('network-min-stake', tileAmount(info.minStake));
+        setHtml('network-average-stake', tileAmount(info.averageStake));
+        setHtml('network-avg-stake-account', tileAmount(info.avgStakePerAccount));
+        setText('network-total-bonding', Number(info.totalBondingPercent) > 0 ? `${formatNetworkNumber(info.totalBondingPercent, 0)}% of issuance` : '');
+        setHtml('network-total-unbonding', tileAmount(info.totalUnbonding));   // the sum of what is unlocking: never negative
+        setHtml('network-last-era-rewards', tileAmount(info.lastEraRewardsTotal));
     } catch (err) {
         console.error("Error fetching network information:", err);
+        document.querySelectorAll('#home-network-details .value').forEach(el => { if (/^Loading/.test(el.textContent)) el.textContent = '-'; });
     }
 }
 
@@ -1740,17 +1720,12 @@ document.addEventListener('click', (e) => {
 //
 // Where a value is unknown it is now null, never a plausible-looking default.
 function subscribeNewBlocks(api) {
+    const newestHead = latestHeads();
     api.rpc.chain.subscribeNewHeads(async (header) => {
         const blockNumber = header.number.toNumber();
         const blockHash = header.hash.toHex();
 
-        const newBlock = {
-            number: blockNumber,
-            hash: blockHash,
-            extrinsics: "-",
-            timestamp: null,      // filled from the chain below, not guessed
-            unconfirmed: true     // live WS row: not yet seen by the indexer
-        };
+        newestHead.seen(blockNumber, blockHash);
 
         // Fetch the full block to get extrinsics count and transactions.
         // Events come alongside so dispatch results and the event count are
@@ -1759,30 +1734,34 @@ function subscribeNewBlocks(api) {
             api.rpc.chain.getBlock(blockHash),
             readEventsAt(api, blockHash)
         ]).then(([signedBlock, events]) => {
-            newBlock.extrinsics = signedBlock.block.extrinsics.length;
+            if (!newestHead.isLatest(blockNumber, blockHash)) return;   // another block took this height meanwhile
 
             // The chain's own timestamp, from the timestamp.set inherent every
             // block carries. Falls back to null — an unknown time renders as
-            // "—", which is honest, where Date.now() was confidently wrong.
+            // "-", which is honest, where Date.now() was confidently wrong.
             const blockTimestamp = readBlockTimestamp(signedBlock);
-            newBlock.timestamp = blockTimestamp;
 
             // Per-extrinsic dispatch outcome, indexed by extrinsic position.
             // null when the events query failed: unknown, not success.
             const outcomes = extrinsicOutcomes(events, signedBlock.block.extrinsics.length);
             const eventsCount = events ? events.length : null;
 
-            renderBlocks(); // re-render when we have the count
-
-            // Extract transactions
+            // The block, one row per height, then its transactions; what a replaced block held goes with it (lib/merge-rows.js).
+            const extrinsicsCount = signedBlock.block.extrinsics.length;
+            const row = { number: blockNumber, hash: blockHash, timestamp: blockTimestamp, unconfirmed: true };   // live: not yet seen by the indexer
+            // F-064: the author is not derivable client-side.
+            blocks = upsertLiveBlock(blocks, { ...row, author: null, extrinsics: extrinsicsCount, events: eventsCount }, 10);
+            fullBlocks = upsertLiveBlock(fullBlocks, { ...row, authorAddress: null, authorName: null, extrinsicsCount, eventsCount }, 200);
+            const live = [];
             signedBlock.block.extrinsics.forEach((ex, exIndex) => {
                 const summary = getLiveExtrinsicAmountSummary(ex);
                 if (summary.amount === '-') return;
-                const tx = {
+                live.push({
                     hash: ex.hash.toHex(),
                     from: ex.isSigned ? ex.signer.toString() : "System",
                     to: summary.to,
                     block: blockNumber,
+                    blockHash,
                     method: summary.method,
                     amount: summary.amount,
                     numericAmount: summary.numericAmount,
@@ -1793,43 +1772,15 @@ function subscribeNewBlocks(api) {
                     status: outcomes ? (outcomes[exIndex] || 'unknown') : 'unknown',
                     timestamp: blockTimestamp,
                     unconfirmed: true
-                };
-                if (!transactions.find(existing => existing.hash === tx.hash)) transactions.unshift(tx);
-                if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
-                if (transactions.length > TX_ROW_CAP + olderTxRoom) transactions.pop();
+                });
             });
+            transactions = dropReplacedTxs(addLiveTxs(transactions, live, TX_ROW_CAP + olderTxRoom), blocks);
+            if (currentTxSort.field === null) sortTransactions(); // Keeps it sorted if needed
+            renderBlocks();
             renderTransactions();
             if (document.querySelector('.transactions-page').style.display === 'flex') {
                 renderFullTransactions();
             }
-
-            const completedBlock = {
-                number: blockNumber,
-                hash: signedBlock.block.header.hash.toHex(),
-                author: null,          // F-064: not derivable client-side
-                timestamp: blockTimestamp,
-                extrinsics: signedBlock.block.extrinsics.length,
-                events: eventsCount,
-                unconfirmed: true
-            };
-
-            blocks.unshift(completedBlock);
-            if (blocks.length > 10) blocks.pop();
-            renderBlocks();
-
-            const newFullBlock = {
-                number: blockNumber,
-                hash: signedBlock.block.header.hash.toHex(),
-                authorAddress: null,
-                authorName: null,
-                extrinsicsCount: signedBlock.block.extrinsics.length,
-                eventsCount: eventsCount,
-                timestamp: blockTimestamp,
-                unconfirmed: true
-            };
-
-            fullBlocks.unshift(newFullBlock);
-            if (fullBlocks.length > 200) fullBlocks.pop();
             if (document.querySelector('.blocks-page').style.display === 'flex') {
                 renderFullBlocks();
             }
@@ -1973,7 +1924,7 @@ function getLiveExtrinsicAmountSummary(ex) {
 // former rendered a literal "Extrinsics: undefined" on every API-sourced row,
 // which is what the home page showed for all but the newest block.
 function renderBlocks() {
-    blocksListEl.innerHTML = '';
+    blocksListEl.innerHTML = blocks.length ? '' : stateLine('empty', 'Waiting for blocks…');
     blocks.forEach((block, index) => {
         const el = document.createElement('div');
         el.className = `list-item ${index === 0 ? 'animate-in' : ''}`;
@@ -1986,7 +1937,7 @@ function renderBlocks() {
                         Hash: <a href="/block/${encodeURIComponent(block.hash)}" class="item-link">${stakingEscapeHtml(String(block.hash).substring(0, 10))}...</a>
                     </div>
                     <div class="item-sub">
-                        Extrinsics: ${stakingEscapeHtml(block.extrinsics ?? block.extrinsicsCount ?? '—')}
+                        Extrinsics: ${stakingEscapeHtml(block.extrinsics ?? block.extrinsicsCount ?? '-')}
                     </div>
                 </div>
             </div>
@@ -1999,11 +1950,12 @@ function renderBlocks() {
     });
 }
 
+const HOME_TX_ROWS = 10;   // the rest are behind View all
 function renderTransactions() {
     transactionsListEl.innerHTML = '';
-    const financialTransactions = financialTransactionRows(transactions);
+    const financialTransactions = financialTransactionRows(transactions).slice(0, HOME_TX_ROWS);
     if (financialTransactions.length === 0) {
-        transactionsListEl.innerHTML = stateLine('empty', 'Waiting for financial transactions...');
+        transactionsListEl.innerHTML = stateLine('empty', 'Waiting for transactions…');
         return;
     }
     financialTransactions.forEach((tx, index) => {
@@ -2044,6 +1996,18 @@ function renderTransactions() {
     });
 }
 
+const LIST_FAILED = 'This list could not be loaded. Reload to try again.';
+// A list that could not be read: the words in its place, and no count above them.
+function listFailed(box, countEl) {
+    box.innerHTML = stateLine('failed', LIST_FAILED, true);
+    if (countEl) countEl.innerText = '';
+}
+// A time in a list: how long ago, and the date and time under it (to the second, with the zone, in its title).
+function whenCell(ts) {
+    const at = stakingEscapeHtml(formatLocalDateTime(ts));
+    return `<span class="ui-quiet ui-when"><span>${stakingEscapeHtml(timeAgo(ts))}</span><small title="${at}">${at.slice(0, 16)}</small></span>`;
+}
+
 let currentValidators = [];
 
 async function fetchValidators() {
@@ -2055,6 +2019,7 @@ async function fetchValidators() {
 
         const response = await fetch('/api/validators');
         const data = await response.json();
+        if (data.error) throw new Error(data.error);
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.validators.length === 0) {
             if (!validatorsTableApi) {
@@ -2064,7 +2029,7 @@ async function fetchValidators() {
             return;
         }
 
-        validatorCountEl.innerText = `${data.totalCount} Active`;
+        validatorCountEl.innerText = `${Number(data.totalCount || 0).toLocaleString('en-US')} active`;
         // stakeDataOk false: the indexer read 0 stake for every active
         // validator (spec 392 incident). Show the stake as unavailable rather
         // than as 0 PDEX, which looks like data.
@@ -2075,7 +2040,7 @@ async function fetchValidators() {
     } catch (err) {
         console.error("Error fetching validators:", err);
         if (!validatorsTableApi) {
-            validatorsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(validatorsListEl, validatorCountEl);
         }
     }
 }
@@ -2092,6 +2057,7 @@ function renderValidators() {
             globalSearch: true,
             summarySuffix: 'validators',
             emptyMessage: 'No validators in the indexer yet.',
+            pagination: { pageSize: 50, showMoreMax: 50 },   // the search, the filters and the sort go over every row
             columns: [
                 {
                     key: 'address', label: 'Address', searchable: true,
@@ -2103,13 +2069,13 @@ function renderValidators() {
                     }
                 },
                 {
-                    key: 'name', label: 'Identity', searchable: true,
+                    key: 'name', label: 'Identity', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
                     filter: { type: 'text', placeholder: 'Identity name…' },
                     format: row => `<a href="/validator/${row.address}" class="item-link">${stakingEscapeHtml(row.name || '')}</a>`
                 },
                 {
-                    key: 'totalStake', label: 'Total Stake',
+                    key: 'totalStake', label: 'Total stake',
                     sort: (a, b) => (a.totalStake || 0) - (b.totalStake || 0),
                     format: row => row.totalStake == null
                         ? '<span class="ui-quiet" title="Stake data is temporarily unavailable">unavailable</span>'
@@ -2168,20 +2134,20 @@ function renderValidators() {
                     // behind this validator, or the same formula with its current stake. It used to be
                     // the nominal max x (1 - commission), identical for every validator at one commission
                     // whatever its stake (F-044 relabelled it; this replaces it). Null renders the dash.
-                    key: NOMINATOR_APY_FIELD, label: 'Est. APY',
+                    key: NOMINATOR_APY_FIELD, label: 'Est. APY', cell: 'is-end',
                     sort: compareNominatorApy, directional: true,
                     format: row => {
                         const v = formatNominatorApy(row[NOMINATOR_APY_FIELD]);
                         return v != null
                             ? `<span class="ui-positive">${v}</span>`
-                            : '<span class="ui-quiet">—</span>';
+                            : '<span class="ui-quiet">-</span>';
                     }
                 },
                 {
                     // #198 Payouts health (lib/payout-health.js): words rendered by the server, one chip and a quiet
                     // second line; best first on the first click, No data yet last both ways.
                     key: 'payouts', label: PAYOUTS_LABEL, title: PAYOUTS_HEADER_TITLE,
-                    sort: comparePayouts, directional: true, sortWords: ['best first', 'worst first'],
+                    sort: comparePayouts, directional: true, sortWords: ['best first', 'worst first'], cell: 'is-tag',
                     filter: { type: 'select', options: PAYOUT_FILTER_OPTIONS, derive: payoutFilterTag },
                     format: row => payoutCellHtml(row.payouts, stakingEscapeHtml)
                 },
@@ -2207,6 +2173,7 @@ async function fetchHolders() {
 
         const response = await fetch('/api/holders');
         const data = await response.json();
+        if (data.error) throw new Error(data.error);
 
         if (data.status === 'Initializing' || data.status === 'Syncing' && data.holders.length === 0) {
             if (!holdersTableApi) {
@@ -2216,7 +2183,7 @@ async function fetchHolders() {
             return;
         }
 
-        if (holderCountEl) holderCountEl.innerText = `${data.holders.length} Top Holders`;
+        if (holderCountEl) holderCountEl.innerText = plural(data.holders.length, 'holder');
         currentHolders = data.holders;
         holdersFetched = true;
         renderHolders();
@@ -2224,7 +2191,7 @@ async function fetchHolders() {
     } catch (err) {
         console.error("Error fetching holders:", err);
         if (!holdersTableApi) {
-            holdersListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(holdersListEl, holderCountEl);
         }
     }
 }
@@ -2260,13 +2227,13 @@ function renderHolders() {
                     }
                 },
                 {
-                    key: 'name', label: 'Identity', searchable: true,
+                    key: 'name', label: 'Identity', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
                     filter: { type: 'text', placeholder: 'Identity name…' },
                     format: row => `<a href="/account/${row.address}" class="item-link">${stakingEscapeHtml(row.name || '')}</a>`
                 },
                 {
-                    key: 'balance', label: 'Balance',
+                    key: 'balance', label: 'Balance', cell: 'is-end',
                     sort: (a, b) => (a.balance || 0) - (b.balance || 0),
                     format: row => `${Number(row.balance).toLocaleString('en-US', { maximumFractionDigits: 2 })} <span class="unit">PDEX</span>`
                 },
@@ -2307,6 +2274,7 @@ async function fetchTransactions(force = false) {
 
         const response = await fetch('/api/transactions');
         const data = await response.json();
+        if (data.error) throw new Error(data.error);
 
         if (data.status === 'Initializing' || (data.status === 'Syncing' && data.transactions.length === 0)) {
             fullTransactionsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical blocks, please wait…', true);
@@ -2340,7 +2308,7 @@ async function fetchTransactions(force = false) {
     } catch (err) {
         console.error("Error fetching transactions:", err);
         if (!transactionsTableApi) {
-            fullTransactionsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(fullTransactionsListEl, txCountEl);
         }
     }
 }
@@ -2362,7 +2330,7 @@ function renderFullTransactions() {
             pagination: { pageSize: 50, showMoreMax: 200 },
             columns: [
                 {
-                    key: 'hash', label: 'Txn Hash', searchable: true,
+                    key: 'hash', label: 'Txn hash', cell: 'is-lead', searchable: true,
                     sort: (a, b) => transferTxHash(a).localeCompare(transferTxHash(b)),
                     search: row => `${transferTxHash(row)} ${row.hash || ''}`,
                     format: row => transferHashLink(row)
@@ -2393,10 +2361,7 @@ function renderFullTransactions() {
                 {
                     key: 'timestamp', label: 'Date',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => {
-                        const d = formatLocalDateTime(row.timestamp);
-                        return `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}<br><small>${stakingEscapeHtml(d)}</small></span>`;
-                    }
+                    format: row => whenCell(row.timestamp)
                 },
                 {
                     key: 'block', label: 'Block', searchable: true,
@@ -2404,16 +2369,17 @@ function renderFullTransactions() {
                     format: row => `<a href="/block/${row.block}" class="item-link">${row.block}</a>`
                 },
                 {
-                    key: 'numericAmount', label: 'Amount',
+                    key: 'numericAmount', label: 'Amount', cell: 'is-end',
                     sort: (a, b) => (a.numericAmount || 0) - (b.numericAmount || 0),
                     format: row => `<strong>${stakingEscapeHtml(String(row.amount || ''))}</strong>`
                 },
                 {
                     key: 'value', label: 'Value',
+                    when: list => list.some(row => row.value && row.value !== '-'),
                     format: row => `<span class="ui-quiet">${stakingEscapeHtml(String(row.value || ''))}</span>`
                 },
                 {
-                    key: 'status', label: 'Status',
+                    key: 'status', label: 'Status', cell: 'is-tag',
                     sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
                     // F-064 introduced a THIRD status, 'unknown', for a live
                     // row whose dispatch events could not be read. A review
@@ -2516,13 +2482,14 @@ async function fetchBlocks(force = false) {
             rankOf: blockRank,
             cap: 200
         });
+        transactions = dropReplacedTxs(transactions, fullBlocks);
         blocksFetched = true;
         renderFullBlocks();
 
     } catch (err) {
         console.error("Error fetching blocks:", err);
         if (!blocksTableApi) {
-            fullBlocksListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.', true);
+            listFailed(fullBlocksListEl, blockCountEl);
         }
     }
 }
@@ -2544,12 +2511,12 @@ function renderFullBlocks() {
             pagination: { pageSize: 50, showMoreMax: 200 },
             columns: [
                 {
-                    key: 'number', label: 'Block #', searchable: true,
+                    key: 'number', label: 'Block', cell: 'is-lead', searchable: true,
                     sort: (a, b) => (a.number || 0) - (b.number || 0),
                     format: row => `<a href="/block/${row.number}" class="item-link">${row.number}</a>`
                 },
                 {
-                    key: 'timestamp', label: 'Age',
+                    key: 'timestamp', label: 'Age', cell: 'is-end',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
                     format: row => `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}</span>`
                 },
@@ -2565,11 +2532,11 @@ function renderFullBlocks() {
                         // "Validator 0x1234abcd" — a label derived from the
                         // pre-runtime digest that names no account, which is
                         // why the check below had to exclude it. Now an
-                        // unknown author renders as an em dash and, crucially,
+                        // unknown author renders as a hyphen and, crucially,
                         // is NOT a link: linking to /account/ with an empty
                         // address produced a dead 404.
                         if (!addr) {
-                            return `<span class="ui-quiet">${row.unconfirmed ? 'pending…' : '—'}</span>`;
+                            return `<span class="ui-quiet">${row.unconfirmed ? 'pending…' : '-'}</span>`;
                         }
                         const short = addr.substring(0, 8) + '…';
                         if (name && name !== 'Unknown' && name !== 'System' && !String(name).startsWith('Validator')) {
@@ -2582,7 +2549,7 @@ function renderFullBlocks() {
                     key: 'extrinsicsCount', label: 'Extrinsics',
                     sort: (a, b) => (a.extrinsicsCount || 0) - (b.extrinsicsCount || 0),
                     format: row => row.extrinsicsCount == null
-                        ? '<span class="ui-quiet">—</span>'
+                        ? '<span class="ui-quiet">-</span>'
                         : `<strong>${stakingEscapeHtml(row.extrinsicsCount)}</strong>`
                 },
                 {
@@ -2590,7 +2557,7 @@ function renderFullBlocks() {
                     sort: (a, b) => (a.eventsCount || 0) - (b.eventsCount || 0),
                     // F-064: null means the events query failed, not zero.
                     format: row => row.eventsCount == null
-                        ? '<span class="ui-quiet">—</span>'
+                        ? '<span class="ui-quiet">-</span>'
                         : `<strong>${stakingEscapeHtml(row.eventsCount)}</strong>`
                 },
                 {
@@ -2613,8 +2580,7 @@ function renderFullBlocks() {
         blocksTableApi.setData(rows);
     }
 
-    if (blockCountEl) blockCountEl.innerText = `${rows.length} Records`;
-    // makeTable shows everything that's loaded — legacy Show More button is moot.
+    if (blockCountEl) blockCountEl.innerText = plural(rows.length, 'block');
 }
 
 async function refreshDashboardLists() {
@@ -2663,8 +2629,12 @@ async function refreshDashboardLists() {
                     cap: 10
                 });
                 renderBlocks();
+                const kept = dropReplacedTxs(transactions, blocks);
+                if (kept !== transactions) { transactions = kept; renderTransactions(); }
             }
         }
+        if (!txRes && !transactions.length) transactionsListEl.innerHTML = stateLine('failed', LIST_FAILED);
+        if (!bRes && !blocks.length) blocksListEl.innerHTML = stateLine('failed', LIST_FAILED);
     } catch (err) {
         console.error("Error refreshing dashboard lists:", err);
     }
@@ -2683,23 +2653,28 @@ function refreshRecentViews() {
     if (activePage === 'events') fetchEvents(true);
 }
 
+// The page leaves out what every extrinsic that worked reports (system.ExtrinsicSuccess) until the box is ticked.
+const eventsRoutineBox = document.getElementById('events-routine');
+eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
+
 async function fetchEvents(force = false) {
     if (eventsFetched && !force) return;
+    const routine = eventsRoutineBox.checked;
     try {
         if (!fullEventsListEl) return;
-        if (!force || fullEvents.length === 0) {
-            fullEventsListEl.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching from backend indexer...</div>';
-        }
+        if (!eventsTableApi) fullEventsListEl.innerHTML = stateLine('loading', 'Fetching from backend indexer…', true);
 
-        const response = await fetch('/api/events');
+        const response = await fetch(routine ? '/api/events' : '/api/events?routine=0');
         const data = await response.json();
+        if (routine !== eventsRoutineBox.checked) return;   // the box changed meanwhile: its own request answers it
 
         // Audit F-020: spin only while there are no rows (see fetchBlocks).
-        if (data.events.length === 0 && (data.status === 'Initializing' || data.status === 'Syncing')) {
-            fullEventsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical events, please wait...');
+        if (data.events.length === 0 && !eventsTableApi && (data.status === 'Initializing' || data.status === 'Syncing')) {
+            fullEventsListEl.innerHTML = stateLine('wait', 'Indexer is crawling historical events, please wait...', true);
             setTimeout(() => { eventsFetched = false; fetchEvents(); }, 5000);
             return;
         }
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
 
         fullEvents = data.events;
         eventsFetched = true;
@@ -2707,18 +2682,28 @@ async function fetchEvents(force = false) {
 
     } catch (err) {
         console.error("Error fetching events:", err);
-        fullEventsListEl.innerHTML = stateLine('failed', 'This list could not be loaded. Reload to try again.');
+        if (!eventsTableApi) listFailed(fullEventsListEl, eventCountEl);
+        else eventsRoutineBox.checked = eventOptionsFor;   // the rows shown are still the ones from before
     }
 }
+
+// The choices of a filter on the rows shown, and the one that is on. The array is the filter's own, filled in place.
+function fillOptions(list, key, picked) {
+    list.splice(0, list.length, ...Array.from(new Set((fullEvents || []).map(r => r[key]).concat(picked).filter(Boolean))).sort());
+}
+const eventSections = [], eventMethods = [];
+let eventOptionsFor = null;   // whether the choices were read with the routine events in; a refresh leaves an open select alone
 
 function renderFullEvents() {
     if (!fullEventsListEl) return;
     const rows = fullEvents || [];
 
-    // Pre-compute the section + method select options from the data so the
-    // user can filter to "balances/Transfer", "staking/Rewarded", etc.
-    const uniqueSections = Array.from(new Set(rows.map(r => r.section).filter(Boolean))).sort();
-    const uniqueMethods  = Array.from(new Set(rows.map(r => r.method).filter(Boolean))).sort();
+    if (eventOptionsFor !== eventsRoutineBox.checked) {
+        eventOptionsFor = eventsRoutineBox.checked;
+        const on = eventsTableApi ? eventsTableApi.getState().colFilters : {};
+        fillOptions(eventSections, 'section', on.section);
+        fillOptions(eventMethods, 'method', on.method);
+    }
 
     if (!eventsTableApi) {
         eventsTableApi = makeTable({
@@ -2750,13 +2735,13 @@ function renderFullEvents() {
                 {
                     key: 'section', label: 'Section',
                     sort: (a, b) => String(a.section || '').localeCompare(String(b.section || '')),
-                    filter: { type: 'select', options: uniqueSections },
+                    filter: { type: 'select', options: eventSections },
                     format: row => `<strong>${stakingEscapeHtml(row.section || '')}</strong>`
                 },
                 {
-                    key: 'method', label: 'Method', searchable: true,
+                    key: 'method', label: 'Method', cell: 'is-lead', searchable: true,
                     sort: (a, b) => String(a.method || '').localeCompare(String(b.method || '')),
-                    filter: { type: 'select', options: uniqueMethods },
+                    filter: { type: 'select', options: eventMethods },
                     format: row => stakingEscapeHtml(row.method || '')
                 },
                 {
@@ -2769,34 +2754,23 @@ function renderFullEvents() {
                     }
                 },
                 {
-                    key: 'timestamp', label: 'Date',
+                    key: 'timestamp', label: 'Date', cell: 'is-end',
                     sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => {
-                        const d = formatLocalDateTime(row.timestamp);
-                        return `<span class="ui-quiet">${stakingEscapeHtml(timeAgo(row.timestamp))}<br><small>${stakingEscapeHtml(d)}</small></span>`;
-                    }
+                    format: row => whenCell(row.timestamp)
                 },
                 {
-                    key: 'status', label: 'Status',
+                    key: 'status', label: 'Status', cell: 'is-tag',
                     sort: (a, b) => String(a.status || '').localeCompare(String(b.status || '')),
                     filter: { type: 'select', options: ['success', 'failed', 'unknown'] },
                     format: row => statusBadge(row.status)
-                },
-                {
-                    key: 'signerAddress', label: 'Signer Address', searchable: true,
-                    sort: (a, b) => String(a.signerAddress || '').localeCompare(String(b.signerAddress || '')),
-                    // Hidden by default — its data is searchable but the column
-                    // is not interesting to display since the Signer column
-                    // shows the identity. We could later add a column-visibility
-                    // toggle; for now we omit by not declaring it.
                 }
-            ].filter(c => c.label !== 'Signer Address') // (placeholder for future hidden-but-searchable columns)
+            ]
         });
     } else {
         eventsTableApi.setData(rows);
     }
 
-    if (eventCountEl) eventCountEl.innerText = `${rows.length} Records`;
+    if (eventCountEl) eventCountEl.innerText = plural(rows.length, 'event');
 }
 
 
@@ -4391,8 +4365,7 @@ function routeTo(target) {
                 markGovernanceSeen('proposal',   getLsNumber('pdex_gov_seen_proposal'));
             } else if (mainTarget === 'price') {
                 // /price — full-screen PDEX price chart with period selector.
-                // Reached by clicking the sidebar price ticker. Returns to
-                // wherever the user came from via the close (X) button.
+                // Reached by clicking the sidebar price ticker.
                 renderPricePage();
             } else if (mainTarget === 'developers') {
                 renderDevelopersPage();
@@ -4404,7 +4377,7 @@ function routeTo(target) {
                         watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
                         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
                     },
-                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search });
+                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search, drawn: markHeaderOutline });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
@@ -4708,13 +4681,11 @@ function startPriceTickerPolling() {
     priceTickerTimer = setInterval(pollPriceTicker, 60_000);
 }
 
-// ─── Full-screen /price page ─────────────────────────────────────────────────
-// Reached by clicking the sidebar price ticker. Shows the full PDEX/USD
-// chart with a period selector, summary stats, and a close button that uses
-// closeDetailView('home') — i.e., history.back() with a same-origin referrer
-// fallback to home — so the user lands wherever they were before.
+// ─── /price page ─────────────────────────────────────────────────────────────
+// Reached from the sidebar price ticker: the PDEX/USD chart with a period selector and the figures of the period.
+// The words and the figures are lib/price-view.js.
 
-// Persisted period selection — survives reloads via /cookies key pdex_price_period.
+// Persisted period selection: survives reloads via /cookies key pdex_price_period.
 const PRICE_PERIODS = [
     { label: '7D',  days: 7   },
     { label: '30D', days: 30  },
@@ -4743,35 +4714,23 @@ async function renderPricePage() {
     pricePagePeriodDays = getPricePeriodFromStorage();
 
     releaseChart(pricePageSlot);   // the page chrome is rebuilt: its canvas goes
-    // Initial chrome — show the header + close button immediately so the
-    // page feels responsive even while the data fetch is in flight.
+    // The page first, so it answers at once while the figures are on their way.
     root.innerHTML = `
-        <div class="price-page-header">
-            <div class="price-page-title">
-                <h1>PDEX Price</h1>
-                <div id="price-page-summary" class="price-page-summary">Loading…</div>
-            </div>
-            <button type="button" class="price-page-close" id="price-page-close-btn" aria-label="Close">
-                <i class='bx bx-x'></i>
-            </button>
-        </div>
+        ${pageHeadHtml({ title: 'PDEX price', esc: stakingEscapeHtml, meta: ['<span id="price-page-summary" class="price-page-summary">Loading…</span>'] })}
         <div class="price-page-controls">
             <div class="reward-filter" id="price-page-periods">
                 ${PRICE_PERIODS.map(p => `<button type="button" class="reward-filter-btn${p.days === pricePagePeriodDays ? ' active' : ''}" data-price-period="${p.days}">${p.label}</button>`).join('')}
             </div>
             <div class="price-page-source" id="price-page-source"></div>
         </div>
-        <div class="list-container glass">
+        <div class="list-container glass" id="price-page-card" hidden>
+            <p class="ui-caption" id="price-page-flat" hidden>No price change in this period.</p>
             <div class="price-chart-wrap">
                 <canvas id="price-page-chart"></canvas>
             </div>
         </div>
-        <div class="price-page-stats" id="price-page-stats"></div>
+        <div id="price-page-stats">${stateLine('loading', 'Loading price history…', true)}</div>
     `;
-
-    // Close button — return to wherever the user came from.
-    const closeBtn = document.getElementById('price-page-close-btn');
-    if (closeBtn) closeBtn.addEventListener('click', () => closeDetailView('home'));
 
     // Period selector — re-fetches and re-renders without leaving the route.
     root.querySelectorAll('[data-price-period]').forEach(btn => {
@@ -4793,79 +4752,33 @@ async function loadPricePageData() {
     const summaryEl = document.getElementById('price-page-summary');
     const statsEl   = document.getElementById('price-page-stats');
     const sourceEl  = document.getElementById('price-page-source');
+    const cardEl    = document.getElementById('price-page-card');
+    const days = pricePagePeriodDays;
     try {
-        const res = await fetch('/api/price-history?days=' + encodeURIComponent(pricePagePeriodDays), { cache: 'no-store' });
+        const res = await fetch('/api/price-history?days=' + encodeURIComponent(days), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
-        const history = (json && json.history) || [];
-        const latest  = (json && json.latest)  || null;
-
-        // Summary line: current price + 24h change.
-        if (latest && typeof latest.price === 'number') {
-            const p = Number(latest.price);
-            const maxFD = p >= 1 ? 4 : p >= 0.01 ? 5 : 7;
-            const pct = latest.pctChange24h != null ? Number(latest.pctChange24h) : null;
-            const pctHtml = (pct != null && Number.isFinite(pct))
-                ? `<span class="price-change ${pct >= 0 ? 'positive' : 'negative'}">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% (24h)</span>`
-                : '';
-            summaryEl.innerHTML = `
-                <span class="price-big">$${p.toLocaleString('en-US', { maximumFractionDigits: maxFD })}</span>
-                ${pctHtml}`;
-        } else {
-            summaryEl.textContent = 'No price data yet.';
-        }
-
-        // Source attribution.
-        if (sourceEl) {
-            const providers = (json && json.bySource) || {};
-            const activeNames = Object.keys(providers).filter(k => providers[k] && providers[k].count > 0);
-            const labels = activeNames.map(n => (providers[n] && providers[n].label) || n);
-            sourceEl.textContent = labels.length ? `Sources: ${labels.join(' + ')}` : '';
-        }
-
-        // Chart.
+        if (days !== pricePagePeriodDays || !summaryEl.isConnected) return;   // another period was picked, or the page was left
+        const history = (json && json.history) || [], facts = priceFacts({ history, latest: json && json.latest });
+        const stats = priceStatsHtml(history, (PRICE_PERIODS.find(p => p.days === days) || { label: days + 'D' }).label);
+        summaryEl.innerHTML = priceSummaryHtml(json && json.latest, facts, stakingEscapeHtml);
+        sourceEl.textContent = priceSourceText(json && json.bySource);
+        cardEl.hidden = !stats;
+        document.getElementById('price-page-flat').hidden = !facts.flat;
         renderPricePageChart(history);
-
-        // Stats grid for the current period.
-        if (statsEl) statsEl.innerHTML = buildPriceStatsHtml(history, pricePagePeriodDays);
+        statsEl.innerHTML = stats || `<div class="list-container glass">${stateLine('empty', 'No price data in the selected range.', true)}</div>`;
     } catch (e) {
-        if (summaryEl) summaryEl.textContent = 'Error loading price data: ' + (e.message || 'unknown');
+        if (days !== pricePagePeriodDays || !summaryEl.isConnected) return;
+        summaryEl.textContent = '';
+        cardEl.hidden = true;
+        renderApiError(statsEl, e, loadPricePageData);
     }
 }
 
 function renderPricePageChart(history) {
     const canvas = document.getElementById('price-page-chart');
     if (!canvas || !history.length || typeof Chart === 'undefined') { releaseChart(pricePageSlot); return; }
-    drawChart(pricePageSlot, canvas, String(pricePagePeriodDays), a => pricePageChartConfig(history, a));   // another period is another subject
-}
-
-function buildPriceStatsHtml(history, days) {
-    if (!history.length) {
-        return `<div class="list-container glass">${stateLine('empty', 'No price data in the selected range.')}</div>`;
-    }
-    const prices  = history.map(p => Number(p.price)).filter(Number.isFinite);
-    const volumes = history.map(p => Number(p.volume24h)).filter(Number.isFinite);
-    if (!prices.length) return '';
-    const high = Math.max(...prices);
-    const low  = Math.min(...prices);
-    const first = prices[0];
-    const last  = prices[prices.length - 1];
-    const periodChange = first > 0 ? ((last - first) / first) * 100 : null;
-    const totalVol = volumes.reduce((a, b) => a + b, 0);
-    const periodLabel = (PRICE_PERIODS.find(p => p.days === days) || { label: days + 'D' }).label;
-    const fmt = v => '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 6 : 4 });
-    const fmtBig = v => '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
-    const pctHtml = periodChange != null
-        ? `<span class="price-change ${periodChange >= 0 ? 'positive' : 'negative'}">${periodChange >= 0 ? '+' : ''}${periodChange.toFixed(2)}%</span>`
-        : '—';
-    return `
-        <div class="price-stats-grid">
-            <div class="staking-summary-card"><div class="label">${periodLabel} change</div><div class="value">${pctHtml}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} high</div><div class="value">${fmt(high)}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} low</div><div class="value">${fmt(low)}</div></div>
-            <div class="staking-summary-card"><div class="label">${periodLabel} volume</div><div class="value">${totalVol > 0 ? fmtBig(totalVol) : '—'}</div></div>
-        </div>
-    `;
+    drawChart(pricePageSlot, canvas, String(pricePagePeriodDays), a => pricePageChartConfig(history, a, { phone: window.innerWidth <= 640 }));   // another period is another subject
 }
 
 // Escape a value for safe interpolation into an innerHTML template.
@@ -6908,7 +6821,7 @@ async function loadStakingIndexStatus() {
             // (backfill in progress). Once backfill is complete the user
             // doesn't need to see operator chatter — match the convention used
             // everywhere else in the explorer (governance, treasury, council).
-            el.innerHTML = `<div class="gov-index-note" style="margin-top: 10px;"><i class='bx bx-loader-alt bx-spin'></i> Indexing past staking rewards from chain history — scanned back to block ${stakingFormatNumber(data.oldestScannedBlock)}. Older staking rewards will keep appearing as the crawl progresses.</div>`;
+            el.innerHTML = `<div class="gov-index-note"><i class='bx bx-loader-alt bx-spin'></i> Indexing past staking rewards from chain history, back to block ${stakingFormatNumber(data.oldestScannedBlock)}. Older rewards keep appearing.</div>`;
         } else {
             el.innerHTML = '';
         }
@@ -7230,13 +7143,13 @@ function renderWalletAprCard() {
 // no recent rewards) so a dash never appears without an explanation.
 function renderStakingAprCard(apr, data = {}) {
     // RPC-unreachable case — apr.bondedAmount is null because we couldn't
-    // query staking.bonded. Showing the card with "—" plus a hint that the
+    // query staking.bonded. Showing the card with "-" plus a hint that the
     // bonded read failed is better than hiding it (the user might wonder
     // why APR is missing).
     if (!apr || apr.bondedAmount == null) {
         return `<div class="staking-summary-card">
             <div class="label">APR (30-day)</div>
-            <div class="value ui-quiet">—</div>
+            <div class="value ui-quiet">-</div>
             <div class="ui-caption">bonded stake unavailable</div>
         </div>`;
     }
@@ -7245,11 +7158,11 @@ function renderStakingAprCard(apr, data = {}) {
     if (!apr.bondedAmount || Number(apr.bondedAmount) <= 0) {
         return `<div class="staking-summary-card">
             <div class="label">APR (30-day)</div>
-            <div class="value ui-quiet">—</div>
+            <div class="value ui-quiet">-</div>
             <div class="ui-caption">no bonded stake to measure</div>
         </div>`;
     }
-    const fmtPct = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(2) + '%';
+    const fmtPct = v => (v == null || !Number.isFinite(v)) ? '-' : v.toFixed(2) + '%';
     // The shortest period with rewards leads. A validator's payouts can include commission: the sum, never a rate.
     const lead = apr.apr30d != null ? 30 : apr.apr90d != null ? 90 : apr.aprAll != null ? 0 : 30;
     const about = { address: data.address, claimed: data.claimed, same: isSameAddress, bonded: apr.bondedAmount, pdex: stakingFormatPDEX, number: stakingFormatNumber };
@@ -7264,7 +7177,7 @@ function renderStakingAprCard(apr, data = {}) {
         </div>`;
     }
     const headline = fmtPct(apr.apr30d);
-    // Subtitle layout: "90d 4.45% · all 4.32% · 5,000 PDEX bonded"
+    // Subtitle layout: "90d 4.45%, all 4.32%, 5,000 PDEX bonded"
     // Each component omitted when null/zero so the line stays clean for
     // accounts with sparse history.
     const subParts = [];
@@ -7281,8 +7194,8 @@ function renderStakingAprCard(apr, data = {}) {
     }
     return `<div class="staking-summary-card">
         <div class="label">APR${headlineNote || ' (30-day)'}</div>
-        <div class="value accent">${displayedHeadline}</div>
-        <div class="ui-caption">${stakingEscapeHtml(subParts.join(' · '))}</div>
+        <div class="value">${displayedHeadline}</div>
+        <div class="ui-caption">${stakingEscapeHtml(subParts.join(', '))}</div>
     </div>`;
 }
 
@@ -7303,17 +7216,17 @@ function renderStakingRewards(data) {
     if (claimedCount === 0 && unclaimedCount === 0 && !unclaimableCount) {
         if (stakingRewardsChart) { stakingRewardsChart.destroy(); stakingRewardsChart = null; }   // its canvas is about to go
         const note = unpaidPending
-            ? 'Unpaid rewards are still being computed — this can take a moment.'
+            ? 'Unpaid rewards are still being computed. This can take a moment.'
             : (index.backfillComplete
                 ? `No staking rewards were found for <span class="mono">${stakingEscapeHtml(stakingShortAddress(data.address))}</span>.`
-                : 'The indexer is still backfilling older history — check back shortly.');
+                : 'The indexer is still reading older history. Check back shortly.');
                 
         const title = unpaidPending
-            ? 'Computing Rewards' 
-            : (index.backfillComplete ? 'No Staking Rewards' : 'Coming Soon');
+            ? 'Computing rewards' 
+            : (index.backfillComplete ? 'No staking rewards' : 'Coming soon');
 
         const iconHtml = (unpaidPending || !index.backfillComplete) 
-            ? `<i class='bx bx-time-five' style="font-size: 48px; margin-bottom: 16px; opacity: 0.5;"></i>` 
+            ? icon('bx-time-five') 
             : '';
 
         resultsEl.innerHTML = `
@@ -7331,7 +7244,7 @@ function renderStakingRewards(data) {
     const rewards = getFilteredRewards(data, stakingRewardFilter);
     const fbtn = (key, label) => `<button class="reward-filter-btn${stakingRewardFilter === key ? ' active' : ''}" data-filter="${key}">${label}</button>`;
     const computingNote = unpaidPending
-        ? '<div class="ui-caption" style="padding: 0 24px 14px;">Unpaid rewards are being computed in the background and will appear shortly.</div>'
+        ? '<div class="ui-caption staking-computing-note">Unpaid rewards are being computed in the background and will appear shortly.</div>'
         : '';
 
     // The pill row above already coarse-filters to all/claimed/unpaid; the
@@ -7342,8 +7255,8 @@ function renderStakingRewards(data) {
     // makeTable is cheap to re-instantiate.
     resultsEl.innerHTML = `
         <div class="list-header">
-            <h2>Reward history${identity ? ' — ' + stakingEscapeHtml(identity) : ''}</h2>
-            <div style="display:flex;align-items:center;gap:14px;">
+            <h2>Reward history${identity ? ': ' + stakingEscapeHtml(identity) : ''}</h2>
+            <div class="staking-result-account">
                 <a href="/account/${encodeURIComponent(data.address)}" class="item-link"><span class="mono">${stakingEscapeHtml(data.address)}</span></a>
                 <!-- Close button — returns the user to wherever they
                      navigated in from. Same X-icon pattern as the block /
@@ -7355,11 +7268,11 @@ function renderStakingRewards(data) {
                 <a href="#" data-close-detail="account/${encodeURIComponent(data.address)}" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
             </div>
         </div>
-        <div class="staking-summary-grid">
-            <div class="staking-summary-card"><div class="label">Claimed Rewards</div><div class="value accent">${stakingFormatPDEX(summary.claimedTotal)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Unpaid Rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : stakingFormatPDEX(summary.unclaimedTotal) + ' PDEX'}</div>${unclaimableLine}</div>
-            <div class="staking-summary-card"><div class="label">Total Rewards</div><div class="value">${stakingFormatPDEX(summary.totalAmount)} PDEX</div></div>
-            <div class="staking-summary-card"><div class="label">Claimed Payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
+        <div class="staking-summary-grid ui-tiles" data-tiles="6">
+            <div class="staking-summary-card"><div class="label">Claimed rewards</div><div class="value">${tileAmount(summary.claimedTotal || 0)}</div></div>
+            <div class="staking-summary-card"><div class="label">Unpaid rewards</div><div class="value">${unpaidPending && !unclaimedCount && !(Number(summary.unclaimedTotal) > 0) ? '--' : tileAmount(summary.unclaimedTotal || 0)}</div>${unclaimableLine}</div>
+            <div class="staking-summary-card"><div class="label">Total rewards</div><div class="value">${tileAmount(summary.totalAmount || 0)}</div></div>
+            <div class="staking-summary-card"><div class="label">Claimed payouts</div><div class="value">${stakingFormatNumber(summary.claimedCount)}</div></div>
             <div class="staking-summary-card"><div class="label">Eras</div><div class="value">${stakingFormatNumber(summary.eraCount)}</div></div>
             ${renderStakingAprCard(data.apr, data)}
         </div>
@@ -7393,14 +7306,14 @@ function renderStakingRewards(data) {
             {
                 key: 'era', label: 'Era', searchable: true,
                 sort: (a, b) => (a.era == null ? -1 : a.era) - (b.era == null ? -1 : b.era),
-                format: row => row.era != null ? String(row.era) : '<span class="ui-quiet">—</span>'
+                format: row => row.era != null ? String(row.era) : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'timestamp', label: 'Date',
                 // #196: an unpaid row is dated and sorted by when its era ended (lib/reward-date.js).
                 sort: (a, b) => compareRewardDate(a, b),
                 format: row => row.status !== 'claimed' ? unpaidDateCellHtml(row, { esc: stakingEscapeHtml, fmt: formatLocalDateTime })
-                    : row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">—</span>'
+                    : row.timestamp ? `<span style="white-space:nowrap;">${stakingEscapeHtml(formatLocalDateTime(row.timestamp))}</span>` : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'amount', label: 'Amount',
@@ -7422,14 +7335,14 @@ function renderStakingRewards(data) {
                     ? (row.validatorName
                         ? `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link" title="${stakingEscapeHtml(row.validator)}">${stakingEscapeHtml(row.validatorName)}</a><div class="ui-caption mono">${stakingShortAddress(row.validator)}</div>`
                         : `<a href="/validator/${encodeURIComponent(row.validator)}" class="item-link">${stakingShortAddress(row.validator)}</a>`)
-                    : '<span class="ui-quiet">—</span>'
+                    : '<span class="ui-quiet">-</span>'
             },
             {
                 key: 'block', label: 'Block', searchable: true,
                 sort: (a, b) => (a.block || 0) - (b.block || 0),
                 format: row => row.block != null
                     ? `<a href="/block/${row.block}" class="item-link">${stakingFormatNumber(row.block)}</a>`
-                    : row.status !== 'claimed' ? '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">—</span>' : '<span class="ui-quiet">—</span>'
+                    : row.status !== 'claimed' ? '<span class="ui-quiet" title="No payout block yet" aria-label="No payout block yet">-</span>' : '<span class="ui-quiet">-</span>'
             }
         ]
     });
@@ -13205,10 +13118,10 @@ async function fetchAnalyticsData() {
     const skelCharts = Array(6).fill('<div class="skel skel-chart"></div>').join('');
     releaseCharts(Object.values(analyticsSlots));   // the skeleton replaces every canvas
     el.innerHTML =
-        pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: ['Loading…'] }) +
+        pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml, meta: ['Loading…'] }) +
         '<div class="list-container glass analytics-skeleton" aria-busy="true">' +
             '<div class="skel-kpis">' + skelKpis + '</div>' +
-            '<div style="padding:14px 24px;"><div class="skel" style="height:32px;width:280px;max-width:70%;"></div></div>' +
+            '<div class="skel skel-pills"></div>' +
             '<div class="skel-charts">' + skelCharts + '</div>' +
         '</div>';
 
@@ -13225,7 +13138,8 @@ async function fetchAnalyticsData() {
         ]);
         renderAnalyticsPage(snapshot, ts, priceData);
     } catch (e) {
-        renderApiError(el, e, () => fetchAnalyticsData());
+        el.innerHTML = pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml }) + '<div class="list-container glass"></div>';
+        renderApiError(el.lastElementChild, e, () => fetchAnalyticsData());
     }
 }
 
@@ -13234,14 +13148,9 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     if (!el) return;
     const series = (ts && ts.series) || {};
 
-    // Normalize the price-history response into the same { day, value }
-    // shape the other series use, so we can feed it through the same
-    // chart helpers. `priceData.history` is descending by timestamp;
-    // reverse to ascending so the x-axis reads left-to-right oldest→newest.
-    const priceSeries = ((priceData && priceData.history) || [])
-        .slice()
-        .reverse()
-        .map(p => ({ day: formatLocalDate(p.timestamp), value: Number(p.price) || 0 }));
+    // The price points in the same { day, value } shape as the other series, oldest first.
+    const priceRows = ((priceData && priceData.history) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+    const priceSeries = priceRows.map(p => ({ day: formatLocalDate(p.timestamp), value: Number(p.price) || 0 }));
     const latestPrice = priceSeries.length ? priceSeries[priceSeries.length - 1].value : null;
     // Audit F-035: the card below hardcoded "CoinMarketCap" and told users to
     // set CMC_API_KEY. The default provider has been keyless CoinGecko since
@@ -13249,7 +13158,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     // API key they do not need. Every price_history row carries its own
     // `source` tag — read it instead of naming a provider in the UI.
     const latestPriceSource = (() => {
-        const newest = (priceData && priceData.history && priceData.history[0]) || null;
+        const newest = priceRows[priceRows.length - 1] || null;
         const tag = newest && newest.source;
         if (!tag) return '';
         const labels = (priceData && priceData.bySource) || {};
@@ -13274,12 +13183,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     const totalStaked = Number(snapshot.totalStaked) || 0;
     const stakingPct = (Number(snapshot.stakingRatio) || 0) * 100;
 
-    const kpiCard = (label, value, sub) =>
-        `<div class="staking-summary-card">
-            <div class="label">${stakingEscapeHtml(label)}</div>
-            <div class="value">${value}</div>
-            ${sub ? `<div class="ui-caption">${sub}</div>` : ''}
-        </div>`;
+    const kpiCard = (label, value, sub) => `<div class="staking-summary-card"><div class="label">${label}</div><div class="value">${value}</div><div class="ui-caption">${sub}</div></div>`;
 
     // Pill row for changing the date range. Re-uses the existing reward-filter
     // styling so the look stays consistent with other tunable filters.
@@ -13287,10 +13191,10 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
         `<button class="reward-filter-btn${analyticsRangeDays === days ? ' active' : ''}" data-analytics-range="${days}">${label}</button>`;
 
     el.innerHTML = `
-        ${pageHeadHtml({ title: 'Network Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '-')}`] })}
+        ${pageHeadHtml({ title: 'Analytics', esc: stakingEscapeHtml, meta: [`Last sync ${stakingEscapeHtml(formatLocalDateTime(snapshot.lastSync) || '-')}`] })}
         <div class="list-container glass">
             <div class="ui-page-body">
-                <div class="staking-summary-grid">
+                <div class="staking-summary-grid ui-tiles" data-tiles="6">
                     ${kpiCard('Indexed blocks',       formatCountOrUnknown(snapshot.indexedBlocks),
                         snapshot.countsReady === false ? 'counting…' : 'blocks in the local index')}
                     ${kpiCard('Indexed transactions', formatCountOrUnknown(snapshot.indexedTransactions),
@@ -13298,15 +13202,15 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
                     ${kpiCard(
                         'Validators',
                         `${stakingFormatNumber(snapshot.validatorCount)} <span class="ui-quiet">/ ${stakingFormatNumber(snapshot.totalValidators || snapshot.validatorCount)}</span>`,
-                        `active / registered · era #${snapshot.activeEra}`
+                        `active / registered, era ${snapshot.activeEra}`
                     )}
                     ${kpiCard(
                         'Nominators',
                         `${stakingFormatNumber(snapshot.nominatorCount)} <span class="ui-quiet">/ ${stakingFormatNumber(snapshot.totalNominators || snapshot.nominatorCount)}</span>`,
                         'active / registered'
                     )}
-                    ${kpiCard('Total staked',         `${stakingFormatPDEX(totalStaked)} <span class="unit">PDEX</span>`, `${stakingPct.toFixed(2)}% of issuance`)}
-                    ${kpiCard('Total issuance',       `${stakingFormatPDEX(totalIssuance)} <span class="unit">PDEX</span>`, 'circulating + locked')}
+                    ${kpiCard('Total staked',         tileAmount(totalStaked), `${stakingPct.toFixed(2)}% of issuance`)}
+                    ${kpiCard('Total issuance',       tileAmount(totalIssuance), 'circulating + locked')}
                 </div>
 
                 <div class="staking-toolbar analytics-toolbar">
@@ -13319,24 +13223,14 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
                 </div>
 
                 <div class="analytics-grid">
-                    ${analyticsChartCard('Daily transactions',  'analytics-chart-tx-count',   `${series.txCount?.length || 0} day(s) of data`)}
-                    ${analyticsChartCard('Daily PDEX volume',   'analytics-chart-tx-volume', 'sum of transfer amounts per day')}
-                    ${analyticsChartCard('Daily active addresses', 'analytics-chart-addrs', 'distinct addresses involved per day')}
-                    ${analyticsChartCard('Daily blocks produced', 'analytics-chart-blocks', `avg ${series.avgExtrinsics?.length ? Number(series.avgExtrinsics[series.avgExtrinsics.length-1].value).toFixed(1) : '—'} extrinsics/block recently`)}
-                    ${analyticsChartCard(
-                        'PDEX / USD',
-                        'analytics-chart-price',
-                        priceSeries.length
-                            ? `latest ${latestPrice != null ? '$' + Number(latestPrice).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '—'}${latestPriceSource ? ' · ' + escapeHtml(latestPriceSource) : ''}`
-                            : 'no price data yet — the feed fills in as it polls'
-                    )}
-                    ${analyticsChartCard(
-                        'Treasury awards (cumulative)',
-                        'analytics-chart-treasury',
-                        treasuryTotal > 0
-                            ? `${stakingFormatPDEX(treasuryTotal)} PDEX awarded across the window`
-                            : 'no treasury payouts in this window'
-                    )}
+                    ${analyticsChartCard('Daily transactions', 'analytics-chart-tx-count', series.txCount, `${plural(series.txCount?.length || 0, 'day')} of data`)}
+                    ${analyticsChartCard('Daily PDEX volume', 'analytics-chart-tx-volume', series.txVolume, 'sum of transfer amounts per day')}
+                    ${analyticsChartCard('Daily active addresses', 'analytics-chart-addrs', series.activeAddresses, 'distinct addresses involved per day')}
+                    ${analyticsChartCard('Daily blocks produced', 'analytics-chart-blocks', series.blocks, series.avgExtrinsics?.length ? `avg ${Number(series.avgExtrinsics[series.avgExtrinsics.length - 1].value).toFixed(1)} extrinsics/block recently` : '')}
+                    ${analyticsChartCard('PDEX / USD', 'analytics-chart-price', priceSeries,
+                        priceSeries.length ? `latest $${latestPrice.toLocaleString('en-US', { maximumFractionDigits: 6 })}${latestPriceSource ? ', ' + latestPriceSource : ''}` : '', 'No price data yet.')}
+                    ${analyticsChartCard('Treasury awards (cumulative)', 'analytics-chart-treasury', treasuryTotal > 0 ? treasuryCumulative : [],
+                        treasuryTotal > 0 ? `${stakingFormatPDEX(treasuryTotal)} PDEX awarded in this period` : '', 'No treasury payouts in this period.')}
                 </div>
             </div>
         </div>
@@ -13350,9 +13244,7 @@ function renderAnalyticsPage(snapshot, ts, priceData) {
     // has returned data. The helper no-ops if the canvas is missing or the
     // series is empty.
     drawAnalyticsLineChart('analytics-chart-price',     priceSeries,            'USD',            chartToken('--accent-amber'));
-    // Treasury cumulative line — climbs with every awarded proposal.
-    // Shown even when the day list is empty so the empty-state subtitle
-    // explains the situation.
+    // Treasury cumulative line: climbs with every awarded proposal.
     drawAnalyticsLineChart('analytics-chart-treasury',  treasuryCumulative,     'PDEX awarded',   chartToken('--accent-violet'));
 
     // Range pill click handlers — re-fetch with the new day count.
@@ -13372,13 +13264,14 @@ function chartToken(name) {
     try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'currentColor'; } catch (_) { return 'currentColor'; }
 }
 
-function analyticsChartCard(title, canvasId, subtitle) {
+// A chart with no points is not drawn: its card says so instead of showing an empty grid.
+function analyticsChartCard(title, canvasId, series, subtitle, none = 'No data in this period.') {
     return `<div class="glass analytics-card">
         <div class="analytics-card-head">
             <div class="ui-section-title">${stakingEscapeHtml(title)}</div>
             ${subtitle ? `<div class="ui-caption">${stakingEscapeHtml(subtitle)}</div>` : ''}
         </div>
-        <div class="ui-chart-box"><canvas id="${stakingEscapeHtml(canvasId)}"></canvas></div>
+        ${series && series.length ? `<div class="ui-chart-box"><canvas id="${stakingEscapeHtml(canvasId)}"></canvas></div>` : `<p class="ui-empty">${stakingEscapeHtml(none)}</p>`}
     </div>`;
 }
 
@@ -13483,15 +13376,10 @@ function renderWatchlistPage() {
     const map = getWatchlist();
     const items = Object.values(map).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
 
+    const head = pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [plural(items.length, 'item')],
+        actions: items.length ? `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` : '' });
     if (!items.length) {
-        container.innerHTML = `
-            <div class="glass watchlist-empty">
-                <span class="ui-tile is-lg is-neutral">${icon('bx-star')}</span>
-                <h2>Your watchlist is empty</h2>
-                <p class="ui-lede">
-                    Click the <i class='bx bx-star ui-glyph is-muted' aria-hidden="true"></i> star next to any address, validator, referendum, motion, or treasury proposal to keep it here. The list lives in your browser only — clearing site data resets it.
-                </p>
-            </div>`;
+        container.innerHTML = `${head}<div class="list-container glass"><p class="ui-empty">Nothing watched yet. Star a validator, account, block or proposal.</p></div>`;
         return;
     }
 
@@ -13503,13 +13391,12 @@ function renderWatchlistPage() {
         validator:        { label: 'Validators',           pathFor: id => `/validator/${encodeURIComponent(id)}` },
         address:          { label: 'Accounts',             pathFor: id => `/account/${encodeURIComponent(id)}` },
         referendum:       { label: 'Referenda',            pathFor: () => `/democracy` },
-        motion:           { label: 'Council Motions',      pathFor: () => `/council` },
-        treasury:         { label: 'Treasury Proposals',   pathFor: () => `/treasury` },
-        'public-proposal':{ label: 'Public Proposals',     pathFor: () => `/democracy` },
+        motion:           { label: 'Council motions',      pathFor: () => `/council` },
+        treasury:         { label: 'Treasury proposals',   pathFor: () => `/treasury` },
+        'public-proposal':{ label: 'Public proposals',     pathFor: () => `/democracy` },
         block:            { label: 'Blocks',               pathFor: id => `/block/${encodeURIComponent(id)}` }
     };
-    let html = `${pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [`${items.length} item${items.length === 1 ? '' : 's'}`],
-            actions: `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` })}
+    let html = `${head}
         <div class="list-container glass">`;
     for (const [kind, meta] of Object.entries(groups)) {
         const ofKind = items.filter(i => i.kind === kind);

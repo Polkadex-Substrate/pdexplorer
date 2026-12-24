@@ -87,6 +87,7 @@ import {
 import { walletReferenda, walletReferendum, bridgeRegistry } from './lib/mobile-wallet-api.js';
 import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READY, rpcNotReadyExample } from './lib/api-reference.js';
 import { developersBodies } from './lib/developers-bodies.js';
+import { plural } from './lib/relative-time.js';
 import { OG_CARDS } from './lib/og-images.js';
 import {
     selectDispatchable, selectNewlyResolved, isAnnounceableRefResult, refResultCopy
@@ -4098,7 +4099,7 @@ app.get('/api/events', (req, res) => {
     try {
         const state = db.getSyncState('chain_index');
         cacheShort(res);
-        res.json({ events: db.getRecentEvents(500), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
+        res.json({ events: db.getRecentEvents(500, { routine: req.query.routine !== '0' }), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/events failed:', err && err.stack ? err.stack : err); res.status(500).json({ events: [], status: 'Error', error: 'Internal error.' }); }
 });
 
@@ -9045,13 +9046,13 @@ async function dispatchChainStalledEmail({ staleSince, lastBlock, minutesStale }
                 const unsub = unsubscribeUrlFor(subscriber);
                 const tmpl = emailLayout({
                     title:   'Polkadex chain head has stopped advancing',
-                    intro:   `The explorer has not seen a new block for ${minutesStale} minutes. The last block it observed was #${Number(lastBlock).toLocaleString('en-US')}.`,
+                    intro:   `The explorer has not seen a new block for ${plural(minutesStale, 'minute')}. The last block it observed was #${Number(lastBlock).toLocaleString('en-US')}.`,
                     details: 'This can mean the chain itself has stalled, or that the explorer\'s upstream RPC node has lost its peers. It is an operational alert, not a governance one.',
                     ctaText: 'Check explorer status',
                     ctaHref: `${emailSiteOrigin()}/`,
                     unsubscribeUrl: unsub
                 });
-                return { subject: `[Polkadex] Chain head stalled for ${minutesStale} minutes`, ...tmpl, unsubscribeUrl: unsub };
+                return { subject: `[Polkadex] Chain head stalled for ${plural(minutesStale, 'minute')}`, ...tmpl, unsubscribeUrl: unsub };
             }
         });
     } catch (err) {
@@ -9144,7 +9145,7 @@ async function dispatchGovernanceEmails({ referenda, publicProposals }) {
                     const href  = `${emailSiteOrigin()}/democracy/referendum/${r.refIndex}`;
                     const hoursLeft = Math.round(msLeft / 3600_000);
                     const tmpl  = emailLayout({
-                        title:   `Referendum #${r.refIndex} closes in ~${hoursLeft} hours`,
+                        title:   `Referendum #${r.refIndex} closes in ~${plural(hoursLeft, 'hour')}`,
                         intro:   `Voting on referendum #${r.refIndex} is ending soon. Cast or change your vote before block ${Number(r.endBlock).toLocaleString('en-US')}.`,
                         details: null,
                         ctaText: 'Vote now',

@@ -300,5 +300,6 @@ describe('the cursor neither skips nor repeats a transfer', () => {
 test('rows paged in are never trimmed: the shared cap lifts once paging starts', () => {
     const script = readRepo('script.js', import.meta.url);
     assert.equal((script.match(/cap: TX_ROW_CAP \+ olderTxRoom/g) || []).length, 2);
-    assert.match(script, /transactions\.length > TX_ROW_CAP \+ olderTxRoom/);
+    // Amended 2026-12-24 (nav pages spec, competing blocks): live rows go in through lib/merge-rows.js, under the same cap.
+    assert.match(script, /addLiveTxs\(transactions, live, TX_ROW_CAP \+ olderTxRoom\)/);
 });

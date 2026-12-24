@@ -35,7 +35,7 @@ function page({ reduced = false } = {}) {
     const ctx = {
         console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent,
         window: win, document: doc, Chart: FakeChart, ...chartUpdate, REFRESH_UI, ...validatorEarnings,
-        stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine,
+        stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6), stakingEscapeHtml: escapeHtml, stateLine: globalThis.stateLine, icon: globalThis.icon, tileAmount: globalThis.tileAmount,
         createLatest, isValidPolkadexAddress: () => true, setTimeout: () => 0, fetch: (...a) => ctx.__fetch(...a), AbortController: win.AbortController || globalThis.AbortController,
         stakingRewardsPlan: () => ({ mode: 'connect' }), renderStakingRewardsNote() {}, loadStakingIndexStatus() {}, stakingRewardsViewed: () => '',
         walletSession: { onActiveAccountChange: () => () => {}, getActiveAccount: () => null }, onStakingRewardsWalletChange() {}, isSameAddress: () => false,
@@ -152,7 +152,7 @@ describe('the staking-rewards bars (CEO report 22 Nov)', () => {
         const next = mk(ME, eras(6)); next.summary.unclaimedTotal = 7;
         p.s.render(next);
         assert.ok(p.q('.staking-summary-grid') !== grid, 'cards were not repainted');
-        assert.ok(p.q('.staking-summary-grid').textContent.includes('7.0000 PDEX'), 'new unpaid total not shown');
+        assert.ok(p.q('.staking-summary-grid').textContent.includes('7 PDEX'), 'new unpaid total not shown');   // amended 2026-12-24 (nav pages spec 1.2): the tiles use tileAmount
         assert.ok(p.q('#staking-rewards-chart') === canvas, 'canvas replaced');
         assert.ok(p.s.chart() === chart, 'chart instance replaced');
         assert.equal(p.log.made.length, 1); assert.equal(p.log.destroys, 0); assert.equal(p.log.updates.length, 0);
