@@ -31,7 +31,7 @@ describe('payout evidence', () => {
         assert.deepEqual(holds(eff), []);
         for (const k of eff.known) { assert.equal(k.account, ME); assert.equal(k.domain, 'rewards.unpaid'); }
         const mine = eff.changes.find(c => c.account === ME);
-        assert.deepEqual(mine.domains, ['rewards.unpaid', 'rewards.claimed', 'balance', 'staking.ledger', 'tx.recent']);
+        assert.deepEqual(mine.domains, ['rewards.unpaid', 'rewards.claimed', 'balance', 'staking.ledger', 'locks', 'tx.recent']);
         assert.deepEqual(eff.later, []);
     });
     test('PayoutStarted alone proves nothing: the row is held, not removed', () => {
