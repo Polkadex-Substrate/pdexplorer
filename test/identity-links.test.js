@@ -118,6 +118,8 @@ test('lost suffix authority before broadcast invalidates the signed action',asyn
 
 import {Window} from 'happy-dom';
 import {readFileSync} from 'node:fs';
+import {Subject} from 'rxjs';
+import {leaveDialog} from '../lib/close-control.js';
 import {mountLinks} from '../lib/identity-links-view.js';
 test('identity dialog shows sub-account ownership, primary and pending names and closes review on edit',async()=>{
     const win=new Window({width:320}),doc=win.document,w=world();
@@ -149,6 +151,42 @@ test('identity dialog shows sub-account ownership, primary and pending names and
         assert.equal(q('[data-links-username-review]')?.hidden??true,true);
         assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('data-identity-links'));
     }finally{ui?.destroy();await win.happyDOM.close();}
+});
+
+test('the dialog of a sub-account change stays while the transaction is on its way, and may close once it ended',async()=>{
+    const win=new Window({width:320}),doc=win.document,w=world(),sent=new Subject();
+    doc.body.innerHTML='<div class="modal" style="display:flex"><div id="links"></div></div>';
+    const modal=doc.querySelector('.modal'),root=doc.getElementById('links'),q=s=>root.querySelector(s);
+    const type=v=>w.api.registry.createType('ExtrinsicStatus',v),line=()=>q('[data-links-status]').textContent;
+    let subscribed=false;
+    w.api.rpc.author.submitAndWatchExtrinsic=()=>{subscribed=true;return sent;};   // nothing leaves this process
+    const ui=mountLinks(root,{getContext:w.context,current:()=>true,getSigner:async()=>({signPayload:async p=>(
+        {id:1,signature:w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(w.pair).signature})})});
+    const wait=async predicate=>{
+        for(let i=0;i<300&&!predicate();i++)await new Promise(r=>setTimeout(r,5));
+        assert.ok(predicate(),root.textContent);
+    };
+    try{
+        q('[data-links-panel]').open=true;q('[data-links-panel]').dispatchEvent(new win.Event('toggle'));
+        await wait(()=>root.textContent.includes('test.pdex'));
+        q('[data-links-action]').value='rename';
+        q('[data-links-action]').dispatchEvent(new win.Event('change',{bubbles:true}));
+        q('[data-links-label]').value='Desk';
+        q('[data-links-review]').click();
+        await wait(()=>q('.call-review'));
+        q('.call-review-ack input').click();q('[data-review-confirm]').click();
+        await wait(()=>subscribed);
+        const signing=line();
+        sent.next(type('Ready'));
+        await wait(()=>line()!==signing);
+        await new Promise(r=>setTimeout(r,10));
+        assert.equal(leaveDialog(modal),false,'closed while the transaction is on its way: '+line());
+        const waiting=line();
+        sent.next(type('Invalid'));
+        await wait(()=>line()!==waiting);
+        await new Promise(r=>setTimeout(r,10));
+        assert.equal(leaveDialog(modal),true);
+    }finally{ui?.destroy();await win.happyDOM.close();w.drop();}
 });
 
 test('conflicting action descriptions cannot silently change the selected review',async()=>{

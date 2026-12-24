@@ -3,6 +3,7 @@
 // script.js, run on index.html's own markup with the real tracker (lib/tx-submit.js); only the chain and the wallet are fakes.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { Subject } from 'rxjs';
 import { Window } from 'happy-dom';
 import { encodeAddress } from '@polkadot/util-crypto';
 import { runPage, parse, INDEX_HTML } from './helpers/head-page.js';
@@ -227,7 +228,7 @@ describe('the actions with their own review in the Identity dialog', () => {
         const editor = await mountIdentityEditor(modal, { getContext: w.context, getSigner: () => { const d = defer(); asked.push(d); return d.promise; } });
         const until = async (f, what) => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(f(), what + ': ' + modal.querySelector('[data-judgement-status]').textContent); };
         const signs = [], signer = { signPayload: () => { const d = defer(); signs.push(d); return d.promise; } };
-        return { modal, asked, api, until, signs, signer, q: (s) => modal.querySelector(s), close: async () => { editor.destroy(); await win.happyDOM.close(); } };
+        return { modal, asked, api, pair: w.pair, drop: w.drop, until, signs, signer, q: (s) => modal.querySelector(s), close: async () => { editor.destroy(); await win.happyDOM.close(); } };
     }
     test('a judgement: held while the wallet is asked and signs, not while the review waits for the reader', async () => {
         const x = await dialog();
@@ -259,6 +260,33 @@ describe('the actions with their own review in the Identity dialog', () => {
             assert.equal(closeControl.leaveDialog(x.modal), true);
         } finally { await x.close(); }
     });
+    // Nothing leaves this process: the api's only submission endpoint is replaced by a stream that the test drives.
+    for (const [end, status] of [['is in a block', { InBlock: '0x' + '11'.repeat(32) }], ['is refused by the network', 'Invalid']]) {
+        test(`a judgement on its way: held after the wallet signed, until it ${end}`, async () => {
+            const x = await dialog(), sent = new Subject(), type = (v) => x.api.registry.createType('ExtrinsicStatus', v);
+            const line = () => x.q('[data-judgement-status]').textContent;
+            let subscribed = false;
+            x.api.rpc.author.submitAndWatchExtrinsic = () => { subscribed = true; return sent; };
+            try {
+                x.q('[data-judgement-review]').click();
+                await x.until(() => x.asked.length, 'the wallet was not asked');
+                x.asked[0].resolve({ signPayload: async (p) => ({ id: 1, signature: x.api.registry.createType('ExtrinsicPayload', p, { version: p.version }).sign(x.pair).signature }) });
+                await x.until(() => x.q('.call-review'), 'no review');
+                x.q('.call-review-ack input').click(); x.q('[data-review-confirm]').click();
+                await x.until(() => subscribed, 'nothing was submitted');
+                const signing = line();
+                sent.next(type('Ready'));
+                await x.until(() => line() !== signing, 'the status did not follow');
+                await flush();
+                assert.equal(closeControl.leaveDialog(x.modal), false, 'closed while the transaction is on its way: ' + line());
+                const waiting = line();
+                sent.next(type(status));
+                await x.until(() => line() !== waiting, 'the end was not shown');
+                await flush();
+                assert.equal(closeControl.leaveDialog(x.modal), true, 'still held: ' + line());
+            } finally { await x.close(); x.drop(); }
+        });
+    }
     test('a review that only waits for the reader closes', async () => {
         const x = await dialog();
         try {
