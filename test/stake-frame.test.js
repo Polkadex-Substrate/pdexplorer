@@ -78,6 +78,20 @@ describe('styles: only the middle scrolls', () => {
             assert.ok(order('.stake-row') < order('#stake-selection') && order('#stake-selection') < order('.stake-picker-all') && order('.stake-picker-all') < order('#stake-sign'));
         }
     });
+    test('a short screen (a laptop at 200%, a phone on its side): the whole card scrolls, so a tall foot never cuts off the button', () => {
+        const short = RULES.map(r => r.media).find(m => m && m.includes('(max-height: 480px)'));
+        assert.ok(short, 'no rule for a short screen');
+        const at = (sel) => decls(sel, short);
+        assert.equal(at('.stake-modal-body')['overflow-y'], 'auto');
+        assert.deepEqual([at('.stake-scroll').flex, at('.stake-scroll')['overflow-y']], ['none', 'visible']);
+        assert.equal(at('.stake-modal-body.is-advanced')['grid-template-rows'], 'auto', 'the two columns of Advanced grow with their content too');
+        const after = (sel) => CSS.lastIndexOf('@media (max-height: 480px)') > CSS.lastIndexOf(sel);
+        assert.ok(after('.stake-modal-body.is-advanced { display: grid') && after('.stake-scroll { flex: 1 1 auto'), 'the short screen rule must come last to win');
+    });
+    test('a browser without subgrid gets the same two columns and gap in Advanced', () => {
+        const rule = CSS.match(/\.stake-modal-body\.is-advanced \.stake-scroll \{ display: grid;[^}]*\}/)[0];
+        assert.match(rule, /grid-template-columns: 360px minmax\(0, 1fr\);.*column-gap: 24px;.*grid-template-columns: subgrid;/);
+    });
 });
 
 describe('styles: type and colour', () => {

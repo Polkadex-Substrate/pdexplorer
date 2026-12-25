@@ -307,6 +307,32 @@ describe('the fee line in the card', () => {
         assert.equal(node.asked.length, 2);
         c.close();
     });
+    test('the page asks again when the node connection returns, its runtime is checked or the wallet changes', async () => {
+        const wiring = SCRIPT.match(/const renewStakeFee = [^\n]*\n[^\n]*renewStakeFee[^\n]*\n/);
+        assert.ok(wiring, 'script.js does not renew the fee line');
+        const node = chain(), on = {}, subs = {};
+        const c = await card({ node });
+        const api = new Proxy(node.api, { get: (t, k) => (k === 'on' ? (name, fn) => { (on[name] = on[name] || []).push(fn); } : Reflect.get(t, k, t)) });
+        const nothing = () => {};
+        Object.assign(c.tab.ctx, { chainApiAdopted: false, councilPollTimer: null, setNodeConnectedStatus: nothing, runLiveRuntimeCheck: nothing, watchRuntimeVersion: nothing, fetchNetworkStats: nothing,
+            subscribeNewBlocks: nothing, runAssetFeeSelfCheck: nothing, knownResults: { prune: nothing }, democracyView: { active: () => false }, spendMotionUI: { refresh: nothing } });
+        c.tab.ctx.postAction.resume = nothing;
+        c.tab.ctx.wired = { session: { adopt: nothing, subscribe: (f) => { subs.runtime = f; } }, wallet: { onActiveAccountChange: (f) => { subs.wallet = f; } } };
+        vm.runInContext(`(() => { const capabilitySession = wired.session, walletSession = wired.wallet; ${wiring[0]} ${lift('adoptChainApi')} wired.adopt = adoptChainApi; })()`, c.tab.ctx);
+        c.tab.ctx.wired.adopt(api);
+        await c.type('150'); await settle();
+        const first = node.asked.length;
+        assert.equal(c.fee(), OK);
+        assert.ok(on.connected, 'a connection that returns is not heard');
+        let n = first;
+        for (const [what, ring] of [['connection', () => on.connected.forEach(f => f())], ['runtime', () => subs.runtime()], ['wallet', () => subs.wallet()]]) {
+            ring(); assert.equal(c.fee(), WAITING, what);
+            await settle();
+            assert.equal(node.asked.length, ++n, what);
+            assert.equal(c.fee(), OK, what);
+        }
+        c.close();
+    });
     test('the balance cannot carry the fee: what is missing and Copy address; the button is not held', async () => {
         const c = await card({ node: chain({ free: PDEX }) });
         await c.type('150'); await settle();
