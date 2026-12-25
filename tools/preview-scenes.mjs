@@ -623,7 +623,7 @@ const STAKE_WIDTHS = [1280, 768, 375, 320];
 const STAKE_SCENES = [
     { id: 'stake-simple-first-empty', primary: 1, build: () => stakeWorld({ data: sfirst() }) },
     { id: 'stake-simple-first-amount', primary: 1, need: '[data-sc="SC-23"]', build: () => stakeWorld({ data: sfirst(), typed: '250' }) },
-    { id: 'stake-simple-picks-open', primary: 1, need: 'details.stake-validators[open] [data-sc="SC-32"]', build: () => stakeWorld({ data: sfirst(), typed: '250',
+    { id: 'stake-simple-picks-open', primary: 1, need: 'details.stake-validators[open] .stake-pick-list', build: () => stakeWorld({ data: sfirst(), typed: '250',
         steps: (w) => { w.q('details.stake-validators').open = true; w.q('details.stake-call-details').open = true; } }) },
     { id: 'stake-simple-existing-add', primary: 1, need: '[data-sc="SC-11b"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), typed: '25' }) },
     { id: 'stake-simple-unhealthy', primary: 1, need: '[data-sc="SC-160s"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 20]), list: [...slist(), STAKE_T()] }) },
@@ -643,7 +643,7 @@ const STAKE_SCENES = [
     { id: 'stake-simple-account-changed', primary: 1, need: '[data-sc="SC-39b"]', build: () => stakeWorld({ data: sfirst(), typed: '250',
         steps: (w) => { w.card.press(sstaker([1, 2, 3])); } }) },
     { id: 'stake-simple-rewards-pending', primary: 1, need: '[data-sc="SC-14f"]', build: () => stakeWorld({ data: sstaker([1, 2, 3]), payee: { kind: 'stash', account: '' },
-        steps: async (w) => { const tick = () => new Promise(r => setTimeout(r, 0)); w.q('#stake-view-switch').click(); await tick(); w.payee('staked'); await tick(); w.q('#stake-view-switch').click(); await tick(); } }) }
+        steps: async (w) => { const tick = () => new Promise(r => setTimeout(r, 0)); w.q('#stake-view-switch').click(); await tick(); w.payee('staked'); await tick(); w.q('#stake-view-simple').click(); await tick(); } }) }
 ].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 // WP3 (design 10.3): the advanced view. Chips: Waiting, Blocked, Raised recently, Raising now, Slashed, 100% commission,
 // Low return, Many payout pages, No history yet, Same identity, Chosen for you, each once in the list.
@@ -1113,7 +1113,7 @@ async function nominateCardWorld() {
 }
 const NOMINATE_SCENES = [
     { id: 'nominate-card-entry', primary: 0, page: true, need: '[data-nom-action="edit"]', build: () => nominateCardWorld() },
-    { id: 'nominate-simple-entry', primary: 1, need: '#stake-simple [data-sc="NM-01"]', build: () => stakeWorld({ data: sstaker(STAKER8) }) },
+    { id: 'nominate-simple-entry', primary: 1, need: '#stake-simple [data-stake-action="edit"][data-sc="SC-35"]', build: () => stakeWorld({ data: sstaker(STAKER8) }) },
     { id: 'nominate-editor-unchanged', primary: 1, need: '[data-sc="NM-14"], #stake-primary-reason', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT }) },
     { id: 'nominate-editor-added-two', primary: 1, need: '[data-group="added"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.add(10); w.add(11); await wait(5); } }) },
     { id: 'nominate-editor-keep-remove-add', primary: 1, need: '#stake-removed [data-group="removed"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.removeRow(3); w.add(10); await wait(5); } }) },
@@ -1128,7 +1128,8 @@ const NOMINATE_SCENES = [
     { id: 'stake-search-not-a-validator', primary: 1, need: '[data-sc="VS-08"]', build: () => stakeWorld({ data: sfirst(), view: 'advanced', typed: '250', steps: async (w) => { w.search(vaddr(99)); await wait(450); } }) },
     { id: 'stake-search-blocked-match', primary: 1, need: '#stake-validator-list [data-sc="NM-45"]', build: () => stakeWorld({ data: sfirst(), list: BLOCKED_D(), view: 'advanced', typed: '250', steps: async (w) => { w.search('stone bridge'); await wait(450); } }) },
     { id: 'stake-search-editor-kept-visible', primary: 1, need: '[data-group="kept"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.removeRow(3); w.add(10); await wait(5); w.search('validator k'); await wait(450); } }) },
-    { id: 'stake-simple-find-entry', primary: 1, need: '#stake-simple [data-sc="VS-01"]', build: () => stakeWorld({ data: sfirst() }) }
+    // The search, reached from Simple through "Change validators" (SC-35).
+    { id: 'stake-simple-find-entry', primary: 1, need: '#stake-validator-search', build: () => stakeWorld({ data: sfirst(), steps: (w) => w.q('#stake-simple [data-sc="SC-35"]').click() }) }
 ].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 function checkNominateScene(w, s, err) {
     if (!s.page) return checkStakeScene(w, s, err);

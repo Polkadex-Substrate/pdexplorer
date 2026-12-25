@@ -116,7 +116,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/asset-lifecycle-view.js`, `lib/asset-directory.js`,
   `lib/asset-directory-view.js`, `lib/mobile-wallet-api.js`.
 - **Staking and validator actions:** `lib/stake-plan.js`, `lib/stake-card-view.js`,
-  `lib/stake-fee.js`,
+  `lib/stake-fee.js`, `lib/stake-how-view.js`,
   `lib/stake-advanced-view.js`, `lib/stake-refresh.js`, `lib/drawn-log.js`, `lib/stake-pick.js`,
   `lib/stake-picker-view.js`, `lib/stake-filters.js`, `lib/stake-apr.js`,
   `lib/stake-choice-sync.js`, `lib/stake-display.js`, `lib/validator-add-view.js`,

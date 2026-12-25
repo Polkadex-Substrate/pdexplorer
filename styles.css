@@ -2796,6 +2796,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .stake-head { flex-shrink: 0; padding: var(--stake-pad) 0 12px; }
 .stake-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; margin: 0 calc(-1 * var(--stake-pad)); padding: 4px var(--stake-pad) 16px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 16px; scroll-padding-bottom: 24px; }
 .stake-foot { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; margin: 0 calc(-1 * var(--stake-pad)); padding: 12px var(--stake-pad) 16px; border-top: 1px solid var(--border-color); }
+.stake-foot.is-empty { display: none; }
 .stake-foot > *, .stake-foot .ui-panel.is-line { margin: 0; line-height: 1.4; }
 .stake-fee { font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
 .stake-fee .ui-panel.is-line { padding: 0; text-align: left; }
@@ -4342,6 +4343,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     background: rgba(255, 255, 255, 0.04);
     color: var(--text-primary);
     font: inherit;
+    font-family: inherit;
     cursor: pointer;
 }
 .stake-chip[data-preset="recommended"] { border-color: var(--accent-violet-line); color: var(--accent-violet-text); }
@@ -5981,9 +5983,11 @@ a.validate-secondary { text-decoration: none; }
 .stake-title-row { display: flex; align-items: center; gap: 12px; padding-right: 40px; }
 .stake-title-row h3 { margin: 0; font-size: 1.2rem; font-weight: 700; }
 .stake-title-row h3:focus { outline: none; }
-.stake-view-switch { margin-left: auto; min-height: 44px; }
-.stake-view-switch .bx { font-size: 16px; color: var(--accent-violet-text); }
-.stake-view-switch[aria-pressed="true"] { border-color: var(--accent-violet-line); color: var(--accent-violet-text); }
+/* The view switch: two parts, the one on screen in violet (.stake-seg-btn.is-on). */
+.stake-view { flex: none; flex-wrap: nowrap; margin-left: auto; }
+.stake-view .stake-seg-btn { min-height: 44px; padding: 5px 12px; font-size: 0.82rem; font-weight: 600; }
+.stake-view .stake-seg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.stake-view .stake-seg-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .stake-intro { color: var(--text-secondary); margin: 0 0 16px; font-size: 0.88rem; }
 .stake-tracked:empty { display: none; }
 .stake-tracked .ui-panel { margin: 0 0 16px; }
@@ -5991,15 +5995,23 @@ a.validate-secondary { text-decoration: none; }
 .stake-amount-wrap input[aria-invalid="true"] { border-color: var(--accent-red-line); }
 .stake-amount-wrap input:disabled, .stake-max-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 #stake-amount-msg > * { margin: 8px 0 0; }
+#stake-amount-msg .validate-msg > .bx { margin-right: 4px; }
 #stake-amount-msg .validate-text-btn { padding: 0 4px; }
 .stake-simple { display: flex; flex-direction: column; gap: 16px; }
 .stake-simple p { margin: 0; }
-.stake-block-head { margin: 0 0 8px; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
-.stake-happens-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
-.stake-happens-list > li { display: flex; align-items: flex-start; gap: 8px; }
-.stake-happens-list > li:not(.ui-panel) > .bx { flex-shrink: 0; font-size: 16px; margin-top: 3px; color: var(--text-secondary); }
-.stake-happens-list > li.ui-panel { padding: 0; gap: 8px; }
-.stake-happens-list > li.ui-panel > .bx { font-size: 16px; margin-top: 3px; line-height: 1; }
+.stake-facts { display: flex; flex-direction: column; gap: 8px; }
+.stake-fact { display: flex; align-items: flex-start; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
+.stake-facts .ui-panel.is-line { gap: 8px; }
+.stake-facts .ui-panel.is-line > .bx { font-size: 16px; margin-top: 3px; line-height: 1; }
+.stake-fact .bx { flex-shrink: 0; font-size: 16px; margin-top: 3px; color: var(--text-secondary); }
+/* Under the validators: the one way to change them, and How it works beside it, on its own row once it is open. */
+.stake-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.stake-more .validate-secondary { min-height: 44px; }
+.stake-more .validate-secondary .bx { color: var(--accent-violet-text); }
+.stake-how { margin: 0; min-width: 0; }
+.stake-how[open] { flex-basis: 100%; }
+.stake-how > summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+.stake-how-list { margin: 0; padding: 0 0 4px 20px; display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
 .stake-return-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .stake-return-label { font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
 .stake-return-value { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
@@ -6011,13 +6023,11 @@ a.validate-secondary { text-decoration: none; }
 .stake-validators > summary:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .stake-validators-sum { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stake-validators-title { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
-.stake-validators-cap { font-size: 0.82rem; color: var(--text-secondary); }
 .stake-chevron { flex-shrink: 0; font-size: 20px; color: var(--accent-violet-text); }
 .stake-validators[open] .stake-chevron { transform: rotate(180deg); }
 .stake-validators-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; align-items: flex-start; }
 .stake-pick-list, .stake-proposal-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; line-height: 1.5; color: var(--text-primary); }
 .stake-pick-list .ui-chip, .stake-proposal-list .ui-chip { margin-left: 4px; vertical-align: middle; }
-.stake-simple .stake-data-line { font-size: 0.82rem; color: var(--text-secondary); }
 .stake-simple .ui-panel.is-line { padding: 0; }
 .stake-call-details { align-self: stretch; }
 .stake-plan-lines { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
@@ -6032,19 +6042,25 @@ a.validate-secondary { text-decoration: none; }
 .stake-simple .ui-panel .validate-secondary { margin-top: 8px; min-height: 44px; }
 .stake-proposal { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .stake-proposal-group { display: flex; flex-direction: column; gap: 6px; }
+.stake-proposal-group > .ui-chip { align-self: flex-start; }
 .stake-proposal-label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
-.stake-validators-body .validate-secondary, .stake-proposal .validate-secondary, .stake-block-status .validate-secondary { min-height: 44px; }
-.stake-modal-body #submit-stake-tx-btn.validate-primary { width: 100%; min-height: 48px; justify-content: center; box-sizing: border-box; font-size: 0.94rem; }
+.stake-proposal .validate-secondary, .stake-cannot .validate-secondary { min-height: 44px; }
+.stake-cannot .validate-secondary { margin-top: 8px; }
+.stake-foot-action { font-family: inherit; }
+.stake-modal-body :is(#submit-stake-tx-btn, #stake-foot-action).validate-primary { width: 100%; min-height: 48px; justify-content: center; box-sizing: border-box; font-size: 0.94rem; }
 .stake-primary-reason { font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
 @media (max-width: 640px) {
     #stake-modal.ui-modal { padding: 12px 0; }
     .stake-modal-body { --stake-pad: 16px; }
+    /* Beside the title when both fit, under it on the left when they do not. */
+    .stake-title-row { flex-wrap: wrap; gap: 8px; }
+    .stake-title-row h3 { flex: 1 0 auto; }
+    .stake-view { flex-wrap: nowrap; margin-left: 0; }
+    .stake-view .stake-seg-btn { padding: 5px 9px; }
     .stake-return-head { flex-direction: column; align-items: flex-start; gap: 4px; }
-    .stake-simple .ui-panel .validate-secondary, .stake-proposal .validate-secondary { width: 100%; justify-content: center; }
+    .stake-simple .ui-panel .validate-secondary, .stake-proposal .validate-secondary, .stake-cannot .validate-secondary, .stake-more .validate-secondary { width: 100%; justify-content: center; }
 }
 @media (max-width: 340px) {
-    .stake-title-row { flex-wrap: wrap; }
-    .stake-view-switch { margin-left: 0; }
     .stake-foot { gap: 6px; padding-top: 8px; padding-bottom: 12px; }
 }
 
@@ -6088,14 +6104,10 @@ a.validate-secondary { text-decoration: none; }
 .stake-search-empty p { margin: 0; overflow-wrap: anywhere; }
 .stake-val-blocked { color: var(--text-secondary); }
 .stake-validator-item.is-blocked { cursor: default; }
-.stake-find-row { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
-.stake-find-btn { display: inline-flex; align-items: center; gap: 6px; }
-.stake-find-btn .bx { color: var(--accent-violet-text); text-decoration: none; }
 @media (max-width: 720px) {
     .stake-search-row input { min-height: 44px; font-size: 16px; }
     .stake-search-row .ia-clear { min-width: 44px; min-height: 44px; }
-    .stake-find-row { justify-content: flex-start; }
-    .stake-find-btn, .stake-search-clear { min-height: 44px; }
+    .stake-search-clear { min-height: 44px; }
 }
 .stake-val-meta .ui-chip { vertical-align: middle; margin: 2px 0; }
 .stake-selection-extra { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 12px 12px; }
@@ -6160,9 +6172,6 @@ a.validate-secondary { text-decoration: none; }
 .stake-not-earning .validate-secondary { margin-top: 8px; }
 .stake-optional { margin: 12px 0; }
 .stake-optional[open] > .stake-row { margin-top: 12px; }
-.stake-edit-row { margin: 4px 0 12px; }
-.stake-edit-row .validate-secondary { display: inline-flex; align-items: center; gap: 6px; }
-.stake-edit-row .validate-secondary .bx { color: var(--accent-violet-text); }
 .stake-foot-summary { font-size: 0.82rem; color: var(--text-secondary); }
 @media (min-width: 641px) { .stake-foot-summary { display: none; } }
 @media (max-width: 899px) {
@@ -6175,7 +6184,7 @@ a.validate-secondary { text-decoration: none; }
     .stake-scroll { flex: none; overflow-y: visible; }
 }
 @media (max-width: 640px) {
-    .stake-row-btn, .stake-edit-row .validate-secondary, .stake-not-earning .validate-secondary { min-height: 44px; }
+    .stake-row-btn, .stake-not-earning .validate-secondary { min-height: 44px; }
     .stake-not-earning .validate-secondary { width: 100%; justify-content: center; }
     .stake-editor-row { flex-wrap: wrap; }
 }
