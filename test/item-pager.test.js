@@ -432,7 +432,7 @@ const SEEN = (box) => ({ js: `[document.querySelector('#${box} h1')?.textContent
 const next = { click: '.page-section:not([style*="none"]) [data-pager-step="next"]' }, LEN = { js: 'history.length' };
 const BLOCK = 'block-details-container', TX = 'tx-details-container', VAL = 'validator-details-container';
 const row = (table, kind, i) => ({ click: `#${table} tbody a[href^="/${kind}/"]`, nth: i });
-const blockRow = (i) => row('full-blocks-table', 'block', i), txRowAt = (i) => row('full-transactions-table', 'tx', i), valRow = (i) => row('validators-table', 'validator', i);
+const blockRow = (i) => ({ click: '#full-blocks-table tbody td:first-child a', nth: i }), txRowAt = (i) => row('full-transactions-table', 'tx', i), valRow = (i) => row('validators-table', 'validator', i);
 const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); return r; };
 
 describe('on the real page', () => {
