@@ -319,6 +319,15 @@ describe('no move while something is being signed', () => {
         await h.step('next');
         assert.equal(h.went.length, 2);
     });
+    test('a busy button elsewhere does not redraw steps that are off for another reason', async () => {
+        const w = world({ list: 'blocks', n: 1 });
+        w.place = { sortDir: 'asc' }; await w.open(0);
+        const bar = w.q('.ui-pager');
+        assert.ok(!w.q('[data-pager-step][href]'));
+        w.q('#full-blocks-table').setAttribute('aria-busy', 'true'); await flush();
+        assert.ok(w.q('.ui-pager') === bar, 'it was drawn again');
+    });
+    test('the search for a moved transaction only reads', () => assert.match(readRepo('script.js', import.meta.url), /id="tx-recover-btn"[^>]* data-busy-read/));
     test('a button that only reads does not stop a move', async () => {
         const w = world(); await w.open(1);
         w.q('#busy').setAttribute('data-busy-read', ''); w.q('#busy').setAttribute('aria-busy', 'true');
@@ -403,6 +412,28 @@ describe('older transactions', () => {
         d.go({ reason: 'added', added: [txRow(3)] }); await flush();
         assert.deepEqual([w.went.length, w.pos()], [2, '2 of 3']);
     });
+    test('older ones that arrive when the reader is back on the last row: the page says so no longer, and shows them', async () => {
+        const d = later(), w = world({ older: () => d.p });
+        await w.open(2); await w.step('next'); await w.step('prev'); await w.step('next'); await w.step('next');
+        assert.equal(w.live(), 'Loading older transactions…');
+        const went = w.went.length;
+        d.go({ reason: 'added', added: [txRow(3)] }); await flush();
+        assert.deepEqual([w.went.length, w.pos(), w.live()], [went, '3 of 4', '']);
+        await w.step('next');
+        assert.equal(w.pos(), '4 of 4');
+    });
+    test('typed text is asked about when the older ones are there, not before: a failed load leaves it marked', async () => {
+        const answers = [{ reason: 'failed' }, { reason: 'added', added: [txRow(3)] }], w = world({ older: async () => answers.shift() });
+        await w.open(2);
+        const t = w.q('textarea'); t.value = 'my words'; t.dataset.draft = '1';
+        await w.step('next');
+        assert.deepEqual([w.asked.length, isDirty(t.parentElement)], [0, true]);
+        assert.match(w.live(), /^Could not load/);
+        await w.step('next');
+        assert.deepEqual([w.asked, w.went.length], [[DISCARD_MESSAGE], 1]);
+        w.reply(false); await flush();
+        assert.deepEqual([w.went.length, isDirty(t.parentElement), w.pos()], [1, true, '3 of 4']);
+    });
     test('a list that was filtered or sorted in another way since the click adds nothing to this order', async () => {
         for (const place of [{ globalSearch: 'x' }, { sortDir: 'asc' }, { colFilters: { method: 'x' } }]) {
             let n = 0;
@@ -477,8 +508,10 @@ describe('on the real page', () => {
             assert.match(body, /Val 2/); assert.doesNotMatch(body, /Val 1|overdue/); assert.match(title, /Val 2/);
         }
         const acc = accountApi()['/api/account/'];
-        const [, title] = await lateCase('account', '/block/9002', BLOCK, '/account/' + ACCOUNT, { ...blockApi(blockRows(9003, 3)), '/api/account/': { ...acc, display: 'Late one', __after: 250 } });
-        assert.match(title, /9,002/);
+        for (const late of [{ ...acc, display: 'Overdue one', __after: 250 }, { __status: 500, error: 'overdue', __after: 250 }]) {
+            const [body, title] = await lateCase('account', '/block/9002', 'account-details-container', '/account/' + ACCOUNT, { ...blockApi(blockRows(9003, 3)), '/api/account/': late });
+            assert.match(title, /9,002/); assert.doesNotMatch(body, /overdue/i);
+        }
     });
     test('the last transaction: Next asks for older ones; a failure stays and a second press loads and moves; then the end', async () => {
         const rows = [txRow(0), txRow(1)], older = { __seq: [{ __status: 500, error: 'no' }, { transactions: [txRow(2)], endOfChain: true, scannedBlocks: 5 }] };
