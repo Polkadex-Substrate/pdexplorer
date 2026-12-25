@@ -167,6 +167,8 @@ function readableText(c) {
     for (const e of Array.from(clone.querySelectorAll('.stake-call-details, [hidden]'))) e.remove();
     return clone.textContent.replace(/\s+/g, ' ');
 }
+// The explanations sit in one closed disclosure; the tests that read them open it. It stays open across a redraw.
+const openHow = (c) => { const d = c.q('details.stake-how'); assert.ok(d, 'no How it works'); d.open = true; };
 const listed = (c, sel = '.stake-pick-list li[data-addr]') => c.qa(sel).map(li => li.getAttribute('data-addr'));
 const signedCalls = (c, i = 0) => { const top = decode(c.sent[i].tx); return name(top) === 'utility.batchAll' ? top.args[0] : [top]; };
 
@@ -182,6 +184,8 @@ describe('first-time staker: one field, one button, the automatic choice stated 
         assert.equal(sw.textContent.trim(), 'Advanced', 'SC-60');
         assert.equal(sw.getAttribute('title'), 'Choose validators, rewards and amounts yourself');
         assert.equal(sw.getAttribute('aria-pressed'), 'false');
+        assert.equal(c.q('#stake-view-simple')?.textContent.trim(), 'Simple', 'SC-60b');
+        assert.equal(c.q('#stake-view-simple').getAttribute('aria-pressed'), 'true');
         assert.equal(c.sc('SC-03'), 'Amount to stake (PDEX)');
         assert.equal(c.sc('SC-04'), 'You can stake up to 499.8 PDEX.', 'transferable 500 less the 0.2 PDEX reserve, exact');
         assert.equal(c.q('#stake-max-btn')?.getAttribute('title'), 'Max leaves 1 PDEX that must stay in the account and 0.2 PDEX for network fees.', 'SC-05 as the Max title');
@@ -192,11 +196,15 @@ describe('first-time staker: one field, one button, the automatic choice stated 
         assert.equal(c.primary().textContent.trim(), 'Sign and stake');
         assert.equal(c.primary().disabled, true, 'nothing to sign without an amount');
         assert.equal(c.sc('SC-55a'), 'Enter an amount to continue.');
-        assert.equal(c.sc('SC-10'), 'What happens');
+        assert.equal(c.sc('SC-17'), 'How it works');
+        assert.equal(c.sc('SC-12'), '', 'closed at first');
+        openHow(c);
         assert.equal(c.sc('SC-12'), 'It starts earning from the next era, the network\'s reward period of about 24 hours.', 'the era length from the chain');
-        assert.equal(c.sc('SC-13'), 'Getting it back takes 28 days after you unstake, and it earns nothing while it waits.', 'the unbonding period from the chain');
+        assert.equal(c.sc('SC-13'), 'Unstaking takes 28 days. It earns nothing while it waits.', 'the unbonding period from the chain');
         assert.equal(c.sc('SC-14'), 'Rewards are added to your stake, so they earn too.');
-        assert.ok(c.q('[data-sc="SC-13"]')?.closest('.ui-panel.is-warn.is-line'), 'SC-13 is the one amber line of the block');
+        assert.equal(c.q('[data-sc="SC-13"]')?.closest('details'), null, 'the waiting time is on screen for a first stake');
+        assert.ok(c.q('[data-sc="SC-15"]')?.closest('.ui-panel.is-warn.is-line'), 'the risk (SC-15) is the one amber line');
+        assert.equal(c.qa('#stake-simple .ui-panel.is-warn').length, 1);
         c.close();
     });
     test('eight validators chosen by the rule, behind one closed disclosure that states the rule', async () => {
@@ -205,6 +213,7 @@ describe('first-time staker: one field, one button, the automatic choice stated 
         assert.ok(d, 'no validators disclosure');
         assert.equal(d.open, false, 'the disclosure starts closed');
         assert.equal(c.sc('SC-30'), '8 validators chosen for you');
+        openHow(c);
         assert.equal(c.sc('SC-31'), 'Validators run the network. Your stake backs them and shares their rewards.');
         d.open = true;
         assert.deepEqual(listed(c), [1, 2, 3, 4, 5, 6, 7, 8].map(V), 'the top eight by past return, in rank order');
@@ -212,7 +221,7 @@ describe('first-time staker: one field, one button, the automatic choice stated 
         assert.equal(c.sc('SC-36'), `Based on the 28 eras up to era ${ERA - 1}.`);
         assert.equal(c.sc('SC-32'), SC32);
         assert.equal(c.sc('SC-25'), SC25);
-        assert.equal(c.sc('SC-35'), 'Choose validators myself');
+        assert.equal(c.sc('SC-35'), 'Change validators');
         assert.equal(c.sc('SC-20'), 'Past return');
         assert.equal(c.sc('SC-21'), '16.5% to 20.0% a year');
         assert.equal(c.sc('SC-22'), 'What these 8 validators paid per PDEX over the last 28 eras, after commission. Past rewards, not a guarantee.');
@@ -221,6 +230,7 @@ describe('first-time staker: one field, one button, the automatic choice stated 
     test('an amount makes the summary say what is locked and what it earned; the primary is active', async () => {
         const c = await card({ data: firstTimer() });
         await c.type('150');
+        openHow(c);
         assert.equal(c.sc('SC-11'), 'You stake 150 PDEX. It is locked while staked.');
         assert.equal(c.sc('SC-23'), 'On 150 PDEX that was about 24.75 to 30 PDEX a year.');
         assert.equal(c.primary().disabled, false);
@@ -228,13 +238,13 @@ describe('first-time staker: one field, one button, the automatic choice stated 
         assert.equal(c.input().value, '150');
         c.close();
     });
-    test('word budget: at most 130 words with the disclosure closed, before and after an amount', async () => {
+    test('word budget: at most 100 words in the whole card, head and foot included, with the disclosures closed', async () => {
         const c = await card({ data: firstTimer() });
         const empty = visibleWords(c);
-        assert.ok(empty > 60 && empty <= 130, `${empty} words before an amount`);
+        assert.ok(empty > 60 && empty <= 100, `${empty} words before an amount`);
         await c.type('150');
         const typed = visibleWords(c);
-        assert.ok(typed > empty && typed <= 130, `${typed} words with an amount`);
+        assert.ok(typed > 60 && typed <= 100, `${typed} words with an amount`);
         c.close();
     });
     test('no "bond", "nominate", "APR" or "APY" in what a person reads (call names live in Call details)', async () => {
@@ -303,10 +313,10 @@ describe('amounts: never rewritten, checked in planck (M3, M4; states 9 to 12)',
         assert.equal(c.input().value, '12.5000', 'a list reload does not touch the field');
         c.close();
     });
-    test('over the limit: SC-101 with the exact limit and SC-102; the field stays; the primary is inactive; SC-102 writes the limit only when pressed', async () => {
+    test('over the limit: SC-101, and SC-102 with the exact limit; the field stays; the primary is inactive; SC-102 writes the limit only when pressed', async () => {
         const c = await card({ data: firstTimer() });
         await c.type('499.99');
-        assert.equal(c.sc('SC-101'), 'That is more than this account can stake. The most is 499.8 PDEX.');
+        assert.equal(c.sc('SC-101'), 'That is more than this account can stake.');
         assert.ok(c.q('[data-sc="SC-101"]')?.closest('.validate-msg.is-error'), 'a red message');
         assert.equal(c.sc('SC-102'), 'Use 499.8 PDEX');
         assert.equal(c.input().value, '499.99');
@@ -339,9 +349,9 @@ describe('amounts: never rewritten, checked in planck (M3, M4; states 9 to 12)',
     });
     test('not enough for a first stake (state 9): SC-115 in place of the summary, the field and the primary inactive', async () => {
         const c = await card({ data: firstTimer({ free: 101.02, transferable: 100.02 }) });
-        assert.equal(c.sc('SC-115'), 'To stake you need at least 101.05 PDEX free: the smallest stake of 100 PDEX, 1 PDEX that must stay in the account, and the network fee. This account has 101.02 PDEX free.');
+        assert.equal(c.sc('SC-115'), 'Staking needs 101.05 PDEX free. This account has 101.02 PDEX. Send PDEX to this account, then open this again.');
         assert.ok(c.q('[data-sc="SC-115"]')?.closest('.ui-panel.is-warn'), 'an amber panel');
-        assert.equal(c.sc('SC-10'), '', 'no summary');
+        assert.equal(c.q('details.stake-how'), null, 'no explanations');
         assert.equal(c.input().disabled, true);
         assert.equal(c.primaries(), 0, 'no primary in state 9');
         c.close();
@@ -368,13 +378,13 @@ describe('the pool and the list: short, empty, not built yet, failed (states 13;
         assert.equal(c.sc('SC-37'), 'Only 3 validators pass every check right now, so 3 were chosen.');
         c.close();
     });
-    test('none eligible: SC-38, no pick, the primary inactive with SC-122, "Choose validators myself" offered', async () => {
+    test('none eligible: SC-38, no pick, the primary inactive with SC-122, "Change validators" offered', async () => {
         const c = await card({ data: firstTimer(), snapshots: [await snapshotOf(fullList(only(0)))] });
         assert.equal(c.sc('SC-38'), 'No validator passes every check right now, so none was chosen for you.');
         await c.type('150');
         assert.equal(c.primary().disabled, true);
         assert.equal(c.sc('SC-122'), 'Validators cannot be chosen right now, so there is nothing to sign yet.');
-        assert.ok(c.qa('[data-sc="SC-35"]').filter(c.shown).length >= 1, 'Choose validators myself is offered');
+        assert.ok(c.qa('[data-sc="SC-35"]').filter(c.shown).length >= 1, 'Change validators is offered');
         c.close();
     });
     test('snapshot not built yet: SC-114 and Try again; a first stake cannot be signed', async () => {
@@ -428,7 +438,7 @@ describe('the pick is checked again at the press (section 4.2)', () => {
 });
 
 describe('Simple and Advanced share one state (sections 2, 5.1; M5)', () => {
-    test('"Choose validators myself" opens Advanced on the search with the amount and the picks; an edit there is "chosen by you"', async () => {
+    test('"Change validators" opens Advanced on the search with the amount and the picks; an edit there is "chosen by you"', async () => {
         const c = await card({ data: firstTimer() });
         await c.type('150');
         const d = c.q('details.stake-validators');
@@ -443,7 +453,7 @@ describe('Simple and Advanced share one state (sections 2, 5.1; M5)', () => {
         assert.deepEqual(picked, [1, 2, 3, 4, 5, 6, 7, 8].map(V), 'Advanced shows the automatic picks selected');
         c.q('#stake-selected-list [data-addr="' + V(8) + '"] .stake-val-remove').click();
         await flush();
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         assert.equal(c.q('#stake-simple')?.hidden, false);
         assert.equal(c.sc('SC-30b'), '7 validators chosen by you');
         assert.equal(c.input().value, '150', 'switching never clears the amount');
@@ -464,11 +474,12 @@ describe('Simple and Advanced share one state (sections 2, 5.1; M5)', () => {
 });
 
 describe('existing stakers: never re-picked, a replacement only offered (sections 3.3, 4.2; decision Q2; M7, M8)', () => {
-    test('all earning: "stay as they are", add-only wording, the rewards setting read and stated, and only bondExtra is signed', async () => {
+    test('all earning: "Your 2 validators", add-only wording, the rewards setting read and stated, and only bondExtra is signed', async () => {
         const c = await card({ data: staker([1, 2]), payee: { kind: 'staked', account: '' } });
         // Amended: a staker's amount is optional (SC-03c), so nothing under the primary asks for one (SC-55b, not SC-55a).
         assert.equal(c.sc('SC-03c'), 'Amount to add (PDEX, optional)');
-        assert.equal(c.sc('SC-30c'), 'Your 2 validators stay as they are');
+        assert.equal(c.sc('SC-30c'), 'Your 2 validators');
+        openHow(c);
         assert.equal(c.sc('SC-14'), 'Rewards are added to your stake, so they earn too.');
         assert.equal(c.sc('SC-160'), '', 'no replacement offered when all earn');
         assert.equal(c.sc('SC-21'), '19.5% to 20.0% a year', 'the return of the staker\'s own validators');
@@ -490,6 +501,7 @@ describe('existing stakers: never re-picked, a replacement only offered (section
             ['failed', 'SC-14e', 'Could not read where your rewards go. This action does not change it.']];
         for (const [payee, id, want] of cases) {
             const c = await card({ data: staker([1, 2]), payee });
+            if (id !== 'SC-14d') openHow(c);   // paid to no account is a problem, on screen without opening anything
             assert.equal(c.sc(id), want, id);
             await c.type('5');
             await c.submit();
@@ -502,9 +514,13 @@ describe('existing stakers: never re-picked, a replacement only offered (section
         assert.equal(c.sc('SC-160s'), '1 of your 2 validators is not earning for you.', 'one: SC-160s (fidelity review M2)');
         assert.ok(c.q('[data-sc="SC-160s"]')?.closest('.ui-panel.is-warn'), 'an amber panel');
         assert.equal(c.sc('SC-161a'), 'See a replacement');
-        assert.ok(c.q('[data-sc="SC-161a"]')?.classList.contains('validate-secondary'), 'a secondary, not a second primary');
         assert.equal(c.primaries(), 1);
+        assert.equal(c.shown(c.primary()), false, 'nothing to sign: the offer is the one primary');
         await c.type('5');
+        assert.equal(c.sc('SC-161a'), 'See a replacement');
+        assert.ok(c.q('.stake-unhealthy [data-sc="SC-161a"]')?.classList.contains('validate-secondary'), 'a secondary, not a second primary');
+        assert.equal(c.primaries(), 1);
+        assert.equal(c.shown(c.primary()), true);
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra'], 'no automatic re-pick: nothing changes until the user asks');
         c.close();
@@ -528,7 +544,7 @@ describe('existing stakers: never re-picked, a replacement only offered (section
         assert.deepEqual(signedCalls(c).map(name), ['staking.nominate']);
         assert.deepEqual(signedCalls(c)[0].args[0].map(ss58), [1, 2, 3, 4, 5, 6, 7, 8].map(V), 'kept, then added');
         await c.click('[data-sc="SC-161b"]');
-        assert.equal(c.sc('SC-30c'), 'Your 2 validators stay as they are');
+        assert.equal(c.sc('SC-30c'), 'Your 2 validators');
         assert.equal(c.primary().disabled, true, 'back to nothing to sign');
         c.close();
     });
@@ -630,7 +646,8 @@ describe('the press plans from the data the card was drawn from (WP2 review, ite
         assert.equal(c.sc('SC-39b'), SC39B, 'the account or the plan on screen changed: SC-39b (fidelity review ruling b)');
         assert.equal(c.q('details.stake-validators')?.open, true, 'the card opens on what it now shows');
         assert.equal(c.sc('SC-03c'), 'Amount to add (PDEX, optional)');
-        assert.equal(c.sc('SC-30c'), 'Your 8 validators stay as they are');
+        assert.equal(c.sc('SC-30c'), 'Your 8 validators');
+        openHow(c);
         assert.equal(c.sc('SC-11b'), 'You add 150 PDEX to the 150 PDEX you have staked.');
         assert.deepEqual(planLines(c), ['Add 150 PDEX to your stake'], 'the review is redrawn on the new data');
         assert.equal(c.input().value, '150', 'the amount is never rewritten (M4)');
@@ -647,7 +664,7 @@ describe('the press plans from the data the card was drawn from (WP2 review, ite
         await c.submit();
         assert.equal(nothingSent(c), 0, 'nominate with the old list would silently undo the change made elsewhere');
         assert.equal(c.sc('SC-39b'), SC39B, 'the account or the plan on screen changed: SC-39b (fidelity review ruling b)');
-        assert.equal(c.sc('SC-30c'), 'Your 2 validators stay as they are');
+        assert.equal(c.sc('SC-30c'), 'Your 2 validators');
         assert.deepEqual(listed(c), [V(3), V(4)], 'the card lists the validators the account has now');
         assert.deepEqual(planLines(c), ['Add 5 PDEX to your stake']);
         assert.equal(c.input().value, '5');
@@ -743,7 +760,7 @@ describe('the gradient primary is set only while the card is open (WP2 review, i
 function later() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 // The press, started and left waiting: { done } settles when submitStakeTx returns (an async function would adopt it).
 const pressing = async (c) => { const done = c.tab.fn('submitStakeTx')(); await flush(); return { done }; };
-const held = (c) => ({ input: c.input().disabled, max: c.q('#stake-max-btn').disabled, view: c.q('#stake-view-switch').disabled, primary: c.primary().disabled,
+const held = (c) => ({ input: c.input().disabled, max: c.q('#stake-max-btn').disabled, view: c.q('#stake-view-simple').disabled && c.q('#stake-view-switch').disabled, primary: c.primary().disabled,
     simple: c.q('#stake-simple').hasAttribute('inert'), advanced: c.q('.stake-advanced').hasAttribute('inert'), busy: c.q('.stake-modal-body').getAttribute('aria-busy') === 'true' });
 const ALL_HELD = { input: true, max: true, view: true, primary: true, simple: true, advanced: true, busy: true };
 const NONE_HELD = { input: false, max: false, view: false, primary: false, simple: false, advanced: false, busy: false };
@@ -842,7 +859,7 @@ describe('Advanced with the fallback or a failed list signs a hand selection, as
             c.q('#stake-selected-list [data-addr="' + V(3) + '"] .stake-val-remove').click();
             await flush();
             assert.equal(c.primary().disabled, false, `Advanced refuses the hand selection (${c.doc.getElementById('stake-primary-reason').textContent})`);
-            await c.click('#stake-view-switch');
+            await c.click('#stake-view-simple');
             assert.equal(c.primary().disabled, true, 'the simple view signs a change of validators it does not show');
             assert.equal(c.sc('SC-122'), SC122);
             await c.submit();
@@ -983,7 +1000,8 @@ describe('fidelity review 2026-11-24: the Stake PDEX card', () => {
         radio.checked = true;
         radio.dispatchEvent(new c.doc.defaultView.Event('change', { bubbles: true }));
         await flush();
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
+        openHow(c);
         assert.equal(c.sc('SC-14b'), 'Rewards are paid to this account as spendable PDEX.', 'Simple still states the setting on chain');
         assert.equal(c.sc('SC-14f'), SC14F);
         const line = c.q('[data-sc="SC-14f"]').closest('li');
@@ -994,7 +1012,8 @@ describe('fidelity review 2026-11-24: the Stake PDEX card', () => {
         back.checked = true;
         back.dispatchEvent(new c.doc.defaultView.Event('change', { bubbles: true }));
         await flush();
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
+        assert.equal(c.q('details.stake-how').open, true, 'left open');
         assert.equal(c.sc('SC-14f'), '', 'the setting read again: no change, no hint');
         c.close();
     });
@@ -1007,7 +1026,7 @@ describe('fidelity review 2026-11-24: the Stake PDEX card', () => {
     test('S1: no SC-04 hint above SC-115 (state 9)', async () => {
         const c = await card({ data: firstTimer({ free: 101.02, transferable: 100.02 }) });
         assert.ok(c.sc('SC-115'));
-        assert.equal(c.sc('SC-04'), '', '"You can stake up to" directly above "To stake you need at least"');
+        assert.equal(c.sc('SC-04'), '', '"You can stake up to" directly above "Staking needs"');
         c.close();
     });
     test('S2: Advanced states the figure once (no SC-04 hint beside "You can stake up to")', async () => {
