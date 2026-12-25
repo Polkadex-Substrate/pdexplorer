@@ -61,7 +61,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - Ask before a move drops typed text. No moves while a transaction is being signed.
 - A late answer for one item never draws over another.
 - Lists that belong to one address stay in memory: never in storage or in the URL.
-- Use the shared item pager, not your own. It is being built; until it lands, give a new list a stable order and an id for each row.
+- Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A busy button that only reads carries `data-busy-read`.
 
 ### Dialogs and signing
 
@@ -133,7 +133,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 | Page title and actions | `pageHeadHtml` | `lib/ui-parts.js` |
 | Summary figures | `.ui-tiles`, `tileAmount` | `lib/ui-parts.js` |
 | Any list | `makeTable` | `script.js`, helpers in `lib/table-parts.js` |
-| Previous and Next | item pager | being built |
+| Previous and Next | `createItemPager`, `pagerHtml` | `lib/item-pager-view.js`, `lib/ui-parts.js` |
 | Time ago, plurals | `timeAgo`, `plural` | `lib/relative-time.js` |
 | Status | `chipHtml` | `lib/ui-parts.js` |
 | Loading, empty, failed | `stateHtml`, `loadFailedHtml` | `lib/ui-parts.js` |

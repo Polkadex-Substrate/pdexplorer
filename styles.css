@@ -5043,6 +5043,24 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .ui-ruled { padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
 .ui-ruled-top { padding-top: 12px; border-top: 1px solid var(--border-color); }
 .list-header.is-ruled { padding: 20px; border-bottom: 1px solid var(--border-color); }
+/* Previous and Next in the head of an item opened from a list (lib/item-pager-view.js): beside the title, on its own
+   row below 1200 px, icons only on a phone. */
+.list-header.has-pager { flex-wrap: wrap; gap: 8px 16px; }
+.list-header.has-pager > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ui-pager { display: flex; align-items: center; gap: 8px; }
+.ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.ui-pager-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.ui-pager-live.is-note { position: static; order: 3; flex: 1 0 100%; width: auto; height: auto; margin: 0; clip: auto; color: var(--text-secondary); font-size: 0.85rem; text-align: right; }
+@media (max-width: 1199px) {
+    .ui-pager { order: 2; flex: 1 0 100%; }
+    .ui-pager > :last-child { margin-left: auto; }
+    .ui-pager-pos { flex: 1; }
+    .ui-pager-live.is-note { text-align: left; }
+}
+@media (max-width: 640px) {
+    .ui-pager .ui-action { min-width: 44px; padding: 0; }
+    .ui-pager .ui-action > span { display: none; }
+}
 table.ui-kv { width: 100%; border-collapse: collapse; }
 table.ui-kv tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 table.ui-kv td { padding: 12px 20px; }
@@ -6250,6 +6268,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .legal-body .legal-indent { margin-left: 14px; }
 .legal-body li { margin: 0 0 8px; }
 .legal-body td.legal-note { padding: 14px 12px; font-size: 0.85rem; font-style: italic; }
+.legal-body td.legal-cell { padding: 10px 12px; }
 .legal-body .legal-after-action { margin-top: 8px; }
 #cookies-multisig-note .validate-text-btn { display: inline-flex; align-items: center; }
 
