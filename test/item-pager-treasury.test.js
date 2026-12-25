@@ -47,6 +47,7 @@ describe('the order and the markup', () => {
             assert.ok(parseInt(d['margin-right'] || (d.margin || '').split(' ')[1], 10) >= 40, `the X at ${w}`);
         }
         for (const w of [640, 375, 320]) assert.deepEqual([declsAt('.ui-pager .ui-action', w)['min-width'], declsAt('.ui-action', w)['min-height']], ['44px', '44px']);
+        assert.equal(declsAt('.gov-detail-row', 320)['flex-wrap'], 'wrap', 'a long amount goes under its label: no sideways scroll');
     });
     test('the dialog goes with its page on every navigation', () => {
         const d = parse('<div id="governance-detail-modal" class="modal"></div>').document, m = d.querySelector('.modal');
