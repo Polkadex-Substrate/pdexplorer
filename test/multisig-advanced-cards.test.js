@@ -736,7 +736,7 @@ function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html =
     };
     vm.createContext(ctx);
     vm.runInContext([
-        'let cachedProxyTypes = null;',
+        'let cachedProxyTypes = null;', 'let routeGeneration = 0;', 'const itemPager = { mount() {} };',
         ...names.map(lift),
         'globalThis.__set = (k, v) => { if (k === "apr") walletAprData = v; };'
     ].join('\n'), ctx);

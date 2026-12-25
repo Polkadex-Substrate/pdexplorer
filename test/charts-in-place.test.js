@@ -61,7 +61,7 @@ function world({ reduced = false } = {}) {
         lineOf('let democracyVoteChart = null;'), lineOf('let democracyTurnoutChart = null;'), lineOf('let democracyTurnoutPctChart = null;'),
         lineOf('const democracySlots = '), "let democracyData = null;", "let democracyTab = 'statistics';",
         lineOf('let analyticsChartHandles = {};'), lineOf('const analyticsSlots = {};'), 'let analyticsRangeDays = 30;',
-        lineOf('let routeGeneration = 0;'),
+        lineOf('let routeGeneration = 0;'), 'const itemPager = { mount() {} };',
         fn('drawChart'), fn('releasePageCharts'),
         fn('renderPricePageChart'), fn('renderValidatorChart'), fn('fetchValidatorDetails', 'async '),
         fn('renderDemocracyCharts'), fn('fetchDemocracyData', 'async '),
