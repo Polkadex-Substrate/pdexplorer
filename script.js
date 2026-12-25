@@ -8780,13 +8780,17 @@ function fillStakeMax() {
     const amtInput = document.getElementById('stake-amount-input');
     if (amtInput) amtInput.value = planckToPdexText(stakeMaxPlanck({ transferablePlanck: transferablePlanckOf(data.balance), feeReservePlanck: STAKE_FEE_RESERVE_PLANCK }));
 }
-function showStakeError(msg) {
+// declined: the person said no in the wallet (stage 'cancelled'), a neutral status and not an alert.
+function showStakeError(msg, declined = false) {
     const el = document.getElementById('stake-modal-error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
+    if (!el) return;
+    el.setAttribute('role', declined ? 'status' : 'alert');
+    if (declined) el.setAttribute('data-state', 'note'); else el.removeAttribute('data-state');
+    el.textContent = msg; el.style.display = 'block';
 }
 function clearStakeError() {
     const el = document.getElementById('stake-modal-error');
-    if (el) { el.textContent = ''; el.style.display = 'none'; }
+    if (el) { el.textContent = ''; el.style.display = 'none'; el.setAttribute('role', 'alert'); el.removeAttribute('data-state'); }
 }
 
 // The card (lib/stake-card-view.js): the simple view over the same amount and
@@ -8831,12 +8835,15 @@ async function readStakePayee(address) {
     try { return payeeOf(await globalApi.query.staking.payee(address)) || 'failed'; } catch (e) { return 'failed'; }
 }
 let stakeCard = null;
+const renewStakeFee = () => { if (stakeCard) stakeCard.renewFee(); };
+capabilitySession.subscribe(renewStakeFee); walletSession.onActiveAccountChange(renewStakeFee);
 function stakeCardView() {
     if (stakeCard) return stakeCard;
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
         same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
             const s = document.getElementById('stake-validator-search');
@@ -8909,7 +8916,7 @@ async function submitStakeTx(event, hold = null) {
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
         idleText: stakeCopy(plan.primary),
-        onError: (m) => { showStakeError(m); if (stakeCard) stakeCard.render(); },
+        onError: (m, end) => { showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
 }

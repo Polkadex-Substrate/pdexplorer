@@ -762,82 +762,89 @@
             <!-- Stake / Nominate Modal -->
             <div id="stake-modal" class="modal ui-modal" style="display: none;">
                 <div class="glass stake-modal-body is-simple" role="dialog" aria-modal="true" aria-labelledby="stake-title">
-                    <button type="button" id="close-stake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
-                    <div class="stake-title-row">
-                        <h3 id="stake-title" tabindex="-1"><span id="stake-title-text">Stake PDEX</span> <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3>
-                        <button type="button" id="stake-view-switch" class="validate-secondary stake-view-switch" data-stake-plain aria-pressed="false" title="Choose validators, rewards and amounts yourself"><i class='bx bx-slider-alt' aria-hidden="true"></i>Advanced</button>
+                    <div class="stake-head">
+                        <div class="stake-title-row">
+                            <h3 id="stake-title" tabindex="-1"><span id="stake-title-text">Stake PDEX</span> <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3>
+                            <button type="button" id="stake-view-switch" class="validate-secondary stake-view-switch" data-stake-plain aria-pressed="false" title="Choose validators, rewards and amounts yourself"><i class='bx bx-slider-alt' aria-hidden="true"></i>Advanced</button>
+                        </div>
+                        <button type="button" id="close-stake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
                     </div>
-                    <p class="stake-intro" data-stake-view="advanced" data-stake-plain data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
-                    <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
-                    <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
-                    <div id="stake-tracked" class="stake-tracked"></div>
+                    <div class="stake-scroll">
+                        <p class="stake-intro" data-stake-view="advanced" data-stake-plain data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
+                        <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
+                        <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
+                        <div id="stake-tracked" class="stake-tracked"></div>
 
-                    <div class="stake-row">
-                        <div class="stake-amount-block">
-                            <h4 class="stake-section-head" data-stake-view="advanced" data-sc="SC-61" hidden>Amount</h4>
-                            <label class="stake-label" id="stake-amount-label" for="stake-amount-input" data-sc="SC-03">Amount to stake (PDEX)</label>
-                            <div class="stake-amount-wrap">
-                                <input type="text" inputmode="decimal" id="stake-amount-input" data-input-kind="amount" placeholder="0.0" autocomplete="off" aria-describedby="stake-amount-optional stake-amount-hint stake-amount-msg">
-                                <button type="button" id="stake-max-btn" class="stake-max-btn">Max</button>
+                        <div class="stake-row">
+                            <div class="stake-amount-block">
+                                <h4 class="stake-section-head" data-stake-view="advanced" data-sc="SC-61" hidden>Amount</h4>
+                                <label class="stake-label" id="stake-amount-label" for="stake-amount-input" data-sc="SC-03">Amount to stake (PDEX)</label>
+                                <div class="stake-amount-wrap">
+                                    <input type="text" inputmode="decimal" id="stake-amount-input" data-input-kind="amount" placeholder="0.0" autocomplete="off" aria-describedby="stake-amount-optional stake-amount-hint stake-amount-msg">
+                                    <button type="button" id="stake-max-btn" class="stake-max-btn">Max</button>
+                                </div>
+                                <p class="stake-hint" id="stake-amount-optional" data-sc="SC-04b" hidden></p>
+                                <div class="stake-hint" id="stake-amount-hint" data-sc="SC-04"></div>
+                                <p class="stake-hint" id="stake-max-note" data-sc="SC-05" hidden></p>
+                                <div id="stake-amount-msg" aria-live="polite"></div>
                             </div>
-                            <p class="stake-hint" id="stake-amount-optional" data-sc="SC-04b" hidden></p>
-                            <div class="stake-hint" id="stake-amount-hint" data-sc="SC-04"></div>
-                            <p class="stake-hint" id="stake-max-note" data-sc="SC-05" hidden></p>
-                            <div id="stake-amount-msg" aria-live="polite"></div>
-                        </div>
-                        <div class="stake-summary" id="stake-summary" data-stake-view="advanced" hidden>
-                            <div><span>Currently staked</span><strong id="stake-current">--</strong></div>
-                            <div><span>Smallest first stake</span><strong id="stake-minimum">--</strong></div>
-                            <div><span>You can stake up to</span><strong id="stake-max-figure">--</strong></div>
-                        </div>
-                    </div>
-
-                    <div id="stake-simple" class="stake-simple" data-stake-view="simple"></div>
-
-                    <section id="stake-rewards" class="stake-rewards" data-stake-view="advanced" hidden></section>
-
-                    <div class="stake-advanced" data-stake-view="advanced" hidden>
-                        <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
-                        <div class="stake-search-row">
-                            <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
-                            <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
-                            <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
-                        </div>
-                        <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
-
-                        <div class="stake-pickers">
-                            <div class="stake-picker stake-picker-all">
-                                <div class="stake-picker-head">
-                                    <span data-sc="SC-73">All validators</span>
-                                </div>
-                                <div id="stake-validator-list" class="stake-picker-list">
-                                    <div class="stake-empty">Loading validators</div>
-                                </div>
-                            </div>
-                            <div class="stake-picker stake-picker-selection" id="stake-selection">
-                                <div class="stake-picker-head">
-                                    <span id="stake-selected-count" data-sc="SC-74">Your selection, 0 of 16</span>
-                                    <button type="button" id="stake-clear-btn" class="stake-clear-btn" data-stake-action="remove-all" data-sc="SC-75">Remove all</button>
-                                </div>
-                                <div id="stake-capacity" class="ui-caption stake-capacity" hidden></div>
-                                <div id="stake-editor-status" class="stake-editor-status" role="status" aria-live="polite"></div>
-                                <div id="stake-selected-list" class="stake-picker-list">
-                                    <div class="stake-empty" data-sc="SC-76">No validators selected. Add from the list, or use the automatic choice.</div>
-                                </div>
-                                <div id="stake-removed" class="stake-removed"></div>
-                                <div id="stake-spread-note" aria-live="polite"></div>
-                                <div id="stake-selection-extra" class="stake-selection-extra"></div>
+                            <div class="stake-summary" id="stake-summary" data-stake-view="advanced" hidden>
+                                <div><span>Currently staked</span><strong id="stake-current">--</strong></div>
+                                <div><span>Smallest first stake</span><strong id="stake-minimum">--</strong></div>
+                                <div><span>You can stake up to</span><strong id="stake-max-figure">--</strong></div>
                             </div>
                         </div>
+
+                        <div id="stake-simple" class="stake-simple" data-stake-view="simple"></div>
+
+                        <section id="stake-rewards" class="stake-rewards" data-stake-view="advanced" hidden></section>
+
+                        <div class="stake-advanced" data-stake-view="advanced" hidden>
+                            <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
+                            <div class="stake-search-row">
+                                <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
+                                <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
+                                <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
+                            </div>
+                            <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
+
+                            <div class="stake-pickers">
+                                <div class="stake-picker stake-picker-all">
+                                    <div class="stake-picker-head">
+                                        <span data-sc="SC-73">All validators</span>
+                                    </div>
+                                    <div id="stake-validator-list" class="stake-picker-list">
+                                        <div class="stake-empty">Loading validators</div>
+                                    </div>
+                                </div>
+                                <div class="stake-picker stake-picker-selection" id="stake-selection">
+                                    <div class="stake-picker-head">
+                                        <span id="stake-selected-count" data-sc="SC-74">Your selection, 0 of 16</span>
+                                        <button type="button" id="stake-clear-btn" class="stake-clear-btn" data-stake-action="remove-all" data-sc="SC-75">Remove all</button>
+                                    </div>
+                                    <div id="stake-capacity" class="ui-caption stake-capacity" hidden></div>
+                                    <div id="stake-editor-status" class="stake-editor-status" role="status" aria-live="polite"></div>
+                                    <div id="stake-selected-list" class="stake-picker-list">
+                                        <div class="stake-empty" data-sc="SC-76">No validators selected. Add from the list, or use the automatic choice.</div>
+                                    </div>
+                                    <div id="stake-removed" class="stake-removed"></div>
+                                    <div id="stake-spread-note" aria-live="polite"></div>
+                                    <div id="stake-selection-extra" class="stake-selection-extra"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <section id="stake-sign" class="stake-sign" data-stake-view="advanced" hidden></section>
+                        <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
                     </div>
-
-                    <section id="stake-sign" class="stake-sign" data-stake-view="advanced" hidden></section>
-                    <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
-
-                    <div id="stake-modal-error" class="staking-error" role="alert" style="display: none; margin-top: 16px;"></div>
-                    <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
-                    <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
-                    <p id="stake-primary-reason" class="stake-primary-reason" hidden></p>
+                    <div class="stake-foot">
+                        <div id="stake-modal-error" class="staking-error" role="alert" style="display: none;"></div>
+                        <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
+                        <div id="stake-fee" class="stake-fee" role="status" aria-live="polite" hidden></div>
+                        <div id="stake-foot-action" class="stake-foot-action" hidden></div>
+                        <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
+                        <p id="stake-primary-reason" class="stake-primary-reason" hidden></p>
+                    </div>
                 </div>
             </div>
 

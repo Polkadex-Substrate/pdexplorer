@@ -75,7 +75,7 @@ import { loadPickerData, createStakePicker } from '../lib/stake-picker-view.js';
 import { ApiPromise } from '@polkadot/api';
 import { loadFixture } from '../test/helpers/extrinsic-builders.js';
 import { mockProvider } from '../test/helpers/mock-provider.js';
-import { FEE_MARGIN } from '../lib/fee-preflight.js';
+import { FEE_MARGIN, feeShortText, feeShortfall } from '../lib/fee-preflight.js';
 import { createStakeRefresh, stakeButtonHtml, stakedTileHtml, stakeIntentNoteHtml } from '../lib/stake-refresh.js';
 import { classifyThrownError } from '../lib/tx-status.js';
 import { createWalletSections, actionBarHtml, headHtml } from '../lib/wallet-sections.js';
@@ -568,7 +568,7 @@ const stakeApiV0 = () => (stakeApiV0P = stakeApiV0P || (async () => {
 // open: what the card is opened with (S12 B: { intent: 'validators', keep }); quota: the chain's nominations quota;
 // validating: the stash validates (rule V6, a refused editor).
 async function stakeWorld({ data, list = slist(), full = true, payee = { kind: 'staked', account: '' }, typed = '', steps = null, view = 'simple', failed = false, dashboard = null, tracked = null,
-    open = null, quota = 16, validating = false }) {
+    open = null, quota = 16, validating = false, fee = { status: 'ok', fee: 13_012_345_678n } }) {
     const window = new Window({ url: 'https://explorer.test/wallet' });
     const doc = window.document;
     doc.body.innerHTML = shellHtml('wallet', '#nav-my-account');
@@ -584,6 +584,7 @@ async function stakeWorld({ data, list = slist(), full = true, payee = { kind: '
     const relist = () => { if (picker) picker.render(doc.getElementById('stake-validator-search').value, sel()); };
     const card = createStakeCard({ root: doc.getElementById('stake-modal'), storage, esc: escapeHtml, short: shortAddr, duration: sdur, same: (a, b) => a === b,
         connected: () => ME, feeFloorPlanck: FEE_MARGIN, quota: () => quota, reload: () => {}, api: () => api, onView: () => relist(),
+        estimate: () => (fee === 'waiting' ? new Promise(() => {}) : Promise.resolve(fee)), feeDelayMs: 0,   // the fee line's answer (lib/stake-fee.js), no chain here
         selection: { get: () => selected.slice(), set: (rows) => { selected = rows.map(r => ({ address: r.address, name: r.name })); card && card.render(); } } });
     picker = createStakePicker({ barEl: doc.getElementById('stake-filter-bar'), listEl: doc.getElementById('stake-validator-list'), noteEl: doc.getElementById('stake-spread-note'),
         storage: null, escapeHtml, shortAddress: shortAddr, helpIcon: (slug, label) => `<a href="/help/${slug}" class="help-inline-icon" aria-label="${escapeHtml(label)}"><i class='bx bx-help-circle'></i></a>`,
@@ -614,8 +615,11 @@ async function stakeWorld({ data, list = slist(), full = true, payee = { kind: '
         removeRow: (n) => { doc.querySelector(`#stake-selected-list .stake-validator-item[data-addr="${vaddr(40 + n)}"] [data-stake-action="remove"]`).click(); } };
     if (typed) w.type(typed);
     if (steps) await steps(w);
+    for (let i = 0; fee !== 'waiting' && i < 50 && doc.querySelector('#stake-fee [data-sc="SC-56a"]'); i++) await wait(0);   // the fee has answered
     return w;
 }
+// Every scene of the Stake card is drawn at these widths; checked in test/stake-frame.test.js.
+const STAKE_WIDTHS = [1280, 768, 375, 320];
 const STAKE_SCENES = [
     { id: 'stake-simple-first-empty', primary: 1, build: () => stakeWorld({ data: sfirst() }) },
     { id: 'stake-simple-first-amount', primary: 1, need: '[data-sc="SC-23"]', build: () => stakeWorld({ data: sfirst(), typed: '250' }) },
@@ -640,7 +644,7 @@ const STAKE_SCENES = [
         steps: (w) => { w.card.press(sstaker([1, 2, 3])); } }) },
     { id: 'stake-simple-rewards-pending', primary: 1, need: '[data-sc="SC-14f"]', build: () => stakeWorld({ data: sstaker([1, 2, 3]), payee: { kind: 'stash', account: '' },
         steps: async (w) => { const tick = () => new Promise(r => setTimeout(r, 0)); w.q('#stake-view-switch').click(); await tick(); w.payee('staked'); await tick(); w.q('#stake-view-switch').click(); await tick(); } }) }
-].map(s => ({ ...s, connected: ME, widths: [1280, 375] }));
+].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 // WP3 (design 10.3): the advanced view. Chips: Waiting, Blocked, Raised recently, Raising now, Slashed, 100% commission,
 // Low return, Many payout pages, No history yet, Same identity, Chosen for you, each once in the list.
 const CHIP_LIST = () => slist({ 1: { identity: { hasIdentity: true, verified: true, parent: null } }, 2: { identity: { hasIdentity: true, verified: false, parent: vaddr(41) } },
@@ -655,12 +659,13 @@ const STAKE_ADV_SCENES = [
         steps: (w) => { showAll(w); } }) },
     { id: 'stake-advanced-rewards-other-account', primary: 1, need: '[data-sc="SC-70"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), view: 'advanced',
         steps: (w) => { w.payee('account'); w.account(THEM); } }) },
-    { id: 'stake-advanced-call-details', primary: 1, need: '#stake-sign details.stake-call-details[open] [data-call="staking.nominate"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), view: 'advanced', typed: '25',
+    // Drawn while the fee is still asked: a wait here would let the read of Staking.Validators answer, and it fails on this api.
+    { id: 'stake-advanced-call-details', primary: 1, need: '#stake-sign details.stake-call-details[open] [data-call="staking.nominate"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), fee: 'waiting', view: 'advanced', typed: '25',
         steps: (w) => { w.payee('stash'); w.add(10); w.q('#stake-sign details.stake-call-details').open = true; } }), scroll: '#stake-sign' },
     { id: 'stake-advanced-list-failed', primary: 1, need: '#stake-validator-list [data-stake-action="retry"]', build: () => stakeWorld({ data: sstaker([1, 2, 3]), view: 'advanced', failed: true }) },
     { id: 'stake-advanced-confirm-automatic', primary: 1, need: '[data-sc="SC-40"]', build: () => stakeWorld({ data: sstaker([10, 11, 12]), view: 'advanced',
         steps: (w) => { w.q('[data-stake-action="auto"]').click(); } }) }
-].map(s => ({ ...s, connected: ME, widths: [1280, 375, 320] }));   // 320: a check-on-device item of sprint 11 (spec 4.2)
+].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));   // 320: a check-on-device item of sprint 11 (spec 4.2)
 function checkStakeScene(w, s, err) {
     if (!w.doc.querySelector('aside.sidebar .nav-item.active#nav-my-account')) err.push('no active #nav-my-account in the sidebar');
     const modal = w.doc.querySelector('#stake-modal');
@@ -709,16 +714,27 @@ async function stake4account({ readOnly = false, after = true } = {}) {
     const qa = (sel) => Array.from(doc.querySelectorAll(sel));
     return { window, doc, qa, q: (sel) => doc.querySelector(sel), visible: (x) => !!x && !x.closest('[hidden]'), d: { account: { status: 'connected', address: ME } }, data: () => data, sr };
 }
+// The balance cannot carry the fee: the words of the real check (lib/fee-preflight.js).
+const STAKE_SHORT = () => { const fee = 13_012_345_678n; return { status: 'short', fee, text: feeShortText(feeShortfall({ fee, free: 1_005_000_000_000n, ed: 1_000_000_000_000n })), fundAddress: ME }; };
 const STAKE4_SCENES = [
     { id: 'stake-signing', primary: 1, need: '#submit-stake-tx-btn[aria-busy="true"]', build: () => stakeWorld({ data: sfirst(), typed: '250',
         steps: (w) => { w.card.recheck(() => new Promise(() => {})); const b = w.q('#submit-stake-tx-btn'); b.setAttribute('aria-busy', 'true'); b.disabled = true; b.textContent = 'Signing\u2026'; } }) },
     { id: 'stake-failed', primary: 1, need: '#stake-modal-error', build: () => stakeWorld({ data: sfirst(), typed: '250',
-        steps: (w) => { const e = w.q('#stake-modal-error'); e.textContent = classifyThrownError(new Error('Cancelled')).text; e.style.display = 'block'; } }) },
+        steps: (w) => { const e = w.q('#stake-modal-error'); e.textContent = classifyThrownError(new Error('1014: Priority is too low')).text; e.style.display = 'block'; } }) },
     { id: 'account-after-stake-reopened', primary: 1, need: '[data-sc="SC-141"]', build: async () => {
         const a = await stake4account();
         return stakeWorld({ data: a.data(), dashboard: a.q('#wallet-dashboard').innerHTML, tracked: { block: 4_210_377 }, typed: '' });
     } }
-].map(s => ({ ...s, connected: ME, widths: [1280, 375] }));
+].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
+// WP1a of the redesign (2026-12-24): a declined signature and the fee line's states. On request only (--wp stakefee), for the heap (main).
+const STAKE_FEE_SCENES = [
+    // Declined in the wallet: the state script.js showStakeError sets for stage 'cancelled'.
+    { id: 'stake-declined', primary: 1, need: '#stake-modal-error[role="status"][data-state="note"]', build: () => stakeWorld({ data: sfirst(), typed: '250',
+        steps: (w) => { const e = w.q('#stake-modal-error'); e.setAttribute('role', 'status'); e.setAttribute('data-state', 'note'); e.textContent = classifyThrownError(new Error('Cancelled')).text; e.style.display = 'block'; } }) },
+    { id: 'stake-fee-waiting', primary: 1, need: '#stake-fee [data-sc="SC-56a"]', build: () => stakeWorld({ data: sfirst(), typed: '250', fee: 'waiting' }) },
+    { id: 'stake-fee-unknown', primary: 1, need: '#stake-fee [data-sc="SC-56b"]', build: () => stakeWorld({ data: sfirst(), typed: '250', fee: { status: 'unknown' } }) },
+    { id: 'stake-fee-short', primary: 1, need: '#stake-fee [data-stake-action="copy-address"]', build: () => stakeWorld({ data: sstaker(STAKE4_PICKS), typed: '25', fee: STAKE_SHORT() }) }
+].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 const ACCOUNT4_SCENES = [
     { id: 'account-after-stake', primary: 1, need: '#wallet-staked-value.is-value-changed', build: () => stake4account() },
     { id: 'account-read-only-stake-intent', primary: 0, need: '.wallet-readonly-callout [data-sc="SC-121"]', build: () => stake4account({ readOnly: true, after: false }) }
@@ -1113,7 +1129,7 @@ const NOMINATE_SCENES = [
     { id: 'stake-search-blocked-match', primary: 1, need: '#stake-validator-list [data-sc="NM-45"]', build: () => stakeWorld({ data: sfirst(), list: BLOCKED_D(), view: 'advanced', typed: '250', steps: async (w) => { w.search('stone bridge'); await wait(450); } }) },
     { id: 'stake-search-editor-kept-visible', primary: 1, need: '[data-group="kept"]', build: () => stakeWorld({ data: sstaker(STAKER8), open: EDIT, steps: async (w) => { w.removeRow(3); w.add(10); await wait(5); w.search('validator k'); await wait(450); } }) },
     { id: 'stake-simple-find-entry', primary: 1, need: '#stake-simple [data-sc="VS-01"]', build: () => stakeWorld({ data: sfirst() }) }
-].map(s => ({ ...s, connected: ME, widths: [1280, 375, 320] }));
+].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 function checkNominateScene(w, s, err) {
     if (!s.page) return checkStakeScene(w, s, err);
     if (!w.doc.querySelector('aside.sidebar .nav-item.active#nav-my-account')) err.push('no active #nav-my-account in the sidebar');
@@ -1358,7 +1374,7 @@ function checkCountdownScene(w, s, err) {
 }
 const WORK_PACKAGES = { 1: { scenes: WALLET_SCENES, palette: true }, 2: { scenes: VALIDATE_SCENES, check: checkValidateScene }, 3: { scenes: WP3_SCENES, check: checkWp3Scene }, r1: { scenes: R1_SCENES, check: checkR1Scene, prefix: 'r1' }, locks: { scenes: LOCKS_SCENES, check: checkLocksScene, prefix: 'locks' },
     stake: { scenes: STAKE_SCENES.concat(STAKE_ADV_SCENES), check: checkStakeScene, prefix: '' },
-    stake4: { scenes: STAKE4_SCENES, check: checkStakeScene, prefix: '' }, account4: { scenes: ACCOUNT4_SCENES, check: checkAccount4Scene, prefix: '' },
+    stake4: { scenes: STAKE4_SCENES, check: checkStakeScene, prefix: '' }, stakefee: { scenes: STAKE_FEE_SCENES, check: checkStakeScene, prefix: '' }, account4: { scenes: ACCOUNT4_SCENES, check: checkAccount4Scene, prefix: '' },
     nowallet4: { scenes: NOWALLET4_SCENES, prefix: '' }, sections: { scenes: SECTIONS_SCENES, check: checkSectionsScene, prefix: 'sections' },
     advanced: { scenes: ADVANCED_SCENES, check: checkAdvancedScene, prefix: '' }, heads: { scenes: HEADS_SCENES, check: checkHeadsScene, prefix: 'heads' },
     site: { scenes: SITE_SCENES, check: checkSiteScene, prefix: 'site' }, nominate: { scenes: NOMINATE_SCENES, check: checkNominateScene, prefix: '' },
@@ -1377,6 +1393,8 @@ export function formStateAsMarkup(doc) {
 // ── a scene file ──
 const Q = (w, sel) => w.qa(sel).filter(w.visible).length;
 const wpOf = (s) => (WALLET_SCENES.some(x => x.id === s.id) ? 1 : WP3_SCENES.some(x => x.id === s.id) ? 3 : 2);
+// { id: widths } of every scene with the Stake card open, for test/stake-frame.test.js.
+export const stakeSceneWidths = () => Object.fromEntries(['stake', 'stake4', 'stakefee', 'nominate'].flatMap(k => WORK_PACKAGES[k].scenes).map(s => [s.id, s.widths]));
 // A scene's world, header drawn: for the tests (test/validate-fidelity.test.js) and renderScene.
 export async function sceneWorld(wp, id) {
     const s = WORK_PACKAGES[wp].scenes.find(x => x.id === id);
@@ -1502,9 +1520,9 @@ async function main() {
     if (args.includes('--selftest')) { await guardSelfTest(); return 0; }
     const out = arg('--out');
     if (!out) { console.error('usage: node --experimental-sqlite tools/preview-scenes.mjs --out <dir> [--wp 1] [--scene <id>] [--selftest]'); return 2; }
-    // s12 and bn are written on request only (--wp s12, --wp bn): test/helpers/phone-width.js parses every scene of a full run
+    // s12, bn and stakefee are written on request only (--wp s12, --wp bn): test/helpers/phone-width.js parses every scene of a full run
     // in one process, and with the s12 fourteen more it ran out of heap.
-    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12' && k !== 'bn' && k !== 'countdown' && k !== 'clock');
+    const wps = arg('--wp') ? [arg('--wp')] : Object.keys(WORK_PACKAGES).filter(k => k !== 's12' && k !== 'stakefee' && k !== 'bn' && k !== 'countdown' && k !== 'clock');
     const only = arg('--scene');
     // Each file is checked, then written at once: holding every file (each inlines styles.css and the fonts) until the end ran
     // the whole set out of heap once sprint 11 added its scenes. A refused scene still writes nothing more after it.
