@@ -5735,7 +5735,8 @@ function tryOpenFromQueryString(page) {
             const props = Array.isArray(treasuryData.allProposals) ? treasuryData.allProposals : [];
             const row = props.find(p => String(p.id) === String(propIdx));
             if (row) {
-                openGovernanceDetailModal({ kind: 'treasury', row, returnPage: 'history-back' });
+                const from = itemPager.dialogFrom();   // Back to a dialog that was opened from a table: its X leads to the table
+                openGovernanceDetailModal({ row, returnPage: from ? 'treasury' : 'history-back', returnTab: from && from.tab, list: { from } });
                 return;
             }
         }
@@ -12261,39 +12262,21 @@ function renderTreasuryHistory(list) {
     if (!list.length) return stateLine('empty', 'No resolved proposals indexed yet. Past proposals are crawled from chain history in the background.');
     return '<div id="treasury-history-table"></div>';
 }
-function mountTreasuryProposalsTable(list) {
-    const el = document.getElementById('treasury-proposals-table');
+// The table on the tab. A dialog opened from it needs its order; a redraw under that dialog keeps its place.
+let treasuryTable = null;
+function mountTreasuryTable(id, rows, showStatus, emptyMessage) {
+    const el = document.getElementById(id);
     if (!el) return;
-    makeTable({
-        container: el, rows: list,
+    treasuryTable = makeTable({
+        container: el, rows, state: itemPager.dialogPlace(treasuryTab),
         defaultSort: { key: 'id', dir: 'desc' },
         globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No open proposals.',
-        columns: buildTreasuryColumns(false)
+        emptyMessage, columns: buildTreasuryColumns(showStatus)
     });
 }
-function mountTreasuryApprovedTable(list) {
-    const el = document.getElementById('treasury-approved-table');
-    if (!el) return;
-    makeTable({
-        container: el, rows: list,
-        defaultSort: { key: 'id', dir: 'desc' },
-        globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No approved proposals.',
-        columns: buildTreasuryColumns('status')
-    });
-}
-function mountTreasuryHistoryTable(list) {
-    const el = document.getElementById('treasury-history-table');
-    if (!el) return;
-    makeTable({
-        container: el, rows: list,
-        defaultSort: { key: 'id', dir: 'desc' },
-        globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No resolved proposals indexed yet.',
-        columns: buildTreasuryColumns('outcome')
-    });
-}
+function mountTreasuryProposalsTable(list) { mountTreasuryTable('treasury-proposals-table', list, false, 'No open proposals.'); }
+function mountTreasuryApprovedTable(list) { mountTreasuryTable('treasury-approved-table', list, 'status', 'No approved proposals.'); }
+function mountTreasuryHistoryTable(list) { mountTreasuryTable('treasury-history-table', list, 'outcome', 'No resolved proposals indexed yet.'); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Governance detail modal — unified view for treasury proposals, council
@@ -12353,25 +12336,16 @@ function renderTreasuryDetail(row) {
         ${govDetailRow('Resolved at', formatGovTime(row.resolvedAt))}`;
 }
 
-function openGovernanceDetailModal({ kind, row, returnPage, returnTab }) {
+// list: for the item pager, { order, tab, place } of the table it was clicked in, or { from } (lib/item-pager-view.js openDialog).
+function openGovernanceDetailModal({ row, returnPage, returnTab, list }) {
     const modal = document.getElementById('governance-detail-modal');
     const content = document.getElementById('governance-detail-content');
     if (!modal || !content || !row) return;
 
     governanceDetailReturnState = { returnPage, returnTab };
-
-    // Render + (re)wire the modal body. Pulled into a closure so we can re-run
-    // it after council data loads (see below) without duplicating the wiring.
-    const renderBody = () => {
-        let body = '';
-        if (kind === 'treasury')              body = renderTreasuryDetail(row);
-        else body = '<div class="ui-quiet">Unknown proposal kind.</div>';
-        content.innerHTML = body;
-
-    };
-
-    renderBody();
     modal.style.display = 'flex';
+    itemPager.openDialog({ ...list, modal, box: content, page: document.getElementById('treasury-content'), id: row.id,
+        rows: () => treasuryData.allProposals, show: (r) => { content.innerHTML = renderTreasuryDetail(r); } });
 }
 
 function closeGovernanceDetailModal({ restorePage = true } = {}) {
@@ -12384,14 +12358,12 @@ function closeGovernanceDetailModal({ restorePage = true } = {}) {
     // tab-restore re-render — the SPA router is about to replace the whole
     // page anyway, and re-rendering treasury/democracy here would do wasted
     // work and briefly flash the old page underneath the navigation.
+    const toTable = !!state && restorePage && state.returnPage === 'treasury';
+    // The table is still there as it was left, unless a Back from a link in the dialog built the page again.
+    if (toTable && state.returnTab && treasuryTab !== state.returnTab) { treasuryTab = state.returnTab; renderTreasury(); }
+    itemPager.closeDialog(toTable);
     if (!state || !restorePage) return;
-    // Restore the tab the user clicked from. Treasury and Democracy each
-    // maintain a single JS-state tab variable; Council is DOM-driven via the
-    // .account-tab buttons, so we synthesize a click on the matching one.
-    if (state.returnPage === 'treasury' && state.returnTab && typeof renderTreasury === 'function') {
-        treasuryTab = state.returnTab;
-        renderTreasury();
-    } else if (state.returnPage === 'history-back') {
+    if (state.returnPage === 'history-back') {
         // Deep-link open (banner CTA, calendar click, shared URL). We don't
         // know where the user came from at registration time — but the
         // browser does. history.back() returns them to whichever SPA route
@@ -12576,7 +12548,7 @@ function secondPublicProposal(idx, seconds) {
     if (modal) modal.addEventListener('click', (e) => {
         if (e.target === modal) { closeGovernanceDetailModal(); return; }
         const link = e.target && e.target.closest ? e.target.closest('a') : null;
-        if (link) {
+        if (link && !link.closest('.ui-pager')) {   // Previous and Next stay in the dialog
             const href = link.getAttribute('href');
             // Same-origin SPA route — close before the router takes over.
             if (href && href.startsWith('/')) closeGovernanceDetailModal({ restorePage: false });
@@ -12607,7 +12579,8 @@ function secondPublicProposal(idx, seconds) {
             returnTab = treasuryTab;
         }
         if (!row) return;
-        openGovernanceDetailModal({ kind, row, returnPage, returnTab });
+        modalFocus.remember(btn);   // closing gives the focus back to the number that was pressed
+        openGovernanceDetailModal({ row, returnPage, returnTab, list: { order: treasuryTable.getOrder(), tab: treasuryTab, place: treasuryTable.getPlace() } });
     });
 
 })();

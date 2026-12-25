@@ -5057,6 +5057,9 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .gd-head.has-pager > .gd-head-text { flex: 1 1 320px; }
 .gd-head .ui-pager { order: 2; flex: 1 0 100%; }
 @media (min-width: 1200px) { .gd-head .ui-pager-back { margin-right: auto; } }
+/* The first row of a dialog, clear of its X. */
+.ui-modal-card .ui-pager { margin: 0 48px 16px 0; }
+.ui-modal-card .ui-pager-live.is-note { margin: -8px 0 16px; text-align: left; }
 @media (max-width: 1199px) {
     .ui-pager { order: 2; flex: 1 0 100%; }
     .ui-pager > :last-child { margin-left: auto; }
@@ -6240,7 +6243,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .tour-body { color: var(--text-secondary); font-size: 0.92rem; line-height: 1.6; }
 .tour-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); transition: background var(--transition-fast); }
 .tour-dot.is-on { background: var(--brand-primary); }
-.gov-detail-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.gov-detail-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
 .discussion-link-feedback.is-ok { color: var(--text-primary); }
 .discussion-edit-btn, .discussion-link-btn { background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 0.75rem; padding: 0 4px; }
 .discussion-earlier-head { cursor: pointer; padding: 10px 24px; color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; }
