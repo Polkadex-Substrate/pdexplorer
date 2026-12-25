@@ -116,6 +116,8 @@ import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
+import { latestIndex } from './lib/item-pager.js';
+import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
@@ -3220,13 +3222,18 @@ wireCloseControls(document, {
     confirmFn: createConfirmDialog(document)
 });
 
-// Previous and Next on the page of a block, a transaction or a validator (lib/item-pager-view.js).
+// Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
 const itemPager = createItemPager({
     doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
     confirmFn: createConfirmDialog(document), older: loadOlderTransactions,
-    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi },
-    head: () => blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
+    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi,
+        referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
+        motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
+    head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
+        : kind === 'referendum' ? latestIndex(democracyData, 'referendumCount') : kind === 'proposal' ? latestIndex(democracyData, 'publicPropCount')
+        : kind === 'tc-motion' ? latestIndex(tcData, 'proposalCount') : null)
 });
+const demTables = createDemocracyTables(document);
 
 // Centralised /api error rendering — recognises the RPC_NOT_READY transient
 // state (HTTP 503 emitted by server.js `requireRpc()`) and shows a friendly
@@ -4350,6 +4357,7 @@ function routeTo(target) {
             } else if (mainTarget === 'watchlist') {
                 renderWatchlistPage();
             } else if (mainTarget === 'council') {
+                returnToMotions();
                 fetchCouncilData();
                 fetchTechnicalCommitteeData();
                 // Poll while the page is open. Motions are the one governance
@@ -10512,6 +10520,7 @@ const govDetailPage = createGovDetailPage({ root: () => document.getElementById(
         motionVote: async (hash, i, aye, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key); },
         motionClose: async (hash, i, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key); } },
     loadThread: (id, el, o) => fetchDiscussionThread(id, o.focus, el, { embedded: true, onRendered: o.onRendered, quiet: o.quiet }), setSeo: (o) => updateSeoMeta('governance-details', { canonicalPath: window.location.pathname, ...o }),
+    mountPager: (...a) => itemPager.mount(...a),
     getApi: () => globalApi, toAddress: toPolkadexAddress, account: () => getStoredWallet(), location: () => window.location, env: { navigator, document },
     visible: () => document.visibilityState === 'visible', scrollTo: (el) => el && el.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
 installCallArgCopy(document, { copy: (t) => navigator.clipboard.writeText(t).then(() => true, () => false) });
@@ -10549,8 +10558,13 @@ function indexerStatusBadge(rawStatus, errorMessage) {
 }
 
 function initDemocracyPage() {
-    democracyTab = 'overview';
-    fetchDemocracyData();
+    // Back from an item: its tab, pill, search, sort and filters, at once from the data in memory. Any other visit: Overview.
+    const from = itemPager.takePlace(['referenda', 'proposals']);
+    democracyTab = from ? from.list : 'overview';
+    demTables.start(from);
+    if (from && from.state.pill) { if (from.list === 'referenda') democracyReferendaFilter = from.state.pill; else democracyProposalsSortKey = from.state.pill; }
+    if (from && democracyData) renderDemocracy();
+    fetchDemocracyData({ quiet: !!from });
     democracyView.start();
 }
 
@@ -10571,6 +10585,7 @@ async function fetchDemocracyData(opts = {}) {
         const data = await parseJsonResponse(res);
         if (!res.ok || data.error) throw new Error(data.error || ('Request failed (' + res.status + ')'));
         democracyData = data;
+        data.readAt = Date.now();
         if (generation !== routeGeneration) return data.freshness;
         if (quiet) { democracyView.update(); if (democracyTab === 'statistics') renderDemocracyCharts(democracyView.data() || democracyData); return data.freshness; }   // the bars follow the tallies
         renderDemocracy();
@@ -10617,11 +10632,11 @@ function renderDemocracy() {
 
     // Mount the sortable tables for the active tab now that the placeholder
     // div is in the DOM.
-    if (democracyTab === 'referenda')      mountDemocracyReferendaTable(d.referenda || []);
-    else if (democracyTab === 'proposals') mountDemocracyProposalsTable(d.publicProposals || []);
+    if (democracyTab === 'referenda' && (d.referenda || []).length) demTables.make('referenda', democracyReferendaFilter, (state) => mountDemocracyReferendaTable(d.referenda, state));
+    else if (democracyTab === 'proposals' && (d.publicProposals || []).length) demTables.make('proposals', democracyProposalsSortKey, (state) => mountDemocracyProposalsTable(d.publicProposals, state));
 
     root.querySelectorAll('[data-demtab]').forEach(btn => {
-        btn.addEventListener('click', () => { democracyTab = btn.getAttribute('data-demtab'); renderDemocracy(); });
+        btn.addEventListener('click', () => { democracyTab = btn.getAttribute('data-demtab'); demTables.start(null); renderDemocracy(); });
     });
     // Pill-filter handlers for Referenda / Proposals tabs.
     root.querySelectorAll('[data-demreffilter]').forEach(btn => {
@@ -10692,7 +10707,7 @@ function renderDemocracyReferenda(d) {
         </div>
         <div id="dem-referenda-table"></div>`;
 }
-function mountDemocracyReferendaTable(refs) {
+function mountDemocracyReferendaTable(refs, state) {
     const el = document.getElementById('dem-referenda-table');
     if (!el) return;
     // Apply the pill filter before handing rows to makeTable. The column
@@ -10703,8 +10718,8 @@ function mountDemocracyReferendaTable(refs) {
     // Map the raw backend status to a human-friendly label for empty-state
     // messaging ("No not-passed referenda" reads wrong).
     const friendlyStatus = { Ongoing: 'ongoing', Passed: 'passed', NotPassed: 'not-passed', Cancelled: 'cancelled' };
-    makeTable({
-        container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
+    return makeTable({
+        container: el, state, rows: filtered, rowClass: () => GOV_ROW_CLASS,
         defaultSort: { key: 'refIndex', dir: 'desc' },
         globalSearch: true, summarySuffix: 'referenda',
         emptyMessage: democracyReferendaFilter === 'all'
@@ -10770,7 +10785,7 @@ function renderDemocracyProposals(d) {
         </div>
         <div id="dem-proposals-table"></div>`;
 }
-function mountDemocracyProposalsTable(props) {
+function mountDemocracyProposalsTable(props, state) {
     const el = document.getElementById('dem-proposals-table');
     if (!el) return;
     // Translate the pill into the makeTable defaultSort so its visible state
@@ -10780,8 +10795,8 @@ function mountDemocracyProposalsTable(props) {
         : democracyProposalsSortKey === 'seconds'
             ? { key: 'seconds', dir: 'desc' }
             : { key: 'deposit', dir: 'desc' };
-    makeTable({
-        container: el, rows: props, rowClass: () => GOV_ROW_CLASS,
+    return makeTable({
+        container: el, state, rows: props, rowClass: () => GOV_ROW_CLASS,
         defaultSort,
         globalSearch: true, summarySuffix: 'proposals',
         emptyMessage: 'No active public proposals.',
@@ -11038,6 +11053,7 @@ async function fetchTechnicalCommitteeData(opts) {
         const data = await parseJsonResponse(response);
         if (data.error) throw new Error(data.error);
         tcData = data;
+        data.readAt = Date.now();
         const members = Array.isArray(data.members) ? data.members : [];
         const countEl = document.getElementById('tc-members-count');
         if (countEl) countEl.innerText = stakingFormatNumber(members.length);
@@ -11303,9 +11319,14 @@ function renderCollectiveMotions(view, data = view.getData()) {
 }
 
 function wireMotionActionButtons(scope, view) {
-    scope.querySelectorAll('.motion-aye-btn').forEach(b => b.addEventListener('click', () => councilMotionVote(b.getAttribute('data-hash'), b.getAttribute('data-index'), true, view.key)));
-    scope.querySelectorAll('.motion-nay-btn').forEach(b => b.addEventListener('click', () => councilMotionVote(b.getAttribute('data-hash'), b.getAttribute('data-index'), false, view.key)));
-    scope.querySelectorAll('.motion-close-btn').forEach(b => b.addEventListener('click', () => councilMotionClose(b.getAttribute('data-hash'), b.getAttribute('data-index'), view.key)));
+    // attempt: a motion opened while this one is being signed stays on screen until it is over (lib/gov-actions.js createGovHolds).
+    const on = (cls, run) => scope.querySelectorAll(cls).forEach(b => b.addEventListener('click', () => {
+        const hash = b.getAttribute('data-hash');
+        govDetailPage.attempt(view.key + ':' + hash, () => run(hash, b.getAttribute('data-index')));
+    }));
+    on('.motion-aye-btn', (hash, index) => councilMotionVote(hash, index, true, view.key));
+    on('.motion-nay-btn', (hash, index) => councilMotionVote(hash, index, false, view.key));
+    on('.motion-close-btn', (hash, index) => councilMotionClose(hash, index, view.key));
 }
 
 // Wire the filter controls and per-motion action buttons.
@@ -11476,14 +11497,18 @@ function councilMotionClose(hash, index, collectiveKey = 'council') {
 // Cancelled, stalled, unconfirmed (link dropped after a clean In block),
 // waiting (never included in time) and resent (Retracted) clear the chip and
 // re-enable the buttons; only a real failure leaves an error on the card.
-const MOTION_STAGE_CLEARS = new Set(['cancelled', 'stalled', 'unconfirmed', 'waiting', 'resent']);
+const MOTION_STAGE_CLEARS = new Set(['cancelled', 'stalled', 'unconfirmed', 'waiting', 'resent', 'confirmed', 'processed', 'unverified']);
 // A governance item page votes or closes: the seat check and the motion lookup
 // run on a fresh read, not on the snapshot the Council page loaded earlier.
+// Left meanwhile: no question about this motion over another page.
 async function ensureCollectiveData(key) {
-    const view = collectiveView(key);
-    if (await refreshCollectiveForSubmit(view)) return true;
-    showTxNotice(`Could not read the current ${view.label.toLowerCase()} state, so nothing was submitted. Try again in a moment.`);
-    return false;
+    const view = collectiveView(key), generation = routeGeneration;
+    const read = async () => {
+        if (await refreshCollectiveForSubmit(view)) return true;
+        showTxNotice(`Could not read the current ${view.label.toLowerCase()} state, so nothing was submitted. Try again in a moment.`);
+        return false;
+    };
+    return (await read()) && generation === routeGeneration;
 }
 function motionStage(view, hash, kind) {
     return (stage, m) => {
@@ -11493,6 +11518,16 @@ function motionStage(view, hash, kind) {
         if (stage === 'inBlock') view.refresh({ fresh: true });
         renderCollectiveMotions(view);
     };
+}
+
+// Back from a motion's page: its tab and both filters as they were. Any other visit leaves the page as it is.
+function returnToMotions() {
+    const from = itemPager.takePlace(['motions', 'tc-motions']);
+    if (!from) return;
+    const view = collectiveView(from.list === 'motions' ? 'council' : 'technicalCommittee');
+    Object.assign(view, from.state);
+    document.querySelector(`.council-page .account-tab[data-tab="${view.tabId}"]`).click();
+    renderCollectiveMotions(view);
 }
 
 // Tab switching
@@ -12454,6 +12489,7 @@ async function submitReferendumVote() {
     const balancePlanck = pdexToPlanck(amtStr);
     const aye = pendingReferendumVote.side === 'aye';
     const refIndex = pendingReferendumVote.refIndex;
+    const mine = () => !pendingReferendumVote || pendingReferendumVote.refIndex === refIndex;   // not opened for another referendum meanwhile
 
     await submitSignedTx({
         // The standard vote dialog stays separate from the split vote editor.
@@ -12468,11 +12504,11 @@ async function submitReferendumVote() {
         button: document.getElementById('submit-referendum-vote-btn'),
         busyText: 'Signing…',
         idleText: 'Sign and submit vote',
-        onError: showErr,
+        onError: (m) => { if (mine()) showErr(m); },
         // The row shows the stage; In block asks for a fresh copy, and the
         // live feed has the new tally and your vote meanwhile.
         onStage: fanStage(democracyView.stage('ref:' + refIndex, aye ? 'aye' : 'nay'), govDetailPage.stage('ref:' + refIndex, aye ? 'aye' : 'nay')),
-        onSuccess: closeReferendumVoteModal
+        onSuccess: () => { if (mine()) closeReferendumVoteModal(); }
     });
 }
 
@@ -12482,7 +12518,7 @@ async function submitReferendumVote() {
     const submitBtn = document.getElementById('submit-referendum-vote-btn');
     if (closeBtn) closeBtn.addEventListener('click', closeReferendumVoteModal);
     if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeReferendumVoteModal(); });
-    if (submitBtn) submitBtn.addEventListener('click', submitReferendumVote);
+    if (submitBtn) submitBtn.addEventListener('click', () => { if (pendingReferendumVote) govDetailPage.attempt('ref:' + pendingReferendumVote.refIndex, submitReferendumVote, modal); });
     // Aye/Nay side toggle inside the modal (lets the user change their mind
     // without closing and re-opening).
     document.querySelectorAll('.referendum-side-btn').forEach(btn => {
@@ -12512,7 +12548,7 @@ async function submitReferendumVote() {
     document.addEventListener('click', e => {
         const b = e.target && e.target.closest ? e.target.closest('.democracy-second-btn') : null;
         if (!b || b.disabled || !/^\d+$/.test(b.getAttribute('data-prop-index') || '')) return;
-        secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0);
+        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), () => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0));
     });
 })();
 

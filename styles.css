@@ -5053,6 +5053,10 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
 .ui-pager-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 .ui-pager-live.is-note { position: static; order: 3; flex: 1 0 100%; width: auto; height: auto; margin: 0; clip: auto; color: var(--text-secondary); font-size: 0.85rem; text-align: right; }
+/* The head of a governance page is full: the pager is a row of its own at every width, the link back on the left. */
+.gd-head.has-pager > .gd-head-text { flex: 1 1 320px; }
+.gd-head .ui-pager { order: 2; flex: 1 0 100%; }
+@media (min-width: 1200px) { .gd-head .ui-pager-back { margin-right: auto; } }
 @media (max-width: 1199px) {
     .ui-pager { order: 2; flex: 1 0 100%; }
     .ui-pager > :last-child { margin-left: auto; }
