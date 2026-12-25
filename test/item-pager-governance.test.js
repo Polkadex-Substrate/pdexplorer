@@ -8,12 +8,13 @@ import * as C from '../lib/close-control.js';
 import * as A from '../lib/gov-actions.js';
 import { createItemPager } from '../lib/item-pager-view.js';
 import { demPendingStage } from '../lib/democracy-patch.js';
-import { renderGovDetailSummary, renderNotFound } from '../lib/gov-detail-view.js';
+import { renderGovDetailSummary, renderNotFound, createGovDetailPage } from '../lib/gov-detail-view.js';
 import { runPage, ACCOUNT, INDEX_HTML } from './helpers/head-page.js';
 import { declsAt } from './helpers/phone-width.js';
-import { readRepo } from './helpers/source.js';
+import { readRepo, bodyOf } from './helpers/source.js';
 
 const need = (o, name) => { assert.equal(typeof o[name], 'function', `${name} is missing`); return o[name]; };
+const SCRIPT = readRepo('script.js', import.meta.url);
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 const defer = () => { const d = {}; d.promise = new Promise((y, n) => { d.resolve = y; d.reject = n; }); return d; };
 const GOV = {
@@ -190,11 +191,14 @@ describe('the head', () => {
         await w.press('#dem-referenda-table a');
         assert.equal(marked && marked.scrollKey, 'mine');
         assert.equal(need(w.pager, 'takePlace')(['referenda', 'proposals']), null, 'the item is no list');
-        w.win.history.replaceState(marked, '');
-        for (let i = 0; i < 2; i++) assert.deepEqual(w.pager.takePlace(['referenda', 'proposals']), { list: 'referenda', state: { pill: 'Passed' } });
+        const back = () => { w.win.history.replaceState(marked, ''); w.win.dispatchEvent(new w.win.Event('popstate')); w.gen++; };
+        back();
+        assert.deepEqual(w.pager.takePlace(['referenda', 'proposals']), { list: 'referenda', state: { pill: 'Passed' } });
         assert.equal(w.pager.takePlace(['motions']), null);
-        need(w.pager, 'leaveList')();
-        assert.equal(w.pager.takePlace(['referenda']), null, 'left for somewhere else: the next visit starts as always');
+        w.gen++;
+        assert.equal(w.pager.takePlace(['referenda']), null, 'asked for again by a link: it starts as always');
+        back();
+        assert.equal(w.pager.takePlace(['referenda']), null, 'back from another page than an item');
         assert.equal(w.win.history.state.scrollKey, 'mine');
     });
     test('redraws keep the focus on the pressed step, say the item once, and keep a note', async () => {
@@ -242,9 +246,12 @@ const SEEN = { js: `[document.querySelector('${BOX} h1')?.textContent.trim(), do
 const HREFS = { js: `Array.from(document.querySelectorAll('${BOX} .ui-pager a'), a => a.getAttribute('href'))` };
 const LIVE = { js: `document.querySelector('${BOX} .ui-pager-live')?.textContent ?? null` };
 const DEM = { js: `[document.querySelector('[data-demtab][aria-selected="true"]')?.getAttribute('data-demtab'), document.querySelector('#democracy-content .reward-filter-btn.active')?.textContent.replace(/ \\(.*/, ''), document.querySelector('#democracy-content input[type="search"], #democracy-content .table-search input')?.value ?? null, Array.from(document.querySelectorAll('#democracy-content tbody a.gov-item-link'), a => a.textContent).join(' ')]` };
-const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); return r; };
+const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); r.dumps = r.dumps.filter(d => d !== '~'); return r; };
 const seed = { pdex_wallet_address: ACCOUNT, pdex_wallet_source: 'polkadot-js' };
-const link = (to) => ({ js: `(() => { const a = document.createElement('a'); a.href = '${to}'; document.querySelector('.app-container').append(a); a.click(); a.remove(); })()` });
+const link = (to) => ({ js: `(() => { const a = document.createElement('a'); a.href = '${to}'; document.querySelector('.app-container').append(a); a.click(); a.remove(); return '~'; })()` });
+
+// The page helper leaves document.body empty; the confirm dialog is added to it.
+const body = { js: `(Object.defineProperty(document, 'body', { value: document.querySelector('.app-container').parentElement, configurable: true }), '~')` };
 
 describe('on the real page: democracy', () => {
     const passed = [{ click: '[data-demtab="referenda"]' }, { click: '[data-demreffilter="Passed"]' }, { click: '#dem-referenda-table th[data-col="turnout"] button' }];
@@ -267,7 +274,7 @@ describe('on the real page: democracy', () => {
         assert.deepEqual([two.dumps[0][1], two.dumps[1]], ['2 of 3', list]);
     });
     test('by a direct link: the numbers either side, not found keeps the pager, 0 is the first; an external proposal has none', async () => {
-        const r = await page({ path: 'democracy/referendum/1', api: demApi(), steps: [HREFS, step('prev'), HREFS, LIVE, link('/democracy/referendum/99'), SEEN, HREFS, { click: `${BOX} .ui-pager-back` }, DEM] });
+        const r = await page({ path: 'democracy/referendum/1', api: demApi({ '/api/democracy/referendum/99': { __status: 404, error: 'gone' } }), steps: [HREFS, step('prev'), HREFS, LIVE, link('/democracy/referendum/99'), SEEN, HREFS, { click: `${BOX} .ui-pager-back` }, DEM] });
         assert.deepEqual(r.dumps[0], ['/democracy', '/democracy/referendum/0', '/democracy/referendum/2']);
         assert.deepEqual(r.dumps[1], ['/democracy', null, '/democracy/referendum/1']);
         assert.equal(r.dumps[2], 'Referendum #0. First referendum');
@@ -290,27 +297,23 @@ describe('on the real page: democracy', () => {
     const VOTE = { js: `[document.getElementById('referendum-vote-modal').style.display, document.getElementById('referendum-vote-modal-idx').textContent]` };
     test('the vote dialog with its old number is never over another referendum; a typed amount is asked about', async () => {
         const amount = { type: '#referendum-vote-amount', value: '5', input: true };
-        const r = await page({ path: 'democracy/referendum/12', seed, api: demApi(), steps: [link('/democracy/referendum/14'), { click: '[data-gd-act="aye"]' }, VOTE, { back: true }, VOTE, SEEN,
+        const r = await page({ path: 'democracy/referendum/12', seed, api: demApi(), steps: [body, link('/democracy/referendum/14'), { click: '[data-gd-act="aye"]' }, VOTE, { back: true }, VOTE, SEEN,
             { click: '[data-gd-act="nay"]' }, amount, next, SEEN, VOTE, { click: '[data-confirm="cancel"]' }, SEEN, { js: `document.getElementById('referendum-vote-amount').value` }, next, { click: '[data-confirm="confirm"]' }, SEEN, VOTE] });
         const [opened, back, at, asked, stays, kept, value, moved, closed] = r.dumps;
         assert.deepEqual([opened, back[0], at[2]], [['flex', '#14'], 'none', '/democracy/referendum/12']);
         assert.deepEqual([asked[2], stays, kept[2], value], ['/democracy/referendum/12', ['flex', '#12'], '/democracy/referendum/12', '5']);
         assert.deepEqual([moved[2], closed[0]], ['/democracy/referendum/13', 'none']);
     });
-    test('from the click on Sign the page stays, also before the button is busy, and is free again when the wallet is not there', async () => {
-        const wait = await page({ path: 'democracy/referendum/12', seed, wallets: { 'polkadot-js': [ACCOUNT] }, hang: ['polkadot-js'], api: demApi(), steps: [{ click: '[data-gd-act="aye"]' }, { type: '#referendum-vote-amount', value: '5' }, { click: '#submit-referendum-vote-btn' },
-            { js: `document.querySelector('${BOX} [data-pager-step="next"]').getAttribute('aria-disabled')` }, next, SEEN, LIVE, { click: '#close-referendum-vote-modal' }, next, SEEN, link('/democracy/referendum/14'), next, SEEN] });
-        const [off, stay, said, closed, other] = wait.dumps;
-        if (off === 'true') assert.deepEqual([stay[2], said, closed[2], other[2]], ['/democracy/referendum/12', 'Finish signing first', '/democracy/referendum/12', '/democracy/referendum/14']);
-        else assert.fail('the steps are on while the wallet is asked');
-        const gone = await page({ path: 'democracy/referendum/12', seed, api: demApi(), steps: [{ click: '[data-gd-act="aye"]' }, { type: '#referendum-vote-amount', value: '5' }, { click: '#submit-referendum-vote-btn' }, next, SEEN] });
-        assert.equal(gone.dumps[0][2], '/democracy/referendum/13');
+    test('refused before the wallet is asked: the page is free and the reason stays in the dialog until the next page', async () => {
+        const r = await page({ path: 'democracy/referendum/12', seed, api: demApi(), steps: [{ click: '[data-gd-act="aye"]' }, { type: '#referendum-vote-amount', value: '5' }, { click: '#submit-referendum-vote-btn' }, { js: `document.getElementById('referendum-vote-error').textContent` }, LIVE, next, SEEN] });
+        assert.match(r.dumps[0], /not ready/);
+        assert.deepEqual([r.dumps[1], r.dumps[2][2]], ['', '/democracy/referendum/13']);
     });
     test('text in the discussion: Next asks, and declining keeps the page and the text', async () => {
         const id = 'referendum-12', thread = { id, kind: 'referendum', title: 'T', status: 'open', postCount: 0, links: null };
         const api = { ['/api/discussions/' + id]: { thread, posts: [], earlier: [] }, ...demApi({ '/api/democracy/referendum/12': REF(12, { thread, threadId: id }) }) };
         const text = { js: `[location.pathname, document.getElementById('discuss-post-input')?.value ?? null]` };
-        const r = await page({ path: 'democracy/referendum/12', seed, api, steps: [{ type: '#discuss-post-input', value: 'my words', input: true }, next, text, { click: '[data-confirm="cancel"]' }, text, next, { click: '[data-confirm="confirm"]' }, text] });
+        const r = await page({ path: 'democracy/referendum/12', seed, api, steps: [body, { type: '#discuss-post-input', value: 'my words', input: true }, next, text, { click: '[data-confirm="cancel"]' }, text, next, { click: '[data-confirm="confirm"]' }, text] });
         assert.deepEqual(r.dumps, [['/democracy/referendum/12', 'my words'], ['/democracy/referendum/12', 'my words'], ['/democracy/referendum/13', null]]);
     });
 });
@@ -343,6 +346,52 @@ describe('on the real page: council', () => {
         const asked = { js: `(window.confirm = globalThis.confirm = (m) => { (window.__asked ||= []).push(m); return false; }, 1)` };
         const r = await page({ path: 'council/motion/7', seed, api, steps: [link('/council/motion/9'), asked, { click: '[data-gd-act="aye"]' }, { back: true }, { js: '1', wait: 500 }, { js: 'window.__asked || []' }, SEEN] });
         assert.deepEqual([r.dumps.at(-2), r.dumps.at(-1)[2]], [[], '/council/motion/7']);
+    });
+});
+
+// The real functions and the real wiring of script.js; only submitSignedTx (the chain and the wallet) is a fake that is told what to report.
+function signWorld() {
+    const doc = new Window({ url: 'https://explorer.test/democracy', settings: { disableJavaScriptEvaluation: true } }).document;
+    doc.body.innerHTML = INDEX_HTML.slice(INDEX_HTML.indexOf('<div id="referendum-vote-modal"'), INDEX_HTML.indexOf('</button>', INDEX_HTML.indexOf('id="submit-referendum-vote-btn"'))) + '</button></div></div><div id="list"><button class="democracy-second-btn" data-prop-index="3" data-seconds="1"></button><button class="motion-aye-btn" data-hash="0xab" data-index="4"></button><button class="motion-close-btn" data-hash="0xab" data-index="4"></button></div>';
+    const w = { doc, sent: [], asked: [], page: createGovDetailPage({ root: () => null }) };
+    const scope = { document: doc, getStoredWallet: () => ACCOUNT, labelConvictions() {}, lockPeriodDays: () => 28, globalApi: {}, isPositiveNumberInput: (x) => Number(x) > 0, pdexToPlanck: String, fanStage: A.fanStage, showTxNotice: (m) => w.asked.push(m), confirm: () => true,
+        democracyView: { stage: () => () => {} }, govDetailPage: w.page, buildSecondTx: () => {}, buildWalletConnectPrompt: () => '', submitSignedTx: (o) => { const d = defer(); w.sent.push({ ...o, end: d.resolve }); return d.promise; },
+        councilMotionVote: (...a) => { const d = defer(); w.sent.push({ a, end: d.resolve }); return d.promise; }, councilMotionClose: (...a) => { const d = defer(); w.sent.push({ a, end: d.resolve }); return d.promise; } };
+    const iife = SCRIPT.slice(SCRIPT.indexOf('(function wireReferendumVoteModal()'), SCRIPT.indexOf('// Second a public proposal: the Public Proposals tab'));
+    const code = `let pendingReferendumVote = null;\n${bodyOf(SCRIPT, 'openReferendumVoteModal')}\n${bodyOf(SCRIPT, 'closeReferendumVoteModal')}\nasync ${bodyOf(SCRIPT, 'submitReferendumVote')}\n${bodyOf(SCRIPT, 'secondPublicProposal')}\n${bodyOf(SCRIPT, 'wireMotionActionButtons')}\n${iife}\nreturn { open: openReferendumVoteModal, wire: wireMotionActionButtons };`;
+    Object.assign(w, new Function(...Object.keys(scope), code)(...Object.values(scope)));
+    w.modal = doc.getElementById('referendum-vote-modal'); w.button = doc.getElementById('submit-referendum-vote-btn');
+    w.vote = (i) => { w.open(i, 'aye'); doc.getElementById('referendum-vote-amount').value = '5'; w.button.click(); return w.sent.at(-1); };
+    return w;
+}
+describe('the clicks of the list pages and of the vote dialog', () => {
+    test('Second, Aye and Close in a list, and Sign in the dialog, hold from the click until the end of the attempt', async () => {
+        const w = signWorld(), click = (s) => () => { w.doc.querySelector(s).click(); return w.sent.at(-1); };
+        w.wire(w.doc.getElementById('list'), { key: 'council' });
+        for (const go of [click('.democracy-second-btn'), click('.motion-aye-btn'), click('.motion-close-btn'), () => w.vote(5)]) {
+            const n = w.sent.length, sent = go();
+            assert.equal(w.sent.length, n + 1);
+            assert.equal(C.anyDialogHeld(), true);
+            sent.end(); await flush();
+            assert.equal(C.anyDialogHeld(), false);
+        }
+        assert.deepEqual(w.sent.slice(1, 3).map(x => x.a), [['0xab', '4', true, 'council'], ['0xab', '4', 'council']]);
+    });
+    test('left while the wallet is asked: the dialog stays, and goes when the wallet is silent, though the call never returns', async () => {
+        const w = signWorld(), sent = w.vote(5);
+        C.leavePageDialogs(w.doc); await flush();
+        assert.equal(w.modal.style.display, 'flex');
+        w.button.setAttribute('aria-busy', 'true'); sent.onStage('signing'); await flush();
+        assert.equal(w.modal.style.display, 'flex');
+        w.button.removeAttribute('aria-busy'); sent.onStage('waiting'); await flush();
+        assert.deepEqual([w.modal.style.display, C.anyDialogHeld()], ['none', false]);
+    });
+    test('the end of a vote on one referendum closes and writes nothing in the dialog of the next', () => {
+        const w = signWorld(), sent = w.vote(5);
+        w.open(7, 'nay');
+        sent.onError('Cancelled'); sent.onSuccess();
+        assert.deepEqual([w.modal.style.display, w.doc.getElementById('referendum-vote-modal-idx').textContent, w.doc.getElementById('referendum-vote-error').textContent], ['flex', '#7', '']);
+        sent.end();
     });
 });
 
