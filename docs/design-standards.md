@@ -1,0 +1,171 @@
+# Design standards
+
+Rules for every screen of the Polkadex explorer, taken from our design reviews.
+
+**New from 2026-12-24** marks a rule that some older pages do not meet yet. New work follows it, and a page you touch is brought up to it.
+
+## 1. How to use this
+
+- Read it before you change anything a person sees. Go through section 6 before review.
+- [BRAND.md](../BRAND.md) holds colours, type, radii and voice. This file says how to build with them and repeats no values.
+- [AGENTS.md](../AGENTS.md) sets the risk level (MONEY, NORMAL, LIGHT), which decides tests and review. These rules apply at every level.
+- The reviewer checks the change against this file. A broken rule is a finding. If a rule does not fit, say so in the PR.
+
+## 2. Principles
+
+1. One way to do one thing: one shared part per need, one main action per view.
+2. Say what will happen before it happens.
+3. No dead ends: every state says what to do next.
+4. Every page works at 320 px.
+5. Colour has one meaning and is never the only signal.
+
+## 3. Rules
+
+Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another file is named.
+
+### Page header
+
+- Start the page with `pageHeadHtml`: one `h1`, one line of meta, actions at the right.
+- Never put the header inside a card.
+
+### Layout and spacing
+
+- Use the 4 px grid: 24 px between blocks, 32 px page padding, both 16 px at 640 px and below.
+- Page cards use `--radius-md`, parts inside a card `--radius-sm`.
+- On phones a card inside a card adds no side padding.
+- Group with `.ui-section`. Optional detail goes in `.ui-disclosure`, closed by default.
+
+### Tiles and numbers
+
+- Use `.ui-tiles` with `data-tiles` equal to the tile count (2, 3, 4, 5, 6 or 8, never 7).
+- Format PDEX in tiles with `tileAmount`; the exact figure goes in `title`.
+- A figure never wraps, overflows or shows a sign the data does not have.
+- One number format per page: `formatPlanck` in `lib/call-args-format.js`. **New from 2026-12-24.**
+
+### Tables and lists
+
+- Build every list with `makeTable` (`script.js`; helpers in `lib/table-parts.js`): stacked rows and a sort select on phones, a count line, paging.
+- Page by 50 (some older lists use 25). Leave out a column that is empty in every row.
+- Do not repeat a chip on every row. Say it once above the list, or mark only the exceptions. **New from 2026-12-24.**
+- Show times with `timeAgo` and counts with `plural` (`lib/relative-time.js`).
+
+### Item pager
+
+**New from 2026-12-24.** For every list that opens items. Exceptions: Search, Calendar and My stashes, where a wrong neighbour would mislead or act on the wrong account.
+
+- An item opened from a list shows Previous and Next, so people can go through every item without going back.
+- Next is the row below, Previous the row above, as the person left the list: same filters, sort and order, across its pages. A refresh does not change them.
+- Show the position ("12 of 500"). At the ends, load older rows if the list can; otherwise disable the button and say why.
+- The link back returns to the same place in the list. One browser Back does the same.
+- Opened by a direct link, use the natural neighbours where one exists (block number, referendum number). Otherwise show none, never neighbours from an old list.
+- Ask before a move drops typed text. No moves while a transaction is being signed.
+- A late answer for one item never draws over another.
+- Lists that belong to one address stay in memory: never in storage or in the URL.
+- Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A busy button that only reads carries `data-busy-read`.
+
+### Dialogs and signing
+
+- Close with `lib/close-control.js`: Escape works, focus returns to the opener, unsent text is never dropped silently.
+- Ask with `lib/confirm-dialog.js`, never the browser's `confirm()`. **New from 2026-12-24.**
+- Before signing, show what will happen, the fee (`lib/fee-preflight.js`), the risk and the waiting time. **Risk and waiting time: new from 2026-12-24.**
+- A click answers at once: a busy button, then `Checking…` and `Open your wallet…` (`lib/sign-wait.js`). Every wait has a time limit.
+- Declining in the wallet is not an error. Show the neutral "Cancelled" from `lib/tx-status.js`, never red. **New from 2026-12-24.**
+
+### Buttons
+
+- One `.validate-primary` per view. The rest are `.ui-action` (one per card) or `.validate-secondary`.
+- The main button is visible without scrolling on a phone and a small laptop. **New from 2026-12-24.**
+- Buttons inherit Inter: every button class sets `font: inherit`. **New from 2026-12-24.**
+
+### Status
+
+- Use `chipHtml` (icon, word, role) and change it with `setChip`.
+- Use `panelHtml` or `linePanelHtml` for a message in the page.
+- Ended or closed is neutral. Red is for failure only.
+
+### Loading, empty and error states
+
+- Use `stateHtml` for loading, waiting and failed, and `.ui-empty` for one sentence when there is nothing.
+- A page that cannot load uses `loadFailedHtml`: amber, with Try again.
+- A rate limit is a status line with the wait, not a red alert.
+- A problem the page detects gets a one tap fix as the main action. **New from 2026-12-24.**
+- Every empty, failed or finished state names the next step. **New from 2026-12-24.**
+
+### Forms
+
+- Use `.ui-form`, `.ui-field` with a `label[for]`, `.ui-input` and `.ui-check`.
+- Set messages with `setHint` and its states, never a colour from script.
+- One message per limit. **New from 2026-12-24.**
+- Tabs use `tabsHtml`. Keep the tab in the address and typed values across a switch (`lib/wallet-tabs.js`).
+- A view switch shows how to go back. **New from 2026-12-24.**
+
+### Copy
+
+- Follow the voice in BRAND.md. Sentence case, one line, no em or en dashes (some older text still has them).
+- Use `plural`, never "1 days" or "day(s)".
+- Without a wallet, say what the page is for first, then offer to connect (`connectNoteHtml` in `lib/wallet-aware.js`). **New from 2026-12-24.**
+
+### Phones and tablets
+
+- The phone layout starts at 640 px. Check the band up to 1199 px as well.
+- No sideways scroll at 320 px. Long hashes and types wrap.
+- Touch targets are 44 by 44 px. **New from 2026-12-24.**
+- Actions go full width on phones.
+
+### Accessibility
+
+- No text under 12 px. Small text has a contrast of 4.5 or more.
+- Draw icons with `icon()`. An icon button has an `aria-label`.
+- Busy controls set `aria-busy`. Messages use `role="status"` or `role="alert"`.
+- Focus is always visible and survives a redraw (`saveFocus`, `restoreFocus` in `lib/table-parts.js`).
+
+### Colour
+
+- The colour roles are in [BRAND.md](../BRAND.md). Use tokens, never a new hue.
+- Pink is for the one main action, active navigation, focus rings and the brand mark. Not for figures, tags, sorted headings or lines.
+- Pink is not for sliders, checkboxes or radios. Use `.ui-check`. **New from 2026-12-24.**
+- No inline styles. State is a class or `data-state`. **New from 2026-12-24.**
+
+## 4. Patterns to reuse
+
+| Need | Use | File |
+|---|---|---|
+| Page title and actions | `pageHeadHtml` | `lib/ui-parts.js` |
+| Summary figures | `.ui-tiles`, `tileAmount` | `lib/ui-parts.js` |
+| Any list | `makeTable` | `script.js`, helpers in `lib/table-parts.js` |
+| Previous and Next | `createItemPager`, `pagerHtml` | `lib/item-pager-view.js`, `lib/ui-parts.js` |
+| Time ago, plurals | `timeAgo`, `plural` | `lib/relative-time.js` |
+| Status | `chipHtml` | `lib/ui-parts.js` |
+| Loading, empty, failed | `stateHtml`, `loadFailedHtml` | `lib/ui-parts.js` |
+| Tabs | `tabsHtml` | `lib/ui-parts.js` |
+| Copy an address | `copyBtnHtml` | `lib/ui-parts.js` |
+| Close | `closeControlHtml` | `lib/close-control.js` |
+| Confirm | `createConfirmDialog` | `lib/confirm-dialog.js` |
+| Wallet wait | `createSignWait` | `lib/sign-wait.js` |
+| Transaction progress | `showTxStatus` | `lib/tx-status-card.js` |
+| Help beside a label | `helpPopoverHtml` | `lib/help-popover.js` |
+| Page before data arrives | `showPendingPage` | `lib/route-pending.js` |
+
+## 5. Do not
+
+- Offer several ways to do one thing.
+- Put a second pink button in a view, or use pink as decoration.
+- Show a declined signature, a closed item or a slow read in red.
+- Hide the main action below the fold.
+- Leave a screen that only says something went wrong.
+- Show one limit in two messages or two number formats.
+- Let a click show nothing.
+
+## 6. Checklist before review
+
+- [ ] Risk level and a one line reason are in the PR.
+- [ ] Looked at 1280, 768, 375 and 320 px in a real browser.
+- [ ] Tried long names, big numbers, and the empty, loading, error and no wallet states.
+- [ ] One `h1`; one pink action, visible without scrolling.
+- [ ] No sideways scroll; targets 44 px; text 12 px or more.
+- [ ] Shared parts only; no inline styles; no new colours.
+- [ ] Every state says what to do next.
+- [ ] Signing shows fee, risk and waiting time; declining is not red.
+- [ ] Lists: 50 per page, no repeated chip, item pager supported.
+- [ ] Keyboard works; focus is visible and returns after a dialog.
+- [ ] Copy: sentence case, plurals right, no em or en dashes.

@@ -154,7 +154,7 @@ describe('ruling d (table H): the nominating topic speaks to a person', () => {
     const H = {
         H1: 'The Stake PDEX card asks for one thing, the amount. It chooses validators for you by the rule below; open the line that says how many were chosen to see them.',
         H2: 'On a first stake, rewards are added to your stake, so they earn too. If you already stake, your rewards setting stays as it is and the card says what it is.',
-        H3: 'Under What happens the card says what is locked, when it starts earning and how long it takes to get back.',
+        H3: 'How it works, and the lines above it, say what is locked, when it starts earning and how long it takes to get back.',
         H5: 'The card signs only what you change. Adding PDEX leaves your validators as they are. The card never replaces them by itself: when some are not earning it offers a replacement and shows what is kept, removed and added before you sign.',
         H6: 'You can choose as many validators as the network allows; the limit is shown beside Your selection. Switching views keeps the amount and the selection. A change to where rewards go is signed only from Advanced.'
     };

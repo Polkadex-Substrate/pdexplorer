@@ -82,7 +82,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/signing-options-view.js`, `lib/call-review.js`, `lib/call-review-view.js`,
   `lib/message-signing.js`, `lib/offline-signing.js`, `lib/offline-signing-view.js`,
   `lib/unsigned-call.js`, `lib/wallet-safety.js`, `lib/recipient-network.js`,
-  `lib/private-contacts.js`, `lib/close-control.js`.
+  `lib/private-contacts.js`, `lib/close-control.js`, `lib/item-pager-view.js`.
 - **Fee, limit and runtime checks before signing:** `lib/fee-preflight.js`,
   `lib/utility-batches.js`, `lib/live-runtime.js`, `lib/runtime-capabilities.js`,
   `lib/runtime-dispatch.js`, `lib/metadata-hash.js`, `lib/tx-extensions.js`,
@@ -116,6 +116,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/asset-lifecycle-view.js`, `lib/asset-directory.js`,
   `lib/asset-directory-view.js`, `lib/mobile-wallet-api.js`.
 - **Staking and validator actions:** `lib/stake-plan.js`, `lib/stake-card-view.js`,
+  `lib/stake-fee.js`, `lib/stake-how-view.js`,
   `lib/stake-advanced-view.js`, `lib/stake-refresh.js`, `lib/drawn-log.js`, `lib/stake-pick.js`,
   `lib/stake-picker-view.js`, `lib/stake-filters.js`, `lib/stake-apr.js`,
   `lib/stake-choice-sync.js`, `lib/stake-display.js`, `lib/validator-add-view.js`,
@@ -313,7 +314,9 @@ are historical records, not daily inboxes.
 For each iteration:
 1. Select the highest-priority ready issues and verify their dependencies against
    current code. Move selected items to In progress in the current iteration.
-2. Read BRAND.md before UI work. Write and review a short design before building.
+2. Read BRAND.md and docs/design-standards.md before UI work, and go through the
+   checklist in the standards before review. The reviewer checks the change against
+   them. Write and review a short design before building.
    Keep the main task obvious, use one primary action, and put optional detail
    behind disclosure. Use short labels and concise, actionable errors. Preserve
    necessary fee, authority and transaction-outcome information.

@@ -2777,16 +2777,30 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 }
 .modal-close-btn:hover { color: var(--text-primary); }
 
+/* The Stake card's frame: a head, a middle that scrolls and a foot that never does, so the button that signs is always on
+   screen. The card is capped to the screen (dvh: without the browser bars of a phone); --stake-pad is its side padding. */
 .stake-modal-body {
+    --stake-pad: 24px;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     max-width: 880px;
-    padding: 28px;
+    padding: 0 var(--stake-pad);
     border-radius: var(--radius-lg);
     position: relative;
     border: 1px solid rgba(255, 255, 255, 0.1);
-    max-height: 92vh;
-    overflow-y: auto;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: hidden;
 }
+.stake-head { flex-shrink: 0; padding: var(--stake-pad) 0 12px; }
+.stake-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; margin: 0 calc(-1 * var(--stake-pad)); padding: 4px var(--stake-pad) 16px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 16px; scroll-padding-bottom: 24px; }
+.stake-foot { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; margin: 0 calc(-1 * var(--stake-pad)); padding: 12px var(--stake-pad) 16px; border-top: 1px solid var(--border-color); }
+.stake-foot.is-empty { display: none; }
+.stake-foot > *, .stake-foot .ui-panel.is-line { margin: 0; line-height: 1.4; }
+.stake-fee { font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
+.stake-fee .ui-panel.is-line { padding: 0; text-align: left; }
+.stake-fee .validate-text-btn { padding: 0 4px; }
 .stake-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -2814,7 +2828,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     color: var(--text-primary);
     border-radius: var(--radius-sm);
     font-family: inherit;
-    font-size: 0.92rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    min-width: 0;
 }
 .stake-amount-wrap input:focus {
     outline: none;
@@ -4327,6 +4343,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     background: rgba(255, 255, 255, 0.04);
     color: var(--text-primary);
     font: inherit;
+    font-family: inherit;
     cursor: pointer;
 }
 .stake-chip[data-preset="recommended"] { border-color: var(--accent-violet-line); color: var(--accent-violet-text); }
@@ -4382,7 +4399,6 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     border: 1px solid var(--accent-amber-line);
 }
 @media (max-width: 720px) {
-    .stake-modal-body { padding: 18px 14px; max-height: 96vh; }
     .stake-filter-top { gap: 8px; }
     .stake-filter-grid { grid-template-columns: 1fr; }
     .stake-picker-head { flex-wrap: wrap; }
@@ -5029,6 +5045,24 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .ui-ruled { padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
 .ui-ruled-top { padding-top: 12px; border-top: 1px solid var(--border-color); }
 .list-header.is-ruled { padding: 20px; border-bottom: 1px solid var(--border-color); }
+/* Previous and Next in the head of an item opened from a list (lib/item-pager-view.js): beside the title, on its own
+   row below 1200 px, icons only on a phone. */
+.list-header.has-pager { flex-wrap: wrap; gap: 8px 16px; }
+.list-header.has-pager > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ui-pager { display: flex; align-items: center; gap: 8px; }
+.ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.ui-pager-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.ui-pager-live.is-note { position: static; order: 3; flex: 1 0 100%; width: auto; height: auto; margin: 0; clip: auto; color: var(--text-secondary); font-size: 0.85rem; text-align: right; }
+@media (max-width: 1199px) {
+    .ui-pager { order: 2; flex: 1 0 100%; }
+    .ui-pager > :last-child { margin-left: auto; }
+    .ui-pager-pos { flex: 1; }
+    .ui-pager-live.is-note { text-align: left; }
+}
+@media (max-width: 640px) {
+    .ui-pager .ui-action { min-width: 44px; padding: 0; }
+    .ui-pager .ui-action > span { display: none; }
+}
 table.ui-kv { width: 100%; border-collapse: collapse; }
 table.ui-kv tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 table.ui-kv td { padding: 12px 20px; }
@@ -5539,11 +5573,11 @@ a.ui-action { text-decoration: none; }
 .validate-lookup-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .validate-lookup-row input { flex: 1 1 320px; min-width: 0; padding: 12px 16px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; }
 .validate-msg { margin: 8px 0 0; font-size: 0.82rem; color: var(--text-primary); min-height: 1em; }
-.validate-primary { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; background: var(--brand-gradient); color: var(--text-primary); border: none; border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.validate-primary { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; background: var(--brand-gradient); color: var(--text-primary); border: none; border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 600; font-family: inherit; text-decoration: none; cursor: pointer; }
 .validate-primary:hover { box-shadow: 0 0 0 3px var(--brand-primary-glow); }
 .validate-secondary { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; background: rgba(255, 255, 255, 0.05); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600; font-family: inherit; cursor: pointer; }
 .validate-secondary:hover { border-color: var(--border-hover); }
-.validate-text-btn { background: none; border: none; padding: 8px 4px; color: var(--text-primary); font-size: 0.82rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.validate-text-btn { background: none; border: none; padding: 8px 4px; color: var(--text-primary); font-size: 0.82rem; font-weight: 600; font-family: inherit; text-decoration: underline; cursor: pointer; }
 .validate-primary:focus-visible, .validate-secondary:focus-visible, .validate-text-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .validate-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface); }
 .validate-empty p { margin: 0; flex: 1 1 100%; color: var(--text-primary); }
@@ -5943,15 +5977,17 @@ a.validate-secondary { text-decoration: none; }
    Neutral surfaces; violet structures (switch, disclosure, call names); amber for the cautions; blue for the rule;
    green only on the past return figure; the gradient only on the one primary. */
 .stake-modal-body [hidden] { display: none !important; }
-.stake-modal-body.is-simple { max-width: 540px; padding: 24px; }
-.stake-modal-body.is-advanced { max-width: 1040px; padding: 24px; }
-.stake-modal-body.is-simple .stake-row { grid-template-columns: 1fr; margin-bottom: 16px; }
-.stake-title-row { display: flex; align-items: center; gap: 12px; padding-right: 40px; margin-bottom: 16px; }
+.stake-modal-body.is-simple { max-width: 540px; }
+.stake-modal-body.is-advanced { max-width: 1040px; }
+.stake-modal-body.is-simple .stake-row { grid-template-columns: minmax(0, 1fr); margin-bottom: 16px; }
+.stake-title-row { display: flex; align-items: center; gap: 12px; padding-right: 40px; }
 .stake-title-row h3 { margin: 0; font-size: 1.2rem; font-weight: 700; }
 .stake-title-row h3:focus { outline: none; }
-.stake-view-switch { margin-left: auto; min-height: 44px; }
-.stake-view-switch .bx { font-size: 16px; color: var(--accent-violet-text); }
-.stake-view-switch[aria-pressed="true"] { border-color: var(--accent-violet-line); color: var(--accent-violet-text); }
+/* The view switch: two parts, the one on screen in violet (.stake-seg-btn.is-on). */
+.stake-view { flex: none; flex-wrap: nowrap; margin-left: auto; }
+.stake-view .stake-seg-btn { min-height: 44px; padding: 5px 12px; font-size: 0.82rem; font-weight: 600; }
+.stake-view .stake-seg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.stake-view .stake-seg-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .stake-intro { color: var(--text-secondary); margin: 0 0 16px; font-size: 0.88rem; }
 .stake-tracked:empty { display: none; }
 .stake-tracked .ui-panel { margin: 0 0 16px; }
@@ -5959,18 +5995,26 @@ a.validate-secondary { text-decoration: none; }
 .stake-amount-wrap input[aria-invalid="true"] { border-color: var(--accent-red-line); }
 .stake-amount-wrap input:disabled, .stake-max-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 #stake-amount-msg > * { margin: 8px 0 0; }
+#stake-amount-msg .validate-msg > .bx { margin-right: 4px; }
 #stake-amount-msg .validate-text-btn { padding: 0 4px; }
 .stake-simple { display: flex; flex-direction: column; gap: 16px; }
 .stake-simple p { margin: 0; }
-.stake-block-head { margin: 0 0 8px; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
-.stake-happens-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
-.stake-happens-list > li { display: flex; align-items: flex-start; gap: 8px; }
-.stake-happens-list > li:not(.ui-panel) > .bx { flex-shrink: 0; font-size: 16px; margin-top: 3px; color: var(--text-secondary); }
-.stake-happens-list > li.ui-panel { padding: 0; gap: 8px; }
-.stake-happens-list > li.ui-panel > .bx { font-size: 16px; margin-top: 3px; line-height: 1; }
+.stake-facts { display: flex; flex-direction: column; gap: 8px; }
+.stake-fact { display: flex; align-items: flex-start; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
+.stake-facts .ui-panel.is-line { gap: 8px; }
+.stake-facts .ui-panel.is-line > .bx { font-size: 16px; margin-top: 3px; line-height: 1; }
+.stake-fact .bx { flex-shrink: 0; font-size: 16px; margin-top: 3px; color: var(--text-secondary); }
+/* Under the validators: the one way to change them, and How it works beside it, on its own row once it is open. */
+.stake-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.stake-more .validate-secondary { min-height: 44px; }
+.stake-more .validate-secondary .bx { color: var(--accent-violet-text); }
+.stake-how { margin: 0; min-width: 0; }
+.stake-how[open] { flex-basis: 100%; }
+.stake-how > summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+.stake-how-list { margin: 0; padding: 0 0 4px 20px; display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
 .stake-return-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .stake-return-label { font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
-.stake-return-value { font-size: 1.25rem; font-weight: 700; color: var(--brand-secondary); }
+.stake-return-value { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
 .stake-return-none { font-size: 0.9rem; color: var(--text-secondary); }
 .stake-simple .stake-return-basis { margin-top: 4px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
 .stake-validators { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); }
@@ -5979,13 +6023,11 @@ a.validate-secondary { text-decoration: none; }
 .stake-validators > summary:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .stake-validators-sum { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stake-validators-title { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
-.stake-validators-cap { font-size: 0.82rem; color: var(--text-secondary); }
 .stake-chevron { flex-shrink: 0; font-size: 20px; color: var(--accent-violet-text); }
 .stake-validators[open] .stake-chevron { transform: rotate(180deg); }
 .stake-validators-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; align-items: flex-start; }
 .stake-pick-list, .stake-proposal-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; line-height: 1.5; color: var(--text-primary); }
 .stake-pick-list .ui-chip, .stake-proposal-list .ui-chip { margin-left: 4px; vertical-align: middle; }
-.stake-simple .stake-data-line { font-size: 0.82rem; color: var(--text-secondary); }
 .stake-simple .ui-panel.is-line { padding: 0; }
 .stake-call-details { align-self: stretch; }
 .stake-plan-lines { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
@@ -6000,18 +6042,26 @@ a.validate-secondary { text-decoration: none; }
 .stake-simple .ui-panel .validate-secondary { margin-top: 8px; min-height: 44px; }
 .stake-proposal { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .stake-proposal-group { display: flex; flex-direction: column; gap: 6px; }
+.stake-proposal-group > .ui-chip { align-self: flex-start; }
 .stake-proposal-label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
-.stake-validators-body .validate-secondary, .stake-proposal .validate-secondary, .stake-block-status .validate-secondary { min-height: 44px; }
-.stake-modal-body #submit-stake-tx-btn.validate-primary { width: 100%; min-height: 48px; justify-content: center; margin-top: 16px; box-sizing: border-box; font-size: 0.94rem; }
-.stake-primary-reason { margin: 8px 0 0; font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
+.stake-proposal .validate-secondary, .stake-cannot .validate-secondary { min-height: 44px; }
+.stake-cannot .validate-secondary { margin-top: 8px; }
+.stake-foot-action { font-family: inherit; }
+.stake-modal-body :is(#submit-stake-tx-btn, #stake-foot-action).validate-primary { width: 100%; min-height: 48px; justify-content: center; box-sizing: border-box; font-size: 0.94rem; }
+.stake-primary-reason { font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
 @media (max-width: 640px) {
-    .stake-modal-body.is-simple, .stake-modal-body.is-advanced { padding: 16px; }
+    #stake-modal.ui-modal { padding: 12px 0; }
+    .stake-modal-body { --stake-pad: 16px; }
+    /* Beside the title when both fit, under it on the left when they do not. */
+    .stake-title-row { flex-wrap: wrap; gap: 8px; }
+    .stake-title-row h3 { flex: 1 0 auto; }
+    .stake-view { flex-wrap: nowrap; margin-left: 0; }
+    .stake-view .stake-seg-btn { padding: 5px 9px; }
     .stake-return-head { flex-direction: column; align-items: flex-start; gap: 4px; }
-    .stake-simple .ui-panel .validate-secondary, .stake-proposal .validate-secondary { width: 100%; justify-content: center; }
+    .stake-simple .ui-panel .validate-secondary, .stake-proposal .validate-secondary, .stake-cannot .validate-secondary, .stake-more .validate-secondary { width: 100%; justify-content: center; }
 }
 @media (max-width: 340px) {
-    .stake-title-row { flex-wrap: wrap; }
-    .stake-view-switch { margin-left: 0; }
+    .stake-foot { gap: 6px; padding-top: 8px; padding-bottom: 12px; }
 }
 
 /* Stake PDEX card, advanced view (lib/stake-advanced-view.js; design 2026-11-22-stake-card-simple-and-advanced.md, sections 5.2
@@ -6020,7 +6070,7 @@ a.validate-secondary { text-decoration: none; }
    1280: two columns, left 360 px (amount, rewards, what you will sign, primary), right the picker. 640 and below: one
    column in the order amount, rewards, your selection, filters, all validators, what you will sign, primary. */
 .stake-section-head { margin: 0 0 8px; padding-left: 10px; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent-violet); }
-.stake-modal-body.is-advanced .stake-row { grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
+.stake-modal-body.is-advanced .stake-row { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 16px; }
 .stake-modal-body.is-advanced .stake-amount-wrap input { min-height: 48px; box-sizing: border-box; }
 .stake-adv-notes:empty, .stake-sign:empty { display: none; }
 .stake-adv-notes, .stake-rewards, .stake-sign { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -6054,14 +6104,10 @@ a.validate-secondary { text-decoration: none; }
 .stake-search-empty p { margin: 0; overflow-wrap: anywhere; }
 .stake-val-blocked { color: var(--text-secondary); }
 .stake-validator-item.is-blocked { cursor: default; }
-.stake-find-row { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
-.stake-find-btn { display: inline-flex; align-items: center; gap: 6px; }
-.stake-find-btn .bx { color: var(--accent-violet-text); text-decoration: none; }
 @media (max-width: 720px) {
     .stake-search-row input { min-height: 44px; font-size: 16px; }
     .stake-search-row .ia-clear { min-width: 44px; min-height: 44px; }
-    .stake-find-row { justify-content: flex-start; }
-    .stake-find-btn, .stake-search-clear { min-height: 44px; }
+    .stake-search-clear { min-height: 44px; }
 }
 .stake-val-meta .ui-chip { vertical-align: middle; margin: 2px 0; }
 .stake-selection-extra { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 12px 12px; }
@@ -6072,20 +6118,23 @@ a.validate-secondary { text-decoration: none; }
 .stake-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .stake-confirm-actions .validate-secondary, .stake-auto-btn { min-height: 44px; }
 .stake-sign .stake-call-wrapper { margin: 4px 0 0; font-size: 0.82rem; }
-.stake-modal-body.is-advanced #submit-stake-tx-btn.validate-primary { margin-top: 0; }
 @media (min-width: 900px) {
-    .stake-modal-body.is-advanced { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: repeat(9, auto) 1fr; column-gap: 24px; align-content: start; }
-    .stake-modal-body.is-advanced > * { grid-column: 1; min-width: 0; }
-    .stake-modal-body.is-advanced > .stake-title-row, .stake-modal-body.is-advanced > .stake-intro { grid-column: 1 / -1; }
-    .stake-modal-body.is-advanced > .stake-advanced { grid-column: 2; grid-row: 3 / -1; }
+    /* The card holds the two columns; the scrolling part takes them over (subgrid) and lays out its own rows. */
+    .stake-modal-body.is-advanced { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; }
+    .stake-modal-body.is-advanced > * { grid-column: 1 / -1; min-width: 0; }
+    .stake-modal-body.is-advanced .stake-scroll { display: grid; grid-template-columns: 360px minmax(0, 1fr); column-gap: 24px; grid-template-columns: subgrid; grid-template-rows: repeat(8, auto) 1fr; align-content: start; }
+    .stake-modal-body.is-advanced .stake-scroll > * { grid-column: 1; min-width: 0; }
+    .stake-modal-body.is-advanced .stake-scroll > .stake-intro { grid-column: 1 / -1; }
+    .stake-modal-body.is-advanced .stake-scroll > .stake-advanced { grid-column: 2; grid-row: 2 / -1; }
+    .stake-modal-body.is-advanced .stake-foot { align-items: flex-end; }
+    .stake-modal-body.is-advanced #submit-stake-tx-btn.validate-primary { width: 360px; }
 }
 @media (max-width: 899px) {
-    .stake-modal-body.is-advanced { display: flex; flex-direction: column; }
+    .stake-modal-body.is-advanced, .stake-modal-body.is-advanced .stake-scroll { display: flex; flex-direction: column; }
     .stake-modal-body.is-advanced .stake-advanced, .stake-modal-body.is-advanced .stake-pickers { display: contents; }
-    /* The card scrolls inside its 96vh cap. Every item keeps its own height: shrunk to fit, the pickers (min-height 0 up to 720px)
+    /* The middle scrolls inside the card's cap. Every item keeps its own height: shrunk to fit, the pickers (min-height 0 up to 720px)
        fall to a few pixels and their rows spill over the search, the filters and What you will sign. */
-    .stake-modal-body.is-advanced > *, .stake-modal-body.is-advanced .stake-advanced > *, .stake-modal-body.is-advanced .stake-pickers > * { flex-shrink: 0; }
-    .stake-modal-body.is-advanced .stake-title-row { order: 1; }
+    .stake-modal-body.is-advanced .stake-scroll > *, .stake-modal-body.is-advanced .stake-advanced > *, .stake-modal-body.is-advanced .stake-pickers > * { flex-shrink: 0; }
     .stake-modal-body.is-advanced .stake-intro { order: 2; }
     .stake-modal-body.is-advanced .stake-adv-notes, .stake-modal-body.is-advanced .stake-tracked { order: 3; }
     .stake-modal-body.is-advanced .stake-row { order: 4; }
@@ -6096,7 +6145,8 @@ a.validate-secondary { text-decoration: none; }
     .stake-modal-body.is-advanced #stake-filter-bar { order: 9; }
     .stake-modal-body.is-advanced .stake-picker-all { order: 10; margin-bottom: 16px; }
     .stake-modal-body.is-advanced .stake-sign { order: 11; }
-    .stake-modal-body.is-advanced #stake-modal-error { order: 12; }
+    /* The foot is a column of its own, in the order of the markup. */
+    .stake-modal-body.is-advanced .stake-foot > * { order: 12; }
     .stake-modal-body.is-advanced #submit-stake-tx-btn { order: 13; }
     .stake-modal-body.is-advanced .stake-primary-reason { order: 14; }
     .stake-modal-body.is-advanced .stake-primary-fix { order: 15; }
@@ -6122,21 +6172,21 @@ a.validate-secondary { text-decoration: none; }
 .stake-not-earning .validate-secondary { margin-top: 8px; }
 .stake-optional { margin: 12px 0; }
 .stake-optional[open] > .stake-row { margin-top: 12px; }
-.stake-edit-row { margin: 4px 0 12px; }
-.stake-edit-row .validate-secondary { display: inline-flex; align-items: center; gap: 6px; }
-.stake-edit-row .validate-secondary .bx { color: var(--accent-violet-text); }
-.stake-foot-summary { margin: 8px 0 0; font-size: 0.82rem; color: var(--text-secondary); }
+.stake-foot-summary { font-size: 0.82rem; color: var(--text-secondary); }
 @media (min-width: 641px) { .stake-foot-summary { display: none; } }
 @media (max-width: 899px) {
     .stake-modal-body.is-editor .stake-optional { order: 11; }
-    .stake-modal-body.is-editor .stake-foot-summary { order: 12; }
+}
+/* A short screen (a laptop at 200% zoom, a phone on its side) has no room for a fixed foot: the whole card scrolls. */
+@media (max-height: 480px) {
+    .stake-modal-body { overflow-y: auto; scroll-padding: 16px 0; }
+    .stake-modal-body.is-advanced { grid-template-rows: auto; }
+    .stake-scroll { flex: none; overflow-y: visible; }
 }
 @media (max-width: 640px) {
-    .stake-row-btn, .stake-edit-row .validate-secondary, .stake-not-earning .validate-secondary { min-height: 44px; }
+    .stake-row-btn, .stake-not-earning .validate-secondary { min-height: 44px; }
     .stake-not-earning .validate-secondary { width: 100%; justify-content: center; }
     .stake-editor-row { flex-wrap: wrap; }
-    .stake-modal-body.is-editor .stake-foot-summary { position: sticky; bottom: 56px; margin: 0; padding: 8px 0; background: var(--bg-surface); border-top: 1px solid var(--border-color); z-index: 1; }
-    .stake-modal-body.is-editor #submit-stake-tx-btn { position: sticky; bottom: 0; z-index: 1; }
 }
 
 /* Sprint 11 WP2: what script.js used to write inline, as classes and data-state (patterns P1 to P11, rows I11 to I44). */
@@ -6227,6 +6277,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .legal-body .legal-indent { margin-left: 14px; }
 .legal-body li { margin: 0 0 8px; }
 .legal-body td.legal-note { padding: 14px 12px; font-size: 0.85rem; font-style: italic; }
+.legal-body td.legal-cell { padding: 10px 12px; }
 .legal-body .legal-after-action { margin-top: 8px; }
 #cookies-multisig-note .validate-text-btn { display: inline-flex; align-items: center; }
 
@@ -6353,7 +6404,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .validator-add:empty { display: none; }
 /* S12 C: the status line is a line panel: NM-44, NM-48 and NM-49 (not added) amber, the others info. */
 /* S12: the link under the NM-21 refusal, to Bond more on the validator page. */
-.stake-primary-fix { margin: 4px 0 0; font-size: 0.82rem; }
+.stake-primary-fix { font-size: 0.82rem; }
 .stake-primary-fix[hidden] { display: none; }
 
 /* Countdowns (spec 2026-11-29 section 5): body text in the line's own slot, no new colour. Tabular figures so a tick does

@@ -369,16 +369,17 @@ describe('the search in the editor (2.7 FS7)', () => {
 });
 
 describe('Simple: one way in for an existing staker (E3)', () => {
-    test('NM-01 under the summary, outside the disclosure; SC-35 not rendered for an existing staker, kept for a first stake', async () => {
+    test('SC-35 under the summary, outside the disclosure, once: it opens the editor for an existing staker, the search for a first stake', async () => {
         const c = await card({ data: staker([1, 2]) });
         const b = c.q('#stake-simple [data-stake-action="edit"]');
         assert.ok(b && c.shown(b), 'visible without opening anything');
         assert.equal(b.closest('details'), null);
-        assert.equal(b.textContent.trim(), 'Add or change validators');
-        assert.equal(b.getAttribute('data-sc'), 'NM-01');
+        assert.equal(b.textContent.trim(), 'Change validators');
+        assert.equal(b.getAttribute('data-sc'), 'SC-35');
         assert.ok(b.classList.contains('validate-secondary'));
         assert.ok(b.querySelector('.bx-edit-alt'));
-        assert.equal(c.qa('[data-sc="SC-35"]').length, 0, 'one label for one thing');
+        assert.equal(c.qa('[data-sc="SC-35"]').length, 1, 'one label for one thing');
+        assert.equal(c.qa('[data-sc="NM-01"], [data-stake-action="choose"]').length, 0);
         c.close();
         const f = await card({ data: firstTimer() });
         assert.equal(f.qa('[data-sc="SC-35"]').length, 1);
@@ -437,14 +438,16 @@ describe('a staker who changes validators is told when the same signature also s
     const optional = (c) => [c.sc('SC-03c'), c.sc('SC-04b')];
     const OPTIONAL = ['Amount to add (PDEX, optional)', 'Leave it empty to keep your stake as it is and only change validators.'];
 
-    test('the amount is optional for a staker in Simple, Advanced and the editor, and says how to keep the stake as it is', async () => {
+    test('the amount is optional for a staker in Simple, Advanced and the editor, and says how to keep the stake as it is (in Simple under How it works)', async () => {
         const c = await card({ data: staker([1, 2]) });
-        assert.deepEqual(optional(c), OPTIONAL, 'Simple');
+        assert.deepEqual(optional(c), [OPTIONAL[0], ''], 'Simple: the label says optional');
+        c.q('details.stake-how').open = true;
+        assert.deepEqual(optional(c), OPTIONAL, 'Simple, How it works open');
         assert.equal(c.sc('SC-04'), 'You can stake up to 499.8 PDEX.', 'the figure stays');
         assert.equal(c.reason(), SC['SC-55b'], 'nothing asks for an amount (SC-55a)');
         await c.click('#stake-view-switch');
         assert.deepEqual(optional(c), OPTIONAL, 'Advanced');
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         await c.click('#stake-simple [data-stake-action="edit"]');
         c.q('details#stake-optional').open = true;
         assert.deepEqual(optional(c), OPTIONAL, 'the editor');
@@ -508,7 +511,7 @@ describe('a staker who changes validators is told when the same signature also s
         const empty = (step) => assert.equal(c.input().value, '', step);
         empty('on open');
         for (const [step, sel] of [['See a replacement', '[data-sc="SC-161a"]'], ['Keep my validators', '[data-sc="SC-161b"]'], ['Advanced', '#stake-view-switch'],
-            ['Use the automatic choice', '[data-stake-action="auto"]'], ['Replace my selection', '[data-stake-action="auto-replace"]'], ['Simple', '#stake-view-switch'],
+            ['Use the automatic choice', '[data-stake-action="auto"]'], ['Replace my selection', '[data-stake-action="auto-replace"]'], ['Simple', '#stake-view-simple'],
             ['the editor', '#stake-simple [data-stake-action="edit"]'], ['Remove the ones not earning', '[data-stake-action="drop-unhealthy"]']]) {
             await c.click(sel);
             empty(step);

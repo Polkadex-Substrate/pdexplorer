@@ -8,6 +8,7 @@
 // scenario: {
 //   path: 'wallet/<addr>'            the URL the page is opened at
 //   seed: { key: value }             localStorage before the page loads
+//   session: { key: value }, state   sessionStorage and history.state before the page loads, as after a reload
 //   wallets: { key: [address] }      fake extensions on window.injectedWeb3; enable() is counted
 //   refuseWalletWrites: true         storage throws on pdex_wallet* / pdex_last* writes and
 //                                    removals once seeded (a full quota, or a private window)
@@ -18,12 +19,13 @@
 //   scrollLog: true                  window.scrollTo is recorded (happy-dom has no layout, so scrollY is a stub
 //                                    that scrollTo sets); result.scroll = { restoration, atLoad }, steps[i].scrollCalls
 //   api: { 'url substring': json }   answers for fetch, first match wins (else {}); a canned object with __status answers that HTTP status, with __hang never answers, with __throw fails like a dropped network,
+//                                    with __after: ms answers late,
 //                                    with __seq: [answer] gives each request the next one (the last repeats), with __headers adds response headers, with __html answers that markup as text/html
 //   tagStatic: true                  marks index.html's elements (data-static, data-static-style) before script.js runs
 //   clipboard: true                  navigator.clipboard.writeText answers
 //   probe: [selector]                per selector: how many, how many not hidden, the first one's text
 //   steps may also hold { type: selector, value } (an input's value is set; with input: true its 'input' event fires, as typing does), { dump: selector }: the first match's outerHTML is appended to result.dumps (null if none), { focus: selector },
-//            { active: true }: what holds the focus ('BUTTON.js-older-btn') is appended to result.dumps
+//            { js: 'expression' }: its value in the page is appended to result.dumps, { active: true }: what holds the focus ('BUTTON.js-older-btn') is appended to result.dumps
 // }
 // The result also carries every URL fetched, every WebSocket URL and the data-page on screen.
 // Prints one line: RESULT {"first": header, "steps": [header...], "final": {...}}.
@@ -68,6 +70,8 @@ const local = makeStorage(refuse), session = makeStorage({ on: false });
 Object.defineProperty(win, 'localStorage', { value: local, configurable: true });
 Object.defineProperty(win, 'sessionStorage', { value: session, configurable: true });
 for (const [k, v] of Object.entries(scenario.seed || {})) local.setItem(k, v);
+for (const [k, v] of Object.entries(scenario.session || {})) session.setItem(k, v);
+if (scenario.state) win.history.replaceState(scenario.state, '');
 refuse.on = !!scenario.refuseWalletWrites;
 
 // scrollLog: record every window.scrollTo(x, y); scrollY follows the last call.
@@ -97,6 +101,7 @@ g.fetch = win.fetch = async (url) => {
     const data = canned ? picked : m ? walletPayload(decodeURIComponent(m[1])) : {};
     if (data && data.__throw) throw new TypeError('Failed to fetch');   // __throw: the request fails as a dropped network does
     if (data && data.__hang) await new Promise(() => {});   // a canned answer may carry __hang: the request never answers (a loading state stays drawn)
+    if (data && data.__after) await tick(data.__after);
     const status = (data && data.__status) || 200;   // a canned answer may carry __status to fail the request
     const html = data && data.__html, extra = Object.entries((data && data.__headers) || {});
     return { ok: status < 400, status, json: async () => data, text: async () => html || JSON.stringify(data),
@@ -170,6 +175,8 @@ for (const step of scenario.steps || []) {
     } else if (step.focus) {
         const el = document.querySelector(step.focus);
         if (!el) errors.push('no element for ' + step.focus); else el.focus();
+    } else if (step.js) {
+        try { dumps.push((0, eval)(step.js) ?? null); } catch (e) { errors.push('js: ' + e.message); }
     } else if (step.active) {
         const a = document.activeElement;
         dumps.push(a ? a.tagName + (a.className ? '.' + a.className.split(' ').pop() : '') : null);

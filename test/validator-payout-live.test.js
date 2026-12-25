@@ -451,7 +451,7 @@ describe('review fixes: the late page answer, the skipped health read, focus, an
             pageScope: { add() {} }, payoutReview: { look: () => null, row: () => null }, createValidatorPayoutSlot: VP.createValidatorPayoutSlot,
             createValidatorPayoutRefresh: (o) => VP.createValidatorPayoutRefresh({ ...o, setTimer: c.setTimer, clearTimer: c.clearTimer, now: c.now }),
             VALIDATOR_PAYOUT_REFRESH_MS: PH.VALIDATOR_PAYOUT_REFRESH_MS, VALIDATOR_PAYOUT_HEALTH_REFRESH_MS: PH.VALIDATOR_PAYOUT_HEALTH_REFRESH_MS, VALIDATOR_PAYOUT_BACKOFF_MAX_MS: PH.VALIDATOR_PAYOUT_BACKOFF_MAX_MS });
-        vm.runInContext(['let routeGeneration = 0;', 'let validatorPayoutSlot = null;', 'async ' + bodyOf(SCRIPT, 'fetchValidatorDetails'),
+        vm.runInContext(['let routeGeneration = 0;', 'const itemPager = { mount() {} };', 'let validatorPayoutSlot = null;', 'async ' + bodyOf(SCRIPT, 'fetchValidatorDetails'),
             bodyOf(SCRIPT, 'mountValidatorPayout'), bodyOf(SCRIPT, 'startValidatorPayoutLive'), bodyOf(SCRIPT, 'validatorPayoutBusy'),
             'globalThis.__open = fetchValidatorDetails; globalThis.__navigate = () => { routeGeneration++; };'].join('\n'), ctx);
         const open = (a) => { ctx.__navigate(); return ctx.__open(a); };

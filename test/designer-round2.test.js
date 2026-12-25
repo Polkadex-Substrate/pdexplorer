@@ -156,7 +156,7 @@ describe('S6: thousands separators on display figures, never on what is typed, f
         over.q('[data-stake-action="use-max"]').click();
         assert.equal(over.q('#stake-amount-input').value, '1203.35', 'the "use the most" offer also fills the plain value');
     });
-    test('a typed amount is stated grouped in "What happens", and the field keeps what was typed', async () => {
+    test('a typed amount is stated grouped under "How it works", and the field keeps what was typed', async () => {
         const w = await world('stake-simple-low-reserve');
         assert.equal(w.q('#stake-amount-input').value, '1203.45');
         assert.match(w.q('#stake-modal').textContent.replace(/\s+/g, ' '), /You stake 1,203\.45 PDEX\. It is locked while staked\./);

@@ -8,6 +8,8 @@ is at [`explorer.polkadex.ee/brand`](https://explorer.polkadex.ee/brand).
 
 When the brand evolves, edit `styles.css` and this document together.
 
+How to build pages with these values: [docs/design-standards.md](docs/design-standards.md).
+
 ## Colour palette
 
 ### Brand

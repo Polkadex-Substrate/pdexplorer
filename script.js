@@ -52,7 +52,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
-import { RESET_DIALOG, resetBody, paintResetNote } from './lib/saved-data-reset.js';
+import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
@@ -115,6 +115,7 @@ import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
 import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
+import { createItemPager } from './lib/item-pager-view.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
@@ -386,6 +387,7 @@ function makeTable(config) {
     const showMoreMax = paginationCfg ? Math.max(pageSize, paginationCfg.showMoreMax | 0 || pageSize * 4) : 0;
     let expandedCount = pageSize;   // visible row count in show-more mode
     let page = 1;                   // current page in paginated mode
+    if (config.state) { page = Number(config.state.page) || 1; expandedCount = Math.max(pageSize, Number(config.state.shown) || 0); }
 
     function resetPaginationState() {
         expandedCount = pageSize;
@@ -616,6 +618,10 @@ function makeTable(config) {
             return { matched: applyFilters(rows).length, total: rows.length, filtersActive };
         },
         setHooks(h)      { hooks = h || {}; render(); },
+        // For the item pager (lib/item-pager-view.js): these rows (all of them by default) as the filters and the sort leave
+        // them, over every page; and the state with the page and the number of rows shown.
+        getOrder(list = rows) { return applySort(applyFilters(list)); },
+        getPlace()       { return { ...this.getState(), page, shown: expandedCount }; },
         getState()       { return { sortKey, sortDir, colFilters: { ...colFilters }, globalSearch }; }
     };
 }
@@ -786,6 +792,7 @@ function adoptChainApi(api) {
     setNodeConnectedStatus();
     runLiveRuntimeCheck(api);
     watchRuntimeVersion(api);
+    api.on?.('connected', () => renewStakeFee());   // the Stake card's fee line, after a drop
 
     // Chain-derived stat cards. These DO need the api.
     fetchNetworkStats(globalApi);
@@ -2061,6 +2068,7 @@ function renderValidators() {
             container: validatorsListEl,
             rows,
             defaultSort: { key: 'totalStake', dir: 'desc' },
+            state: itemPager.takeState('validators'),
             globalSearch: true,
             summarySuffix: 'validators',
             emptyMessage: 'No validators in the indexer yet.',
@@ -2328,6 +2336,7 @@ function renderFullTransactions() {
             container: fullTransactionsListEl,
             rows,
             defaultSort: { key: 'timestamp', dir: 'desc' },
+            state: itemPager.takeState('transactions'),
             globalSearch: true,
             summarySuffix: 'transactions',
             emptyMessage: 'No recent financial transactions found.',
@@ -2414,6 +2423,13 @@ function syncOlderTxBar(rows) {
     olderTxBar = mountTransactionsOlder({ host: fullTransactionsListEl.parentElement, table: transactionsTableApi, rows, total: knownTxTotal(),
         oldestScanned: transactionCacheMeta.oldestScannedBlock, fetchJson: fetchApiJson, toRows: financialTransactionRows,
         onStart: () => { olderTxRoom = Infinity; }, onRows: (list, added) => { transactions = addOlder(transactions, added); sortTransactions(); paintTxCount(list.length); } });
+}
+
+// The Load older of the list, for Next on its last transaction. After a reload the list is read first, as it was left.
+async function loadOlderTransactions(state) {
+    if (!transactionsTableApi) { itemPager.keepState('transactions', state); await fetchTransactions(); }
+    if (olderTxBar) return olderTxBar.load();
+    return { reason: transactionsTableApi ? 'end' : 'failed' };
 }
 
 function paintTxCount(shown) {
@@ -2509,6 +2525,7 @@ function renderFullBlocks() {
             container: fullBlocksListEl,
             rows,
             defaultSort: { key: 'number', dir: 'desc' },
+            state: itemPager.takeState('blocks'),
             globalSearch: true,
             summarySuffix: 'blocks',
             emptyMessage: 'No blocks indexed yet.',
@@ -3203,6 +3220,14 @@ wireCloseControls(document, {
     confirmFn: createConfirmDialog(document)
 });
 
+// Previous and Next on the page of a block, a transaction or a validator (lib/item-pager-view.js).
+const itemPager = createItemPager({
+    doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
+    confirmFn: createConfirmDialog(document), older: loadOlderTransactions,
+    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi },
+    head: () => blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
+});
+
 // Centralised /api error rendering — recognises the RPC_NOT_READY transient
 // state (HTTP 503 emitted by server.js `requireRpc()`) and shows a friendly
 // "still connecting" panel with a Retry button instead of dumping the raw
@@ -3610,7 +3635,7 @@ function wireCookiesResetButton() {
                 const keys = [];
                 for (let i = 0; i < store.length; i++) {
                     const k = store.key(i);
-                    if (k && k.startsWith('pdex_')) keys.push(k);
+                    if (isResetKey(k)) keys.push(k);
                 }
                 keys.forEach(k => store.removeItem(k));
             }
@@ -3956,7 +3981,7 @@ let spaNavDepth = 0;
 // navigation resets the scroll itself; Back/Forward restore per entry (lib/scroll-reset.js).
 const scrollMemory = createScrollMemory({ win: window });
 
-function navigateTo(target, { replace = false } = {}) {
+function navigateTo(target, { replace = false, pager = null } = {}) {
     if (!target || target === 'home') target = '';
     // Don't push duplicate history entries for the same URL.
     const newPath = '/' + target.replace(/^\/+/, '');
@@ -3964,6 +3989,7 @@ function navigateTo(target, { replace = false } = {}) {
     if (newPath !== currentPath || window.location.hash) {
         const fn = replace ? 'replaceState' : 'pushState';
         const state = scrollMemory.beforeNavigate({ replace });
+        if (pager && state) state.pager = pager;   // the list this item was opened from; a replace keeps it
         try {
             history[fn](state, '', newPath || '/');
             if (!replace) spaNavDepth++;   // F-129
@@ -5771,6 +5797,7 @@ async function fetchAccountDetails(address) {
     });
     try {
         const data = await fetchApiJson(`/api/account/${address}`);
+        if (generation !== routeGeneration) return;
         const label = (data.display && data.display !== 'Unknown') ? data.display : shortAddr;
         updateSeoMeta('account-details', {
             title: `Account ${label} — Polkadex Explorer`,
@@ -5947,12 +5974,15 @@ async function fetchAccountDetails(address) {
                 isCurrent: () => generation === routeGeneration });
         }
     } catch (e) {
+        if (generation !== routeGeneration) return;
         renderApiError(accountDetailsContainer, e, () => fetchAccountDetails(address));
     }
 }
 
 async function fetchBlockDetails(id) {
+    const generation = routeGeneration;   // a late answer draws nothing over the next block
     if (blockDetailsContainer) blockDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching block details...</div>';
+    itemPager.mount(blockDetailsContainer, 'block', id);
     // Provisional SEO update — overwritten with concrete data once the fetch lands.
     updateSeoMeta('block-details', {
         title: `Block #${id} — Polkadex Explorer`,
@@ -5961,6 +5991,7 @@ async function fetchBlockDetails(id) {
     });
     try {
         const data = await fetchApiJson(`/api/block/${id}`);
+        if (generation !== routeGeneration) return;
         const blockNum = data.block && data.block.header && data.block.header.number;
         updateSeoMeta('block-details', {
             title: `Block #${blockNum || id} — Polkadex Explorer`,
@@ -5982,12 +6013,17 @@ async function fetchBlockDetails(id) {
             </div>
         `;
         blockDetailsContainer.innerHTML = html;
+        itemPager.mount(blockDetailsContainer, 'block', id, String(blockNum).replace(/,/g, ''));
     } catch (e) {
+        if (generation !== routeGeneration) return;
         renderApiError(blockDetailsContainer, e, () => fetchBlockDetails(id));
+        itemPager.mount(blockDetailsContainer, 'block', id);
     }
 }
 
 async function fetchTxDetails(block, hash) {
+    const generation = routeGeneration;   // a late answer draws nothing over the next transaction, and leaves its address alone
+    const mountPager = () => itemPager.mount(txDetailsContainer, 'tx', `${block}/${hash}`);
     // Guard rail: when the URL segment can't possibly be a tx hash (e.g., an
     // event ID copied into the tx route), skip the server round-trip and go
     // straight to the recovery card with a tailored message. Common path:
@@ -5997,6 +6033,7 @@ async function fetchTxDetails(block, hash) {
         return;
     }
     if (txDetailsContainer) txDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching transaction details...</div>';
+    mountPager();
     const shortHash = (hash || '').substring(0, 12);
     updateSeoMeta('tx-details', {
         title: `Transaction ${shortHash}… — Polkadex Explorer`,
@@ -6005,6 +6042,7 @@ async function fetchTxDetails(block, hash) {
     });
     try {
         const data = await fetchApiJson(`/api/extrinsic/${block}/${hash}`);
+        if (generation !== routeGeneration) return;
 
         // The backend's ±2 fallback may have located the tx in a neighbour
         // block. Quietly correct the URL via replaceState so the user can
@@ -6048,7 +6086,9 @@ async function fetchTxDetails(block, hash) {
             </div>
         `;
         txDetailsContainer.innerHTML = html;
+        mountPager();
     } catch (e) {
+        if (generation !== routeGeneration) return;
         // Special case: "Extrinsic not found in block" (after the backend's
         // own ±2 neighbour-block fallback already failed). Render a recovery
         // card with a button that scans recent blocks for the hash. Common
@@ -6056,6 +6096,7 @@ async function fetchTxDetails(block, hash) {
         // than 2 blocks away, or a hand-edited URL with the wrong block.
         if (e && e.status === 404 && /Extrinsic not found/i.test(e.message || '')) {
             renderTxNotFoundCard(block, hash);
+            mountPager();
             return;
         }
         // The server's code for a bad hash: same card as the client-side
@@ -6067,6 +6108,7 @@ async function fetchTxDetails(block, hash) {
             return;
         }
         renderApiError(txDetailsContainer, e, () => fetchTxDetails(block, hash));
+        mountPager();
     }
 }
 
@@ -6109,7 +6151,7 @@ function renderTxNotFoundCard(block, hash, opts) {
                 <h2 style="margin: 14px 0 8px;">${headline}</h2>
                 <p class="ui-lede">${body}</p>
                 <div style="display: flex; gap: 10px; justify-content: center; margin-top: 22px; flex-wrap: wrap;">
-                    <button type="button" id="tx-recover-btn" class="ui-action">
+                    <button type="button" id="tx-recover-btn" class="ui-action" data-busy-read>
                         ${primaryButtonHtml}
                     </button>
                     ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-globe')}Deep network search</a>`}
@@ -6338,6 +6380,7 @@ async function fetchValidatorDetails(address) {
     if (!container) return;
     const stay = container.shownFor === address;   // this validator is on screen: keep it while the fresh data is fetched
     if (!stay) { releaseChart(validatorChartSlot); container.shownFor = null; container.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching validator history...</div>'; }
+    itemPager.mount(container, 'validator', address);
 
     const shortAddr = address ? (address.substring(0, 8) + '…' + address.substring(address.length - 6)) : '';
     updateSeoMeta('validator-details', {
@@ -6504,6 +6547,7 @@ async function fetchValidatorDetails(address) {
             });
         }
 
+        itemPager.mount(container, 'validator', address);
         renderValidatorChart(data.history, address);
         container.shownFor = address; container.shownKey = key;   // only a completed render is remembered
 
@@ -6511,6 +6555,7 @@ async function fetchValidatorDetails(address) {
         if (generation !== routeGeneration) return;
         releaseChart(validatorChartSlot); container.shownFor = null;
         renderApiError(container, e, () => fetchValidatorDetails(address));
+        itemPager.mount(container, 'validator', address);
     }
 }
 
@@ -8780,13 +8825,17 @@ function fillStakeMax() {
     const amtInput = document.getElementById('stake-amount-input');
     if (amtInput) amtInput.value = planckToPdexText(stakeMaxPlanck({ transferablePlanck: transferablePlanckOf(data.balance), feeReservePlanck: STAKE_FEE_RESERVE_PLANCK }));
 }
-function showStakeError(msg) {
+// declined: the person said no in the wallet (stage 'cancelled'), a neutral status and not an alert.
+function showStakeError(msg, declined = false) {
     const el = document.getElementById('stake-modal-error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
+    if (!el) return;
+    el.setAttribute('role', declined ? 'status' : 'alert');
+    if (declined) el.setAttribute('data-state', 'note'); else el.removeAttribute('data-state');
+    el.textContent = msg; el.style.display = 'block';
 }
 function clearStakeError() {
     const el = document.getElementById('stake-modal-error');
-    if (el) { el.textContent = ''; el.style.display = 'none'; }
+    if (el) { el.textContent = ''; el.style.display = 'none'; el.setAttribute('role', 'alert'); el.removeAttribute('data-state'); }
 }
 
 // The card (lib/stake-card-view.js): the simple view over the same amount and
@@ -8831,12 +8880,15 @@ async function readStakePayee(address) {
     try { return payeeOf(await globalApi.query.staking.payee(address)) || 'failed'; } catch (e) { return 'failed'; }
 }
 let stakeCard = null;
+const renewStakeFee = () => { if (stakeCard) stakeCard.renewFee(); };
+capabilitySession.subscribe(renewStakeFee); walletSession.onActiveAccountChange(renewStakeFee);
 function stakeCardView() {
     if (stakeCard) return stakeCard;
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
         same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
             const s = document.getElementById('stake-validator-search');
@@ -8909,7 +8961,7 @@ async function submitStakeTx(event, hold = null) {
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
         idleText: stakeCopy(plan.primary),
-        onError: (m) => { showStakeError(m); if (stakeCard) stakeCard.render(); },
+        onError: (m, end) => { showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
 }

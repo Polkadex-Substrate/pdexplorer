@@ -1028,6 +1028,7 @@ describe('WP3 review leftovers', () => {
     });
     test('3. the payee is Controller and the payload does not say who the controller is: "could not be read" (SC-14e), not "this account"', async () => {
         const c = await card({ data: staker([1, 2], { controller: undefined }), payee: { kind: 'controller', account: '' } });
+        c.q('#stake-modal details.stake-how').open = true;
         assert.equal(c.sc('SC-14e'), SC['SC-14e'], 'the simple view claims a destination it does not know');
         assert.equal(c.sc('SC-14b'), '');
         c.close();

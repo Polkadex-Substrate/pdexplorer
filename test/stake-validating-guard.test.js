@@ -240,7 +240,7 @@ describe('the singular summaries in Simple (finding F3)', () => {
         chain.size = 0;
         const c = await card({ data: staker([1, 2]), storage: { pdex_stake_view_v1: 'advanced' } });
         await c.click(`#stake-selected-list .stake-validator-item[data-addr="${V(2)}"] .stake-val-remove`);
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         assert.equal(c.sc('SC-30bs'), '1 validator chosen by you');
         assert.equal(c.sc('SC-30b'), '');
         c.close();

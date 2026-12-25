@@ -762,82 +762,83 @@
             <!-- Stake / Nominate Modal -->
             <div id="stake-modal" class="modal ui-modal" style="display: none;">
                 <div class="glass stake-modal-body is-simple" role="dialog" aria-modal="true" aria-labelledby="stake-title">
-                    <button type="button" id="close-stake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
-                    <div class="stake-title-row">
-                        <h3 id="stake-title" tabindex="-1"><span id="stake-title-text">Stake PDEX</span> <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3>
-                        <button type="button" id="stake-view-switch" class="validate-secondary stake-view-switch" data-stake-plain aria-pressed="false" title="Choose validators, rewards and amounts yourself"><i class='bx bx-slider-alt' aria-hidden="true"></i>Advanced</button>
-                    </div>
-                    <p class="stake-intro" data-stake-view="advanced" data-stake-plain data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
-                    <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
-                    <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
-                    <div id="stake-tracked" class="stake-tracked"></div>
+                    <div class="stake-head"><div class="stake-title-row"><h3 id="stake-title" tabindex="-1"><span id="stake-title-text">Stake PDEX</span> <a href="/help/nominating" class="help-inline-icon" title="Learn about staking" aria-label="Help: staking PDEX"><i class='bx bx-help-circle'></i></a></h3> <div class="stake-seg stake-view" role="group" aria-label="View" data-stake-plain><button type="button" id="stake-view-simple" class="stake-seg-btn">Simple</button><button type="button" id="stake-view-switch" class="stake-seg-btn" title="Choose validators, rewards and amounts yourself">Advanced</button></div></div><button type="button" id="close-stake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button></div>
+                    <div class="stake-scroll">
+                        <p class="stake-intro" data-stake-view="advanced" data-stake-plain data-sc="SC-02" hidden>Change only what you want. The review lists exactly what you will sign.</p>
+                        <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
+                        <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
+                        <div id="stake-tracked" class="stake-tracked"></div>
 
-                    <div class="stake-row">
-                        <div class="stake-amount-block">
-                            <h4 class="stake-section-head" data-stake-view="advanced" data-sc="SC-61" hidden>Amount</h4>
-                            <label class="stake-label" id="stake-amount-label" for="stake-amount-input" data-sc="SC-03">Amount to stake (PDEX)</label>
-                            <div class="stake-amount-wrap">
-                                <input type="text" inputmode="decimal" id="stake-amount-input" data-input-kind="amount" placeholder="0.0" autocomplete="off" aria-describedby="stake-amount-optional stake-amount-hint stake-amount-msg">
-                                <button type="button" id="stake-max-btn" class="stake-max-btn">Max</button>
+                        <div class="stake-row">
+                            <div class="stake-amount-block">
+                                <h4 class="stake-section-head" data-stake-view="advanced" data-sc="SC-61" hidden>Amount</h4>
+                                <label class="stake-label" id="stake-amount-label" for="stake-amount-input" data-sc="SC-03">Amount to stake (PDEX)</label>
+                                <div class="stake-amount-wrap">
+                                    <input type="text" inputmode="decimal" id="stake-amount-input" data-input-kind="amount" placeholder="0.0" autocomplete="off" aria-describedby="stake-amount-optional stake-amount-hint stake-amount-msg">
+                                    <button type="button" id="stake-max-btn" class="stake-max-btn">Max</button>
+                                </div>
+                                <p class="stake-hint" id="stake-amount-optional" data-sc="SC-04b" hidden></p>
+                                <div class="stake-hint" id="stake-amount-hint" data-sc="SC-04"></div>
+                                <p class="stake-hint" id="stake-max-note" data-sc="SC-05" hidden></p>
+                                <div id="stake-amount-msg" aria-live="polite"></div>
                             </div>
-                            <p class="stake-hint" id="stake-amount-optional" data-sc="SC-04b" hidden></p>
-                            <div class="stake-hint" id="stake-amount-hint" data-sc="SC-04"></div>
-                            <p class="stake-hint" id="stake-max-note" data-sc="SC-05" hidden></p>
-                            <div id="stake-amount-msg" aria-live="polite"></div>
-                        </div>
-                        <div class="stake-summary" id="stake-summary" data-stake-view="advanced" hidden>
-                            <div><span>Currently staked</span><strong id="stake-current">--</strong></div>
-                            <div><span>Smallest first stake</span><strong id="stake-minimum">--</strong></div>
-                            <div><span>You can stake up to</span><strong id="stake-max-figure">--</strong></div>
-                        </div>
-                    </div>
-
-                    <div id="stake-simple" class="stake-simple" data-stake-view="simple"></div>
-
-                    <section id="stake-rewards" class="stake-rewards" data-stake-view="advanced" hidden></section>
-
-                    <div class="stake-advanced" data-stake-view="advanced" hidden>
-                        <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
-                        <div class="stake-search-row">
-                            <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
-                            <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
-                            <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
-                        </div>
-                        <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
-
-                        <div class="stake-pickers">
-                            <div class="stake-picker stake-picker-all">
-                                <div class="stake-picker-head">
-                                    <span data-sc="SC-73">All validators</span>
-                                </div>
-                                <div id="stake-validator-list" class="stake-picker-list">
-                                    <div class="stake-empty">Loading validators</div>
-                                </div>
-                            </div>
-                            <div class="stake-picker stake-picker-selection" id="stake-selection">
-                                <div class="stake-picker-head">
-                                    <span id="stake-selected-count" data-sc="SC-74">Your selection, 0 of 16</span>
-                                    <button type="button" id="stake-clear-btn" class="stake-clear-btn" data-stake-action="remove-all" data-sc="SC-75">Remove all</button>
-                                </div>
-                                <div id="stake-capacity" class="ui-caption stake-capacity" hidden></div>
-                                <div id="stake-editor-status" class="stake-editor-status" role="status" aria-live="polite"></div>
-                                <div id="stake-selected-list" class="stake-picker-list">
-                                    <div class="stake-empty" data-sc="SC-76">No validators selected. Add from the list, or use the automatic choice.</div>
-                                </div>
-                                <div id="stake-removed" class="stake-removed"></div>
-                                <div id="stake-spread-note" aria-live="polite"></div>
-                                <div id="stake-selection-extra" class="stake-selection-extra"></div>
+                            <div class="stake-summary" id="stake-summary" data-stake-view="advanced" hidden>
+                                <div><span>Currently staked</span><strong id="stake-current">--</strong></div>
+                                <div><span>Smallest first stake</span><strong id="stake-minimum">--</strong></div>
+                                <div><span>You can stake up to</span><strong id="stake-max-figure">--</strong></div>
                             </div>
                         </div>
+
+                        <div id="stake-simple" class="stake-simple" data-stake-view="simple"></div>
+
+                        <section id="stake-rewards" class="stake-rewards" data-stake-view="advanced" hidden></section>
+
+                        <div class="stake-advanced" data-stake-view="advanced" hidden>
+                            <h4 class="stake-section-head" data-sc="SC-63">Validators</h4>
+                            <div class="stake-search-row">
+                                <label class="stake-label" for="stake-validator-search" data-sc="VS-01">Find a validator</label>
+                                <input type="search" id="stake-validator-search" data-input-kind="search" enterkeyhint="search" placeholder="Search by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stake-search-count" aria-controls="stake-validator-list">
+                                <p id="stake-search-count" class="ui-caption stake-search-count" role="status" aria-live="polite"></p>
+                            </div>
+                            <div id="stake-filter-bar" class="stake-filter-bar" aria-label="Validator filters"></div>
+
+                            <div class="stake-pickers">
+                                <div class="stake-picker stake-picker-all">
+                                    <div class="stake-picker-head">
+                                        <span data-sc="SC-73">All validators</span>
+                                    </div>
+                                    <div id="stake-validator-list" class="stake-picker-list">
+                                        <div class="stake-empty">Loading validators</div>
+                                    </div>
+                                </div>
+                                <div class="stake-picker stake-picker-selection" id="stake-selection">
+                                    <div class="stake-picker-head">
+                                        <span id="stake-selected-count" data-sc="SC-74">Your selection, 0 of 16</span>
+                                        <button type="button" id="stake-clear-btn" class="stake-clear-btn" data-stake-action="remove-all" data-sc="SC-75">Remove all</button>
+                                    </div>
+                                    <div id="stake-capacity" class="ui-caption stake-capacity" hidden></div>
+                                    <div id="stake-editor-status" class="stake-editor-status" role="status" aria-live="polite"></div>
+                                    <div id="stake-selected-list" class="stake-picker-list">
+                                        <div class="stake-empty" data-sc="SC-76">No validators selected. Add from the list, or use the automatic choice.</div>
+                                    </div>
+                                    <div id="stake-removed" class="stake-removed"></div>
+                                    <div id="stake-spread-note" aria-live="polite"></div>
+                                    <div id="stake-selection-extra" class="stake-selection-extra"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <section id="stake-sign" class="stake-sign" data-stake-view="advanced" hidden></section>
+                        <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
                     </div>
-
-                    <section id="stake-sign" class="stake-sign" data-stake-view="advanced" hidden></section>
-                    <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
-
-                    <div id="stake-modal-error" class="staking-error" role="alert" style="display: none; margin-top: 16px;"></div>
-                    <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
-                    <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
-                    <p id="stake-primary-reason" class="stake-primary-reason" hidden></p>
+                    <div class="stake-foot">
+                        <div id="stake-modal-error" class="staking-error" role="alert" style="display: none;"></div>
+                        <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
+                        <div id="stake-fee" class="stake-fee" role="status" aria-live="polite" hidden></div>
+                        <button type="button" id="stake-foot-action" class="stake-foot-action" data-stake-action="replace" data-sc="SC-161a" hidden>See a replacement</button>
+                        <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
+                        <p id="stake-primary-reason" class="stake-primary-reason" hidden></p>
+                    </div>
                 </div>
             </div>
 
@@ -1316,7 +1317,7 @@
 
                         <h2>6. Your rights (GDPR / UK GDPR / CCPA)</h2>
                         <p>You have the right to (a) know what personal data we hold about you, (b) request a copy, (c) request correction or deletion, and (d) object to processing. For the explorer specifically:</p>
-                        <p class="legal-indent">- <em>Local storage:</em> "Reset saved data" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys. To remove everything, clear this site's data in your browser.</p>
+                        <p class="legal-indent">- <em>Local storage:</em> "Reset saved data" on the <a href="/cookies" class="item-link">Cookies page</a> removes only the <code>pdex_</code> keys and <code>pdex-pager-v1</code>. To remove everything, clear this site's data in your browser.</p>
                         <p class="legal-indent">— <em>Community labels, votes, discussion messages:</em> message us with the wallet that signed them (we'll verify via a fresh signature) and we'll delete them.</p>
                         <p class="legal-indent">— <em>Server access logs:</em> we don't have a way to identify you within them unless you tell us your IP and time-window, but if you do, we'll delete matching entries on request.</p>
                         <p class="legal-indent">— <em>On-chain data:</em> we cannot delete this. It's on the blockchain, not on our server.</p>
@@ -1394,6 +1395,7 @@
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_seen_proposal</code></td><td style="padding: 10px 12px;">The highest public-proposal index you've been notified of.</td><td style="padding: 10px 12px;">Same as above for democracy public proposals.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_banner_dismissed_ref</code></td><td style="padding: 10px 12px;">Index of the most recent referendum banner you closed.</td><td style="padding: 10px 12px;">So a banner you dismissed stays dismissed for that specific event; a newer event still triggers a fresh one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_banner_dismissed_proposal</code></td><td style="padding: 10px 12px;">Index of the most recent proposal banner you closed.</td><td style="padding: 10px 12px;">Same as above for public proposals.</td></tr>
+                                    <tr><td class="legal-cell"><code>pdex-pager-v1</code></td><td class="legal-cell">In tab storage, until you close the tab or use Reset: the order, search and filters of the last 3 lists of blocks, transactions or validators you opened an item from.</td><td class="legal-cell">So Previous and Next follow the list you left.</td></tr>
                                     <tr><td colspan="3" class="legal-note">Email alerts (if you opted in) are NOT stored in your browser. Your email address and preferences live on our server only. See the <a href="/privacy" data-spa-link="true" class="item-link">privacy policy</a> section 5 for details.</td></tr>
                                 </tbody>
                             </table>
@@ -1403,10 +1405,10 @@
                         <p>We do not set any tracking cookies. We do not load Google Analytics, Mixpanel, Segment, advertising pixels, or any other analytics or tracking script. Every script runs from explorer.polkadex.ee; none is loaded from another site. The open-source libraries we bundle are listed under <a href="/THIRD-PARTY-NOTICES.txt" class="item-link">Licenses</a>. One of them, WalletConnect, contacts an outside server, and only if you connect a phone wallet. See the <a href="/privacy" data-spa-link="true" class="item-link">Privacy Policy</a>, section 4.</p>
 
                         <h2>Sessions</h2>
-                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again. Tab storage (<code>sessionStorage</code>) holds only your call draft (<code>pdex.call.v1</code>), saved runtime query (<code>pdex.runtime-query.v1</code>) and scroll positions (<code>pdex-scroll-v1</code>), until you close the tab.</p>
+                        <p>We do not use <code>sessionStorage</code> for wallet state. Whether you are connected, and whether you chose to disconnect, is remembered in the localStorage keys above until you switch or disconnect again. Tab storage (<code>sessionStorage</code>) holds only your call draft (<code>pdex.call.v1</code>), saved runtime query (<code>pdex.runtime-query.v1</code>), scroll positions (<code>pdex-scroll-v1</code>) and the lists behind Previous and Next (<code>pdex-pager-v1</code>), until you close the tab.</p>
 
                         <h2>Reset preferences</h2>
-                        <p>The button below removes every key that starts with <code>pdex_</code> and reloads the page: your display and page choices, cached views, wallet connection, discussion sign-ins, watchlist, and saved multisigs with their call data.</p>
+                        <p>The button below removes every key that starts with <code>pdex_</code>, and <code>pdex-pager-v1</code>, then reloads the page: your display and page choices, cached views, the lists behind Previous and Next, wallet connection, discussion sign-ins, watchlist, and saved multisigs with their call data.</p>
                         <p>It keeps private contacts, transaction activity, saved pure proxies, saved storage queries, playground snippets, WalletConnect's own session data, and this tab's drafts and scroll positions.</p>
                         <p id="cookies-multisig-note" class="ui-caption" hidden></p>
                         <button type="button" id="cookies-reset-btn" class="ui-action">

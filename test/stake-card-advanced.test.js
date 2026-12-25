@@ -195,7 +195,7 @@ describe('getting there and the frame (sections 5.1, 7, 8)', () => {
         await c.choosePayee('account');
         await c.typeAccount(OTHER);
         await c.addFromList(V(5));
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         const keys = [];
         for (let i = 0; i < c.profile.local.length; i++) keys.push(c.profile.local.key(i));
         const stakeKeys = keys.filter(k => /stake/.test(k)).sort();
@@ -268,7 +268,7 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
         assert.deepEqual(c.selected(), [V(1), V(2)]);
         // Amended for S12 B2 (CTO ruling): the keep list removes one, so SC-30d and NM-13 (section 2.4).
         assert.deepEqual(c.lines(), ['Replacement: keep 2, remove 1, add 0', 'This sends your full list of 2 validators in one transaction.']);
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         assert.equal(c.sc('SC-30b'), '2 validators chosen by you', 'the same state in Simple');
         c.close();
     });
@@ -531,7 +531,7 @@ describe('the rewards destination: signed only when changed in Advanced, exactly
         const c = await card({ data: staker([1, 2]) });
         await c.choosePayee('account');
         await c.typeAccount('  ' + OTHER + ' ');
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         await c.click('#stake-view-switch');
         assert.equal(c.q('#stake-payee-account').value, '  ' + OTHER + ' ');
         assert.ok(c.radio('account').checked);
@@ -575,7 +575,8 @@ describe('the rewards destination: signed only when changed in Advanced, exactly
         const c = await card({ data: staker([1, 2]) });
         await c.type('5');
         await c.choosePayee('stash');
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
+        c.q('details.stake-how').open = true;
         assert.equal(c.sc('SC-14'), 'Rewards are added to your stake, so they earn too.', 'Simple states the chain setting');
         await c.submit();
         assert.deepEqual(signedCalls(c).map(name), ['staking.bondExtra']);
@@ -593,7 +594,7 @@ describe('switching views keeps the amount, the selection and the rewards settin
         await c.removePick(V(7));
         await c.choosePayee('stash');
         const sel = c.selected();
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         assert.equal(c.q('#stake-view-switch').getAttribute('aria-pressed'), 'false');
         assert.equal(c.input().value, '150');
         assert.equal(c.sc('SC-30b'), '6 validators chosen by you');
@@ -839,7 +840,7 @@ describe('one primary per state, and no accent on an action (sections 6, 8)', ()
         assert.equal(a.sc('SC-140'), SC['SC-140']);
         a.close();
         const b = await card({ data: firstTimer({ free: 101.02, transferable: 100.02 }) });
-        assert.match(b.sc('SC-115'), /^To stake you need at least/);
+        assert.match(b.sc('SC-115'), /^Staking needs 101\.05 PDEX free\. This account has 101\.02 PDEX\./);
         b.close();
         const d = await card({ data: firstTimer(), snapshots: [new Error('x')] });
         assert.equal(d.q('#stake-validator-list').textContent.trim().startsWith(SC['SC-112']), true, d.q('#stake-validator-list').textContent);
@@ -930,7 +931,7 @@ describe('finding a validator: the search field (2.7)', () => {
         assert.equal(search(c).value, 'validator', 'after an add');
         await c.removePick(V(5));
         assert.equal(search(c).value, 'validator', 'after a remove');
-        await c.click('#stake-view-switch');
+        await c.click('#stake-view-simple');
         await c.click('#stake-view-switch');
         assert.equal(search(c).value, 'validator', 'across the switch');
         assert.equal(c.listRows().length, 12);
@@ -978,25 +979,25 @@ describe('finding a validator: the search field (2.7)', () => {
         assert.equal(search(c).disabled, true);
         c.close();
     });
-    test('Simple: "Find a validator" for a first stake and for staked with none (state 8), not for an existing staker', async () => {
+    test('Simple: "Change validators" leads to the search for a first stake and for staked with none (state 8), not for an existing staker', async () => {
         for (const [data, want] of [[firstTimer(), true], [staker([]), true], [staker([1, 2]), false]]) {
             const c = await card({ data, view: 'simple' });
-            const b = c.q('#stake-simple [data-stake-action="find"]');
+            const b = c.q('#stake-simple [data-stake-action="choose"]');
             assert.equal(!!(b && c.shown(b)), want, `${data.staking.nominating.length} validators, staked ${data.staking.totalStaked}`);
             if (b) {
-                assert.equal(b.textContent.trim(), 'Find a validator');
-                assert.equal(b.getAttribute('data-sc'), 'VS-01');
+                assert.equal(b.textContent.trim(), 'Change validators');
+                assert.equal(b.getAttribute('data-sc'), 'SC-35');
                 assert.equal(b.closest('details'), null, 'visible without opening anything');
             }
             c.close();
         }
     });
-    test('pressing it opens Advanced with focus in the field, for this opening only', async () => {
+    test('pressing it opens Advanced with focus in the field; the view is remembered, as with the switch', async () => {
         const c = await card({ data: firstTimer(), view: 'simple' });
-        await c.click('#stake-simple [data-stake-action="find"]');
+        await c.click('#stake-simple [data-stake-action="choose"]');
         assert.equal(c.q('#stake-view-switch').getAttribute('aria-pressed'), 'true');
         assert.equal(c.doc.activeElement && c.doc.activeElement.id, 'stake-validator-search');
-        assert.equal(c.profile.local.getItem('pdex_stake_view_v1'), 'simple', 'the remembered view is not changed');
+        assert.equal(c.profile.local.getItem('pdex_stake_view_v1'), 'advanced', 'one door, one behaviour');
         c.close();
     });
 });
