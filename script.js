@@ -786,6 +786,7 @@ function adoptChainApi(api) {
     setNodeConnectedStatus();
     runLiveRuntimeCheck(api);
     watchRuntimeVersion(api);
+    api.on?.('connected', () => renewStakeFee());   // the Stake card's fee line, after a drop
 
     // Chain-derived stat cards. These DO need the api.
     fetchNetworkStats(globalApi);

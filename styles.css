@@ -6092,7 +6092,7 @@ a.validate-secondary { text-decoration: none; }
     /* The card holds the two columns; the scrolling part takes them over (subgrid) and lays out its own rows. */
     .stake-modal-body.is-advanced { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; }
     .stake-modal-body.is-advanced > * { grid-column: 1 / -1; min-width: 0; }
-    .stake-modal-body.is-advanced .stake-scroll { display: grid; grid-template-columns: subgrid; grid-template-rows: repeat(8, auto) 1fr; align-content: start; }
+    .stake-modal-body.is-advanced .stake-scroll { display: grid; grid-template-columns: 360px minmax(0, 1fr); column-gap: 24px; grid-template-columns: subgrid; grid-template-rows: repeat(8, auto) 1fr; align-content: start; }
     .stake-modal-body.is-advanced .stake-scroll > * { grid-column: 1; min-width: 0; }
     .stake-modal-body.is-advanced .stake-scroll > .stake-intro { grid-column: 1 / -1; }
     .stake-modal-body.is-advanced .stake-scroll > .stake-advanced { grid-column: 2; grid-row: 2 / -1; }
@@ -6149,6 +6149,12 @@ a.validate-secondary { text-decoration: none; }
 @media (min-width: 641px) { .stake-foot-summary { display: none; } }
 @media (max-width: 899px) {
     .stake-modal-body.is-editor .stake-optional { order: 11; }
+}
+/* A short screen (a laptop at 200% zoom, a phone on its side) has no room for a fixed foot: the whole card scrolls. */
+@media (max-height: 480px) {
+    .stake-modal-body { overflow-y: auto; scroll-padding: 16px 0; }
+    .stake-modal-body.is-advanced { grid-template-rows: auto; }
+    .stake-scroll { flex: none; overflow-y: visible; }
 }
 @media (max-width: 640px) {
     .stake-row-btn, .stake-edit-row .validate-secondary, .stake-not-earning .validate-secondary { min-height: 44px; }
