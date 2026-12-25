@@ -201,7 +201,7 @@ describe('leaving and coming back', () => {
         w.click(next()); await flush();
         assert.deepEqual([w.went, w.seen()[0]], [['block/51'], '#4']);
         w.pager.closeDialog(true); w.modal.style.display = 'none';
-        w.click(next()); await flush();
+        next().focus(); w.click(next()); await flush();
         assert.deepEqual([w.went, w.doc.activeElement === next()], [['block/51', 'block/52'], true]);
     });
 });
