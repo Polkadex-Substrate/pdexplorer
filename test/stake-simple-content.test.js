@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { ApiPromise } from '@polkadot/api';
 import { encodeAddress } from '@polkadot/util-crypto';
-import { createStakeCard } from '../lib/stake-card-view.js';
+import { createStakeCard, stakeSimpleModel } from '../lib/stake-card-view.js';
 import { STAKE_COPY, stakeAmountMessage, stakeAmountCheck } from '../lib/stake-plan.js';
 import { loadPickerData } from '../lib/stake-picker-view.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
@@ -169,7 +169,7 @@ describe('How it works: one closed disclosure', () => {
     test('a delay that cannot be read drops its sentence and keeps the other', async () => {
         const broken = { consts: { get staking() { throw new Error('no metadata'); } } };
         for (const [label, node] of [['no connection', () => null], ['api() throws', () => { throw new Error('down'); }], ['consts throw', () => broken], ['not in the runtime', () => consts(undefined)],
-            ['0', () => consts('0')], ['not a number', () => consts('soon')], ['null', () => consts(null)]]) {
+            ['0', () => consts('0')], ['below 0', () => consts('-1')], ['a part of an era', () => consts('27.5')], ['not a number', () => consts('soon')], ['null', () => consts(null)]]) {
             const w = await card({ node });
             w.how().open = true;
             assert.equal(w.sc('SC-16'), '', label);
@@ -200,6 +200,23 @@ describe('How it works: one closed disclosure', () => {
             const w = await card({ data: staker([1, 2]), payee });
             assert.equal(w.sc(id), '', `${id} is on screen`);
             assert.ok(w.how().querySelector(`[data-sc="${id}"]`), `${id} is not in How it works`);
+            await w.close();
+        }
+    });
+    test('a rewards change waiting in Advanced is on the card before signing in Simple, not behind How it works', async () => {
+        for (const kind of ['staked', 'none']) {
+            const w = await card({ data: staker([1, 2]), payee: { kind, account: '' }, typed: '25' });
+            assert.equal(w.sc('SC-14f'), '', 'nothing changed yet');
+            await w.click('#stake-view-switch');
+            const radio = w.q('#stake-rewards input[value="stash"]');
+            radio.checked = true;
+            radio.dispatchEvent(new w.window.Event('change', { bubbles: true }));
+            await w.click('#stake-view-simple');
+            assert.equal(w.how().open, false);
+            assert.equal(w.sc('SC-14f'), STAKE_COPY['SC-14f'], `${kind}: on screen, once`);
+            assert.ok(w.q('[data-sc="SC-14f"]').closest('.ui-panel').querySelector('.bx'), 'an icon and words');
+            assert.equal(w.sign().disabled, false);
+            assert.deepEqual(w.c.model().form.plan.calls.map(x => x.kind), ['bondExtra'], 'and it is not signed from here');
             await w.close();
         }
     });
@@ -342,6 +359,14 @@ describe('some validators are not earning', () => {
         await w.type('');
         assert.deepEqual(w.gradient(), ['stake-foot-action']);
         await w.close();
+    });
+    test('a plan that is refused keeps the sign button and its reason; the offer is in the panel', async () => {
+        const data = staker([1, 2, 20]), snap = { state: 'ok', ...(await snapshot(WITH_T)) };
+        const of = (planOpts) => stakeSimpleModel({ data, typed: '', targets: data.staking.nominating, connected: ME, maxTargets: 16, snap, offer: { offer: true, removed: [V(20)] }, planOpts });
+        assert.equal(of({}).foot, true);
+        const refused = of({ payee: { kind: 'account', account: 'x' }, currentPayee: { kind: 'staked' }, isAddress: () => false });
+        assert.ok(refused.primary.reason && refused.primary.reason.id !== 'SC-55b', JSON.stringify(refused.primary));
+        assert.deepEqual([refused.foot, refused.primary.show], [false, true]);
     });
     test('Advanced has its own list: no foot offer there', async () => {
         const w = await open();

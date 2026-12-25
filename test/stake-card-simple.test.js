@@ -1004,9 +1004,9 @@ describe('fidelity review 2026-11-24: the Stake PDEX card', () => {
         openHow(c);
         assert.equal(c.sc('SC-14b'), 'Rewards are paid to this account as spendable PDEX.', 'Simple still states the setting on chain');
         assert.equal(c.sc('SC-14f'), SC14F);
-        const line = c.q('[data-sc="SC-14f"]').closest('li');
-        assert.ok(line && line.querySelector('[data-sc="SC-14b"]'), 'a second sentence of the rewards line');
-        assert.ok(!line.classList.contains('ui-panel'), 'no new accent');
+        const line = c.q('[data-sc="SC-14f"]').closest('.ui-panel');
+        assert.ok(line && !line.closest('details'), 'on the card, not behind How it works');
+        assert.ok(line.classList.contains('is-info') && line.classList.contains('is-line'), 'no new accent');
         await c.click('#stake-view-switch');
         const back = c.q('#stake-rewards input[name="stake-payee"][value="stash"]');
         back.checked = true;
