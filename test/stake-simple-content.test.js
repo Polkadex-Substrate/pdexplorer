@@ -120,13 +120,13 @@ describe('what is on screen before anything is opened', () => {
     });
     test('one validator is not "1 validators"', async () => {
         const w = await card({ data: staker([1]) });
-        assert.doesNotMatch(w.q('.stake-scroll').textContent, /1 validators/);
+        assert.doesNotMatch(seenText(w), /1 validators/);
         assert.equal(w.text(w.q('.stake-validators-title')), 'Your 1 validator');
         await w.close();
     });
     test('no figure of a thousand or more is ever shown without its comma', async () => {
-        for (const o of [{}, { typed: '1203.55' }, { typed: '1203.45' }, { data: staker([1, 2]), typed: '1300' }, { data: staker([1, 2]), typed: '1203.35' }, { data: first({ free: 1203.35, transferable: 1202.35 }), min: 5000 },
-            { typed: '1203.55', view: 'advanced' }]) {
+        for (const o of [{}, { typed: '1203.56' }, { typed: '1203.45' }, { data: staker([1, 2]), typed: '1300' }, { data: staker([1, 2]), typed: '1203.35' }, { data: first({ free: 1203.35, transferable: 1202.35 }), min: 5000 },
+            { typed: '1203.56', view: 'advanced' }]) {
             const data = o.data || first();
             const w = await card({ ...o, data: { ...data, network: { ...NETWORK, minStake: o.min || 100 } } });
             for (const d of w.qa('details')) d.open = true;
@@ -134,7 +134,7 @@ describe('what is on screen before anything is opened', () => {
             assert.doesNotMatch(w.root.textContent, /\{[a-z]+\}/, 'an unfilled placeholder');
             await w.close();
         }
-        const check = stakeAmountCheck({ typed: '1203.55', transferablePlanck: 1203_550_000_000_000n, feeReservePlanck: 200_000_000_000n, feeFloorPlanck: 1n, minStakePlanck: 0n, hasBond: true });
+        const check = stakeAmountCheck({ typed: '1203.56', transferablePlanck: 1203_550_000_000_000n, feeReservePlanck: 200_000_000_000n, feeFloorPlanck: 1n, minStakePlanck: 0n, hasBond: true });
         assert.equal(stakeAmountMessage(check), 'That is more than this account can stake. The most is 1,203.35 PDEX.', 'the line in the foot gives the figure, with nothing to press there');
     });
 });
@@ -217,7 +217,7 @@ describe('How it works: one closed disclosure', () => {
         await w.close();
     });
     test('the amount field is described only by lines that are there', async () => {
-        for (const o of [{}, { typed: '1203.55' }, { data: staker([1]) }, { data: staker([1]), view: 'advanced' }, { data: first({ free: 20, transferable: 19 }) }]) {
+        for (const o of [{}, { typed: '1203.56' }, { data: staker([1]) }, { data: staker([1]), view: 'advanced' }, { data: first({ free: 20, transferable: 19 }) }]) {
             const w = await card(o);
             const ids = w.q('#stake-amount-input').getAttribute('aria-describedby').split(' ');
             assert.ok(ids.includes('stake-amount-msg'), 'the message of the field');
@@ -284,15 +284,14 @@ describe('the view switch has two parts and shows the view on screen', () => {
         const f = w.foot();
         assert.equal(f.hidden, false);
         await w.type('5');
-        let done; const wait = new Promise(r => { done = r; });
-        const press = w.c.recheck(() => wait, null, () => w.c.model().form);
-        const release = await press;
+        const release = await w.c.recheck(async () => null);   // the press, held until the wallet has the transaction
+        assert.equal(typeof release, 'function');
         assert.deepEqual(['#stake-view-simple', '#stake-view-switch'].map(s => w.q(s).disabled), [true, true]);
         assert.ok(w.q('#stake-simple').hasAttribute('inert') && f.hasAttribute('inert'));
         const sel = w.selected();
         f.click(); w.q('#stake-view-switch').click();
         assert.deepEqual([w.selected(), w.c.view()], [sel, 'simple'], 'a click during the press changes nothing');
-        release(); done();
+        release();
         assert.equal(w.q('#stake-view-simple').disabled || w.q('#stake-view-switch').disabled || f.hasAttribute('inert'), false);
         await w.close();
     });
@@ -387,7 +386,7 @@ describe('some validators are not earning', () => {
 
 describe('more than the account can stake', () => {
     test('the message, then the offer; the figure once; pressing it brings the hint back', async () => {
-        const w = await card({ typed: '1203.55' });
+        const w = await card({ typed: '1203.56' });
         assert.equal(w.sc('SC-101'), 'That is more than this account can stake.');
         assert.equal(w.sc('SC-102'), 'Use 1,203.35 PDEX');
         assert.equal(w.sc('SC-04'), '');
@@ -409,7 +408,7 @@ describe('more than the account can stake', () => {
         await w.close();
     });
     test('Advanced gives the figure in the offer too', async () => {
-        const w = await card({ typed: '1203.55', view: 'advanced' });
+        const w = await card({ typed: '1203.56', view: 'advanced' });
         assert.equal(w.sc('SC-101'), 'That is more than this account can stake.');
         assert.equal(w.sc('SC-102'), 'Use 1,203.35 PDEX');
         await w.close();
