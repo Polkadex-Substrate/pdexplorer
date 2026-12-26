@@ -52,13 +52,13 @@ const choice = (validators = listOf(APRS), over = {}) => ({ validators, activeEr
 // ── the node ──
 const codec = (v) => ({ toString: () => String(v) });
 const CONSTS = { staking: { bondingDuration: 28, sessionsPerEra: 6 }, babe: { epochDuration: 1200, expectedBlockTime: 12000 } };
-// A bond is a value, an Error (the read fails), a promise (it answers later) or undefined (the runtime has no such entry).
+// A bond is a value, an Error (the read fails), a promise (it answers later) or null (the runtime has no such entry).
 function fakeApi({ nominator = 0n, validator = 100n * PDEX, consts = CONSTS } = {}) {
     const reads = [];
     const read = (name, v) => async () => { reads.push(name); const x = await v; if (x instanceof Error) throw x; return codec(x); };
     const staking = {};
-    if (nominator !== undefined) staking.minNominatorBond = read('nominator', nominator);
-    if (validator !== undefined) staking.minValidatorBond = read('validator', validator);
+    if (nominator !== null) staking.minNominatorBond = read('nominator', nominator);
+    if (validator !== null) staking.minValidatorBond = read('validator', validator);
     const wrap = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, codec(v)]));
     return { reads, isConnected: true, on() {}, query: { staking }, consts: { staking: wrap(consts.staking || {}), babe: wrap(consts.babe || {}) },
         genesisHash: codec('0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c'), runtimeMetadata: { asLatest: { pallets: [] } },
@@ -212,7 +212,7 @@ describe('the smallest stake: the larger of the two bonds, from planck', () => {
     }
     const never = new Promise(() => {});
     const out = { 'both are zero': { nominator: 0n, validator: 0n }, 'the nominator bond fails': { nominator: new Error('no'), validator: 100n * PDEX }, 'the validator bond fails': { nominator: 5n * PDEX, validator: new Error('no') },
-        'the runtime has no validator bond': { nominator: 5n * PDEX, validator: undefined }, 'the validator bond never answers': { nominator: 5n * PDEX, validator: never }, 'a value that is no amount': { nominator: 5n * PDEX, validator: '' } };
+        'the runtime has no validator bond': { nominator: 5n * PDEX, validator: null }, 'the validator bond never answers': { nominator: 5n * PDEX, validator: never }, 'a value that is no amount': { nominator: 5n * PDEX, validator: '' } };
     for (const [name, bonds] of Object.entries(out)) {
         test(`${name}: no such line, the rest stays`, async () => { assert.deepEqual((await page({ api: fakeApi(bonds) })).ids(), without('SC-123')); });
     }
