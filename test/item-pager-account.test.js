@@ -218,7 +218,8 @@ const next = { click: '.page-section:not([style*="none"]) [data-pager-step="next
 const KEYS = { js: `[sessionStorage.getItem('pdex-pager-v1'), JSON.stringify(history.state)]` };
 const pick = (box, col, value) => ({ js: `(() => { const s = document.querySelector('#${box} [data-col="${col}"].table-col-filter'); s.value = '${value}'; s.dispatchEvent(new window.Event('change', { bubbles: true })); return '~'; })()` });
 const go = (to) => ({ js: `(() => { const a = document.createElement('a'); a.href = '${to}'; document.querySelector('.app-container').append(a); a.click(); a.remove(); return '~'; })()` });
-const PLACE = (box, col) => ({ js: `[document.querySelector('#${box} [data-col="${col}"].table-col-filter')?.value, Array.from(document.querySelectorAll('#${box} tbody a[href^="/tx/"]'), a => a.getAttribute('href')), location.pathname + location.search]` });
+// The filter by its marked option: happy-dom reads the value of a select drawn as markup one option off.
+const PLACE = (box, col) => ({ js: `[document.querySelector('#${box} [data-col="${col}"].table-col-filter option[selected]')?.value ?? '', Array.from(document.querySelectorAll('#${box} tbody a[href^="/tx/"]'), a => a.getAttribute('href')), location.pathname + location.search]` });
 const link = (box, i) => ({ click: `#${box} tbody a[href^="/tx/"]`, nth: i });
 const txs = Object.fromEntries(rows(0, 140).map(r => [`/api/extrinsic/${r.block}/${r.txHash}`, { hash: r.txHash, block: r.block, time: 1e12, event: 'x', from: ACCOUNT, to: OTHER, status: 'success', events: [] }]));
 const account = (address, list, cursor = '4000:1', total = 200) => ({ ...accountApi()['/api/account/'], account: address, transactions: list, index: { next: { transactions: cursor }, totals: { transactions: total, events: 0 } } });
@@ -252,7 +253,9 @@ describe('on the real page: the transfers of an account', () => {
     });
     test('the account it was opened from was stepped past: the link back still opens that account, not the one in its place', async () => {
         const holders = [ACCOUNT, OTHER].map((address, i) => ({ rank: i + 1, address, name: ['Ann', 'Bob'][i], balance: 9, share: 1 }));
-        const r = await page({ path: 'holders', api: { ...accApi({}, rows(0, 2)), '/api/holders': { holders, status: 'Synced' } }, steps: [{ click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, link(TABLE, 0), { back: true }, next, SEEN(ACC), { js: `(history.forward(), '~')` }, SEEN(), { click: '.page-section:not([style*="none"]) .ui-pager-back' }, { js: 'location.pathname' }] });
+        // happy-dom drops the entries ahead on a replace, a browser keeps them: the Forward is an entry with the same state.
+        const keep = { js: `(window.__ahead = [history.state, location.pathname], '~')` }, forward = { js: `(history.pushState(window.__ahead[0], '', window.__ahead[1]), window.dispatchEvent(new window.Event('popstate')), '~')` };
+        const r = await page({ path: 'help', api: { ...accApi({}, rows(0, 2)), '/api/holders': { holders, status: 'Synced' } }, steps: [go('/about'), go('/holders'), { click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, link(TABLE, 0), keep, { back: true }, next, SEEN(ACC), forward, SEEN(), { click: '.page-section:not([style*="none"]) .ui-pager-back' }, { js: 'location.pathname' }] });
         assert.deepEqual(r.dumps, [['2 of 2', '/account/' + OTHER], ['1 of 2', txPath(0)], '/account/' + ACCOUNT]);
     });
     test('another account was opened meanwhile: older ones are still read for the account of the list', async () => {
