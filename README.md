@@ -739,7 +739,7 @@ copy taken before a payout would list the paid reward again),
 - `GET /api/search/:query` — **live-RPC** block-hash / block-number / account lookup. Does *not* query the SQLite index and does *not* resolve extrinsic hashes — see the note below.
 - `GET /api/staking-rewards/:address` — per-address reward history
 - `GET /api/staking-rewards-status` — backfill progress
-- `GET /api/wallet/:address` — wallet dashboard payload (balances, staking incl. **`activeStakedPlanck`** — the u128 active-stake value as a string for precision-safe full-unbonds — unpaid rewards, recent activity; `recentTransactions` is the newest 10, with **`recentTransactionsNext`** (the `<block>:<rowId>` cursor to pass as `before` to the history route, `null` when nothing is older) and **`recentTransactionsTotal`** (the indexed count))
+- `GET /api/wallet/:address`: wallet dashboard payload (balances, staking incl. **`activeStakedPlanck`**, the u128 active-stake value as a string for precision-safe full-unbonds; unpaid rewards, recent activity; **`rewards.claimedBlocks`** is the newest blocks (at most 64, newest first) whose payouts the claimed total counts; `recentTransactions` is the newest 10, with **`recentTransactionsNext`** (the `<block>:<rowId>` cursor to pass as `before` to the history route, `null` when nothing is older) and **`recentTransactionsTotal`** (the indexed count))
 
 > **`/api/transactions` is `balances.Transfer` only** (audit F-051). The indexer
 > builds the `transactions` table from `balances.Transfer` events and nothing

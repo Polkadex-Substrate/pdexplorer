@@ -7325,6 +7325,8 @@ app.get('/api/wallet/:address', async (req, res) => {
                 unclaimedIndexedEra: unclaimedIndex ? unclaimedIndex.indexedEra : null,
                 unclaimedIndex,
                 recentClaimed: claimed.slice(0, 10),
+                // #280: the newest blocks claimedTotal counts, so the page never adds a payout that is already in it.
+                claimedBlocks: reconciled.claimedBlocks,
                 // Per-validator/era unpaid entries — the frontend needs these to
                 // build the staking.payoutStakers(validator, era) calls for the
                 // "Pay out rewards" action.

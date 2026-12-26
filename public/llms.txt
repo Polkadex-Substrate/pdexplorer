@@ -119,7 +119,9 @@ Access notes:
 - GET /api/staking-rewards/:address: per-address reward history, and staking: whether the address validates or nominates now (null when it could not be read)
 - GET /api/staking-rewards-status — reward-backfill progress
 - GET /api/wallet/:address — wallet dashboard payload (balances, staking
-  incl. `activeStakedPlanck` u128 string, unpaid rewards, recent activity; recentTransactions is the newest 10, with
+  incl. `activeStakedPlanck` u128 string, unpaid rewards, recent activity;
+  rewards.claimedBlocks is the newest blocks (at most 64, newest first) whose
+  payouts the claimed total counts; recentTransactions is the newest 10, with
   recentTransactionsNext, the <block>:<rowId> cursor for the history route
   (null when nothing is older), and recentTransactionsTotal, the indexed count)
 
