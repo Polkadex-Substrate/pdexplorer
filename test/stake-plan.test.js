@@ -274,16 +274,17 @@ describe('copy', () => {
         assert.deepEqual(Object.keys(STAKE_COPY), ['SC-01', 'SC-02', 'SC-03', 'SC-03c', 'SC-04', 'SC-04b', 'SC-05', 'SC-11', 'SC-11b', 'SC-12', 'SC-13',
             'SC-14', 'SC-14b', 'SC-14c', 'SC-14d', 'SC-14e', 'SC-14f', 'SC-15', 'SC-16', 'SC-16b', 'SC-17', 'SC-20', 'SC-21', 'SC-21b', 'SC-22', 'SC-22b', 'SC-23', 'SC-24a', 'SC-24b', 'SC-25',
             'SC-30', 'SC-30b', 'SC-30s', 'SC-30bs', 'SC-30c', 'SC-30cs', 'SC-30d', 'SC-31', 'SC-32', 'SC-33', 'SC-35', 'SC-36', 'SC-37', 'SC-38', 'SC-39', 'SC-39b', 'SC-40', 'SC-41', 'SC-42', 'SC-43',
-            'SC-50', 'SC-51', 'SC-52', 'SC-53', 'SC-55a', 'SC-55b', 'SC-56', 'SC-56a', 'SC-56b', 'SC-60', 'SC-60b', 'SC-60t', 'SC-61', 'SC-62', 'SC-63', 'SC-64', 'SC-65', 'SC-66', 'SC-67', 'SC-68',
-            'SC-69', 'SC-70', 'SC-71', 'SC-73', 'SC-74', 'SC-75', 'SC-76', 'SC-78a', 'SC-78b', 'SC-78c', 'SC-78d', 'SC-78e', 'SC-79a', 'SC-79b',
+            'SC-50', 'SC-51', 'SC-52', 'SC-53', 'SC-55a', 'SC-55b', 'SC-56', 'SC-56a', 'SC-56b', 'SC-57', 'SC-60', 'SC-60b', 'SC-60t', 'SC-61', 'SC-62', 'SC-63', 'SC-64', 'SC-65', 'SC-66', 'SC-67', 'SC-68',
+            'SC-69', 'SC-70', 'SC-71', 'SC-73', 'SC-74', 'SC-74b', 'SC-75', 'SC-76', 'SC-78a', 'SC-78b', 'SC-78c', 'SC-78d', 'SC-78e', 'SC-79a', 'SC-79b', 'SC-79c',
             'SC-80a', 'SC-80b', 'SC-80c', 'SC-80d', 'SC-80e', 'SC-81', 'SC-81b', 'SC-82', 'SC-90', 'SC-91', 'SC-92', 'SC-93', 'SC-94', 'SC-95',
             'SC-100', 'SC-101', 'SC-101b', 'SC-102', 'SC-104', 'SC-105', 'SC-106', 'SC-107', 'SC-108', 'SC-109', 'SC-109b', 'SC-109c', 'SC-110', 'SC-111', 'SC-112', 'SC-113', 'SC-114', 'SC-115', 'SC-116',
-            'SC-120', 'SC-121', 'SC-122', 'SC-130', 'SC-131', 'SC-132', 'SC-133', 'SC-134', 'SC-140', 'SC-141', 'SC-150', 'SC-150s', 'SC-151', 'SC-151s', 'SC-160', 'SC-160s', 'SC-161a', 'SC-161b', 'SC-163a', 'SC-163b', 'SC-163c',
+            'SC-120', 'SC-121', 'SC-122', 'SC-123', 'SC-130', 'SC-131', 'SC-132', 'SC-133', 'SC-134', 'SC-140', 'SC-141', 'SC-150', 'SC-150s', 'SC-151', 'SC-151s', 'SC-160', 'SC-160s', 'SC-161a', 'SC-161b', 'SC-163a', 'SC-163b', 'SC-163c',
             'SC-164a', 'SC-164b', 'SC-164c', 'SC-164d', 'SC-164e', 'SC-164f',
             // S12 package A (design 2026-11-27-nominate-more-and-my-stashes.md, section 3; verbatim in test/stake-nominate-diff.test.js).
             'NM-01', 'NM-02', 'NM-03', 'NM-04', 'NM-05', 'NM-05s', 'NM-07', 'NM-08', 'NM-09a', 'NM-09b', 'NM-09c', 'NM-11', 'NM-11s', 'NM-13', 'NM-14', 'NM-15', 'NM-16', 'NM-17', 'NM-18', 'NM-19', 'NM-20', 'NM-20f', 'NM-21', 'NM-21l', 'NM-30', 'NM-30s', 'NM-31', 'NM-40', 'NM-41', 'NM-42', 'NM-43', 'NM-44', 'NM-45', 'NM-46', 'NM-47', 'NM-47b', 'NM-48', 'NM-49',
             // S12 package B, the search (section 3.1; verbatim in test/stake-search.test.js).
             'VS-01', 'VS-02', 'VS-03', 'VS-03s', 'VS-04', 'VS-04s', 'VS-04o', 'VS-05', 'VS-06', 'VS-06c', 'VS-07', 'VS-08', 'VS-09']);
+        assert.equal(stakeCopy('SC-123', { min: '100' }), 'Smallest stake: 100 PDEX');   // /stake with no wallet
         assert.equal(stakeCopy('SC-32'), 'Chosen by past return, highest first, from validators that are active now, have at least 7 eras of reward history, accept new stake, take 10% commission or less with no recent raise, were not penalised in the last 84 eras, rarely miss blocks, and paid at least three quarters of the typical return. One per operator identity.');
         assert.equal(stakeCopy('SC-115', { need: '101.05', have: '101.02' }), 'Staking needs 101.05 PDEX free. This account has 101.02 PDEX. Send PDEX to this account, then open this again.');
         // The simple view of 2026-12-24: what is on screen, and what sits behind How it works.
@@ -310,10 +311,10 @@ describe('copy', () => {
             'SC-61': 'Amount', 'SC-62': 'Rewards', 'SC-63': 'Validators', 'SC-64': 'What you will sign', 'SC-65': 'Where rewards go',
             'SC-66': 'Add to my stake, so they earn too', 'SC-67': 'Pay to this account as spendable PDEX', 'SC-68': 'Pay to another account',
             'SC-69': 'Rewards account', 'SC-70': 'Rewards will go to an account that is not this one. Check that you control it.',
-            'SC-71': 'Enter a valid Polkadex address.', 'SC-73': 'All validators', 'SC-74': 'Your selection, {n} of {max}', 'SC-75': 'Remove all',
+            'SC-71': 'Enter a valid Polkadex address.', 'SC-73': 'All validators', 'SC-74': 'Your selection, {n} of {max}', 'SC-74b': 'Chosen for you, {n} of {max}', 'SC-75': 'Remove all',
             'SC-76': 'No validators selected. Add from the list, or use the automatic choice.',
             'SC-78a': '{x}% a year', 'SC-78b': 'No history yet', 'SC-78c': '{y}% commission', 'SC-78d': 'own stake {z} PDEX', 'SC-78e': '{n} stakers',
-            'SC-79a': 'Past return over', 'SC-79b': 'Highest past return',
+            'SC-79a': 'Past return over', 'SC-79b': 'Highest past return', 'SC-79c': 'Filters, {k} on', 'SC-57': 'Review what you will sign',
             'SC-90': '{k} of your {n} validators are not active this era and earn nothing until they are elected.',
             'SC-91': '{k} have no reward history yet and are not in the past return figure.',
             'SC-92': '{name} paid well below the typical validator over the last 28 eras.',

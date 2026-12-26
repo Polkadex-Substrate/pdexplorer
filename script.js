@@ -97,7 +97,7 @@ import { wireWalletMenu } from './lib/wallet-menu.js';
 import { createMultisigStore } from './lib/multisig.js';
 import { createMultisigUI } from './lib/multisig-view.js';
 import { createCouncilCandidacyUI } from './lib/council-candidacy-view.js';
-import { buildSecondTx } from './lib/democracy-patch.js';
+import { buildSecondTx, STAGE_CLEARS } from './lib/democracy-patch.js';
 import { trackSignedTx, recheckSignedTxs, WALLET_CHANGED_STALE } from './lib/tx-submit.js';
 import { createPostAction } from './lib/post-action.js';
 import { createKnownResults } from './lib/known-results.js';
@@ -116,6 +116,8 @@ import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
+import { latestIndex } from './lib/item-pager.js';
+import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from './lib/stake-picker-view.js';
@@ -124,6 +126,7 @@ import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf
 import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
+import { mountStakeIntro } from './lib/stake-intro.js';
 import { createAccountFigures } from './lib/account-figures.js';
 import { earningsRole, earningsText } from './lib/validator-earnings.js';
 import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, clipboardWrite } from './lib/wallet-sections.js';
@@ -3220,13 +3223,18 @@ wireCloseControls(document, {
     confirmFn: createConfirmDialog(document)
 });
 
-// Previous and Next on the page of a block, a transaction or a validator (lib/item-pager-view.js).
+// Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
 const itemPager = createItemPager({
     doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
     confirmFn: createConfirmDialog(document), older: loadOlderTransactions,
-    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi },
-    head: () => blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
+    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi,
+        referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
+        motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
+    head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
+        : kind === 'referendum' ? latestIndex(democracyData, 'referendumCount') : kind === 'proposal' ? latestIndex(democracyData, 'publicPropCount')
+        : kind === 'tc-motion' ? latestIndex(tcData, 'proposalCount') : null)
 });
+const demTables = createDemocracyTables(document);
 
 // Centralised /api error rendering — recognises the RPC_NOT_READY transient
 // state (HTTP 503 emitted by server.js `requireRpc()`) and shows a friendly
@@ -4350,6 +4358,7 @@ function routeTo(target) {
             } else if (mainTarget === 'watchlist') {
                 renderWatchlistPage();
             } else if (mainTarget === 'council') {
+                returnToMotions();
                 fetchCouncilData();
                 fetchTechnicalCommitteeData();
                 // Poll while the page is open. Motions are the one governance
@@ -5727,7 +5736,8 @@ function tryOpenFromQueryString(page) {
             const props = Array.isArray(treasuryData.allProposals) ? treasuryData.allProposals : [];
             const row = props.find(p => String(p.id) === String(propIdx));
             if (row) {
-                openGovernanceDetailModal({ kind: 'treasury', row, returnPage: 'history-back' });
+                const from = itemPager.dialogFrom();   // Back to a dialog that was opened from a table: its X leads to the table
+                openGovernanceDetailModal({ row, returnPage: from ? 'treasury' : 'history-back', returnTab: from && from.tab, list: { from } });
                 return;
             }
         }
@@ -8079,7 +8089,8 @@ function initWalletPage(address) {
     updateSeoMeta('wallet', { canonicalPath: '/wallet', noindex: wantPicker });
     setRouteJsonLd(buildWalletConnectJsonLd());
     renderWalletConnectPanel(root);
-    if (walletEntryIntent === 'stake') root.insertAdjacentHTML('afterbegin', stakeIntentNoteHtml('SC-120', stakingEscapeHtml));   // /stake with no wallet
+    if (walletEntryIntent === 'stake') pageScope.add(mountStakeIntro(root, { load: loadValidatorsForPicker, quota: stakeMaxNominations,   // /stake with no wallet: what staking is
+        api: () => (capabilitySession.error() ? null : globalApi), watch: (f) => capabilitySession.subscribe(f), same: isSameAddress, duration: formatDuration, esc: stakingEscapeHtml }));
 
     // Fire-and-forget auto-pick, only when nothing is connected and the user has
     // not asked to choose or to disconnect. Throws are swallowed (user-rejected
@@ -8757,7 +8768,7 @@ let stakeValidators = [];
 async function loadValidatorsForPicker() {
     if (validatorsCache && Date.now() - validatorsCacheAt < VALIDATORS_CACHE_TTL) return validatorsCache;
     validatorsCache = await loadPickerData(async (url) => (await fetch(url)).json());
-    validatorsCacheAt = Date.now();
+    validatorsCacheAt = validatorsCache.meta.full === true ? Date.now() : 0;   // the short fallback list is asked for again
     return validatorsCache;
 }
 
@@ -8913,8 +8924,7 @@ function stakePickerView() {
         escapeHtml: stakingEscapeHtml,
         shortAddress: stakingShortAddress,
         helpIcon,
-        onAdd: (address) => addStakeValidator(address), marks: () => (stakeCard ? stakeCard.marks() : {}),
-        isNarrow: () => !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches)
+        onAdd: (address) => addStakeValidator(address), marks: () => (stakeCard ? stakeCard.marks() : {})
     });
     return stakePicker;
 }
@@ -10512,6 +10522,7 @@ const govDetailPage = createGovDetailPage({ root: () => document.getElementById(
         motionVote: async (hash, i, aye, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key); },
         motionClose: async (hash, i, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key); } },
     loadThread: (id, el, o) => fetchDiscussionThread(id, o.focus, el, { embedded: true, onRendered: o.onRendered, quiet: o.quiet }), setSeo: (o) => updateSeoMeta('governance-details', { canonicalPath: window.location.pathname, ...o }),
+    mountPager: (...a) => itemPager.mount(...a),
     getApi: () => globalApi, toAddress: toPolkadexAddress, account: () => getStoredWallet(), location: () => window.location, env: { navigator, document },
     visible: () => document.visibilityState === 'visible', scrollTo: (el) => el && el.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
 installCallArgCopy(document, { copy: (t) => navigator.clipboard.writeText(t).then(() => true, () => false) });
@@ -10549,8 +10560,13 @@ function indexerStatusBadge(rawStatus, errorMessage) {
 }
 
 function initDemocracyPage() {
-    democracyTab = 'overview';
-    fetchDemocracyData();
+    // Back from an item: its tab, pill, search, sort and filters, at once from the data in memory. Any other visit: Overview.
+    const from = itemPager.takePlace(['referenda', 'proposals']);
+    democracyTab = from ? from.list : 'overview';
+    demTables.start(from);
+    if (from && from.state.pill) { if (from.list === 'referenda') democracyReferendaFilter = from.state.pill; else democracyProposalsSortKey = from.state.pill; }
+    if (from && democracyData) renderDemocracy();
+    fetchDemocracyData({ quiet: !!from });
     democracyView.start();
 }
 
@@ -10571,6 +10587,7 @@ async function fetchDemocracyData(opts = {}) {
         const data = await parseJsonResponse(res);
         if (!res.ok || data.error) throw new Error(data.error || ('Request failed (' + res.status + ')'));
         democracyData = data;
+        data.readAt = Date.now();
         if (generation !== routeGeneration) return data.freshness;
         if (quiet) { democracyView.update(); if (democracyTab === 'statistics') renderDemocracyCharts(democracyView.data() || democracyData); return data.freshness; }   // the bars follow the tallies
         renderDemocracy();
@@ -10617,11 +10634,11 @@ function renderDemocracy() {
 
     // Mount the sortable tables for the active tab now that the placeholder
     // div is in the DOM.
-    if (democracyTab === 'referenda')      mountDemocracyReferendaTable(d.referenda || []);
-    else if (democracyTab === 'proposals') mountDemocracyProposalsTable(d.publicProposals || []);
+    if (democracyTab === 'referenda' && (d.referenda || []).length) demTables.make('referenda', democracyReferendaFilter, (state) => mountDemocracyReferendaTable(d.referenda, state));
+    else if (democracyTab === 'proposals' && (d.publicProposals || []).length) demTables.make('proposals', democracyProposalsSortKey, (state) => mountDemocracyProposalsTable(d.publicProposals, state));
 
     root.querySelectorAll('[data-demtab]').forEach(btn => {
-        btn.addEventListener('click', () => { democracyTab = btn.getAttribute('data-demtab'); renderDemocracy(); });
+        btn.addEventListener('click', () => { democracyTab = btn.getAttribute('data-demtab'); demTables.start(null); renderDemocracy(); });
     });
     // Pill-filter handlers for Referenda / Proposals tabs.
     root.querySelectorAll('[data-demreffilter]').forEach(btn => {
@@ -10692,7 +10709,7 @@ function renderDemocracyReferenda(d) {
         </div>
         <div id="dem-referenda-table"></div>`;
 }
-function mountDemocracyReferendaTable(refs) {
+function mountDemocracyReferendaTable(refs, state) {
     const el = document.getElementById('dem-referenda-table');
     if (!el) return;
     // Apply the pill filter before handing rows to makeTable. The column
@@ -10703,8 +10720,8 @@ function mountDemocracyReferendaTable(refs) {
     // Map the raw backend status to a human-friendly label for empty-state
     // messaging ("No not-passed referenda" reads wrong).
     const friendlyStatus = { Ongoing: 'ongoing', Passed: 'passed', NotPassed: 'not-passed', Cancelled: 'cancelled' };
-    makeTable({
-        container: el, rows: filtered, rowClass: () => GOV_ROW_CLASS,
+    return makeTable({
+        container: el, state, rows: filtered, rowClass: () => GOV_ROW_CLASS,
         defaultSort: { key: 'refIndex', dir: 'desc' },
         globalSearch: true, summarySuffix: 'referenda',
         emptyMessage: democracyReferendaFilter === 'all'
@@ -10770,7 +10787,7 @@ function renderDemocracyProposals(d) {
         </div>
         <div id="dem-proposals-table"></div>`;
 }
-function mountDemocracyProposalsTable(props) {
+function mountDemocracyProposalsTable(props, state) {
     const el = document.getElementById('dem-proposals-table');
     if (!el) return;
     // Translate the pill into the makeTable defaultSort so its visible state
@@ -10780,8 +10797,8 @@ function mountDemocracyProposalsTable(props) {
         : democracyProposalsSortKey === 'seconds'
             ? { key: 'seconds', dir: 'desc' }
             : { key: 'deposit', dir: 'desc' };
-    makeTable({
-        container: el, rows: props, rowClass: () => GOV_ROW_CLASS,
+    return makeTable({
+        container: el, state, rows: props, rowClass: () => GOV_ROW_CLASS,
         defaultSort,
         globalSearch: true, summarySuffix: 'proposals',
         emptyMessage: 'No active public proposals.',
@@ -11038,6 +11055,7 @@ async function fetchTechnicalCommitteeData(opts) {
         const data = await parseJsonResponse(response);
         if (data.error) throw new Error(data.error);
         tcData = data;
+        data.readAt = Date.now();
         const members = Array.isArray(data.members) ? data.members : [];
         const countEl = document.getElementById('tc-members-count');
         if (countEl) countEl.innerText = stakingFormatNumber(members.length);
@@ -11303,9 +11321,14 @@ function renderCollectiveMotions(view, data = view.getData()) {
 }
 
 function wireMotionActionButtons(scope, view) {
-    scope.querySelectorAll('.motion-aye-btn').forEach(b => b.addEventListener('click', () => councilMotionVote(b.getAttribute('data-hash'), b.getAttribute('data-index'), true, view.key)));
-    scope.querySelectorAll('.motion-nay-btn').forEach(b => b.addEventListener('click', () => councilMotionVote(b.getAttribute('data-hash'), b.getAttribute('data-index'), false, view.key)));
-    scope.querySelectorAll('.motion-close-btn').forEach(b => b.addEventListener('click', () => councilMotionClose(b.getAttribute('data-hash'), b.getAttribute('data-index'), view.key)));
+    // attempt: a motion opened while this one is being signed stays on screen until it is over (lib/gov-actions.js createGovHolds).
+    const on = (cls, run) => scope.querySelectorAll(cls).forEach(b => b.addEventListener('click', () => {
+        const hash = b.getAttribute('data-hash');
+        govDetailPage.attempt(view.key + ':' + hash, () => run(hash, b.getAttribute('data-index')));
+    }));
+    on('.motion-aye-btn', (hash, index) => councilMotionVote(hash, index, true, view.key));
+    on('.motion-nay-btn', (hash, index) => councilMotionVote(hash, index, false, view.key));
+    on('.motion-close-btn', (hash, index) => councilMotionClose(hash, index, view.key));
 }
 
 // Wire the filter controls and per-motion action buttons.
@@ -11475,24 +11498,38 @@ function councilMotionClose(hash, index, collectiveKey = 'council') {
 // reason on failure (lib/tx-status.js pendingSettled decides when it is done).
 // Cancelled, stalled, unconfirmed (link dropped after a clean In block),
 // waiting (never included in time) and resent (Retracted) clear the chip and
-// re-enable the buttons; only a real failure leaves an error on the card.
-const MOTION_STAGE_CLEARS = new Set(['cancelled', 'stalled', 'unconfirmed', 'waiting', 'resent']);
+// re-enable the buttons (STAGE_CLEARS); only a real failure leaves an error on the card.
+
 // A governance item page votes or closes: the seat check and the motion lookup
 // run on a fresh read, not on the snapshot the Council page loaded earlier.
+// Left meanwhile: no question about this motion over another page.
 async function ensureCollectiveData(key) {
-    const view = collectiveView(key);
-    if (await refreshCollectiveForSubmit(view)) return true;
-    showTxNotice(`Could not read the current ${view.label.toLowerCase()} state, so nothing was submitted. Try again in a moment.`);
-    return false;
+    const view = collectiveView(key), generation = routeGeneration;
+    const read = async () => {
+        if (await refreshCollectiveForSubmit(view)) return true;
+        showTxNotice(`Could not read the current ${view.label.toLowerCase()} state, so nothing was submitted. Try again in a moment.`);
+        return false;
+    };
+    return (await read()) && generation === routeGeneration;
 }
 function motionStage(view, hash, kind) {
     return (stage, m) => {
         const key = view.key + ':' + hash;
-        if (MOTION_STAGE_CLEARS.has(stage)) motionPending.delete(key);
+        if (STAGE_CLEARS.has(stage)) motionPending.delete(key);
         else motionPending.set(key, stage === 'failed' ? { kind, stage, error: (m && m.text) || 'The transaction failed.' } : { kind, stage });
         if (stage === 'inBlock') view.refresh({ fresh: true });
         renderCollectiveMotions(view);
     };
+}
+
+// Back from a motion's page: its tab and both filters as they were. Any other visit leaves the page as it is.
+function returnToMotions() {
+    const from = itemPager.takePlace(['motions', 'tc-motions']);
+    if (!from) return;
+    const view = collectiveView(from.list === 'motions' ? 'council' : 'technicalCommittee');
+    Object.assign(view, from.state);
+    document.querySelector(`.council-page .account-tab[data-tab="${view.tabId}"]`).click();
+    renderCollectiveMotions(view);
 }
 
 // Tab switching
@@ -12226,39 +12263,21 @@ function renderTreasuryHistory(list) {
     if (!list.length) return stateLine('empty', 'No resolved proposals indexed yet. Past proposals are crawled from chain history in the background.');
     return '<div id="treasury-history-table"></div>';
 }
-function mountTreasuryProposalsTable(list) {
-    const el = document.getElementById('treasury-proposals-table');
+// The table on the tab. A dialog opened from it needs its order; a redraw under that dialog keeps its place.
+let treasuryTable = null;
+function mountTreasuryTable(id, rows, showStatus, emptyMessage) {
+    const el = document.getElementById(id);
     if (!el) return;
-    makeTable({
-        container: el, rows: list,
+    treasuryTable = makeTable({
+        container: el, rows, state: itemPager.dialogPlace(treasuryTab),
         defaultSort: { key: 'id', dir: 'desc' },
         globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No open proposals.',
-        columns: buildTreasuryColumns(false)
+        emptyMessage, columns: buildTreasuryColumns(showStatus)
     });
 }
-function mountTreasuryApprovedTable(list) {
-    const el = document.getElementById('treasury-approved-table');
-    if (!el) return;
-    makeTable({
-        container: el, rows: list,
-        defaultSort: { key: 'id', dir: 'desc' },
-        globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No approved proposals.',
-        columns: buildTreasuryColumns('status')
-    });
-}
-function mountTreasuryHistoryTable(list) {
-    const el = document.getElementById('treasury-history-table');
-    if (!el) return;
-    makeTable({
-        container: el, rows: list,
-        defaultSort: { key: 'id', dir: 'desc' },
-        globalSearch: true, summarySuffix: 'proposals',
-        emptyMessage: 'No resolved proposals indexed yet.',
-        columns: buildTreasuryColumns('outcome')
-    });
-}
+function mountTreasuryProposalsTable(list) { mountTreasuryTable('treasury-proposals-table', list, false, 'No open proposals.'); }
+function mountTreasuryApprovedTable(list) { mountTreasuryTable('treasury-approved-table', list, 'status', 'No approved proposals.'); }
+function mountTreasuryHistoryTable(list) { mountTreasuryTable('treasury-history-table', list, 'outcome', 'No resolved proposals indexed yet.'); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Governance detail modal — unified view for treasury proposals, council
@@ -12318,25 +12337,16 @@ function renderTreasuryDetail(row) {
         ${govDetailRow('Resolved at', formatGovTime(row.resolvedAt))}`;
 }
 
-function openGovernanceDetailModal({ kind, row, returnPage, returnTab }) {
+// list: for the item pager, { order, tab, place } of the table it was clicked in, or { from } (lib/item-pager-view.js openDialog).
+function openGovernanceDetailModal({ row, returnPage, returnTab, list }) {
     const modal = document.getElementById('governance-detail-modal');
     const content = document.getElementById('governance-detail-content');
     if (!modal || !content || !row) return;
 
     governanceDetailReturnState = { returnPage, returnTab };
-
-    // Render + (re)wire the modal body. Pulled into a closure so we can re-run
-    // it after council data loads (see below) without duplicating the wiring.
-    const renderBody = () => {
-        let body = '';
-        if (kind === 'treasury')              body = renderTreasuryDetail(row);
-        else body = '<div class="ui-quiet">Unknown proposal kind.</div>';
-        content.innerHTML = body;
-
-    };
-
-    renderBody();
     modal.style.display = 'flex';
+    itemPager.openDialog({ ...list, modal, box: content, page: document.getElementById('treasury-content'), id: row.id,
+        rows: () => treasuryData.allProposals, show: (r) => { content.innerHTML = renderTreasuryDetail(r); } });
 }
 
 function closeGovernanceDetailModal({ restorePage = true } = {}) {
@@ -12349,14 +12359,12 @@ function closeGovernanceDetailModal({ restorePage = true } = {}) {
     // tab-restore re-render — the SPA router is about to replace the whole
     // page anyway, and re-rendering treasury/democracy here would do wasted
     // work and briefly flash the old page underneath the navigation.
+    const toTable = !!state && restorePage && state.returnPage === 'treasury';
+    // The table is still there as it was left, unless a Back from a link in the dialog built the page again.
+    if (toTable && state.returnTab && treasuryTab !== state.returnTab) { treasuryTab = state.returnTab; renderTreasury(); }
+    itemPager.closeDialog(toTable);
     if (!state || !restorePage) return;
-    // Restore the tab the user clicked from. Treasury and Democracy each
-    // maintain a single JS-state tab variable; Council is DOM-driven via the
-    // .account-tab buttons, so we synthesize a click on the matching one.
-    if (state.returnPage === 'treasury' && state.returnTab && typeof renderTreasury === 'function') {
-        treasuryTab = state.returnTab;
-        renderTreasury();
-    } else if (state.returnPage === 'history-back') {
+    if (state.returnPage === 'history-back') {
         // Deep-link open (banner CTA, calendar click, shared URL). We don't
         // know where the user came from at registration time — but the
         // browser does. history.back() returns them to whichever SPA route
@@ -12454,6 +12462,7 @@ async function submitReferendumVote() {
     const balancePlanck = pdexToPlanck(amtStr);
     const aye = pendingReferendumVote.side === 'aye';
     const refIndex = pendingReferendumVote.refIndex;
+    const mine = () => !pendingReferendumVote || pendingReferendumVote.refIndex === refIndex;   // not opened for another referendum meanwhile
 
     await submitSignedTx({
         // The standard vote dialog stays separate from the split vote editor.
@@ -12468,11 +12477,11 @@ async function submitReferendumVote() {
         button: document.getElementById('submit-referendum-vote-btn'),
         busyText: 'Signing…',
         idleText: 'Sign and submit vote',
-        onError: showErr,
+        onError: (m) => { if (mine()) showErr(m); },
         // The row shows the stage; In block asks for a fresh copy, and the
         // live feed has the new tally and your vote meanwhile.
         onStage: fanStage(democracyView.stage('ref:' + refIndex, aye ? 'aye' : 'nay'), govDetailPage.stage('ref:' + refIndex, aye ? 'aye' : 'nay')),
-        onSuccess: closeReferendumVoteModal
+        onSuccess: () => { if (mine()) closeReferendumVoteModal(); }
     });
 }
 
@@ -12482,7 +12491,7 @@ async function submitReferendumVote() {
     const submitBtn = document.getElementById('submit-referendum-vote-btn');
     if (closeBtn) closeBtn.addEventListener('click', closeReferendumVoteModal);
     if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeReferendumVoteModal(); });
-    if (submitBtn) submitBtn.addEventListener('click', submitReferendumVote);
+    if (submitBtn) submitBtn.addEventListener('click', () => { if (pendingReferendumVote) govDetailPage.attempt('ref:' + pendingReferendumVote.refIndex, submitReferendumVote, modal); });
     // Aye/Nay side toggle inside the modal (lets the user change their mind
     // without closing and re-opening).
     document.querySelectorAll('.referendum-side-btn').forEach(btn => {
@@ -12512,7 +12521,7 @@ async function submitReferendumVote() {
     document.addEventListener('click', e => {
         const b = e.target && e.target.closest ? e.target.closest('.democracy-second-btn') : null;
         if (!b || b.disabled || !/^\d+$/.test(b.getAttribute('data-prop-index') || '')) return;
-        secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0);
+        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), () => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0));
     });
 })();
 
@@ -12540,7 +12549,7 @@ function secondPublicProposal(idx, seconds) {
     if (modal) modal.addEventListener('click', (e) => {
         if (e.target === modal) { closeGovernanceDetailModal(); return; }
         const link = e.target && e.target.closest ? e.target.closest('a') : null;
-        if (link) {
+        if (link && !link.closest('.ui-pager')) {   // Previous and Next stay in the dialog
             const href = link.getAttribute('href');
             // Same-origin SPA route — close before the router takes over.
             if (href && href.startsWith('/')) closeGovernanceDetailModal({ restorePage: false });
@@ -12571,7 +12580,8 @@ function secondPublicProposal(idx, seconds) {
             returnTab = treasuryTab;
         }
         if (!row) return;
-        openGovernanceDetailModal({ kind, row, returnPage, returnTab });
+        modalFocus.remember(btn);   // closing gives the focus back to the number that was pressed
+        openGovernanceDetailModal({ row, returnPage, returnTab, list: { order: treasuryTable.getOrder(), tab: treasuryTab, place: treasuryTable.getPlace() } });
     });
 
 })();

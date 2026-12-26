@@ -229,11 +229,11 @@ describe('ruling e (table A): "past return", not "APR", in the picker\'s words a
 
 describe('S9: no separator before a chip in Your selection', () => {
     test('"19.42% a year" then the chip, with no middle dot between', () => {
-        const row = { address: 'a1', name: 'Node One', chosen: true, v: { address: 'a1', name: 'Node One', active: true, commission: 5, blocked: false, totalStake: 50000, selfStake: 1000,
+        const row = { address: 'a1', name: 'Node One', v: { address: 'a1', exposurePages: 2, name: 'Node One', active: true, commission: 5, blocked: false, totalStake: 50000, selfStake: 1000,
             exposureNominators: 12, identity: { hasIdentity: false, verified: false, parent: null }, slashEras: [], commissionHistory: null,
             perf: { 28: { status: 'ok', apr: 19.42, erasUsed: 28, electedEras: 28, reliability: 100, missedEras: 0 } } } };
         const h = selectionRowsHtml({ rows: [row] }, escapeHtml, { full: true });
-        assert.match(h, /data-chip="chosen"/, 'the chip is drawn');
+        assert.match(h, /data-chip="pages"/, 'the chip is drawn');
         assert.ok(!/&middot;\s*<span class="ui-chip/.test(h), `a middle dot before the chip: ${h}`);
     });
 });

@@ -4,9 +4,10 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
 import {
     validatorRowHtml, filterBarHtml, spreadNoteHtml, updateBar, readControl, loadPickerData,
-    createStakePicker, showAllState, compactNumber, CHOICE_URL, FALLBACK_URL, maxNominationsFrom
+    createStakePicker, showAllState, CHIPS, compactNumber, CHOICE_URL, FALLBACK_URL, maxNominationsFrom
 } from '../lib/stake-picker-view.js';
 import { FALLBACK_MAX_NOMINATIONS } from '../lib/stake-choice-sync.js';
 import { DEFAULT_FILTERS, RECOMMENDED_PRESET, STORAGE_KEY, selectedGroups } from '../lib/stake-filters.js';
@@ -51,7 +52,7 @@ describe('row html', () => {
         const cold = validatorRowHtml(row({ perf: null }), { esc, shortAddress, window: 28, full: false });
         assert.ok(!/No history yet|% a year/.test(cold), 'the fallback list makes no return claim');
     });
-    test('chips: waiting, blocked, raise, slashed, 100% commission, low return, payout pages, same identity, chosen for you', () => {
+    test('chips: waiting, blocked, raise, slashed, 100% commission, low return, payout pages, same identity; never "Chosen for you"', () => {
         const h = validatorRowHtml(row({ active: false, blocked: true, slashEras: [5], commissionHistory: { pendingRaise: true }, commission: 100, exposurePages: 3,
             perf: { '28': { status: 'ok', apr: 2, erasUsed: 28, electedEras: 28, reliability: 100, missedEras: 0 } } }),
             { esc, shortAddress, window: 28, sameIdentityAsPick: true, median: 10 });
@@ -62,8 +63,8 @@ describe('row html', () => {
         assert.ok(!/WAITING|BLOCKED|SLASHED|RAISING NOW|SAME IDENTITY/.test(h), 'no upper-case badges');
         assert.ok(!validatorRowHtml(row(), { esc, shortAddress, selected: true, sameIdentityAsPick: true }).includes('data-chip="same"'),
             'a pick is not flagged against itself');
-        assert.ok(validatorRowHtml(row(), { esc, shortAddress, selected: true, chosen: true }).includes('data-chip="chosen"'));
-        assert.ok(!validatorRowHtml(row(), { esc, shortAddress, selected: false, chosen: true }).includes('data-chip="chosen"'), 'only while selected');
+        assert.equal(CHIPS.chosen, undefined, 'the heading says it once (SC-74b), so there is no chip for it');
+        assert.ok(!/chosen/i.test(validatorRowHtml(row(), { esc, shortAddress, selected: true, chosen: true })), 'no row says it');
         assert.ok(!validatorRowHtml(row(), { esc, shortAddress, window: 28, median: 10 }).includes('data-chip="low"'), '16.44 is not under 7.5');
         assert.ok(!validatorRowHtml(row(), { esc, shortAddress, window: 28 }).includes('data-chip="low"'), 'no median, no low-return claim');
     });
@@ -100,12 +101,12 @@ describe('filter bar html', () => {
         assert.match(h, /Room on one payout page \(at most 256 stakers\)/, 'stakers, as the rows say (fidelity review S4)');
         assert.match(h, /data-preset="all"/);
         assert.match(h, /href="\/help\/choosing-validators"/);
-        assert.match(h, /<details class="stake-filter-more" open>/);
-        assert.match(h, /Past return over <select data-f="aprWindow">/, 'SC-79');
+        assert.match(h, /<details class="stake-filter-more">/, 'closed at every width');
+        assert.match(h, /data-sc="SC-79a">Past return over<\/span> *<select data-f="aprWindow">/, 'SC-79');
         assert.match(h, /<option value="apr"[^>]*>Highest past return</, 'SC-79');
         assert.ok(!/APR over|Highest APR|data-apr-note/.test(h), 'the APR words and the 38-word note are gone (section 3.2)');
         assert.match(filterBarHtml(DEFAULT_FILTERS, { esc, full: false }), /data-sc="SC-114"[^>]*>Reward history is still being built, so past returns and some filters are not available yet\.</);
-        assert.ok(!filterBarHtml(DEFAULT_FILTERS, { esc, open: false }).includes('stake-filter-more" open'), 'folded on phones');
+        assert.match(filterBarHtml(DEFAULT_FILTERS, { esc, open: true }), /<details class="stake-filter-more" open>/, 'open when the person left it open');
     });
     test('a hostile stored state cannot reach the markup', () => {
         const h = filterBarHtml({ ...DEFAULT_FILTERS, maxCommission: '"><script>', sort: '<x>' }, { esc });
@@ -240,6 +241,133 @@ describe('createStakePicker wiring (stub DOM)', () => {
     });
 });
 
+// The filters sit in one fold, closed until a person opens it. Outside it: the status buttons and Sort. A real DOM here.
+describe('the filters fold', () => {
+    const HELP = (slug, title) => `<a href="/help/${slug}" class="help-inline-icon" title="${title}">?</a>`;
+    const LIST = [row({ address: 'x1', commission: 5 }), row({ address: 'x2', commission: 50 }), row({ address: 'x3', active: false }), row({ address: 'x4', blocked: true })];
+    const META = { full: true, activeEra: 100 };
+    function open(t, { stored = null, list = LIST, meta = META } = {}) {
+        const window = new Window();
+        t.after(() => window.happyDOM.close());
+        const doc = window.document;
+        doc.body.innerHTML = '<div id="bar"></div><div id="list"></div><div id="note"></div>';
+        const store = new Map(stored ? [[STORAGE_KEY, JSON.stringify(stored)]] : []), added = [];
+        const p = createStakePicker({ barEl: doc.getElementById('bar'), listEl: doc.getElementById('list'), noteEl: doc.getElementById('note'),
+            storage: { getItem: k => store.get(k) ?? null, setItem: (k, x) => store.set(k, x) }, escapeHtml: esc, shortAddress, helpIcon: HELP, onAdd: a => added.push(a) });
+        const setData = (validators = list, m = meta) => { p.setData({ validators, meta: m }); p.render('', new Map()); };
+        setData();
+        const q = (s) => doc.querySelector(s), qa = (s) => Array.from(doc.querySelectorAll(s));
+        const set = (key, value) => {
+            const el = q(`[data-f="${key}"]`);
+            if (el.type === 'checkbox') el.checked = value; else el.value = value;
+            el.dispatchEvent(new window.Event(el.type === 'number' || el.type === 'range' ? 'input' : 'change', { bubbles: true }));
+        };
+        const press = (s) => { const el = q(s); assert.ok(el, `no ${s}`); el.focus(); el.click(); };
+        return { p, q, qa, set, press, doc, added, setData, fold: () => q('details.stake-filter-more'), summary: () => q('details.stake-filter-more > summary').textContent.trim(), rows: () => qa('#list [data-addr]').map(e => e.getAttribute('data-addr')) };
+    }
+
+    test('closed; status and Sort outside; presets, Past return over, every filter and the count inside', t => {
+        const c = open(t);
+        assert.equal(c.fold().open, false);
+        for (const s of ['[data-status="active"]', '[data-status="waiting"]', '[data-status="all"]', '[data-f="sort"]']) assert.equal(c.q(s).closest('details'), null, `${s} is in the fold`);
+        for (const s of ['[data-preset="recommended"]', '[data-preset="all"]', '[data-f="aprWindow"]', '[data-count-shown]', ...['maxCommission', 'noRecentRaise', 'identity', 'reliability', 'notBlocked', 'singlePage', 'noSlash', 'spread', 'minSelfStake'].map(k => `[data-f="${k}"]`)]) {
+            assert.ok(c.q(s).closest('details') === c.fold(), `${s} is outside the fold`);
+        }
+        assert.equal(c.q('[data-count-shown]').textContent, 'showing 2 of 4');
+    });
+    test('SC-79c counts the filters that are on: the defaults, each filter, the presets; not status, Sort or Past return over', t => {
+        const c = open(t);
+        assert.equal(c.q('details.stake-filter-more > summary').getAttribute('data-sc') || c.q('details.stake-filter-more > summary [data-sc]')?.getAttribute('data-sc'), 'SC-79c');
+        assert.equal(c.summary(), 'Filters, 3 on', 'the defaults: commission under 100%, accepting new stake, not slashed');
+        c.press('[data-preset="all"]');
+        assert.equal(c.summary(), 'Filters, 0 on');
+        const on = { maxCommission: ['10', '100'], noRecentRaise: [true, false], identity: ['has', 'any'], reliability: ['90', ''], notBlocked: [true, false], singlePage: [true, false], noSlash: [true, false], spread: [true, false], minSelfStake: ['5', '0'] };
+        for (const [k, [a, b]] of Object.entries(on)) {
+            c.set(k, a);
+            assert.equal(c.summary(), 'Filters, 1 on', k);
+            c.set(k, b);
+            assert.equal(c.summary(), 'Filters, 0 on', `${k} off again`);
+        }
+        c.press('[data-status="waiting"]'); c.set('sort', 'name'); c.set('aprWindow', '84');
+        assert.equal(c.summary(), 'Filters, 0 on');
+        c.press('[data-preset="recommended"]');
+        assert.equal(c.summary(), 'Filters, 8 on');
+    });
+    test('a preset leaves the fold as it was and the focus on the preset', t => {
+        const c = open(t);
+        c.fold().open = true;
+        for (const p of ['recommended', 'all']) {
+            c.press(`[data-preset="${p}"]`);
+            assert.equal(c.fold().open, true, `${p} closed the fold`);
+            assert.ok(c.doc.activeElement === c.q(`[data-preset="${p}"]`), `${p} lost the focus`);
+        }
+        c.fold().open = false;
+        c.press('[data-preset="all"]');
+        assert.equal(c.fold().open, false);
+    });
+    test('a second list leaves the fold and the focus too, and takes no focus from elsewhere', t => {
+        const c = open(t);
+        c.setData();
+        assert.equal(c.fold().open, false);
+        assert.ok(c.doc.activeElement === c.doc.body);
+        c.fold().open = true;
+        for (const s of ['[data-f="reliability"]', '[data-status="all"]', 'details.stake-filter-more > summary', '.help-inline-icon']) {
+            c.q(s).focus();
+            c.setData(LIST, { ...META, full: false });
+            assert.equal(c.fold().open, true);
+            assert.ok(c.doc.activeElement === c.q(s), `${s} lost the focus`);
+        }
+    });
+    test('a second list of the same kind does not draw the bar again: what is typed stays', t => {
+        const c = open(t);
+        c.fold().open = true;
+        const el = c.q('[data-f="minSelfStake"]');
+        assert.equal(c.q('[data-count-status="all"]').textContent, '(3)', 'the blocked one is hidden by a filter');
+        c.setData(LIST.slice(1));
+        assert.ok(c.q('[data-f="minSelfStake"]') === el, 'the bar was drawn again');
+        assert.equal(c.q('[data-count-status="all"]').textContent, '(2)', 'the counts follow the new list');
+        assert.equal(c.fold().open, true);
+    });
+    test('no validator matches: "Show all" is right there, brings the list back, adds nothing and keeps the focus in the picker', t => {
+        const c = open(t);
+        c.set('minSelfStake', '999999');
+        assert.deepEqual(c.rows(), []);
+        const b = c.q('#list button');
+        assert.ok(b, 'the only way out is in the fold');
+        assert.equal(b.textContent.trim(), 'Show all');
+        assert.ok(b.classList.contains('validate-text-btn'));
+        b.focus(); b.click();
+        assert.deepEqual(c.rows().sort(), ['x1', 'x2', 'x3', 'x4']);
+        assert.equal(c.summary(), 'Filters, 0 on');
+        assert.deepEqual(c.added, []);
+        assert.ok(c.doc.activeElement.closest('#bar, #list'), 'the focus fell to the page');
+        assert.ok(!c.doc.activeElement.classList.contains('stake-val-add'), 'a second press of Enter must not add a validator');
+        assert.equal(c.fold().open, false);
+    });
+    test('an empty list that is not the filters\' doing offers no way out', t => {
+        const c = open(t, { list: [] });
+        assert.equal(c.q('#list button'), null);
+    });
+    test('help stands beside its label, never in it: a press does not change the filter', t => {
+        const c = open(t);
+        c.fold().open = true;
+        assert.ok(c.qa('.stake-why').length >= 11);
+        assert.deepEqual(c.qa('label .stake-why, label .help-inline-icon').length, 0);
+        const before = JSON.stringify(c.p.getState());
+        for (const w of c.qa('.stake-why')) w.click();
+        assert.equal(JSON.stringify(c.p.getState()), before);
+        for (const i of c.qa('#bar input, #bar select')) assert.ok(i.closest('label'), `${i.getAttribute('data-f')} has no label around it`);
+        c.q('[data-f="spread"]').closest('label').querySelector('span').click();
+        assert.equal(c.p.getState().spread, true, 'the words are the target');
+    });
+    test('filters saved before load as they were', t => {
+        const c = open(t, { stored: { ...DEFAULT_FILTERS, maxCommission: 20, spread: true, sort: 'name' } });
+        assert.deepEqual(c.p.getState(), { ...DEFAULT_FILTERS, maxCommission: 20, spread: true, sort: 'name' });
+        assert.equal(c.summary(), 'Filters, 4 on');
+        assert.equal(c.q('[data-f="maxCommission"]').value, '20');
+    });
+});
+
 describe('nominations limit', () => {
     test('read from the snapshot meta', () => {
         const warns = [];
@@ -294,7 +422,7 @@ describe('cross-file promises', () => {
     test('script.js hands natives over wrapped, never detached', () => {
         const code = stripComments(script);
         assert.match(code, /loadPickerData\(async \(url\) => \(await fetch\(url\)\)\.json\(\)\)/);
-        assert.match(code, /window\.matchMedia\('\(max-width: 720px\)'\)\.matches/);
+        assert.ok(!/matchMedia|isNarrow/.test(bodyOf(code, 'stakePickerView')), 'the fold is closed at every width, so the picker does not ask for one');
         assert.ok(!/matchMedia:\s*window\.matchMedia/.test(code));
     });
     test('the route is served from KV with an explicit short cache, and documented', () => {

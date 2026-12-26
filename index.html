@@ -834,6 +834,7 @@
                     <div class="stake-foot">
                         <div id="stake-modal-error" class="staking-error" role="alert" style="display: none;"></div>
                         <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
+                        <button type="button" id="stake-review-link" class="validate-text-btn stake-review-link" data-stake-action="review" data-sc="SC-57" hidden>Review what you will sign</button>
                         <div id="stake-fee" class="stake-fee" role="status" aria-live="polite" hidden></div>
                         <button type="button" id="stake-foot-action" class="stake-foot-action" data-stake-action="replace" data-sc="SC-161a" hidden>See a replacement</button>
                         <button id="submit-stake-tx-btn" class="validate-primary">Sign and stake</button>
@@ -1395,7 +1396,7 @@
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_seen_proposal</code></td><td style="padding: 10px 12px;">The highest public-proposal index you've been notified of.</td><td style="padding: 10px 12px;">Same as above for democracy public proposals.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_banner_dismissed_ref</code></td><td style="padding: 10px 12px;">Index of the most recent referendum banner you closed.</td><td style="padding: 10px 12px;">So a banner you dismissed stays dismissed for that specific event; a newer event still triggers a fresh one.</td></tr>
                                     <tr><td style="padding: 10px 12px;"><code>pdex_gov_banner_dismissed_proposal</code></td><td style="padding: 10px 12px;">Index of the most recent proposal banner you closed.</td><td style="padding: 10px 12px;">Same as above for public proposals.</td></tr>
-                                    <tr><td class="legal-cell"><code>pdex-pager-v1</code></td><td class="legal-cell">In tab storage, until you close the tab or use Reset: the order, search and filters of the last 3 lists of blocks, transactions or validators you opened an item from.</td><td class="legal-cell">So Previous and Next follow the list you left.</td></tr>
+                                    <tr><td class="legal-cell"><code>pdex-pager-v1</code></td><td class="legal-cell">In tab storage, until you close the tab or use Reset: the order, search and filters of the last 3 lists (blocks, transactions, validators, referenda, proposals or motions) you opened an item from.</td><td class="legal-cell">So Previous and Next follow the list you left.</td></tr>
                                     <tr><td colspan="3" class="legal-note">Email alerts (if you opted in) are NOT stored in your browser. Your email address and preferences live on our server only. See the <a href="/privacy" data-spa-link="true" class="item-link">privacy policy</a> section 5 for details.</td></tr>
                                 </tbody>
                             </table>

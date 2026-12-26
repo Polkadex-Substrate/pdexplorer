@@ -39,7 +39,7 @@ describe('markup: head, scroll, foot', () => {
     test('the foot has the messages, the fee and the button; everything else scrolls', t => {
         const { q } = modal(t);
         assert.ok(q('.stake-foot'), 'the card has no foot');
-        assert.deepEqual(Array.from(q('.stake-foot').children).map(e => e.id), ['stake-modal-error', 'stake-foot-summary', 'stake-fee', 'stake-foot-action', 'submit-stake-tx-btn', 'stake-primary-reason']);
+        assert.deepEqual(Array.from(q('.stake-foot').children).map(e => e.id), ['stake-modal-error', 'stake-foot-summary', 'stake-review-link', 'stake-fee', 'stake-foot-action', 'submit-stake-tx-btn', 'stake-primary-reason']);
         for (const s of ['.stake-intro', '#stake-adv-notes', '#stake-tracked', '.stake-row', '#stake-simple', '#stake-rewards', '.stake-advanced', '#stake-sign', '#stake-optional']) assert.ok(q('.stake-scroll > ' + s), `${s} is not in the scrolling part`);
         assert.equal(q('#stake-fee').getAttribute('aria-live'), 'polite');
         assert.equal(q('#stake-fee').hidden, true);

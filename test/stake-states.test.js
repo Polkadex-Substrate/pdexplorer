@@ -45,6 +45,8 @@ import { runWalletIntent } from '../lib/wallet-intent.js';
 
 // WP4's new module; missing before WP4, so each test that needs it fails on its own assertion.
 const refresh = await import('../lib/stake-refresh.js').then((m) => m, () => ({}));
+// The block above the chooser at /stake with no wallet (test/stake-intro.test.js has its facts).
+const intro = await import('../lib/stake-intro.js').then((m) => m, () => ({}));
 // R3: the dashboard's frame and its sections (absent before R3).
 const sections = await import('../lib/wallet-sections.js').then((m) => m, () => ({}));
 
@@ -915,9 +917,11 @@ describe('My Account by stake, and the /stake shortcut where the card cannot ope
     test('/stake with no wallet: the connect chooser with SC-120 above it', async () => {
         const profile = makeProfile({ extensions: [] });
         const tab = openTab(profile, { path: '/wallet' });
-        Object.assign(tab.ctx, refresh);
+        Object.assign(tab.ctx, refresh, intro, { capabilitySession: { error: () => null, subscribe: () => () => {} }, globalApi: null,
+            loadValidatorsForPicker: async () => { throw new Error('offline'); }, stakeMaxNominations: () => 16, formatDuration: () => '' });
         vm.runInContext('walletEntryIntent = "stake";', tab.ctx);
         await tab.visit('/wallet');
+        assert.deepEqual([...tab.root.querySelectorAll('#stake-intent-note [data-sc]')].map(el => el.getAttribute('data-sc')), ['SC-150s', 'SC-15', 'SC-120'], 'with no list and no node: what staking is, the risk, the way in');
         const note = tab.root.querySelector('[data-sc="SC-120"]');
         assert.equal(text(note), 'Connect a wallet to stake PDEX.');
         assert.ok(tab.root.querySelector('.wallet-option-row'), 'the chooser is there');
