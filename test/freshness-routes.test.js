@@ -26,7 +26,8 @@ import { isFreshRequest } from '../lib/gov-refresh.js';
 import { registerBalanceLocksRoute } from '../lib/balance-locks-api.js';
 import { payoutModel } from '../lib/payout-refresh.js';
 import { readRepo, bodyOf } from './helpers/source.js';
-import { ME, V1, V2 } from './helpers/payout-events.js';
+import { ME, OTHER, V1, V2 } from './helpers/payout-events.js';
+import { allRoutes } from '../lib/api-reference.js';
 
 const SERVER = readRepo('server.js', import.meta.url);
 const at88 = (a) => encodeAddress(decodeAddress(a), 88);
@@ -150,6 +151,33 @@ describe('/api/wallet carries freshness (real handler, seeded database)', () => 
         const m = payoutModel(r.body.rewards, {});
         assert.equal(m.button, 'enabled');
         assert.equal(m.count, 2);
+    });
+});
+
+// #280: the page adds a payout's rewards until the served total has them, so the route says which blocks it counted.
+describe('/api/wallet says which blocks its claimed total counts (rewards.claimedBlocks)', () => {
+    const row = (block, i, stash = at88(OTHER)) => ({ id: `${stash}-${block}-${i}`, stash, amount: 0.5, era: 9, validator: at88(V1), block, blockHash: '0x' + block, eventIndex: i, timestamp: 1 });
+    before(() => {
+        // 70 blocks, two rewards in each and 12 in the newest; one row without a block; one of another account.
+        const rows = Array.from({ length: 70 }, (_, i) => 801 + i).flatMap(b => [row(b, 0), row(b, 1)]);
+        db.insertStakingRewards([...rows, ...Array.from({ length: 10 }, (_, i) => row(870, 2 + i)), row(null, 0), row(880, 0, at88(V2))]);
+    });
+    test('distinct, newest first, at most 64, of this account, from the rows of claimedTotal', async () => {
+        const { statusCode, body } = await world().call('/api/wallet/:address', { address: OTHER });
+        assert.equal(statusCode, 200, JSON.stringify(body));
+        assert.equal(body.rewards.claimedCount, 151);
+        assert.equal(body.rewards.claimedTotal, 75.5);
+        assert.deepEqual([...new Set(body.rewards.recentClaimed.map(r => r.block))], [870], 'the newest rows are all of one block');
+        assert.deepEqual(body.rewards.claimedBlocks, Array.from({ length: 64 }, (_, i) => 870 - i));
+    });
+    test('an account with no claimed reward: an empty list', async () => {
+        const { body } = await world().call('/api/wallet/:address', { address: ME });
+        assert.deepEqual(body.rewards.claimedBlocks, []);
+    });
+    test('the API reference, README and llms.txt name the field', () => {
+        const wallet = allRoutes().find(r => r.path === '/api/wallet/:address');
+        assert.match(wallet.summary, /claimedBlocks/);
+        for (const file of ['README.md', 'public/llms.txt']) assert.match(readRepo(file, import.meta.url), /claimedBlocks/, file);
     });
 });
 

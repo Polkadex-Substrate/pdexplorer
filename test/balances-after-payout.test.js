@@ -97,7 +97,7 @@ function world({ states = {}, claimedTotal = 10, visible = true, actions = null 
     const payload = async () => {
         const freshness = fresh(), fig = await stakeRefreshModule.readStakeFigures(view(srv.head), ME);
         return JSON.parse(JSON.stringify({ address: ME, identity: 'Unknown', balance: fig.balance, staking: { ...fig.staking, nominating: fig.staking.nominating.map(a => ({ address: a, name: null })) },
-            rewards: { claimedTotal: srv.claimedTotal, unpaidTotal: srv.unpaid.reduce((t, e) => t + e.amount, 0), unpaidCount: srv.unpaid.length, unclaimedFresh: true, unpaidEntries: srv.unpaid, recentClaimed: srv.recentClaimed },
+            rewards: { claimedTotal: srv.claimedTotal, unpaidTotal: srv.unpaid.reduce((t, e) => t + e.amount, 0), unpaidCount: srv.unpaid.length, unclaimedFresh: true, unpaidEntries: srv.unpaid, recentClaimed: srv.recentClaimed, claimedBlocks: srv.claimedBlocks },
             recentTransactions: [], freshness }));
     };
     const ctx = {
@@ -265,6 +265,104 @@ describe('the server\'s copy takes over without a jump back', () => {
         assert.equal(w.t('#wallet-total-value'), '1306.6500 PDEX');
         assert.equal(w.t('[data-lock-figure="transferable"]'), '805.65 PDEX');
         assert.equal(w.t('#wallet-unpaid-value'), '0.0000 PDEX');
+    });
+});
+
+// #280. The rewards index can hold a payout's block while its watermark stays below an older height it has to retry
+// (srv.rewards), and a newer payout with 10 rewards pushes the first one's rows out of recentClaimed. claimedBlocks
+// says which blocks are in the served total.
+describe('two payouts while the rewards index has an older height to retry (#280)', () => {
+    const TEN = Array.from({ length: 10 }, (_, i) => ({ era: 700 + i, validator: V1 }));
+    const FIRST = { block: 42, rows: [{ era: 501, amount: 1.5 }] }, SECOND = { block: 43, rows: TEN.map(p => ({ era: p.era, amount: 0.5 })) };
+    const AT_44 = { type: 'InBlock', asInBlock: '0xb3' };
+    const claimed = (w) => w.t('#wallet-claimed-value');
+    // What the server holds, built from one set of rows as server.js builds it. The hole at 41 pins the watermark at 40.
+    const holds = (w, ...payouts) => {
+        const rows = payouts.flatMap(p => p.rows.map(r => ({ ...r, block: p.block }))).sort((a, b) => b.block - a.block);
+        w.srv.rewards = 40;
+        w.srv.claimedTotal = 10 + rows.reduce((t, r) => t + r.amount, 0);
+        w.srv.recentClaimed = rows.slice(0, 10);
+        w.srv.claimedBlocks = [...new Set(rows.map(r => r.block))];
+    };
+    const reread = async (w, head) => { w.srv.head = head; w.srv.chain = head; w.srv.tx = head; await w.ctx.refreshWalletDashboardFor(ME); await flush(); };
+    async function paidTwice() {
+        const w = world({ states: { 42: { ...START, free: 901.4 }, 43: { ...START, free: 906.3 }, 44: { ...START, free: 906.3 } } });
+        w.srv.unpaid = [{ ...PAIRS[0], amount: 1.5 }, ...TEN.map(p => ({ ...p, amount: 0.5 }))];
+        holds(w);
+        await w.render();
+        const first = await w.submit(PAY([PAIRS[0]]), { events: forceBatch(paid(PAIRS[0], '1500000000000')), hash: '0x' + 'a1'.repeat(32) });
+        await first.land(IN1); await flush();
+        const second = await w.submit(PAY(TEN), { events: forceBatch(...TEN.map(p => paid(p, '500000000000'))), hash: '0x' + 'a2'.repeat(32) });
+        await second.land(IN2); await flush();
+        assert.equal(claimed(w), '16.5000 PDEX', 'the two payouts are not on the page');
+        w.srv.unpaid = [];
+        return { w, first, second };
+    }
+
+    test('the server has both blocks, the first one\'s row no longer in the newest 10: each is counted once', async () => {
+        const { w } = await paidTwice();
+        holds(w, FIRST, SECOND);
+        const paints = await w.watch(() => reread(w, 43));
+        assert.deepEqual([...new Set(paints.map(p => p.claimed))], ['16.5000 PDEX'], 'the first payout was added to a total that has it');
+        assert.equal(w.g.data().rewards.claimedTotal, 16.5);
+        assert.equal(w.g.data().rewards.claimedServed, undefined, 'something is still added to the server\'s total');
+    });
+    test('the server has the newer block and not the older one: that one is added once, and no more when it arrives', async () => {
+        const { w } = await paidTwice();
+        holds(w, SECOND);
+        await reread(w, 43); await reread(w, 43);
+        assert.equal(claimed(w), '16.5000 PDEX', 'the payout in the missing block is hidden or doubled');
+        assert.equal(w.g.data().rewards.claimedServed, 15);
+        holds(w, FIRST, SECOND);
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX', 'the older block arrived and its payout is counted twice');
+        assert.equal(w.g.data().rewards.claimedServed, undefined);
+    });
+    test('the newer block is replaced after the server listed it, repaired there, and the payout is back in a later one', async () => {
+        const { w, second } = await paidTwice();
+        holds(w, FIRST, SECOND);
+        await reread(w, 43);
+        assert.equal(claimed(w), '16.5000 PDEX');
+        await second.emit({ type: 'Retracted', asRetracted: '0xb2' }); await flush();
+        holds(w, FIRST);
+        await reread(w, 43);
+        assert.equal(claimed(w), '11.5000 PDEX', 'the rewards of the replaced block stayed');
+        await second.land(AT_44); await flush();
+        assert.equal(claimed(w), '16.5000 PDEX', 'the payout in its new block is not counted once');
+        holds(w, FIRST, { ...SECOND, block: 44 });
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX', 'counted twice when the server has the new block');
+    });
+    test('a listed block the server takes out again (its rows are scanned anew): the payout is added again, once', async () => {
+        const { w } = await paidTwice();
+        holds(w, FIRST, SECOND);
+        await reread(w, 43);
+        holds(w, SECOND);
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX', 'the payout went missing with the server\'s row');
+        assert.equal(w.g.data().rewards.claimedServed, 15);
+    });
+
+    // One server copy laid under the page's own figures: what the page would show for it.
+    const copy = (w, address, rewards) => w.g.sections.overlay({ address, identity: 'Unknown', rewards, freshness: { v: 1, chainHead: 43, indexed: { chain: 43, rewards: 40, tx: 43 } } }, { frame: true }).rewards.claimedTotal;
+    test('an account switch: the blocks listed for one account say nothing about another', async () => {
+        const { w } = await paidTwice();
+        assert.equal(copy(w, OTHER, { claimedTotal: 5, recentClaimed: [], claimedBlocks: [] }), 5, 'a payout went to another account\'s total');
+        assert.equal(copy(w, OTHER, { claimedTotal: 5, recentClaimed: [], claimedBlocks: [43, 42] }), 5);
+        assert.equal(copy(w, ME, { claimedTotal: 10, recentClaimed: [], claimedBlocks: [] }), 16.5, 'back on the first account, its payouts are gone');
+        assert.equal(copy(w, ME, { claimedTotal: 16.5, recentClaimed: [], claimedBlocks: [43, 42] }), 16.5, 'back on the first account, its payouts are counted twice');
+    });
+    test('a copy without the list (kept, or an older server) goes by the newest rows, as before', async () => {
+        const { w } = await paidTwice();
+        assert.equal(copy(w, ME, { claimedTotal: 10, recentClaimed: [] }), 16.5);
+        assert.equal(copy(w, ME, { claimedTotal: 11.5, recentClaimed: [{ era: 501, amount: 1.5, block: 42 }] }), 16.5);
+        assert.equal(copy(w, ME, { claimedTotal: 16.5, recentClaimed: [{ era: 700, amount: 5, block: 43 }, { era: 501, amount: 1.5, block: 42 }] }), 16.5);
+    });
+    test('a list that is not one, or holds no block numbers, is no evidence: nothing throws and no payout is hidden', async () => {
+        const { w } = await paidTwice();
+        for (const bad of [null, '', '42,43', 42, true, {}, { 0: 42, 1: 43, length: 2 }, [], [null, undefined], ['', 'x'], [NaN, Infinity], [[42], { block: 43 }], [41, 44, 420]])
+            assert.equal(copy(w, ME, { claimedTotal: 10, recentClaimed: [], claimedBlocks: bad }), 16.5, `claimedBlocks: ${JSON.stringify(bad)}`);
+        assert.equal(copy(w, ME, { claimedTotal: 15, recentClaimed: [], claimedBlocks: [null, 'x', 43] }), 16.5, 'a good entry beside bad ones is not read');
     });
 });
 

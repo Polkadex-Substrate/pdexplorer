@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import {
     claimedRewardKey, buildClaimedIndex, filterUnclaimed, summarizeRewards
 } from '../lib/reward-dedup.js';
+import * as dedup from '../lib/reward-dedup.js';
 import {
     attributeBatchRewards, isBatchDelimiter, isDirectPayoutCall, isAttributableBatch
 } from '../lib/reward-attribution.js';
@@ -150,6 +151,28 @@ describe('summarizeRewards — the number on the card', () => {
     test('non-numeric amounts do not poison the total', () => {
         const { summary } = summarizeRewards([{ era: 1, validator: V1, amount: undefined }], []);
         assert.equal(summary.claimedTotal, 0);
+    });
+});
+
+// #280: which blocks the claimed total counts, so a page never adds a payout the total already has.
+describe('claimedBlocks: the newest distinct blocks of the claimed rows', () => {
+    const blocks = (...a) => { assert.equal(typeof dedup.claimedBlocks, 'function', 'lib/reward-dedup.js does not export claimedBlocks'); return dedup.claimedBlocks(...a); };
+    test('each block once, newest first, whatever the order of the rows', () => {
+        assert.deepEqual(blocks([{ block: 42 }, { block: 43 }, { block: 43 }, { block: 9 }, { block: 42 }, { block: 100 }]), [100, 43, 42, 9]);
+    });
+    test('at most 64 blocks, not 64 rows: the newest are kept', () => {
+        const rows = Array.from({ length: 300 }, (_, i) => ({ block: 1000 + Math.floor(i / 3) }));
+        assert.deepEqual(blocks(rows), Array.from({ length: 64 }, (_, i) => 1099 - i));
+    });
+    test('a row with no usable block is skipped', () => {
+        assert.deepEqual(blocks([null, undefined, {}, { block: null }, { block: undefined }, { block: '' }, { block: 'x' }, { block: NaN }, { block: Infinity }, { block: 0 }, { block: -1 }, { block: 4.5 }, { block: 7 }]), [7]);
+        for (const none of [undefined, null, []]) assert.deepEqual(blocks(none), []);
+    });
+    test('the summary takes them from the rows its claimed total counts, also when only some may hide an unpaid pair', () => {
+        const rows = [{ era: 2, validator: V1, amount: 3, block: 43 }, { era: 1, validator: V1, amount: 5, block: 42 }];
+        const r = summarizeRewards(rows, [], { filterBy: [] });
+        assert.equal(r.summary.claimedTotal, 8);
+        assert.deepEqual(r.claimedBlocks, [43, 42]);
     });
 });
 
