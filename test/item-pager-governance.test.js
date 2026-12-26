@@ -7,7 +7,7 @@ import * as P from '../lib/item-pager.js';
 import * as C from '../lib/close-control.js';
 import * as A from '../lib/gov-actions.js';
 import { createItemPager } from '../lib/item-pager-view.js';
-import { demPendingStage } from '../lib/democracy-patch.js';
+import { demPendingStage, STAGE_CLEARS } from '../lib/democracy-patch.js';
 import { renderGovDetailSummary, renderNotFound, createGovDetailPage } from '../lib/gov-detail-view.js';
 import { runPage, ACCOUNT, INDEX_HTML } from './helpers/head-page.js';
 import { declsAt } from './helpers/phone-width.js';
@@ -122,10 +122,28 @@ describe('what holds the page while something is being signed', () => {
         assert.equal(held(), true);
         b('failed'); assert.equal(held(), false);
     });
+    test('a late stage of an earlier transaction on the same item does not let go of the next click', async () => {
+        const h = holds(), first = h.follow('prop:5'), d = defer();
+        h.begin('prop:5', async () => {}); await flush();
+        for (const s of ['signing', 'broadcast', 'inBlock']) first(s);
+        assert.equal(held(), false);
+        h.begin('prop:5', () => d.promise);
+        first('finalized');
+        assert.equal(held(), true, 'the second attempt is still being prepared');
+        d.resolve(); await flush();
+        assert.equal(held(), false);
+    });
     test('a read that never answers is given up, so nothing is signed and nothing stays held', async () => {
         const view = { getData: () => null, refresh: () => new Promise(() => {}) };
         const r = await Promise.race([A.refreshCollectiveForSubmit(view, 5), new Promise(r => setTimeout(r, 300, 'late'))]);
         assert.equal(r, false);
+        let data = { motions: [] };   // another read brought new data meanwhile: this one is still refused
+        const other = { getData: () => data, refresh: () => { data = { motions: [1] }; return new Promise(() => {}); } };
+        assert.equal(await A.refreshCollectiveForSubmit(other, 5), false);
+    });
+    test('the motion cards let go at the same stages as the Democracy rows', () => {
+        assert.match(bodyOf(readRepo('script.js', import.meta.url), 'motionStage'), /if \(STAGE_CLEARS\.has\(stage\)\) motionPending\.delete\(key\);/);
+        for (const s of ['cancelled', 'stalled', 'unconfirmed', 'waiting', 'resent', 'confirmed', 'processed', 'unverified']) assert.ok(STAGE_CLEARS.has(s), s);
     });
     test('a button waits for the wallet only until its transaction landed; one that is lost is not busy', () => {
         const d = { kind: 'referendum', index: 1, status: 'Ongoing' };
