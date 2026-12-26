@@ -112,7 +112,7 @@ import { createPayoutReview } from './lib/payout-review.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
-import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.js';
+import { transferColumns, mountAccountLoadOlder, createKeptTransfers } from './lib/account-transfers.js';
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
@@ -3233,11 +3233,12 @@ wireCloseControls(document, {
 // Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
 const itemPager = createItemPager({
     doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
-    confirmFn: createConfirmDialog(document), older: loadOlderTransactions,
+    confirmFn: createConfirmDialog(document), older: (state, list) => (list === 'account-transfers' ? accountTransfers.older(state) : list === 'wallet-recent' ? walletRecentStore.older() : loadOlderTransactions(state)),
     tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi, holders: () => holdersTableApi,
         events: () => eventsTableApi && { getOrder: (rows) => eventsTableApi.getOrder(rows), getPlace: () => ({ ...eventsTableApi.getPlace(), routine: eventsRoutineBox.checked }) },
         discussions: () => threadsTableApi, 'home-blocks': () => drawnRows(homeShown.blocks, { sortKey: 'number', sortDir: 'desc' }), 'home-transactions': () => drawnRows(homeShown.transactions),
         'watch-validators': () => drawnRows(watchlistShown.validator), 'watch-accounts': () => drawnRows(watchlistShown.address), 'watch-blocks': () => drawnRows(watchlistShown.block),
+        'account-transfers': (state) => accountTransfers.table(state), 'wallet-recent': walletRecentTable,
         referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
         motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
     head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
@@ -4357,6 +4358,7 @@ function routeTo(target) {
             } else if (mainTarget === 'validate') {
                 initValidatePage(detailId);
             } else if (mainTarget === 'wallet') {
+                walletRecentStore.place = itemPager.takePlace(['wallet-recent'])?.state;   // back from one of its transactions: the list as it was left
                 initWalletPage(detailId);
             } else if (mainTarget === 'donate') {
                 initDonatePage();
@@ -5807,7 +5809,13 @@ window.switchAccountTab = function (tabName) {
     document.getElementById('account-tab-events').style.display = tabName === 'events' ? 'block' : 'none';
 };
 
-async function fetchAccountDetails(address) {
+const accountTransfers = createKeptTransfers();   // the older rows that were loaded, and the table of each account, for the item pager
+// Back from a transfer of this account: the state its table was left in. Any other visit: none.
+function accountPlace(address) {
+    const from = itemPager.takePlace(['account-transfers']);
+    return from && isSameAddress(from.state.address, address) ? from.state : null;
+}
+async function fetchAccountDetails(address, place = accountPlace(address)) {
     const generation = routeGeneration, mountPager = () => itemPager.mount(accountDetailsContainer, 'account', address);
     if (accountDetailsContainer) accountDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching account details...</div>';
     mountPager();
@@ -5937,9 +5945,11 @@ async function fetchAccountDetails(address) {
         // independent of the makeTable mounts below.
         ensureAddressLabel(data.account);
         renderAccountLabelEditor(data.account);
-        const txTable = makeTable({
+        const transfers = accountTransfers.open(data.account, data.transactions || [], data.index?.next?.transactions);
+        const txTable = transfers.table = makeTable({
             container: document.getElementById('account-tx-table'),
-            rows: data.transactions || [],
+            rows: transfers.rows,
+            state: place,
             defaultSort: { key: 'timestamp', dir: 'desc' },
             globalSearch: true,
             summarySuffix: 'transfers',
@@ -5992,13 +6002,14 @@ async function fetchAccountDetails(address) {
             ]
         });
         for (const [list, table, noun] of [['transactions', txTable, 'transfers'], ['events', evTable, 'events']]) {
-            mountAccountLoadOlder(document.getElementById(`account-tab-${list}`), { address: data.account, list, noun, table,
-                rows: data[list] || [], next: data.index?.next?.[list], total: data.index?.totals?.[list], fetchJson: fetchApiJson,
-                isCurrent: () => generation === routeGeneration });
+            const kept = list === 'transactions' ? transfers : { rows: data[list] || [], next: data.index?.next?.[list] };
+            kept.bar = mountAccountLoadOlder(document.getElementById(`account-tab-${list}`), { address: data.account, list, noun, table,
+                rows: kept.rows, next: kept.next, total: data.index?.totals?.[list], fetchJson: fetchApiJson,
+                onAppend: (rows, next) => Object.assign(kept, { rows, next }), isCurrent: () => generation === routeGeneration });
         }
     } catch (e) {
         if (generation !== routeGeneration) return;
-        renderApiError(accountDetailsContainer, e, () => fetchAccountDetails(address));
+        renderApiError(accountDetailsContainer, e, () => fetchAccountDetails(address, place));
         mountPager();
     }
 }
@@ -8470,6 +8481,12 @@ let walletAprDays = 30;
 let walletValidates = null;   // the account the chain says validates now (readWalletValidator)
 // Recent transactions loaded past the first 10, kept outside the render so a re-render does not drop them.
 const walletRecentStore = { address: null, rows: [], next: null };
+// For the item pager: the table on screen; with the state of a snapshot, only when it is the table of that account.
+function walletRecentTable(state) {
+    const { table } = walletRecentStore;
+    if (!table || (state && state.address !== table.address)) return null;
+    return { getOrder: table.api.getOrder, getPlace: () => ({ ...table.api.getPlace(), address: table.address, own: isSameAddress(getStoredWallet(), table.address) }) };
+}
 
 // Under the dashboard header, "whose account is this": the banner when another
 // wallet is connected, the read-only note when none is, nothing while a wallet
@@ -8599,8 +8616,8 @@ function mountWalletTxTable(data, live) {
     mountWalletRecentTx({
         container: txContainer, data, store: walletRecentStore, live,
         fetchJson: fetchApiJson, isCurrent: () => txGen === walletFetchGen,
-        buildTable: rows => (txContainer._wtable = makeTable({
-        container: txContainer, state: prev && prev.getState ? prev.getState() : null,
+        buildTable: (rows, place) => (txContainer._wtable = makeTable({
+        container: txContainer, state: place || (prev && prev.getState ? prev.getState() : null),
         rows,
         defaultSort: { key: 'timestamp', dir: 'desc' },
         globalSearch: false,
@@ -8611,12 +8628,9 @@ function mountWalletTxTable(data, live) {
             {
                 key: 'hash', label: 'Hash', cell: 'is-lead',
                 format: row => {
-                    const short = stakingEscapeHtml(stakingShortAddress(row.hash));
-                    // Same defence as the account-details table: event-derived
-                    // rows have synthetic 'event-…' hashes — link to block.
-                    return (row.eventDerived || !looksLikeTxHash(row.hash))
-                        ? `<a href="/block/${row.block}" class="item-link">${short}</a>`
-                        : `<a href="/tx/${row.block}/${row.hash}" class="item-link">${short}</a>`;
+                    // The hash of an indexed row is its own id: its transaction is in txHash (lib/tx-list.js transferTxHash). Without one, the block.
+                    const tx = row.txHash && looksLikeTxHash(row.txHash) ? row.txHash : !row.eventDerived && looksLikeTxHash(row.hash) ? row.hash : '';
+                    return `<a href="${stakingEscapeHtml(tx ? `/tx/${row.block}/${tx}` : `/block/${row.block}`)}" class="item-link">${stakingEscapeHtml(stakingShortAddress(tx || row.hash))}</a>`;
                 }
             },
             {
@@ -10933,6 +10947,7 @@ window.addEventListener('storage', (e) => {
 const disconnectWalletBtn = document.getElementById('disconnect-wallet-btn');
 if (disconnectWalletBtn) disconnectWalletBtn.addEventListener('click', disconnectWallet);
 // Connect, switch, Disconnect, another tab, a phone session ending: every path announces it.
+walletSession.onActiveAccountChange(() => itemPager.forget('wallet-recent'));   // the list of the wallet that was here: no pager leads back to it
 walletSession.onActiveAccountChange(() => refreshConnectWalletButton());
 walletSession.onActiveAccountChange(() => markHeaderOutline());   // the outline rule reads the session too (fidelity review 4)
 walletSession.onActiveAccountChange(() => paintWalletViewingSlot());
