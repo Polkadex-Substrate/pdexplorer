@@ -57,6 +57,7 @@ export const ALLOW = [
     { file: 'lib/playground-view.js', has: /Execution limit reached/, why: 'timeout: terminate an overlong playground worker' },
     { file: 'lib/node-diagnostics.js', has: /Snapshot unavailable/, why: 'poll: resample public node state while diagnostics is open' },
     { file: 'lib/rpc-direct-view.js', has: /setTimeout\(paint,LIVE_MS\)/, why: 'ui: caps how often live node updates are drawn (reads nothing)' },
+    { file: 'lib/gov-actions.js', has: /late = true/, why: 'timeout: refuse a vote whose seat check never answers; reads and draws nothing' },
     { file: 'lib/rpc-direct.js', has: /Node timed out/, why: 'timeout: end a stalled direct connection or read' },
     // script.js
     { file: 'script.js', has: /WS_HANDSHAKE_TIMEOUT/, why: 'timeout: the node handshake budget' },
