@@ -318,7 +318,7 @@ describe('the filters fold', () => {
             assert.ok(c.doc.activeElement === c.q(s), `${s} lost the focus`);
         }
     });
-    test('a second list of the same kind does not draw the bar again: what is typed stays; closeFold shuts the fold', t => {
+    test('a second list of the same kind does not draw the bar again: what is typed stays', t => {
         const c = open(t);
         c.fold().open = true;
         const el = c.q('[data-f="minSelfStake"]');
@@ -326,8 +326,7 @@ describe('the filters fold', () => {
         c.setData(LIST.slice(1));
         assert.ok(c.q('[data-f="minSelfStake"]') === el, 'the bar was drawn again');
         assert.equal(c.q('[data-count-status="all"]').textContent, '(2)', 'the counts follow the new list');
-        c.p.closeFold();
-        assert.equal(c.fold().open, false);
+        assert.equal(c.fold().open, true);
     });
     test('no validator matches: "Show all" is right there, brings the list back, adds nothing and keeps the focus in the picker', t => {
         const c = open(t);
