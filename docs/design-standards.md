@@ -58,7 +58,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - Show the position ("12 of 500"). At the ends, load older rows if the list can; otherwise disable the button and say why.
 - The link back returns to the same place in the list. One browser Back does the same.
 - Opened by a direct link, use the natural neighbours where one exists (block number, referendum number). Otherwise show none, never neighbours from an old list.
-- Ask before a move drops typed text. No moves while a transaction is being signed.
+- Ask before a move drops typed text. No moves while a transaction is being signed. A panel that marks no button busy says so with `holdReviewed` (`lib/close-control.js`).
 - A late answer for one item never draws over another.
 - Lists that belong to one address or to the reader (the watchlist) stay in memory (`memory: true` in `LISTS`): never in storage or in the URL.
 - Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A list without a table gives its rows as drawn (`drawnRows`). A list of one account carries its address in its state, and one tied to the wallet is forgotten when the wallet changes (`itemPager.forget`). A busy button that only reads carries `data-busy-read`.
