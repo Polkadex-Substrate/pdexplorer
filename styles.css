@@ -4424,6 +4424,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     .stake-picker-head input { max-width: none; width: 100%; }
     .stake-picker { min-height: 0; }
     .stake-picker-list { max-height: 50vh; }
+    .stake-seg { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; }
 }
 @media (max-width: 480px) {
     /* The three parts share the row with their help; a long count goes under its word. */
