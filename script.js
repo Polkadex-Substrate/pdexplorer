@@ -97,7 +97,7 @@ import { wireWalletMenu } from './lib/wallet-menu.js';
 import { createMultisigStore } from './lib/multisig.js';
 import { createMultisigUI } from './lib/multisig-view.js';
 import { createCouncilCandidacyUI } from './lib/council-candidacy-view.js';
-import { buildSecondTx } from './lib/democracy-patch.js';
+import { buildSecondTx, STAGE_CLEARS } from './lib/democracy-patch.js';
 import { trackSignedTx, recheckSignedTxs, WALLET_CHANGED_STALE } from './lib/tx-submit.js';
 import { createPostAction } from './lib/post-action.js';
 import { createKnownResults } from './lib/known-results.js';
@@ -11497,8 +11497,8 @@ function councilMotionClose(hash, index, collectiveKey = 'council') {
 // reason on failure (lib/tx-status.js pendingSettled decides when it is done).
 // Cancelled, stalled, unconfirmed (link dropped after a clean In block),
 // waiting (never included in time) and resent (Retracted) clear the chip and
-// re-enable the buttons; only a real failure leaves an error on the card.
-const MOTION_STAGE_CLEARS = new Set(['cancelled', 'stalled', 'unconfirmed', 'waiting', 'resent', 'confirmed', 'processed', 'unverified']);
+// re-enable the buttons (STAGE_CLEARS); only a real failure leaves an error on the card.
+
 // A governance item page votes or closes: the seat check and the motion lookup
 // run on a fresh read, not on the snapshot the Council page loaded earlier.
 // Left meanwhile: no question about this motion over another page.
@@ -11514,7 +11514,7 @@ async function ensureCollectiveData(key) {
 function motionStage(view, hash, kind) {
     return (stage, m) => {
         const key = view.key + ':' + hash;
-        if (MOTION_STAGE_CLEARS.has(stage)) motionPending.delete(key);
+        if (STAGE_CLEARS.has(stage)) motionPending.delete(key);
         else motionPending.set(key, stage === 'failed' ? { kind, stage, error: (m && m.text) || 'The transaction failed.' } : { kind, stage });
         if (stage === 'inBlock') view.refresh({ fresh: true });
         renderCollectiveMotions(view);
