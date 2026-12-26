@@ -179,7 +179,7 @@ describe('getting there and the frame (sections 5.1, 7, 8)', () => {
         assert.equal(fig('Smallest first stake'), '100 PDEX');
         assert.equal(fig('You can stake up to'), '499.8 PDEX');
         assert.ok(!/Nominations chosen|Selected|Available validators|Pick validators from the list/.test(c.q('.stake-modal-body').textContent), 'the old words are gone');
-        assert.ok(!/nominat/i.test(c.sc('SC-02') + c.sc('SC-74') + c.sc('SC-76')), 'vocabulary: no "nominate" outside Call details');
+        assert.ok(!/nominat/i.test(c.sc('SC-02') + c.sc('SC-74b') + c.sc('SC-76')), 'vocabulary: no "nominate" outside Call details');
         c.close();
     });
     test('every element that says it carries a spec string carries it verbatim', async () => {
@@ -606,14 +606,14 @@ describe('switching views keeps the amount, the selection and the rewards settin
         assert.equal(c.doc.activeElement && c.doc.activeElement.id, 'stake-view-switch', 'switching keeps focus on the switch');
         c.close();
     });
-    test('Simple to Advanced: the automatic picks arrive selected and marked "Chosen for you"', async () => {
+    test('Simple to Advanced: the automatic picks arrive selected, and the heading says "Chosen for you" once', async () => {
         const c = await card({ data: firstTimer(), view: 'simple' });
         await c.type('150');
         await c.click('#stake-view-switch');
         assert.deepEqual(c.selected(), [1, 2, 3, 4, 5, 6, 7, 8].map(V));
-        for (const a of c.selected()) assert.ok(c.q(`#stake-selected-list [data-addr="${a}"] [data-chip="chosen"]`), `${a} not marked`);
-        assert.ok(c.q(`#stake-validator-list [data-addr="${V(1)}"] [data-chip="chosen"]`), 'marked in the list too');
-        assert.equal(c.q(`#stake-validator-list [data-addr="${V(9)}"] [data-chip="chosen"]`), null);
+        assert.equal(c.sc('SC-74b'), 'Chosen for you, 8 of 16');
+        const all = c.qa('.stake-modal-body *').filter(e => !e.children.length && c.shown(e) && /chosen for you/i.test(e.textContent));
+        assert.equal(all.length, 1, 'said once, not on every row');
         assert.equal(c.input().value, '150');
         c.close();
     });
@@ -638,7 +638,7 @@ describe('"Use the automatic choice" asks before it discards a hand selection (S
         assert.equal(c.sc('SC-42'), 'Keep my selection');
         await c.click('[data-stake-action="auto-replace"]');
         assert.deepEqual(c.selected(), [1, 2, 3, 4, 5, 6, 7, 8].map(V));
-        assert.ok(c.q(`#stake-selected-list [data-addr="${V(1)}"] [data-chip="chosen"]`));
+        assert.equal(c.sc('SC-74b'), 'Chosen for you, 8 of 16');
         assert.ok(!c.q(`#stake-validator-list [data-addr="${V(10)}"] .stake-val-add`).disabled, 'the list follows the selection');
         c.close();
     });
@@ -782,11 +782,9 @@ describe('Your selection: past return, warnings and chips (5.2, states 5 to 7; S
             [V(7), 'pages', 'is-wait', 'bx-layer', 'Many payout pages'],
             [V(3), 'nohistory', 'is-neutral', 'bx-dots-horizontal-rounded', 'No history yet'],
             [V(14), 'nohistory', 'is-neutral', 'bx-dots-horizontal-rounded', 'No history yet'],
-            [V(13), 'same', 'is-info', 'bx-link', 'Same identity'],
-            [V(1), 'chosen', null, null, null]
+            [V(13), 'same', 'is-info', 'bx-link', 'Same identity']
         ];
         for (const [a, key, role, ic, word] of want) {
-            if (key === 'chosen') { assert.equal(chip(a, key), null, 'the current set is not "chosen for you"'); continue; }
             const el = chip(a, key);
             assert.ok(el, `no ${key} chip on ${a}`);
             assert.ok(el.classList.contains('ui-chip') && el.classList.contains(role), `${key}: ${el.className}`);
@@ -1040,5 +1038,152 @@ describe('cross-file promises', () => {
         const body = bodyOf(stripComments(SCRIPT), 'submitStakeTx');
         assert.match(body, /planOptions\(\)/);
         assert.match(bodyOf(stripComments(SCRIPT), 'stakeCardView'), /api: \(\) => globalApi/);
+    });
+});
+
+// "Chosen for you" (SC-74b) is a claim about the whole selection: true only while it is exactly the automatic choice.
+describe('the heading of the selection: SC-74b while the choice is automatic, else SC-74', () => {
+    const head = (c) => { const e = c.q('#stake-selected-count'); return [e.getAttribute('data-sc'), e.textContent]; };
+    const AUTO = ['SC-74b', 'Chosen for you, 8 of 16'];
+    test('add, remove, remove all, and the automatic choice again', async () => {
+        const c = await card({ data: firstTimer() });
+        assert.deepEqual(head(c), AUTO);
+        await c.addFromList(V(9));
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 9 of 16']);
+        await c.click('[data-stake-action="auto"]');
+        assert.equal(head(c)[0], 'SC-74', 'asking is not choosing');
+        await c.click('[data-stake-action="auto-replace"]');
+        assert.deepEqual(head(c), AUTO);
+        await c.removePick(V(8));
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 7 of 16']);
+        await c.addFromList(V(8));
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 8 of 16'], 'put together by hand, even when it comes out the same');
+        await c.click('#stake-clear-btn');
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 0 of 16']);
+        await c.click('[data-stake-action="auto"]');
+        assert.deepEqual(head(c), AUTO);
+        c.close();
+    });
+    test('it survives the switch, an amount and a preset; a choice by hand stays by hand', async () => {
+        const c = await card({ data: firstTimer() });
+        await c.click('#stake-view-simple'); await c.type('150'); await c.click('#stake-view-switch'); await c.click('[data-preset="all"]');
+        assert.deepEqual(head(c), AUTO);
+        await c.removePick(V(1));
+        await c.click('#stake-view-simple'); await c.click('#stake-view-switch');
+        assert.equal(head(c)[0], 'SC-74');
+        c.close();
+    });
+    test('a staker\'s own list, and a replacement of it, are never "Chosen for you"', async () => {
+        const c = await card({ data: staker([1, 2, 3]) });
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 3 of 16']);
+        c.close();
+        const k = await card({ data: staker([1, 2, 3]), keep: [V(1), V(2)] });
+        assert.deepEqual(head(k), ['SC-74', 'Your selection, 2 of 16']);
+        k.close();
+    });
+    test('the validators editor keeps its own heading', async () => {
+        const c = await card({ data: staker([1, 2, 3]), view: 'simple' });
+        await c.click('[data-stake-action="edit"]');
+        assert.equal(head(c)[0], 'NM-04');
+        c.close();
+    });
+    test('before the list and after a list with no pick: nothing is claimed', async () => {
+        const c = await card({ data: firstTimer(), snapshots: [await snapshotOf(fullList(), { full: false })] });
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 0 of 16']);
+        c.close();
+    });
+    test('a new list arrives late: the automatic choice is made again; a choice by hand is left alone', async () => {
+        const out1 = await snapshotOf(fullList({ 1: { active: false } }));
+        const c = await card({ data: firstTimer() });
+        const live = c.tab.ctx.stakeCard;
+        live.setSnapshot(out1);
+        assert.deepEqual(head(c), AUTO);
+        assert.ok(!c.selected().includes(V(1)) && c.selected().includes(V(9)));
+        await c.removePick(V(2));
+        live.setSnapshot(await snapshotOf(fullList()));
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 7 of 16']);
+        c.close();
+    });
+    test('the account changes late: a staker\'s own list is theirs, an account with no stake gets the automatic choice', async () => {
+        const c = await card({ data: firstTimer() });
+        const live = c.tab.ctx.stakeCard;
+        live.refreshed(staker([1, 2]));
+        assert.deepEqual(head(c), ['SC-74', 'Your selection, 2 of 16']);
+        live.refreshed(firstTimer());
+        assert.deepEqual(head(c), AUTO);
+        c.close();
+    });
+});
+
+describe('"Review what you will sign" (SC-57)', () => {
+    const link = (c) => c.q('[data-sc="SC-57"]');
+    const spy = (c) => { const at = []; const s = c.q('#stake-sign'); s.scrollIntoView = (o) => at.push(o); return at; };
+    test('in the foot, a plain button, only in Advanced and only with something to sign', async () => {
+        const c = await card({ data: staker([1, 2, 3]) });
+        assert.ok(link(c), 'no SC-57 in the card');
+        assert.ok(link(c).closest('.stake-foot') && link(c).classList.contains('validate-text-btn'));
+        assert.equal(link(c).getAttribute('type'), 'button');
+        assert.equal(c.shown(link(c)), false, 'nothing to sign');
+        await c.type('25');
+        assert.equal(c.sc('SC-57'), 'Review what you will sign');
+        await c.type('');
+        assert.equal(c.shown(link(c)), false);
+        await c.type('25');
+        await c.click('#stake-view-simple');
+        assert.equal(c.shown(link(c)), false, 'Simple has no such section');
+        c.close();
+    });
+    test('goes to the section and its heading; nothing is signed, closed or changed', async () => {
+        const c = await card({ data: firstTimer() });
+        await c.type('150');
+        const at = spy(c), before = [c.selected(), c.input().value, c.lines()];
+        await c.click('[data-sc="SC-57"]');
+        assert.equal(at.length, 1);
+        assert.equal(at[0].block, 'start');
+        const h = c.q('#stake-sign [data-sc="SC-64"]');
+        assert.equal(h.getAttribute('tabindex'), '-1');
+        assert.equal(c.doc.activeElement, h);
+        assert.equal(nothingSent(c), 0);
+        assert.notEqual(c.q('.stake-modal-body').closest('#stake-modal').style.display, 'none');
+        assert.deepEqual([c.selected(), c.input().value, c.lines()], before);
+        c.tab.ctx.stakeCard.render();
+        assert.equal(c.doc.activeElement, c.q('#stake-sign [data-sc="SC-64"]'), 'a redraw keeps the place');
+        await c.type('');
+        c.close();
+    });
+    test('smooth, unless the person asked for less motion', async () => {
+        for (const reduce of [false, true]) {
+            const c = await card({ data: firstTimer() });
+            await c.type('150');
+            const at = spy(c);
+            c.doc.defaultView.matchMedia = (q) => ({ matches: reduce && /prefers-reduced-motion: reduce/.test(q) });
+            await c.click('[data-sc="SC-57"]');
+            assert.equal(at[0].behavior, reduce ? 'auto' : 'smooth');
+            c.close();
+        }
+    });
+    test('while a signature is open it still signs nothing and lets nothing go', async () => {
+        const c = await card({ data: firstTimer() });
+        await c.type('150');
+        const live = c.tab.ctx.stakeCard;
+        const done = await live.recheck(async () => null);
+        assert.equal(typeof done, 'function');
+        assert.equal(c.q('.stake-modal-body').getAttribute('aria-busy'), 'true');
+        spy(c);
+        await c.click('[data-sc="SC-57"]');
+        assert.equal(nothingSent(c), 0);
+        assert.equal(c.q('.stake-modal-body').getAttribute('aria-busy'), 'true', 'the card is still held');
+        assert.equal(c.primary().disabled, true);
+        done();
+        c.close();
+    });
+    test('when it goes while it has the focus, the focus stays in the card', async () => {
+        const c = await card({ data: staker([1, 2, 3]) });
+        await c.type('25');
+        link(c).focus();
+        c.input().value = '';
+        c.tab.ctx.stakeCard.render();
+        assert.equal(c.doc.activeElement && c.doc.activeElement.id, 'stake-title');
+        c.close();
     });
 });

@@ -647,17 +647,22 @@ const STAKE_SCENES = [
         steps: async (w) => { const tick = () => new Promise(r => setTimeout(r, 0)); w.q('#stake-view-switch').click(); await tick(); w.payee('staked'); await tick(); w.q('#stake-view-simple').click(); await tick(); } }) }
 ].map(s => ({ ...s, connected: ME, widths: STAKE_WIDTHS }));
 // WP3 (design 10.3): the advanced view. Chips: Waiting, Blocked, Raised recently, Raising now, Slashed, 100% commission,
-// Low return, Many payout pages, No history yet, Same identity, Chosen for you, each once in the list.
+// Low return, Many payout pages, No history yet, Same identity, each once in the list.
 const CHIP_LIST = () => slist({ 1: { identity: { hasIdentity: true, verified: true, parent: null } }, 2: { identity: { hasIdentity: true, verified: false, parent: vaddr(41) } },
     3: { active: false }, 4: { blocked: true }, 5: { commissionHistory: { raisedRecently: true, pendingRaise: false } }, 7: { commissionHistory: { raisedRecently: false, pendingRaise: true } },
     8: { slashEras: [1850] }, 9: { commission: 100 }, 10: { perf: { 28: { status: 'ok', apr: 4.2, erasUsed: 28, electedEras: 28, missedEras: 0, reliability: 100 } } },
     11: { perf: { 28: { status: 'new', apr: null, erasUsed: 3, electedEras: 3, reliability: 100 } } } });
 const showAll = (w) => { w.q('[data-preset="all"]').click(); };
 const STAKE_ADV_SCENES = [
-    { id: 'stake-advanced-first', primary: 1, need: '[data-chip="chosen"]', build: () => stakeWorld({ data: sfirst(), typed: '250', view: 'advanced' }) },
+    { id: 'stake-advanced-first', primary: 1, need: '[data-sc="SC-74b"]', build: () => stakeWorld({ data: sfirst(), typed: '250', view: 'advanced' }) },
     { id: 'stake-advanced-existing-unchanged', primary: 1, need: '[data-sc="SC-74"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), view: 'advanced' }) },
     { id: 'stake-advanced-row-chips', primary: 1, need: '#stake-validator-list [data-chip="low"]', build: () => stakeWorld({ data: sfirst(), list: CHIP_LIST(), view: 'advanced', typed: '250',
         steps: (w) => { showAll(w); } }) },
+    // The filters are folded away; here a person opened them, and here they leave nothing in the list.
+    { id: 'stake-advanced-filters-open', primary: 1, need: 'details.stake-filter-more[open] [data-preset="recommended"]', build: () => stakeWorld({ data: sfirst(), view: 'advanced', typed: '250',
+        steps: (w) => { w.q('details.stake-filter-more').open = true; } }), scroll: '#stake-filter-bar' },
+    { id: 'stake-advanced-no-match', primary: 1, need: '#stake-validator-list button', build: () => stakeWorld({ data: sfirst(), view: 'advanced', typed: '250',
+        steps: (w) => { const i = w.q('[data-f="minSelfStake"]'); i.value = '999999'; i.dispatchEvent(new w.window.Event('input', { bubbles: true })); } }), scroll: '#stake-filter-bar' },
     { id: 'stake-advanced-rewards-other-account', primary: 1, need: '[data-sc="SC-70"]', build: () => stakeWorld({ data: sstaker([1, 2, 3, 4, 5, 7, 8, 9]), view: 'advanced',
         steps: (w) => { w.payee('account'); w.account(THEM); } }) },
     // Drawn while the fee is still asked: a wait here would let the read of Staking.Validators answer, and it fails on this api.
