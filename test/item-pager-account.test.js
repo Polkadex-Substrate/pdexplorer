@@ -9,6 +9,7 @@ import * as T from '../lib/account-transfers.js';
 import { mountWalletRecentTx } from '../lib/wallet-recent-tx.js';
 import { createItemPager } from '../lib/item-pager-view.js';
 import { runPage, ACCOUNT, accountApi, INDEX_HTML } from './helpers/head-page.js';
+import { readRepo, bodyOf } from './helpers/source.js';
 
 const need = (o, name) => { assert.notEqual(o[name], undefined, `${name} is missing`); return o[name]; };
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
@@ -226,6 +227,37 @@ const account = (address, list, cursor = '4000:1', total = 200) => ({ ...account
 const TABLE = 'account-tx-table', WTABLE = 'wallet-recent-tx-table';
 const older = (r) => r.fetched.filter(u => u.includes('/history?'));
 
+describe('My Account: how long the table on screen is good for older rows (script.js)', () => {
+    const SCRIPT = readRepo('script.js', import.meta.url);
+    const world = () => {
+        const doc = new Window({ url: 'https://explorer.test/', settings: { disableJavaScriptEvaluation: true } }).document;
+        doc.body.innerHTML = '<div><div id="wallet-recent-tx-table"></div></div>';
+        const urls = [], data = { address: ACCOUNT, recentTransactions: rows(0, 3), recentTransactionsNext: '4998:3', recentTransactionsTotal: 9 };
+        const env = { document: doc, mountWalletRecentTx, fetchApiJson: async (u) => { urls.push(u); return { rows: rows(3, 2), next: null }; }, isSameAddress: (a, b) => a === b, getStoredWallet: () => ACCOUNT, isWalletRoute: () => true,
+            readRouteFromLocation: () => 'wallet/' + ACCOUNT, makeTable: ({ rows: r }) => ({ getOrder: (l = r) => l, getPlace: () => ({}), setData() {}, getInfo: () => ({ matched: 0 }), setHooks() {} }) };
+        const names = ['invalidateWalletFetch', 'walletRecentTable', 'mountWalletTxTable', 'refreshWalletDashboardFor'];
+        // The quiet read draws the table with the rows it got, as lib/wallet-sections.js does when they changed.
+        const w = new Function(...Object.keys(env), 'data', `let walletFetchGen = 0; const walletRecentStore = { address: null, rows: [], next: null }, walletSections = { refresh: async () => mountWalletTxTable(data, true) };
+            ${names.map(n => bodyOf(SCRIPT, n)).join('\n')}
+            return { store: walletRecentStore, ${names.join(', ')} };`)(...Object.values(env), data);
+        w.mountWalletTxTable(data, true);
+        return { ...w, urls };
+    };
+    test('a quiet refresh leaves it good, while it is read and after it is drawn', async () => {
+        const w = world(), quiet = w.refreshWalletDashboardFor(ACCOUNT, true);
+        assert.ok(w.walletRecentTable({ address: ACCOUNT }));
+        await quiet;
+        assert.ok(w.walletRecentTable({ address: ACCOUNT }));
+        assert.equal((await w.store.older()).reason, 'added');
+        assert.equal(w.urls.length, 1);
+    });
+    test('once another read of a dashboard began it is gone for a list opened from it, and still there for a click on it', () => {
+        const w = world(); w.invalidateWalletFetch();
+        assert.equal(w.walletRecentTable({ address: ACCOUNT }), null);
+        assert.equal(w.walletRecentTable().getOrder().length, 3);
+    });
+});
+
 describe('on the real page: the transfers of an account', () => {
     const accApi = (hist, first = rows(0, 120)) => ({ [`/api/account/${ACCOUNT}/history`]: hist, ['/api/account/' + ACCOUNT]: account(ACCOUNT, first), ['/api/account/' + OTHER]: account(OTHER, []), ...txs });
     test('filtered: Next is the row below, and past the last the older ones; Back is the table as it was, with them; nothing is written', async () => {
@@ -257,6 +289,25 @@ describe('on the real page: the transfers of an account', () => {
         const keep = { js: `(window.__ahead = [history.state, location.pathname], '~')` }, forward = { js: `(history.pushState(window.__ahead[0], '', window.__ahead[1]), window.dispatchEvent(new window.Event('popstate')), '~')` };
         const r = await page({ path: 'help', api: { ...accApi({}, rows(0, 2)), '/api/holders': { holders, status: 'Synced' } }, steps: [go('/about'), go('/holders'), { click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, link(TABLE, 0), keep, { back: true }, next, SEEN(ACC), forward, SEEN(), { click: '.page-section:not([style*="none"]) .ui-pager-back' }, { js: 'location.pathname' }] });
         assert.deepEqual(r.dumps, [['2 of 2', '/account/' + OTHER], ['1 of 2', txPath(0)], '/account/' + ACCOUNT]);
+    });
+    test('Next to another account, then Forward and Back: its table never opens with the filter of the first', async () => {
+        const holders = [ACCOUNT, OTHER].map((address, i) => ({ rank: i + 1, address, name: ['Ann', 'Bob'][i], balance: 9, share: 1 }));
+        // As above: the Forward is an entry with the same state.
+        const keep = { js: `(window.__ahead = [history.state, location.pathname], '~')` }, forward = { js: `(history.pushState(window.__ahead[0], '', window.__ahead[1]), window.dispatchEvent(new window.Event('popstate')), '~')` };
+        const theirs = rows(10, 3), api = { ...accApi({}, rows(0, 6)), ['/api/account/' + OTHER]: account(OTHER, theirs), '/api/holders': { holders, status: 'Synced' } };
+        const prev = { click: '.page-section:not([style*="none"]) [data-pager-step="prev"]' }, wait = { js: `'~'`, wait: 60 };
+        const r = await page({ path: 'holders', api, steps: [{ click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, pick(TABLE, 'status', 'failed'), PLACE(TABLE, 'status'), link(TABLE, 0), keep, { back: true }, wait, PLACE(TABLE, 'status'),
+            next, SEEN(ACC), PLACE(TABLE, 'status'), forward, SEEN(), { back: true }, wait, SEEN(ACC), PLACE(TABLE, 'status'),
+            pick(TABLE, 'status', 'success'), link(TABLE, 0), keep, { back: true }, wait, PLACE(TABLE, 'status'), prev, SEEN(ACC), forward, { back: true }, wait, PLACE(TABLE, 'status')] });
+        const all = ['', theirs.map((_, i) => txPath(10 + i)), '/account/' + OTHER];
+        const [left, back, b, first, tx, again, second, own2, a, last] = r.dumps;
+        assert.deepEqual([left[0], back], ['failed', left], 'its own list comes back as it was left');
+        assert.ok(left[1].length > 0 && left[1].length < 6);
+        assert.deepEqual([b, first], [['2 of 2', '/account/' + OTHER], all]);
+        assert.deepEqual([tx[1], again], [left[1][0], ['2 of 2', '/account/' + OTHER]]);
+        assert.deepEqual(second, all, 'the table of the other account has no filter of the first');
+        assert.equal(own2[0], 'success');
+        assert.deepEqual([a[1], last], ['/account/' + ACCOUNT, ['', rows(0, 6).map((_, i) => txPath(i)), '/account/' + ACCOUNT]], 'nor the first that of the other');
     });
     test('another account was opened meanwhile: older ones are still read for the account of the list', async () => {
         const r = await page({ path: 'account/' + ACCOUNT, api: accApi({ rows: rows(2, 1), next: null }, rows(0, 2)), steps: [link(TABLE, 1), go('/account/' + OTHER), { back: true }, SEEN(), { ...next, wait: 150 }, SEEN(), next, LIVE] });
@@ -291,6 +342,17 @@ describe('on the real page: Recent transactions of My Account', () => {
             assert.deepEqual(r.dumps, ['/' + HOME, null, [null, txPath(3)], [null, txPath(3)]]);
             assert.deepEqual(older(r), []);
         }
+    });
+    test('another dashboard was opened meanwhile and its answer has not come, or never does: nothing is asked for that would be dropped', async () => {
+        for (const [name, answer] of [['late', { ...payload(OTHER, []), __after: 5000 }], ['failed', { __status: 500, error: 'no answer' }], ['drawn', payload(OTHER, [row(9)])]]) {
+            const r = await page({ path: HOME, seed, api: { ...api(), ['/api/wallet/' + OTHER]: answer }, steps: [link(WTABLE, 2), SEEN(), go('/wallet/' + OTHER), { back: true }, SEEN(), next, LIVE, { ...next, wait: 100 }, LIVE, SEEN()] });
+            const said = 'Go back to the list for more', at = ['3 of 3', txPath(3)];
+            assert.deepEqual([r.dumps, older(r)], [[at, at, said, said, at], []], name);
+        }
+    });
+    test('Next past the last row still reads older ones after the dashboard was read again', async () => {
+        const r = await page({ path: HOME, seed, api: api(), steps: [link(WTABLE, 0), { back: true }, { js: `'~'`, wait: 100 }, link(WTABLE, 2), { ...next, wait: 150 }, SEEN()] });
+        assert.deepEqual([r.dumps.at(-1), older(r)], [['4 of 5', txPath(4)], [URL_AT('4997:1') + '&limit=50']]);
     });
     test('the wallet changes while older ones load: they move nothing', async () => {
         const r = await page({ path: HOME, seed, api: api({ rows: rows(4, 2), next: null, __after: 250 }), steps: [link(WTABLE, 2), next, { storage: { pdex_wallet_address: OTHER } }, { js: '1', wait: 350 }, SEEN(), BACK()] });

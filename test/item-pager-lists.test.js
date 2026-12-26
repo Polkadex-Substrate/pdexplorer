@@ -381,6 +381,25 @@ describe('on the real page: the watchlist', () => {
     });
 });
 
+describe('a governance item opened from its list, with its discussion on the page', () => {
+    test('the pager is that of the item, while the thread loads, once it is drawn, and when it fails: one, with its names, its position and its next item', async () => {
+        const BOX = 'governance-details-content', refs = [8, 5, 3];
+        const item = (i) => ({ kind: 'referendum', id: i, index: i, title: `Referendum #${i}: x.y`, status: 'Ongoing', tally: { known: true, ayes: 1, nays: 1, turnout: 1 }, endBlock: 900, currentBlock: 100, timeline: [], thread: { id: 'referendum-' + i, posts: 0, links: [] } });
+        const thread = (i) => ({ thread: { ...THREADS[0], id: 'referendum-' + i, refIndex: i }, posts: [{ id: 1, author: ACCOUNT, content: 'words on ' + i, createdAt: 1e12 }], earlier: [] });
+        const api = { ...Object.fromEntries(refs.flatMap(i => [[`/api/democracy/referendum/${i}`, item(i)], [`/api/discussions/referendum-${i}`, { 8: { ...thread(8), __after: 5000 }, 5: thread(5), 3: { __status: 500, error: 'no answer' } }[i]]])),
+            '/api/democracy': { referenda: refs.map(refIndex => ({ refIndex, status: 'Ongoing', ayes: 1, nays: 1, turnout: 1, endBlock: 900, tallyKnown: 1 })), publicProposals: [], referendumCount: 9, publicPropCount: 0, status: 'Synced', currentBlock: 100, launchPeriod: 50 } };
+        const look = { js: `[document.querySelector('#${BOX} [data-gd-thread] .discussion-post')?.textContent.match(/words on \\d/)?.[0] ?? null, document.querySelectorAll('.page-section:not([style*="none"]) .ui-pager').length, document.querySelectorAll('#${BOX} [data-gd-thread] .ui-pager').length,
+            Array.from(document.querySelectorAll('#${BOX} .ui-pager [data-pager-step]'), a => a.getAttribute('aria-label')), document.querySelector('#${BOX} .ui-pager-pos')?.textContent ?? null, location.pathname, history.length]` };
+        const r = await page({ path: 'democracy', api, steps: [{ click: '[data-demtab="referenda"]' }, { click: '#dem-referenda-table tbody a.gov-item-link', nth: 0, wait: 100 }, look, step('next', 150), look, HREFS(BOX), step('next', 150), look, { js: `/Could not load this/.test(document.querySelector('#${BOX} [data-gd-thread]')?.textContent)` }, step('prev', 150), look] });
+        const [loading, drawn, hrefs, failed, words, back] = r.dumps, len = loading[6];
+        assert.deepEqual(loading.slice(0, 3).concat(loading.slice(4)), [null, 1, 0, '1 of 3', '/democracy/referendum/8', len]);
+        assert.deepEqual(drawn, ['words on 5', 1, 0, ['Previous referendum, #8', 'Next referendum, #3'], '2 of 3', '/democracy/referendum/5', len], 'a step takes the place of the item it left');
+        assert.deepEqual(hrefs, ['/democracy', '/democracy/referendum/8', '/democracy/referendum/3']);
+        assert.deepEqual([failed.slice(0, 3).concat(failed.slice(4)), words], [[null, 1, 0, '3 of 3', '/democracy/referendum/3', len], true]);
+        assert.deepEqual(back, drawn, 'and the steps work under a thread that could not be read');
+    });
+});
+
 describe('by a direct link', () => {
     test('an account and a thread have no pager, and nothing is written', async () => {
         const a = await page({ path: 'account/' + addr(0), api: holderApi(), steps: [SEEN(ACC), HREFS(ACC), KEYS] });
