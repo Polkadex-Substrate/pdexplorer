@@ -3242,6 +3242,7 @@ const itemPager = createItemPager({
         'watch-validators': () => drawnRows(watchlistShown.validator), 'watch-accounts': () => drawnRows(watchlistShown.address), 'watch-blocks': () => drawnRows(watchlistShown.block),
         'account-transfers': (state) => accountTransfers.table(state), 'wallet-recent': walletRecentTable,
         referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
+        assets: (state) => chainPages.table('assets', state), 'account-assets': (state) => chainPages.table('account-assets', state),
         preimages: (state) => chainPages.table('preimages', state), bounties: (state) => chainPages.table('bounties', state),
         motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
     head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
@@ -4441,7 +4442,7 @@ function routeTo(target) {
                         watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
                         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
                     },
-                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search, drawn: markHeaderOutline });
+                    error: capabilitySession.error, navigate: navigateTo, search: window.location.search, drawn: markHeaderOutline, lists: chainPages });
             } else if (mainTarget === 'decode') {
                 // /decode — per-argument extrinsic decoder for any block.
                 renderDecodePage();
