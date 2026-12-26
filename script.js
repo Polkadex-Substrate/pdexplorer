@@ -10,6 +10,7 @@ import { mountMessageSigning, verifyMessage } from './lib/message-signing.js';
 import { mountAgenda } from './lib/scheduler-agenda-view.js';
 import { mountAssetDirectory } from './lib/asset-directory-view.js';
 import { createCapabilitySession, assertCallableTransaction, applyCapabilityNavigation } from './lib/runtime-capabilities.js';
+import { createChainPages } from './lib/chain-pages.js';
 import { mountBounties } from './lib/bounty-view.js';
 import { mountPreimages } from './lib/preimage-directory-view.js';
 import { mountStorage, storageBindings } from './lib/storage-workspace-view.js';
@@ -116,7 +117,7 @@ import { transferColumns, mountAccountLoadOlder, createKeptTransfers } from './l
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
-import { latestIndex, drawnRows } from './lib/item-pager.js';
+import { LISTS, latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
@@ -3230,16 +3231,18 @@ wireCloseControls(document, {
     confirmFn: createConfirmDialog(document)
 });
 
+const chainPages = createChainPages({ takePlace: (lists) => itemPager.takePlace(lists), mount: (...item) => itemPager.mount(...item) });
 // Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
 const itemPager = createItemPager({
     doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
-    confirmFn: createConfirmDialog(document), older: (state, list) => (list === 'account-transfers' ? accountTransfers.older(state) : list === 'wallet-recent' ? walletRecentStore.older() : loadOlderTransactions(state)),
+    confirmFn: createConfirmDialog(document), older: (state, list, ids) => (list === 'account-transfers' ? accountTransfers.older(state) : list === 'wallet-recent' ? walletRecentStore.older() : LISTS[list].noun ? chainPages.older(state, list, ids) : loadOlderTransactions(state)),
     tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi, holders: () => holdersTableApi,
         events: () => eventsTableApi && { getOrder: (rows) => eventsTableApi.getOrder(rows), getPlace: () => ({ ...eventsTableApi.getPlace(), routine: eventsRoutineBox.checked }) },
         discussions: () => threadsTableApi, 'home-blocks': () => drawnRows(homeShown.blocks, { sortKey: 'number', sortDir: 'desc' }), 'home-transactions': () => drawnRows(homeShown.transactions),
         'watch-validators': () => drawnRows(watchlistShown.validator), 'watch-accounts': () => drawnRows(watchlistShown.address), 'watch-blocks': () => drawnRows(watchlistShown.block),
         'account-transfers': (state) => accountTransfers.table(state), 'wallet-recent': walletRecentTable,
         referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
+        preimages: (state) => chainPages.table('preimages', state), bounties: (state) => chainPages.table('bounties', state),
         motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
     head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
         : kind === 'referendum' ? latestIndex(democracyData, 'referendumCount') : kind === 'proposal' ? latestIndex(democracyData, 'publicPropCount')
@@ -4444,7 +4447,7 @@ function routeTo(target) {
                 renderDecodePage();
             } else if (mainTarget === 'preimages' || mainTarget === 'bounties') {
                 const options = {
-                    search: window.location.search, waitApi: waitGlobalApi,
+                    search: window.location.search, waitApi: waitGlobalApi, lists: chainPages,
                     getSigner: async () => (await resolveWalletSigner(message=>{throw new Error(message);})).signer,
                     watch: reset=>{pageScope.add(walletSession.onActiveAccountChange(reset));pageScope.add(capabilitySession.subscribe(reset));pageScope.add(reset);},
                     getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(),

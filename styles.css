@@ -5074,6 +5074,7 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
    row below 1200 px, icons only on a phone. */
 .list-header.has-pager { flex-wrap: wrap; gap: 8px 16px; }
 .list-header.has-pager > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ui-page-head.has-pager { display: flex; }
 .ui-pager { display: flex; align-items: center; gap: 8px; }
 .list-header.has-pager > .discussion-head ~ .item-link { display: none; }   /* All discussions: the link back of the pager */
 .ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
