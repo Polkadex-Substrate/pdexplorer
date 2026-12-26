@@ -278,12 +278,13 @@ describe('copy', () => {
             'SC-69', 'SC-70', 'SC-71', 'SC-73', 'SC-74', 'SC-75', 'SC-76', 'SC-78a', 'SC-78b', 'SC-78c', 'SC-78d', 'SC-78e', 'SC-79a', 'SC-79b',
             'SC-80a', 'SC-80b', 'SC-80c', 'SC-80d', 'SC-80e', 'SC-81', 'SC-81b', 'SC-82', 'SC-90', 'SC-91', 'SC-92', 'SC-93', 'SC-94', 'SC-95',
             'SC-100', 'SC-101', 'SC-101b', 'SC-102', 'SC-104', 'SC-105', 'SC-106', 'SC-107', 'SC-108', 'SC-109', 'SC-109b', 'SC-109c', 'SC-110', 'SC-111', 'SC-112', 'SC-113', 'SC-114', 'SC-115', 'SC-116',
-            'SC-120', 'SC-121', 'SC-122', 'SC-130', 'SC-131', 'SC-132', 'SC-133', 'SC-134', 'SC-140', 'SC-141', 'SC-150', 'SC-150s', 'SC-151', 'SC-151s', 'SC-160', 'SC-160s', 'SC-161a', 'SC-161b', 'SC-163a', 'SC-163b', 'SC-163c',
+            'SC-120', 'SC-121', 'SC-122', 'SC-123', 'SC-130', 'SC-131', 'SC-132', 'SC-133', 'SC-134', 'SC-140', 'SC-141', 'SC-150', 'SC-150s', 'SC-151', 'SC-151s', 'SC-160', 'SC-160s', 'SC-161a', 'SC-161b', 'SC-163a', 'SC-163b', 'SC-163c',
             'SC-164a', 'SC-164b', 'SC-164c', 'SC-164d', 'SC-164e', 'SC-164f',
             // S12 package A (design 2026-11-27-nominate-more-and-my-stashes.md, section 3; verbatim in test/stake-nominate-diff.test.js).
             'NM-01', 'NM-02', 'NM-03', 'NM-04', 'NM-05', 'NM-05s', 'NM-07', 'NM-08', 'NM-09a', 'NM-09b', 'NM-09c', 'NM-11', 'NM-11s', 'NM-13', 'NM-14', 'NM-15', 'NM-16', 'NM-17', 'NM-18', 'NM-19', 'NM-20', 'NM-20f', 'NM-21', 'NM-21l', 'NM-30', 'NM-30s', 'NM-31', 'NM-40', 'NM-41', 'NM-42', 'NM-43', 'NM-44', 'NM-45', 'NM-46', 'NM-47', 'NM-47b', 'NM-48', 'NM-49',
             // S12 package B, the search (section 3.1; verbatim in test/stake-search.test.js).
             'VS-01', 'VS-02', 'VS-03', 'VS-03s', 'VS-04', 'VS-04s', 'VS-04o', 'VS-05', 'VS-06', 'VS-06c', 'VS-07', 'VS-08', 'VS-09']);
+        assert.equal(stakeCopy('SC-123', { min: '100' }), 'Smallest stake: 100 PDEX');   // /stake with no wallet
         assert.equal(stakeCopy('SC-32'), 'Chosen by past return, highest first, from validators that are active now, have at least 7 eras of reward history, accept new stake, take 10% commission or less with no recent raise, were not penalised in the last 84 eras, rarely miss blocks, and paid at least three quarters of the typical return. One per operator identity.');
         assert.equal(stakeCopy('SC-115', { need: '101.05', have: '101.02' }), 'Staking needs 101.05 PDEX free. This account has 101.02 PDEX. Send PDEX to this account, then open this again.');
         // The simple view of 2026-12-24: what is on screen, and what sits behind How it works.
