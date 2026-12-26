@@ -126,6 +126,7 @@ import { buildStakeTx, stakeListFailedHtml, stakeMaxPlanck, transferablePlanckOf
 import { payeeOf } from './lib/validator-manage.js';
 import { createStakeCard } from './lib/stake-card-view.js';
 import { createStakeRefresh, readStakeFigures, stakeIntentNoteHtml } from './lib/stake-refresh.js';
+import { mountStakeIntro } from './lib/stake-intro.js';
 import { createAccountFigures } from './lib/account-figures.js';
 import { earningsRole, earningsText } from './lib/validator-earnings.js';
 import { createWalletSections, actionBarHtml, syncIdentityButton, bindWalletActions, WALLET_ACTIONS_CLOSED, clipboardWrite } from './lib/wallet-sections.js';
@@ -8088,7 +8089,8 @@ function initWalletPage(address) {
     updateSeoMeta('wallet', { canonicalPath: '/wallet', noindex: wantPicker });
     setRouteJsonLd(buildWalletConnectJsonLd());
     renderWalletConnectPanel(root);
-    if (walletEntryIntent === 'stake') root.insertAdjacentHTML('afterbegin', stakeIntentNoteHtml('SC-120', stakingEscapeHtml));   // /stake with no wallet
+    if (walletEntryIntent === 'stake') pageScope.add(mountStakeIntro(root, { load: loadValidatorsForPicker, quota: stakeMaxNominations,   // /stake with no wallet: what staking is
+        api: () => (capabilitySession.error() ? null : globalApi), watch: (f) => capabilitySession.subscribe(f), same: isSameAddress, duration: formatDuration, esc: stakingEscapeHtml }));
 
     // Fire-and-forget auto-pick, only when nothing is connected and the user has
     // not asked to choose or to disconnect. Throws are swallowed (user-rejected

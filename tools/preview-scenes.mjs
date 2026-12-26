@@ -77,6 +77,7 @@ import { loadFixture } from '../test/helpers/extrinsic-builders.js';
 import { mockProvider } from '../test/helpers/mock-provider.js';
 import { FEE_MARGIN, feeShortText, feeShortfall } from '../lib/fee-preflight.js';
 import { createStakeRefresh, stakeButtonHtml, stakedTileHtml, stakeIntentNoteHtml } from '../lib/stake-refresh.js';
+import { mountStakeIntro } from '../lib/stake-intro.js';
 import { classifyThrownError } from '../lib/tx-status.js';
 import { createWalletSections, actionBarHtml, headHtml } from '../lib/wallet-sections.js';
 import { REFRESH_UI } from '../lib/refresh-ui.js';
@@ -746,8 +747,18 @@ function checkAccount4Scene(w, s, err) {
     if (n !== s.primary) err.push(`${n} primary actions visible, the spec table wants ${s.primary}`);
     if (s.need && w.qa(s.need).filter(w.visible).length < 1) err.push(`no visible ${s.need}`);
 }
+// /stake with no wallet: the REAL lib/stake-intro.js above the REAL chooser.
+const stakeNoWallet = () => setup({ phone: true }, async (w) => {
+    withMs(w);
+    const bond = (n) => async () => BigInt(n) * 10n ** 12n;
+    const node = { query: { staking: { minNominatorBond: bond(0), minValidatorBond: bond(100) } }, consts: { staking: { bondingDuration: 28, sessionsPerEra: 6 }, babe: { epochDuration: 1200, expectedBlockTime: 12000 } } };
+    mountStakeIntro(w.doc.getElementById('wallet-dashboard'), { load: () => ssnap(slist()), quota: () => 16, api: () => node,
+        watch: () => () => {}, same: (a, b) => a === b, duration: sdur, esc: escapeHtml });
+    await w.settle();
+    if (w.qa('#stake-intent-note [data-fact]:not([hidden])').length !== 3) throw new Error('stake-no-wallet: a fact is missing');
+});
 const NOWALLET4_SCENES = [
-    { id: 'stake-no-wallet', primary: 1, need: '[data-sc="SC-120"]', build: () => setup({ phone: true }, async (w) => { withMs(w); w.doc.getElementById('wallet-dashboard').insertAdjacentHTML('afterbegin', stakeIntentNoteHtml('SC-120', escapeHtml)); }) }
+    { id: 'stake-no-wallet', primary: 1, need: '[data-sc="SC-120"]', widths: STAKE_WIDTHS, build: () => stakeNoWallet() }
 ];
 
 // ── My Account that updates itself (fidelity review 2026-11-24, P1; UX 2026-11-22-post-action-refresh-ux.md, sections 2,

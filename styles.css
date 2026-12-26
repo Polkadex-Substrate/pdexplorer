@@ -6024,6 +6024,13 @@ a.validate-secondary { text-decoration: none; }
 .stake-return-value { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
 .stake-return-none { font-size: 0.9rem; color: var(--text-secondary); }
 .stake-simple .stake-return-basis { margin-top: 4px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
+/* /stake with no wallet (lib/stake-intro.js): what staking is, above the connect chooser. */
+.stake-start > .ui-panel-body { display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
+.stake-start p { margin: 0; }
+.stake-start .stake-return-head { justify-content: flex-start; gap: 4px 12px; }
+.stake-start .stake-return-basis { margin-top: 4px; font-size: 0.82rem; color: var(--text-secondary); }
+.stake-start .ui-panel.is-line { gap: 8px; }
+.stake-start .ui-panel.is-line > .bx { margin-top: 3px; font-size: 16px; line-height: 1; }
 .stake-validators { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); }
 .stake-validators > summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; box-sizing: border-box; cursor: pointer; }
 .stake-validators > summary::-webkit-details-marker { display: none; }
