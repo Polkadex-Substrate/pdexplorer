@@ -6015,7 +6015,7 @@ a.validate-secondary { text-decoration: none; }
 .stake-title-row h3 { margin: 0; font-size: 1.2rem; font-weight: 700; }
 .stake-title-row h3:focus { outline: none; }
 /* The view switch: two parts, the one on screen in violet (.stake-seg-btn.is-on). */
-.stake-view { flex: none; flex-wrap: nowrap; margin-left: auto; }
+.stake-view { position: relative; z-index: 1; flex: none; flex-wrap: nowrap; margin-left: auto; }   /* over the box of the help link beside it */
 .stake-view .stake-seg-btn { min-height: 44px; padding: 5px 12px; font-size: 0.82rem; font-weight: 600; }
 .stake-view .stake-seg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .stake-view .stake-seg-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
