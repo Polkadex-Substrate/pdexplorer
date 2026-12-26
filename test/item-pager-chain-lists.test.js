@@ -19,7 +19,8 @@ const chainPages = (deps) => { assert.ok(createChainPages, 'lib/chain-pages.js i
 const KEY = 'pdex-pager-v1', unit = 1000000000000n;
 const hash = (n) => '0x' + n.toString(16).padStart(8, '0').repeat(8);
 const some = (x) => ({ isSome: true, isNone: false, unwrap: () => x }), none = { isSome: false, isNone: true };
-const quiet = (ms = 15) => new Promise(r => setTimeout(r, ms));
+const later = setTimeout;   // the real clock, also while a test turns its own
+const quiet = (ms = 15) => new Promise(r => later(r, ms));
 async function until(what, name) { for (let i = 0; i < 2000 && !what(); i++) await quiet(1); assert.ok(what(), name); }
 function gate() { const g = {}; g.promise = new Promise((y, n) => { g.yes = y; g.no = n; }); g.promise.catch(() => {}); return g; }
 const snap = (list, path, rows, state = {}) => { assert.ok(P.LISTS[list], `no list ${list}`); return P.takeSnapshot({ list, path, rows, state }); };
@@ -90,6 +91,39 @@ describe('the pages that were read', () => {
         for (const [list, s] of [['preimages', state], ['bounties', { kept: 'other', page: 1 }], ['bounties', {}]]) {
             assert.equal(c.table(list, s), null); assert.equal((await c.older(s, list, ['1'])).reason, 'failed');
         }
+    });
+    test('a read that never settles ends after 30 seconds for all who wait; the next one starts over, and the late answer adds nothing', async (t) => {
+        const c = chainPages(), asked = [], read = (cursor) => { const g = gate(); asked.push([cursor, g]); return g.promise; }, e = c.open('bounties', { read });
+        const first = e.more(); asked[0][1].yes({ rows: [{ id: 1 }], next: 1 }); await first;
+        t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+        const ended = [], button = e.more().then(() => ended.push('added'), () => ended.push('failed')), next = c.older(c.table('bounties').getPlace(), 'bounties', ['1']);
+        t.mock.timers.tick(29000); await quiet();
+        assert.deepEqual([ended, asked.length], [[], 2]);
+        t.mock.timers.tick(1000); await quiet();
+        assert.deepEqual(ended, ['failed'], 'the button waits no longer');
+        assert.equal((await next).reason, 'failed');
+        const again = e.more();
+        assert.deepEqual(asked.map(a => a[0]), [null, 1, 1], 'the same page is asked for again');
+        asked[1][1].yes({ rows: [{ id: 2 }], next: 2 }); await quiet();
+        assert.deepEqual([e.pages.length, e.cursor()], [1, 1], 'an answer after the limit is ignored');
+        asked[2][1].yes({ rows: [{ id: 2 }], next: 2 });
+        assert.deepEqual((await again).rows, [{ id: 2 }]);
+        await button; await quiet();
+        assert.deepEqual([e.rows().map(r => r.id), e.cursor()], [[1, 2], 2]);
+    });
+    test('the last six lists are kept, the one that was opened last the longest', async () => {
+        let place = null;
+        const c = chainPages({ takePlace: () => place }), read = reader([[1]]), states = [];
+        const visit = async (q) => { await c.open('bounties', { read, state: { q } }).more(); states.push(c.table('bounties').getPlace()); };
+        for (let i = 0; i < 6; i++) await visit(i);
+        const there = () => states.map(s => !!c.table('bounties', s));
+        assert.deepEqual(there(), Array(6).fill(true));
+        place = { list: 'bounties', state: states[0] };
+        assert.equal(c.open('bounties', { read, state: { q: 0 } }).pages.length, 1, 'back to the oldest one');
+        place = null;
+        await visit(6);
+        assert.deepEqual(there(), [true, false, true, true, true, true, true]);
+        assert.equal((await c.older(states[1], 'bounties', ['1'])).reason, 'failed');
     });
     test('a return gets the pages of the very list that was left; every other visit starts afresh', async () => {
         let place = null;
@@ -330,6 +364,24 @@ describe('bounties, opened from the list', () => {
         assert.deepEqual([x.rows().length, x.q('[data-bounty-status]').textContent, x.q('[data-bounty-more]').disabled], [10, 'Could not load more. Try again.', false]);
         x.fail = false; await x.click('[data-bounty-more]');
         assert.equal(x.rows().length, 20);
+    });
+    for (const [name, press, word] of [
+        ['Show more', (x) => x.click('[data-bounty-more]'), (x) => [x.q('[data-bounty-status]').textContent === 'Could not load more. Try again.', x.q('[data-bounty-more]').disabled]],
+        ['Next', async (x) => { await x.open(bou(10)); await x.step('next'); }, (x) => [x.note() === 'Could not load more bounties. Press Next to try again.', false]]
+    ]) test(`${name} recovers from an answer that never comes, after 30 seconds`, async (t) => {
+        const x = await world(MANY);
+        try {
+            await x.navigate('bounties');
+            t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+            x.slow = gate(); const stuck = x.slow; await press(x);
+            t.mock.timers.tick(29000); await quiet();
+            assert.equal(word(x)[0], false);
+            t.mock.timers.tick(1000); await quiet();
+            assert.deepEqual(word(x), [true, false]);
+            x.slow = null; stuck.yes(); await quiet();
+            if (name === 'Next') { await x.step('next'); assert.equal(x.at(), '/' + bou(11)); await x.go(-1); } else await x.click('[data-bounty-more]');
+            assert.deepEqual(x.rows(), range(1, 20).map(n => '/' + bou(n)));
+        } finally { t.mock.timers.reset(); await x.close(); }
     });
     with_('a direct link has no neighbours; its preimage link and the form for a new one bring none', { bounties: [4, 5, 6], current: [1, 2] }, async (x) => {
         await x.navigate(bou(5));

@@ -3,8 +3,9 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { Subject } from 'rxjs';
 import { encodeAddress } from '@polkadot/util-crypto';
-import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
+import { chainFixture, reviewWorld, addr, event } from './helpers/call-review-world.js';
 import * as P from '../lib/item-pager.js';
 import { createItemPager } from '../lib/item-pager-view.js';
 import { createChainPages } from '../lib/chain-pages.js';
@@ -121,7 +122,7 @@ async function world({ assets = [], pool = [], symbol = (id) => 'T' + id, left =
         click: async (s) => { const el = typeof s === 'string' ? x.q(s) : s; assert.ok(el, `nothing to press: ${s}`); el.click(); await quiet(); },
         open: (path) => x.click(`a[href="/${path}"]`), step: (k) => x.click(`[data-pager-step="${k}"]`),
         at: () => win.location.pathname + win.location.search, note: () => x.q('.ui-pager-live')?.textContent ?? null, pos: () => x.q('.ui-pager-pos')?.textContent ?? null,
-        status: () => x.q('.asset-directory > [role="status"]').textContent, ids: () => x.all('.asset-id').map(e => e.title), go: async (n) => { win.history.go(n); await quiet(30); },
+        status: () => x.q('.asset-directory > [role="status"]').textContent, notice: () => x.q('.asset-directory > [role="status"]').textContent, ids: () => x.all('.asset-id').map(e => e.title), go: async (n) => { win.history.go(n); await quiet(30); },
         type: (s, v) => { const el = x.q(s); assert.ok(el, s); el.value = v; el.dispatchEvent(new win.Event('input', { bubbles: true })); },
         stored: () => JSON.stringify(Object.entries(win.sessionStorage)) + (win.sessionStorage.getItem(KEY) || '') + JSON.stringify(win.history.state),
         close: async () => { await quiet(); w.drop?.(); await win.happyDOM.close(); assert.equal(anyDialogHeld(), false); }
@@ -364,6 +365,69 @@ describe('typed text and signing', () => {
             await x.step('next');
             assert.equal(x.at(), '/' + ass(3));
         } finally { await x.close(); }
+    });
+});
+
+describe('after a call was signed on the page of an asset', () => {
+    // The real panel, review and submission; the wallet declines when x.decline is set, and the test gives each status.
+    const signing_ = (name, run) => test(name, async () => {
+        const statuses = new Subject(), exts = [];
+        let x;
+        x = await world({ ...LONG, signer: async () => ({ signPayload: async (p) => {
+            if (x.decline) throw new Error('Cancelled');
+            return { id: 1, signature: x.api.registry.createType('ExtrinsicPayload', p, { version: p.version }).sign(x.pair).signature };
+        } }) });
+        x.api.rpc.author.submitAndWatchExtrinsic = (ext) => { exts.push(ext); return statuses; };
+        x.api.derive.tx.events = () => new (class extends Subject { subscribe(...a) { const s = super.subscribe(...a); this.next({ block: { extrinsics: exts }, events: [
+            { phase: { isApplyExtrinsic: true, asApplyExtrinsic: { eq: (n) => n === 0 } }, ...event('system', 'ExtrinsicSuccess', [{}]) }] }); this.complete(); return s; } })();
+        x.status = async (v) => { statuses.next(x.api.registry.createType('ExtrinsicStatus', v)); await quiet(); };
+        x.inBlock = () => x.status({ InBlock: '0x' + '22'.repeat(32) });
+        x.finalized = () => x.status({ Finalized: '0x' + '22'.repeat(32) });
+        x.sign = async () => {
+            x.q('[data-asset-actions]').open = true;
+            x.q('[name="recipient"]').value = addr(4); x.q('[data-asset-actions] [name="amount"]').value = '1.5';
+            x.q('[data-asset-review]').click();
+            await until(() => x.q('.call-review'), 'the review opens: ' + x.root.textContent.slice(-300));
+            x.q('.call-review').querySelectorAll('input[type="checkbox"]').forEach((c) => c.click()); x.q('[data-review-confirm]').click();
+            await until(() => (x.decline ? !anyDialogHeld() : statuses.observed), 'the wallet answered: ' + x.root.textContent.slice(-300));
+            await quiet();
+        };
+        try { await run(x); } finally { if (exts.length) await x.finalized(); await x.close(); }
+    });
+    signing_('Back reads the list afresh from its first page, with its account and search, after each stage of the call', async (x) => {
+        const list = `assets?account=${A}&q=T1`, first = ['1', '10', '11', '12'];
+        await x.navigate(list); await x.click('[data-next]'); await x.open(ass(14, { account: A }));
+        await x.sign(); await x.status('Ready');
+        let reads = x.reads.length;
+        // Back on the list; was it read afresh?
+        const back = async (name, afresh) => {
+            await x.go(-1);
+            assert.deepEqual([x.at(), x.ids(), x.notice(), x.reads.length], ['/' + list, first, 'Page 1, finalized', reads + (afresh ? 1 : 0)], name);
+            if (afresh) assert.equal(x.reads.at(-1)[1], null, name + ': from the first page');
+            reads = x.reads.length;
+        };
+        await back('sent', true);
+        await x.open(ass(10, { account: A })); await back('nothing new', false);
+        await x.open(ass(10, { account: A })); await x.inBlock(); await back('in a block', true);
+        await x.finalized(); await x.open(ass(10, { account: A })); await back('finalized while the list was on screen', true);
+        await x.open(ass(10, { account: A })); await back('all told', false);
+    });
+    signing_('Back after the wallet declined is the list as it was left', async (x) => {
+        x.decline = true;
+        await x.navigate('assets'); await x.click('[data-next]'); await x.open(ass(14));
+        await x.sign();
+        const reads = x.reads.length;
+        await x.go(-1);
+        assert.deepEqual([x.ids(), x.notice(), x.reads.length], [range(13, 12), 'Page 2, finalized', reads]);
+    });
+    signing_('Next past the end goes on in the pages of the list that was left, all of one block; then Back reads afresh', async (x) => {
+        await x.navigate('assets'); await x.open(ass(12));
+        await x.sign(); await x.status('Ready'); await x.inBlock();
+        await x.step('next');
+        assert.deepEqual([x.at(), x.pos(), x.reads.map(r => r[1])], ['/' + ass(13), '13 of 24', [null, 'k12']]);
+        assert.equal(x.reads[1][2], x.reads[0][2], 'the same block');
+        await x.go(-1);
+        assert.deepEqual([x.ids(), x.reads.length, x.reads.at(-1)[1], x.reads.at(-1)[2] > x.reads[0][2]], [range(1, 12), 3, null, true]);
     });
 });
 

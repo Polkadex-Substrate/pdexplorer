@@ -17,6 +17,8 @@ import { mountChildren } from '../lib/child-bounty-view.js';
 import { mountProposalPanel } from '../lib/public-proposal-view.js';
 import { mountCollectivePanel } from '../lib/collective-proposal-view.js';
 import { mountPreimages } from '../lib/preimage-directory-view.js';
+import { createChainPages } from '../lib/chain-pages.js';
+import { reviewDom } from './helpers/multisig-review-dom.js';
 
 const unit = 1000000000000n;
 const some = (x) => ({ isSome: true, isNone: false, unwrap: () => x }), none = { isSome: false, isNone: true };
@@ -38,6 +40,18 @@ function gate() {
     g.promise = new Promise((yes, no) => { g.yes = yes; g.no = no; });
     g.promise.catch(() => {});
     return g;
+}
+
+// A list that was left for one of its items. again(): the reader comes back to it; is it read afresh?
+function leftList() {
+    let place = null;
+    const pages = createChainPages({ takePlace: () => place });
+    return async () => {
+        const list = pages.open('bounties', { read: async () => ({ rows: [{ id: 1 }], next: null }) }), afresh = !list.pages.length;
+        if (afresh) await list.more();
+        place = { list: 'bounties', state: { ...pages.table('bounties').getPlace(), page: 1 } };
+        return afresh;
+    };
 }
 
 // ── the chains ──
@@ -264,6 +278,34 @@ for (const panel of PANELS) describe('the hold of the panel: ' + panel.name, () 
         assert.equal(x.w.submitted.length, 0);
     });
 
+    with_('a transaction the node refuses at its first status, after the panel was done, ends the hold', {}, async (x) => {
+        await x.toWallet(); x.wallet.yes(); await x.listening(); await quiet();
+        assert.equal(held(), true, 'sent, and its first status is still to come');
+        x.status('Invalid');
+        await until(() => !held(), 'free after the refusal');
+    });
+
+    with_('a list is read afresh once the call was sent, and again after each later stage, also when the page was left', {}, async (x) => {
+        const again = leftList();
+        assert.deepEqual([await again(), await again()], [true, false], 'kept while nothing was sent');
+        await x.toWallet();
+        assert.equal(await again(), false, 'nothing was sent yet');
+        x.wallet.yes(); await x.listening(); x.status('Ready'); await quiet();
+        assert.deepEqual([await again(), await again()], [true, false], 'sent');
+        x.leave(); x.inBlock(); await until(() => !held(), 'in a block');
+        assert.deepEqual([await again(), await again()], [true, false], 'in a block');
+        x.finalized(); await quiet();
+        assert.deepEqual([await again(), await again()], [true, false], 'finalized');
+    });
+
+    with_('a list stays as it was when the wallet declines or the review is cancelled', {}, async (x) => {
+        const again = leftList(); await again();
+        x.press(); await x.reviewed(); x.q('.call-review [data-review-cancel]').click(); await quiet();
+        assert.equal(await again(), false);
+        await x.toWallet(); x.wallet.no(new Error('Cancelled')); await until(() => !held(), 'free after the wallet declined'); await quiet();
+        assert.equal(await again(), false);
+    });
+
     test('a wallet that never answers after yes is held for two minutes at most', async (t) => {
         const x = await open(panel);
         try {
@@ -334,6 +376,31 @@ describe('holdReviewed', () => {
     });
 });
 
+describe('holdReviewed on a page, when the call goes on after the work is done', () => {
+    // The work ends while the tracker is still at its first stage.
+    async function left() {
+        const win = new Window(), root = win.document.body;
+        let show;
+        await C.holdReviewed(root, async (reading, sending) => { await reading(() => true)(); show = sending(() => {}); show({ stage: 'signing' }); }, new win.AbortController().signal);
+        return { show, close: () => win.happyDOM.close() };
+    }
+    test('held while it is still being signed or sent, and free when its first status is a failure', async () => {
+        const x = await left();
+        const on = held();
+        x.show({ stage: 'failed' });
+        const off = held();
+        x.show({ stage: 'broadcast' }); x.show({ stage: 'inBlock' });   // whatever is left ends here
+        await x.close();
+        assert.deepEqual([on, off, held()], [true, false, false]);
+    });
+    test('the dialogs of an identity follow no list', async () => {
+        const again = leftList(), win = new Window(); await again();
+        await C.holdReviewed(win.document.body, async (reading, sending) => { const show = sending(() => {}); show({ stage: 'broadcast' }); show({ stage: 'finalized' }); });
+        assert.deepEqual([await again(), held()], [false, false]);
+        await win.happyDOM.close();
+    });
+});
+
 describe('the confirm button of a preimage', () => {
     // The page with its review open. send: what stands in for submitSignedTx.
     async function preimage(send) {
@@ -377,6 +444,30 @@ describe('the confirm button of a preimage', () => {
             given.onStage('resent'); assert.equal(held(), true, 'the block was replaced');
             given.onStage('waiting'); assert.equal(held(), false);
         } finally { off(); await x.close(); }
+    });
+    test('a list is read afresh once it was sent and after each later stage; not while it is signed or after a decline', async () => {
+        let given;
+        const again = leftList(), x = await preimage(async (opts) => { given = opts; signed(opts); });
+        try {
+            await again();
+            x.q('[data-confirm]').click(); await until(() => given, 'sent on'); await quiet();
+            given.onStage('cancelled');
+            assert.equal(await again(), false);
+            x.root.replaceChildren();   // the page is left
+            const seen = [];
+            for (const stage of ['signing', 'broadcast', 'inBlock', 'resent', 'inBlock', 'finalized']) { given.onStage(stage); seen.push(await again(), await again()); }
+            assert.deepEqual(seen, [false, false, true, false, true, false, true, false, true, false, true, false]);
+        } finally { await x.close(); }
+    });
+    test('a call that a multisig wallet reviews tells its stages too', async () => {
+        const again = leftList(), review = reviewDom(); await again();
+        try {
+            await review.open({ action: { key: 'preimage.manage', label: 'Note preimage' } }); await review.load(); await review.sign();
+            assert.equal(review.signed.length, 1);
+            const seen = [];
+            for (const stage of ['signing', 'broadcast', 'inBlock', 'finalized']) { await review.stage(stage); seen.push(await again(), await again()); }
+            assert.deepEqual(seen, [false, false, true, false, true, false, true, false]);
+        } finally { await review.close(); await review.done(); }
     });
     test('the review of a multisig is free: its dialog has its own rule', async () => {
         const end = gate();
