@@ -62,7 +62,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - A late answer for one item never draws over another.
 - Lists that belong to one address or to the reader (the watchlist) stay in memory (`memory: true` in `LISTS`): never in storage or in the URL.
 - Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A list without a table gives its rows as drawn (`drawnRows`). A list of one account carries its address in its state, and one tied to the wallet is forgotten when the wallet changes (`itemPager.forget`). A busy button that only reads carries `data-busy-read`.
-- A list read from the chain page by page keeps its pages in `lib/chain-pages.js`: its own button and Next read there. Give it a noun with `fromChain` in `LISTS`, and mark the link to the list in the head of the item (`data-all-link`): the link back takes its place.
+- A list read from the chain page by page keeps its pages in `lib/chain-pages.js`: its own button and Next read there. Give it a noun with `fromChain` in `LISTS`, and mark the link to the list in the head of the item (`data-all-link`): the link back takes its place. After a call was sent from one of these pages, a return reads the list afresh.
 - An item that opens in a dialog: `itemPager.openDialog`. The steps are the first row, without the link back; a move replaces the address and closing returns to the list.
 
 ### Dialogs and signing
