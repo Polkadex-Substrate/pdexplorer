@@ -56,7 +56,7 @@ import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
-import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip } from './lib/discussion-links.js';
+import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip, threadPanes } from './lib/discussion-links.js';
 import { composerHtml, wireComposer } from './lib/discussion-composer.js';
 import { DISCUSS_TOKEN_KEY, createDiscussAuth, signInForDiscussion, sendAsWallet, liveSessionFor, discussComposerHtml, discussErrorText } from './lib/discussion-auth.js';
 import { kindLabel, kindFilterOptions, renderLifecycleLinks, referendumDiscussCell, externalSummaryHtml } from './lib/discussion-lifecycle.js';
@@ -116,7 +116,7 @@ import { transferColumns, mountAccountLoadOlder } from './lib/account-transfers.
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
-import { latestIndex } from './lib/item-pager.js';
+import { latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
 import { mountWalletRecentTx } from './lib/wallet-recent-tx.js';
@@ -1941,7 +1941,9 @@ function getLiveExtrinsicAmountSummary(ex) {
 // which is what the home page showed for all but the newest block.
 const homeFailed = { blocks: false, transactions: false };   // a list of Home whose last read failed says so while it has no row
 const homeNoRows = (key) => (homeFailed[key] ? stateLine('failed', LIST_FAILED) : stateLine('empty', `Waiting for ${key}…`));
+const homeShown = { blocks: [], transactions: [] };   // the rows on screen, in their order, for the item pager
 function renderBlocks() {
+    homeShown.blocks = blocks.slice();
     blocksListEl.innerHTML = blocks.length ? '' : homeNoRows('blocks');
     blocks.forEach((block, index) => {
         const el = document.createElement('div');
@@ -1971,7 +1973,7 @@ function renderBlocks() {
 const HOME_TX_ROWS = 10;   // the rest are behind View all
 function renderTransactions() {
     transactionsListEl.innerHTML = '';
-    const financialTransactions = financialTransactionRows(transactions).slice(0, HOME_TX_ROWS);
+    const financialTransactions = homeShown.transactions = financialTransactionRows(transactions).slice(0, HOME_TX_ROWS);
     if (financialTransactions.length === 0) {
         transactionsListEl.innerHTML = homeNoRows('transactions');
         return;
@@ -2222,6 +2224,7 @@ function renderHolders() {
             container: holdersListEl,
             rows,
             defaultSort: { key: 'rank', dir: 'asc' },
+            state: itemPager.takeState('holders'),
             globalSearch: true,
             summarySuffix: 'holders',
             emptyMessage: 'No holder data in the indexer yet.',
@@ -2684,8 +2687,11 @@ function refreshRecentViews() {
 const eventsRoutineBox = document.getElementById('events-routine');
 eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
 
+let eventsPlace;   // the place the list was left in, when it is built again for the link back of an item
 async function fetchEvents(force = false) {
     if (eventsFetched && !force) return;
+    const left = eventsTableApi ? null : itemPager.takeState('events');
+    if (left) { eventsPlace = left; eventsRoutineBox.checked = left.routine === true; }
     const routine = eventsRoutineBox.checked;
     try {
         if (!fullEventsListEl) return;
@@ -2731,7 +2737,7 @@ function renderFullEvents() {
 
     if (eventOptionsFor !== eventsRoutineBox.checked) {
         eventOptionsFor = eventsRoutineBox.checked;
-        const on = eventsTableApi ? eventsTableApi.getState().colFilters : {};
+        const on = (eventsTableApi ? eventsTableApi.getState() : eventsPlace || {}).colFilters || {};
         fillOptions(eventSections, 'section', on.section);
         fillOptions(eventMethods, 'method', on.method);
     }
@@ -2741,6 +2747,7 @@ function renderFullEvents() {
             container: fullEventsListEl,
             rows,
             defaultSort: { key: 'block', dir: 'desc' },
+            state: eventsPlace,
             globalSearch: true,
             summarySuffix: 'events',
             emptyMessage: 'No events indexed yet.',
@@ -3227,13 +3234,17 @@ wireCloseControls(document, {
 const itemPager = createItemPager({
     doc: document, win: window, generation: () => routeGeneration, depth: () => spaNavDepth, navigate: navigateTo,
     confirmFn: createConfirmDialog(document), older: loadOlderTransactions,
-    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi,
+    tables: { blocks: () => blocksTableApi, transactions: () => transactionsTableApi, validators: () => validatorsTableApi, holders: () => holdersTableApi,
+        events: () => eventsTableApi && { getOrder: (rows) => eventsTableApi.getOrder(rows), getPlace: () => ({ ...eventsTableApi.getPlace(), routine: eventsRoutineBox.checked }) },
+        discussions: () => threadsTableApi, 'home-blocks': () => drawnRows(homeShown.blocks, { sortKey: 'number', sortDir: 'desc' }), 'home-transactions': () => drawnRows(homeShown.transactions),
+        'watch-validators': () => drawnRows(watchlistShown.validator), 'watch-accounts': () => drawnRows(watchlistShown.address), 'watch-blocks': () => drawnRows(watchlistShown.block),
         referenda: () => demTables.list('referenda', 'dem-referenda-table'), proposals: () => demTables.list('proposals', 'dem-proposals-table'),
         motions: () => motionList(document, COLLECTIVE_VIEWS.council), 'tc-motions': () => motionList(document, COLLECTIVE_VIEWS.technicalCommittee) },
     head: (kind) => (kind === 'block' ? blocks.concat(fullBlocks).reduce((top, b) => Math.max(top, Number(b.number) || 0), 0)
         : kind === 'referendum' ? latestIndex(democracyData, 'referendumCount') : kind === 'proposal' ? latestIndex(democracyData, 'publicPropCount')
         : kind === 'tc-motion' ? latestIndex(tcData, 'proposalCount') : null)
 });
+threadPanes.wire({ generation: () => routeGeneration, mount: itemPager.mount });
 const demTables = createDemocracyTables(document);
 
 // Centralised /api error rendering — recognises the RPC_NOT_READY transient
@@ -5797,8 +5808,9 @@ window.switchAccountTab = function (tabName) {
 };
 
 async function fetchAccountDetails(address) {
-    const generation = routeGeneration;
+    const generation = routeGeneration, mountPager = () => itemPager.mount(accountDetailsContainer, 'account', address);
     if (accountDetailsContainer) accountDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching account details...</div>';
+    mountPager();
     const shortAddr = address ? (address.substring(0, 8) + '…' + address.substring(address.length - 6)) : '';
     updateSeoMeta('account-details', {
         title: `Account ${shortAddr} — Polkadex Explorer`,
@@ -5895,6 +5907,7 @@ async function fetchAccountDetails(address) {
             </div>
         `;
         accountDetailsContainer.innerHTML = html;
+        mountPager();
         mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch() });
         mountNominationStatus(document.getElementById('account-nominations-slot'), data.account, { fetchJson: fetchApiJson, helpIcon });
 
@@ -5986,6 +5999,7 @@ async function fetchAccountDetails(address) {
     } catch (e) {
         if (generation !== routeGeneration) return;
         renderApiError(accountDetailsContainer, e, () => fetchAccountDetails(address));
+        mountPager();
     }
 }
 
@@ -10294,12 +10308,16 @@ function getDiscussSession() { return discussAuthStore().current(); }
 
 function initDiscussionsPage(threadId) {
     if (threadId) fetchDiscussionThread(threadId, true);   // true: honour a ?post= permalink once, on arrival
-    else fetchDiscussionThreads();
+    else {
+        const from = itemPager.takePlace(['discussions']);   // back from a thread: the table as it was left
+        fetchDiscussionThreads(from && from.state.table);
+    }
 }
 
-async function fetchDiscussionThreads() {
+async function fetchDiscussionThreads(place) {
     const root = document.getElementById('discussions-content');
     if (!root) return;
+    const view = threadPanes.open(root, null);
     root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + `<div class="list-container glass">${stateLine('loading', 'Loading discussions…', true)}</div>`;
     try {
         const res = await fetch('/api/discussions');
@@ -10307,15 +10325,18 @@ async function fetchDiscussionThreads() {
         // to a clean message instead of "Unexpected token '<'".
         const data = await parseJsonResponse(res);
         if (!res.ok || data.error) throw new Error(data.error || ('Request failed (' + res.status + ')'));
-        renderThreadList(data.threads || []);
+        if (!threadPanes.current(root, view)) return;   // a thread, or another page, was opened meanwhile
+        renderThreadList(data.threads || [], place);
     } catch (e) {
+        if (!threadPanes.current(root, view)) return;
         root.innerHTML = pageHeadHtml({ title: 'Discussions', esc: stakingEscapeHtml }) + loadFailedHtml({ title: "Couldn't load discussions", detail: e.message, hint: 'The backend is likely restarting or timing out. Try again in a moment.', retryId: 'discussions-retry-btn', esc: stakingEscapeHtml });
         const retry = document.getElementById('discussions-retry-btn');
-        if (retry) retry.addEventListener('click', fetchDiscussionThreads);
+        if (retry) retry.addEventListener('click', () => fetchDiscussionThreads(place));
     }
 }
 
-function renderThreadList(threads) {
+let threadsTableApi = null;
+function renderThreadList(threads, state) {
     const root = document.getElementById('discussions-content');
     if (!root) return;
     root.innerHTML = `
@@ -10327,9 +10348,10 @@ function renderThreadList(threads) {
     // makeTable lets users filter by kind (proposal vs motion), status
     // (open vs closed), or title — the previous "two separate sections"
     // layout split that for them statically; this gives them control.
-    makeTable({
+    threadsTableApi = makeTable({
         container: document.getElementById('discussions-threads-table'),
         rows: threads,
+        state,
         defaultSort: { key: 'status', dir: 'asc' },   // the open threads first, each part newest first as the server sends it
         globalSearch: true,
         summarySuffix: 'threads',
@@ -10377,19 +10399,25 @@ function renderThreadList(threads) {
 // root/opts: the governance item pages embed the same view (opts.embedded).
 async function fetchDiscussionThread(id, focusLink = false, root = document.getElementById('discussions-content'), opts = {}) {
     if (!root) return;
-    if (!opts.quiet) root.innerHTML = `<div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading discussion…</div></div>`;
+    // A quiet re-read is for the thread in the pane only: null when that is gone (lib/discussion-links.js).
+    const known = opts.quiet ? threadPanes.shown(root, id) : undefined, view = known === undefined ? threadPanes.open(root, id) : known;
+    if (!view) return null;
+    const card = `<div class="list-container glass"${opts.embedded ? '' : ' data-pager-head="plain"'}>`;
+    if (!opts.quiet) { root.innerHTML = `${card}<div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading discussion…</div></div>`; threadPanes.pager(root, id, opts); }
     try {
         // no-store: a cached copy from before a post was made showed "No posts yet" (2026-10-22).
         const res = await fetch('/api/discussions/' + encodeURIComponent(id), { cache: 'no-store' });
         const data = await res.json();
+        if (!threadPanes.current(root, view)) return null;   // another thread, or another page, was opened meanwhile
         if (!res.ok || data.error) throw new Error(data.error || 'Request failed');
         if (opts.hold && opts.hold()) return null;   // another tab's re-read: text typed while it was in flight stays (lib/server-refresh.js)
         renderThread(data.thread, data.posts || [], root, { ...opts, earlier: data.earlier || [] });
         if (focusLink) focusLinkedPost(root, readLinkedPostId(window.location.search, window.location.hash), { document });
         return data;
     } catch (e) {
-        if (opts.quiet) return null;   // a background refresh that failed leaves the board as it is
-        root.innerHTML = `<div class="list-container glass"><div class="ui-state is-failed is-roomy" role="alert"><i class="bx bx-error" aria-hidden="true"></i>${stakingEscapeHtml('Could not load this. ' + e.message)}</div></div>`;
+        if (opts.quiet || !threadPanes.current(root, view)) return null;   // a background refresh that failed leaves the board as it is
+        root.innerHTML = `${card}<div class="ui-state is-failed is-roomy" role="alert"><i class="bx bx-error" aria-hidden="true"></i>${stakingEscapeHtml('Could not load this. ' + e.message)}</div></div>`;
+        threadPanes.pager(root, id, opts);
         return null;
     }
 }
@@ -10427,12 +10455,15 @@ function renderThread(thread, posts, root = document.getElementById('discussions
         </div>`;
 
     serverRefresh.threadShown(root, thread.id, opts);
+    const view = threadPanes.shown(root);
     const postBtn = root.querySelector('#discuss-post-btn');
     if (postBtn) postBtn.addEventListener('click', () => submitDiscussionPost(thread.id, root, opts));
     wireComposer(root.querySelector('.discussion-composer .md-composer'));
     wireEditing(root, { esc: stakingEscapeHtml, fetchFn: (input, init) => fetch(input, init), getSession: getDiscussSession, threadId: thread.id, posts,
+        isCurrent: () => threadPanes.current(root, view), onLeft: () => serverRefresh.thread(thread.id),
         withSession: (send, onSigning) => discussSend(send, onSigning), onUpdated: d => { renderThread({ links: thread.links, ...d.thread }, d.posts || [], root, opts); serverRefresh.thread(thread.id, root); } });
     wirePermalinks(root, { threadId: thread.id, origin: window.location.origin, env: { navigator, document } });
+    threadPanes.pager(root, thread.id, opts);
     // The item page's header count is taken from what was just drawn.
     if (typeof opts.onRendered === 'function') opts.onRendered(thread, posts, opts.earlier || []);
 }
@@ -10479,8 +10510,9 @@ async function submitDiscussionPost(threadId, root = document.getElementById('di
     const showErr = msg => { if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } };
     if (!content) { showErr('Write something before posting.'); return; }
     const label = btn ? btn.innerHTML : '';
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }   // busy: the item pager takes no step meanwhile
     if (errEl) errEl.style.display = 'none';
+    const view = threadPanes.shown(root);
     try {
         const res = await discussSend(s => fetch('/api/discussions/' + encodeURIComponent(threadId) + '/posts', {
             method: 'POST',
@@ -10489,11 +10521,12 @@ async function submitDiscussionPost(threadId, root = document.getElementById('di
         }), () => { if (btn) btn.innerHTML = "<i class='bx bx-loader-alt'></i> Confirm in your wallet…"; });
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Failed to post.');
+        if (!threadPanes.current(root, view)) { serverRefresh.thread(threadId); return; }   // the reader left this thread meanwhile
         renderThread(data.thread, data.posts || [], root, opts);
         serverRefresh.thread(threadId, root);   // the same thread in the other tabs (this pane drew the response)
     } catch (e) {
         showErr(discussErrorText(e));
-        if (btn) { btn.disabled = false; btn.innerHTML = label; }
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = label; }
     }
 }
 
@@ -12983,17 +13016,22 @@ async function renderAccountLabelEditor(address, opts = {}) {
             ${suggestForm}
         </div>`;
 
+    // From the click until its request ended, a sign-in included, the button is busy: the item pager takes no step meanwhile.
+    const during = (btn, run) => btn.addEventListener('click', async () => {
+        btn.setAttribute('aria-busy', 'true');
+        try { await run(); } finally { btn.removeAttribute('aria-busy'); }
+    });
     // ─ Wire row buttons ───────────────────────────────────────────────────
     slot.querySelectorAll('.label-row').forEach(row => {
         const signer = row.getAttribute('data-signer');
         if (!signer) return;
-        row.querySelectorAll('.label-vote-btn').forEach(btn => btn.addEventListener('click', () => labelVote(address, signer, parseInt(btn.getAttribute('data-vote'), 10), btn, openedFor)));
+        row.querySelectorAll('.label-vote-btn').forEach(btn => during(btn, () => labelVote(address, signer, parseInt(btn.getAttribute('data-vote'), 10), btn, openedFor)));
         const delBtn = row.querySelector('.label-delete-btn');
-        if (delBtn) delBtn.addEventListener('click', () => labelDeleteMine(address, signer, delBtn, openedFor));
+        if (delBtn) during(delBtn, () => labelDeleteMine(address, signer, delBtn, openedFor));
         const reportBtn = row.querySelector('.label-report-btn');
-        if (reportBtn) reportBtn.addEventListener('click', () => labelReport(address, signer, reportBtn, openedFor));
+        if (reportBtn) during(reportBtn, () => labelReport(address, signer, reportBtn, openedFor));
         const vetoBtn = row.querySelector('.label-veto-btn');
-        if (vetoBtn) vetoBtn.addEventListener('click', () => labelVeto(address, signer, vetoBtn, openedFor));
+        if (vetoBtn) during(vetoBtn, () => labelVeto(address, signer, vetoBtn, openedFor));
     });
 
     // ─ Wire "Sign in with wallet" button — visible only when a wallet
@@ -13001,7 +13039,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
     //   Runs the same one-time signature flow the discussion board uses,
     //   then re-renders the panel so the suggest form replaces the button.
     const signinBtn = document.getElementById('account-label-signin');
-    if (signinBtn) signinBtn.addEventListener('click', async () => {
+    if (signinBtn) during(signinBtn, async () => {
         signinBtn.disabled = true;
         const origHtml = signinBtn.innerHTML;
         signinBtn.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i> Check your wallet…";
@@ -13031,6 +13069,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
         const label = (input && input.value || '').trim();
         if (!label) { hint('error', 'Enter a label first.'); return; }
         saveBtn.disabled = true;
+        saveBtn.setAttribute('aria-busy', 'true');
         try {
             const live = liveLabelSession(openedFor);
             const res = await fetch('/api/labels/' + encodeURIComponent(address), {
@@ -13048,6 +13087,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
             hint('error', e.message);
         } finally {
             saveBtn.disabled = false;
+            saveBtn.removeAttribute('aria-busy');
         }
     });
 }
@@ -13453,6 +13493,7 @@ function watchlistStarButton(kind, id, label) {
 
 // Render the dedicated /watchlist page — grouped sections by kind, each with
 // the addedAt timestamp and a quick-link to the underlying detail page.
+let watchlistShown = {};   // kind -> the entries on screen, in their order, for the item pager
 function renderWatchlistPage() {
     const contacts = document.getElementById('private-contacts');
     if (contacts) mountContacts(contacts, { book: privateContacts, download: downloadStakingBlob });
@@ -13460,6 +13501,7 @@ function renderWatchlistPage() {
     if (!container) return;
     const map = getWatchlist();
     const items = Object.values(map).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    watchlistShown = {};
 
     const head = pageHeadHtml({ title: 'Watchlist', esc: stakingEscapeHtml, help: helpIcon('watchlist', 'About the watchlist'), meta: [plural(items.length, 'item')],
         actions: items.length ? `<button type="button" id="watchlist-clear-all" class="validate-text-btn is-danger"><i class='bx bx-trash' aria-hidden="true"></i>Clear all</button>` : '' });
@@ -13486,7 +13528,8 @@ function renderWatchlistPage() {
     for (const [kind, meta] of Object.entries(groups)) {
         const ofKind = items.filter(i => i.kind === kind);
         if (!ofKind.length) continue;
-        html += `<div class="watchlist-group ui-ruled-top">
+        watchlistShown[kind] = ofKind;
+        html += `<div class="watchlist-group ui-ruled-top" id="watchlist-${kind}">
             <h3 class="ui-section-title">${stakingEscapeHtml(meta.label)} <span class="ui-quiet">(${ofKind.length})</span></h3>
             <div class="watchlist-rows">
                 ${ofKind.map(it => `<div class="watchlist-row">

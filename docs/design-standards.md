@@ -60,8 +60,8 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - Opened by a direct link, use the natural neighbours where one exists (block number, referendum number). Otherwise show none, never neighbours from an old list.
 - Ask before a move drops typed text. No moves while a transaction is being signed.
 - A late answer for one item never draws over another.
-- Lists that belong to one address stay in memory: never in storage or in the URL.
-- Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A busy button that only reads carries `data-busy-read`.
+- Lists that belong to one address or to the reader (the watchlist) stay in memory (`memory: true` in `LISTS`): never in storage or in the URL.
+- Use the shared item pager, not your own: add the list to `LISTS` in `lib/item-pager.js` and call `itemPager.mount` after each redraw of the item's page. A list without a table gives its rows as drawn (`drawnRows`). A busy button that only reads carries `data-busy-read`.
 - An item that opens in a dialog: `itemPager.openDialog`. The steps are the first row, without the link back; a move replaces the address and closing returns to the list.
 
 ### Dialogs and signing
