@@ -336,6 +336,45 @@ describe('late answers', () => {
     }
 });
 
+describe('what the block leaves behind', () => {
+    test('a list the server has not built yet is not kept: the card opened next asks again and gets the full one', async () => {
+        const p = await page({ list: [{ status: 'Initializing' }, choice()] });
+        assert.equal(p.get('SC-21'), null, 'no figure from the short list');
+        const next = await p.tab.fn('loadValidatorsForPicker()');
+        assert.equal(next.meta.full, true);
+        const asked = p.calls.length;
+        await p.tab.fn('loadValidatorsForPicker()');
+        assert.equal(p.calls.length, asked, 'the full list is kept');
+    });
+    test('no past return from a list that is not full, whatever its rows say', () => {
+        const full = { validators: listOf(APRS), meta: { ...choice(), full: true } };
+        const opts = { quota: 16, same: sameKey };
+        assert.ok(intro.firstStakeReturn(full, opts));
+        assert.equal(intro.firstStakeReturn({ ...full, meta: { ...full.meta, full: false } }, opts), null);
+    });
+    test('a runtime without one of the bonds: no amount, and a failing read of the other is handled', async () => {
+        const seen = [];
+        const on = (e) => seen.push(e.message);
+        process.on('unhandledRejection', on);
+        try {
+            assert.equal(await intro.readSmallestStake(fakeApi({ validator: null, nominator: new Error('lost') })), null);
+            assert.equal(await intro.readSmallestStake(fakeApi({ nominator: null, validator: new Error('lost') })), null);
+            await flush();
+        } finally { process.off('unhandledRejection', on); }
+        assert.deepEqual(seen, []);
+    });
+    test('leaving the page ends the subscription to the node', () => {
+        const w = new Window();
+        let watching = 0;
+        const stop = intro.mountStakeIntro(w.document.body, { load: () => new Promise(() => {}), quota: () => 16, api: () => null, same: sameKey, duration: String, esc: escapeHtml,
+            watch: () => { watching++; return () => { watching--; }; } });
+        assert.equal(watching, 1);
+        stop();
+        assert.equal(watching, 0);
+        w.happyDOM.close();
+    });
+});
+
 describe('around the block', () => {
     test('SC-121, the read-only callout, is as it was', () => {
         assert.equal(refresh.stakeIntentNoteHtml('SC-121', escapeHtml), '<p class="ui-panel is-info is-line" id="stake-intent-note"><i class="bx bx-info-circle" aria-hidden="true"></i><span class="ui-panel-body">'
