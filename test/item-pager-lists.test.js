@@ -8,6 +8,7 @@ import * as links from '../lib/discussion-links.js';
 import * as edit from '../lib/discussion-edit.js';
 import * as lifecycle from '../lib/discussion-lifecycle.js';
 import * as composer from '../lib/discussion-composer.js';
+import * as auth from '../lib/discussion-auth.js';
 import { createItemPager } from '../lib/item-pager-view.js';
 import { closeControlHtml } from '../lib/close-control.js';
 import { itemPathForThread } from '../lib/gov-detail.js';
@@ -133,14 +134,15 @@ function threadWorld() {
     const win = new Window({ url: 'https://explorer.test/discussions', settings: { disableJavaScriptEvaluation: true } }), doc = win.document;
     doc.body.innerHTML = '<div class="page-section"><div id="discussions-content"><div id="discussions-threads-table"><a href="/discussions/referendum-5">x</a></div></div></div><div class="page-section"><div id="block"></div></div><div id="board"></div>';
     const w = { win, doc, gen: 1, root: doc.getElementById('discussions-content'), board: doc.getElementById('board'), told: [], calls: [], went: [] };
+    globalThis.document = doc;   // lib/discussion-edit.js makes its form with it, as in a browser
     const panes = need(links, 'threadPanes');
     w.fetch = (url) => { const d = defer(); w.calls.push({ url: String(url), ...d, answer: async (id, posts = [], over = {}) => { d.resolve({ ok: true, status: 200, json: async () => ({ thread: { ...THREADS.find(t => t.id === id), ...over }, posts, earlier: [] }) }); await flush(); } }); return d.promise; };
     w.pager = createItemPager({ doc, win, generation: () => w.gen, depth: () => 1, confirmFn: () => true, tables: { discussions: () => ({ getOrder: () => THREADS, getPlace: () => ({}) }) },
         navigate: (to, o = {}) => { w.gen++; w.went.push(to); const st = o.replace ? win.history.state : {}; if (o.pager) st.pager = o.pager; win.history[o.replace ? 'replaceState' : 'pushState'](st, '', '/' + to); if (to.startsWith('discussions/')) w.fns.fetchDiscussionThread(to.slice(12)); } });
     panes.wire({ generation: () => w.gen, mount: w.pager.mount });
-    const env = { ...edit, ...links, ...lifecycle, ...composer, canEditPost: edit.canEdit, itemPathForThread, closeControlHtml, document: doc, navigator: {}, fetch: w.fetch, console,
+    const env = { ...edit, ...links, ...lifecycle, ...composer, ...auth, canEditPost: edit.canEdit, itemPathForThread, closeControlHtml, document: doc, navigator: {}, fetch: w.fetch, console,
         window: { location: { search: '', hash: '', pathname: '/', origin: 'https://explorer.test' } }, getStoredWallet: () => ACCOUNT, getDiscussSession: () => ({ address: ACCOUNT, token: 't' }), isSameAddress: (a, b) => a === b,
-        stakingEscapeHtml: escapeHtml, stakingShortAddress: String, formatLocalDateTime: String, helpIcon: () => '', discussErrorText: (e) => e.message,
+        stakingEscapeHtml: escapeHtml, stakingShortAddress: String, formatLocalDateTime: String, helpIcon: () => '',
         discussSend: (send) => send({ token: 't' }), serverRefresh: { threadShown() {}, thread: (...a) => w.told.push(a) } };
     const code = ['fetchDiscussionThread', 'renderThread', 'submitDiscussionPost'].map(n => (n === 'renderThread' ? '' : 'async ') + bodyOf(SCRIPT, n)).join('\n');
     w.fns = new Function(...Object.keys(env), code + '\nreturn { fetchDiscussionThread, renderThread, submitDiscussionPost };')(...Object.values(env));
@@ -253,7 +255,7 @@ describe('what only reads holds nothing', () => {
 // ── the real page ──
 const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); return r; };
 const SEEN = (box) => ({ js: `[document.querySelector('#${box} h1')?.textContent.replace(/\\s+/g, ' ').trim(), document.querySelector('#${box} .ui-pager-pos')?.textContent ?? null, location.pathname, document.title]` });
-const HREFS = (box) => ({ js: `Array.from(document.querySelectorAll('#${box} .ui-pager a'), a => a.getAttribute('href'))` });
+const HREFS = (box) => ({ js: `Array.from(document.querySelectorAll('#${box} .ui-pager a[href]'), a => a.getAttribute('href'))` });
 const step = (k, wait) => ({ click: `.page-section:not([style*="none"]) [data-pager-step="${k}"]`, ...(wait ? { wait } : {}) }), next = step('next'), LEN = { js: 'history.length' };
 const KEYS = { js: `sessionStorage.getItem('pdex-pager-v1')` };
 const ACC = 'account-details-container', TX = 'tx-details-container', BLOCK = 'block-details-container', DISC = 'discussions-content';
