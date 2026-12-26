@@ -4,6 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { encodeAddress } from '@polkadot/util-crypto';
 import * as P from '../lib/item-pager.js';
 import * as T from '../lib/account-transfers.js';
 import { mountWalletRecentTx } from '../lib/wallet-recent-tx.js';
@@ -343,12 +344,14 @@ describe('on the real page: Recent transactions of My Account', () => {
             assert.deepEqual(older(r), []);
         }
     });
-    test('another dashboard was opened meanwhile and its answer has not come, or never does: nothing is asked for that would be dropped', async () => {
-        for (const [name, answer] of [['late', { ...payload(OTHER, []), __after: 5000 }], ['failed', { __status: 500, error: 'no answer' }], ['drawn', payload(OTHER, [row(9)])]]) {
-            const r = await page({ path: HOME, seed, api: { ...api(), ['/api/wallet/' + OTHER]: answer }, steps: [link(WTABLE, 2), SEEN(), go('/wallet/' + OTHER), { back: true }, SEEN(), next, LIVE, { ...next, wait: 100 }, LIVE, SEEN()] });
-            const said = 'Go back to the list for more', at = ['3 of 3', txPath(3)];
-            assert.deepEqual([r.dumps, older(r)], [[at, at, said, said, at], []], name);
+    test('another dashboard was opened meanwhile, and its answer is late, fails, is drawn, or it is no address: nothing is asked for that would be dropped', async () => {
+        const B = encodeAddress(new Uint8Array(32).fill(8), 88), said = 'Go back to the list for more', at = ['3 of 3', txPath(3)], seen = {}, wanted = {};
+        for (const [name, to, answer] of [['late', B, { ...payload(B, []), __after: 5000 }], ['failed', B, { __status: 500, error: 'no answer' }], ['drawn', B, payload(B, [row(9)])], ['no address', 'nobody', {}]]) {
+            const r = await page({ path: HOME, seed, api: { ...api(), ['/api/wallet/' + to]: answer }, steps: [link(WTABLE, 2), SEEN(), { ...go('/wallet/' + to), wait: 100 }, { js: 'location.pathname' }, { back: true }, SEEN(), next, LIVE, { ...next, wait: 100 }, LIVE, SEEN()] });
+            seen[name] = [r.dumps, older(r).length];
+            wanted[name] = [[at, '/wallet/' + to, at, said, said, at], 0];
         }
+        assert.deepEqual(seen, wanted);
     });
     test('Next past the last row still reads older ones after the dashboard was read again', async () => {
         const r = await page({ path: HOME, seed, api: api(), steps: [link(WTABLE, 0), { back: true }, { js: `'~'`, wait: 100 }, link(WTABLE, 2), { ...next, wait: 150 }, SEEN()] });
