@@ -8857,7 +8857,7 @@ async function openStakeModal(keep) {
     const modal = document.getElementById('stake-modal');
     if (!modal) return;
     clearStakeError(); const intent = keep && (keep.intent === 'validators' || keep.intent === 'rewards') ? keep.intent : null; const add = intent && keep.add ? String(keep.add) : null; if (intent) keep = Array.isArray(keep.keep) ? keep.keep : null;   // { intent: 'validators', keep }: the validators editor (design 2026-11-27, 2.2)
-    document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = ''; if (stakePicker) stakePicker.closeFold();   // the search text never outlives the card (2.7 FS8)
+    document.getElementById('stake-amount-input').value = ''; document.getElementById('stake-validator-search').value = '';   // the search text never outlives the card (2.7 FS8)
     // The on-chain set; with keep (from "Change validators") only those.
     stakeSelected = new Map();
     for (const v of (data.staking && data.staking.nominating) || []) {
