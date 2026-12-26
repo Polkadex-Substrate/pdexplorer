@@ -322,9 +322,10 @@ describe('the filters fold', () => {
         const c = open(t);
         c.fold().open = true;
         const el = c.q('[data-f="minSelfStake"]');
+        assert.equal(c.q('[data-count-status="all"]').textContent, '(3)', 'the blocked one is hidden by a filter');
         c.setData(LIST.slice(1));
         assert.ok(c.q('[data-f="minSelfStake"]') === el, 'the bar was drawn again');
-        assert.equal(c.q('[data-count-status="all"]').textContent, '(3)', 'the counts follow the new list');
+        assert.equal(c.q('[data-count-status="all"]').textContent, '(2)', 'the counts follow the new list');
         c.p.closeFold();
         assert.equal(c.fold().open, false);
     });
