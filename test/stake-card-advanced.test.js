@@ -1115,6 +1115,19 @@ describe('the heading of the selection: SC-74b while the choice is automatic, el
     });
 });
 
+describe('the filters when the card is opened again', () => {
+    test('the fold is shut, the filters are kept', async () => {
+        const c = await card({ data: firstTimer() });
+        c.q('details.stake-filter-more').open = true;
+        await c.click('[data-preset="all"]');
+        assert.equal(c.q('details.stake-filter-more').open, true);
+        await c.tab.ctx.openStakeModal();
+        assert.equal(c.q('details.stake-filter-more').open, false);
+        assert.equal(c.sc('SC-79c'), 'Filters, 0 on');
+        c.close();
+    });
+});
+
 describe('"Review what you will sign" (SC-57)', () => {
     const link = (c) => c.q('[data-sc="SC-57"]');
     const spy = (c) => { const at = []; const s = c.q('#stake-sign'); s.scrollIntoView = (o) => at.push(o); return at; };
@@ -1147,7 +1160,7 @@ describe('"Review what you will sign" (SC-57)', () => {
         assert.notEqual(c.q('.stake-modal-body').closest('#stake-modal').style.display, 'none');
         assert.deepEqual([c.selected(), c.input().value, c.lines()], before);
         c.tab.ctx.stakeCard.render();
-        assert.equal(c.doc.activeElement, c.q('#stake-sign [data-sc="SC-64"]'), 'a redraw keeps the place');
+        assert.ok(c.doc.activeElement === c.q('#stake-sign [data-sc="SC-64"]'), 'a redraw keeps the place');
         await c.type('');
         c.close();
     });

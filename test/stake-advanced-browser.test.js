@@ -117,6 +117,11 @@ describe('the scenes', { skip }, () => {
         const n = (document.querySelector('.stake-modal-body').innerText.match(/chosen for you/gi) || []).length;
         return n > 1 && id !== 'stake-advanced-confirm-automatic' || (id === 'stake-advanced-first' && n !== 1) ? [`${n} times`] : [];
     }, id)));
+
+    test('6. the whole of Simple is Simple: the box of the help link does not lie over it', () => eachScene(SIZES, (page) => page.evaluate(() => {
+        const b = document.querySelector('#stake-view-simple'), r = b.getBoundingClientRect();
+        return [1, r.width / 2, r.width - 1].filter(x => !b.contains(document.elementFromPoint(r.left + x, r.top + r.height / 2))).map(x => `covered at ${Math.round(x)}`);
+    })));
 });
 
 // ── the live card ──
@@ -143,7 +148,8 @@ card.open({ data: { address: 'me', balance: { free: 1204.55, transferable: 1203.
 card.setSnapshot({ validators: list, meta }); picker.setData({ validators: list, meta }); relist();
 $('stake-amount-input').value = '250'; card.render();
 window.pressed = 0; $('submit-stake-tx-btn').addEventListener('click', () => { window.pressed++; });
-window.state = () => picker.getState(); window.chosen = () => selected.length; window.ready = true;
+window.state = () => picker.getState(); window.chosen = () => selected.length; window.put = (f) => { selected = f(selected); card.render(); };
+window.newList = () => { picker.setData({ validators: list.slice(1), meta }); relist(); }; window.ready = true;
 </script></body></html>`;
 async function live(width, height, { reducedMotion = 'reduce' } = {}) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion });
@@ -206,5 +212,27 @@ describe('the live card', { skip }, () => {
         await page.keyboard.press('Enter');
         assert.deepEqual(await page.evaluate(() => [document.querySelector('.stake-filter-more').open, document.activeElement.getAttribute('data-preset')]), [true, 'all']);
         await page.close();
+    });
+    test('a list that arrives while a number is typed leaves the typing alone', async () => {
+        const page = await live(1280, 900);
+        await page.locator('.stake-filter-more > summary').click();
+        await page.locator('[data-f="minSelfStake"]').fill('');
+        await page.keyboard.type('12');
+        await page.evaluate(() => window.newList());
+        await page.keyboard.type('5');
+        assert.equal(await page.evaluate(() => window.state().minSelfStake), 125);
+        await page.close();
+    });
+    test('SC-74b needs every one of the automatic picks and no other', async () => {
+        const page = await live(1280, 900);
+        const head = () => page.evaluate(() => document.querySelector('#stake-selected-count').getAttribute('data-sc'));
+        assert.equal(await head(), 'SC-74b');
+        await page.evaluate(() => window.put((l) => l.slice(1)));
+        assert.equal(await head(), 'SC-74', 'one is missing');
+        await page.close();
+        const other = await live(1280, 900);
+        await other.evaluate(() => window.put((l) => [...l.slice(1), { address: 'v13', name: 'Validator 13' }]));
+        assert.equal(await other.evaluate(() => document.querySelector('#stake-selected-count').getAttribute('data-sc')), 'SC-74', 'one is another');
+        await other.close();
     });
 });
