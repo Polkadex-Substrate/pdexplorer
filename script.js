@@ -8768,7 +8768,7 @@ let stakeValidators = [];
 async function loadValidatorsForPicker() {
     if (validatorsCache && Date.now() - validatorsCacheAt < VALIDATORS_CACHE_TTL) return validatorsCache;
     validatorsCache = await loadPickerData(async (url) => (await fetch(url)).json());
-    validatorsCacheAt = Date.now();
+    validatorsCacheAt = validatorsCache.meta.full === true ? Date.now() : 0;   // the short fallback list is asked for again
     return validatorsCache;
 }
 
