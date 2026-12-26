@@ -8924,8 +8924,7 @@ function stakePickerView() {
         escapeHtml: stakingEscapeHtml,
         shortAddress: stakingShortAddress,
         helpIcon,
-        onAdd: (address) => addStakeValidator(address), marks: () => (stakeCard ? stakeCard.marks() : {}),
-        isNarrow: () => !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches)
+        onAdd: (address) => addStakeValidator(address), marks: () => (stakeCard ? stakeCard.marks() : {})
     });
     return stakePicker;
 }

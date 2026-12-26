@@ -2781,6 +2781,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
    screen. The card is capped to the screen (dvh: without the browser bars of a phone); --stake-pad is its side padding. */
 .stake-modal-body {
     --stake-pad: 24px;
+    --stake-hit: 44px;   /* the least size of anything pressed in Advanced; 24px from 900px */
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -2954,6 +2955,8 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .stake-val-add, .stake-val-remove {
     width: 26px;
     height: 26px;
+    min-width: var(--stake-hit);
+    min-height: var(--stake-hit);
     border-radius: 50%;
     border: 1px solid var(--border-color);
     background: rgba(255, 255, 255, 0.04);
@@ -2986,8 +2989,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     font-size: 0.75rem;
     font-family: inherit;
     padding: 0;
+    min-width: var(--stake-hit);
+    min-height: var(--stake-hit);
 }
-.stake-clear-btn:hover { color: var(--brand-primary); }
+.stake-clear-btn:hover { color: var(--text-primary); }
 
 /* The payout modal for a validator: the guidance panel and the two lines under the review (lib/validator-payout.js). */
 #payout-vp-guide { margin-bottom: 14px; }
@@ -4325,18 +4330,23 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 /* Stake picker filters (lib/stake-picker-view.js). */
 .stake-modal-body { max-width: 1040px; }
 .stake-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
     background: rgba(255, 255, 255, 0.02);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
-    padding: 10px 12px;
+    padding: 8px 12px;
     margin-bottom: 14px;
     font-size: 0.78rem;
     color: var(--text-secondary);
 }
 .stake-filter-bar:empty { display: none; }
-.stake-filter-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.stake-presets { display: flex; align-items: center; gap: 6px; }
+.stake-status, .stake-sort { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .stake-chip, .stake-seg-btn {
+    min-width: var(--stake-hit);
+    min-height: var(--stake-hit);
     padding: 5px 10px;
     border-radius: 999px;
     border: 1px solid var(--border-color);
@@ -4351,7 +4361,26 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .stake-seg { display: inline-flex; align-items: center; gap: 4px; }
 .stake-seg-btn.is-on { background: var(--accent-violet-tint); border-color: var(--accent-violet-line); color: var(--accent-violet-text); }
 .stake-seg-n { color: var(--text-secondary); }
+/* The fold: a line of its own, so its summary stays where it is when it opens. */
+.stake-filter-more { flex: 1 1 100%; min-width: 0; }
+.stake-filter-more > summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: var(--stake-hit); list-style: none; cursor: pointer; color: var(--text-primary); font-weight: 600; }
+.stake-filter-more > summary::-webkit-details-marker { display: none; }
+.stake-filter-more > summary:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stake-filter-more[open] .stake-chevron { transform: rotate(180deg); }
+.stake-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
+.stake-shown { color: var(--text-secondary); font-weight: 400; }
+.stake-filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 4px 16px; align-items: center; }
+/* One filter: the control, its words, its help. The label spans the first two, so the words are part of the target. */
+.stake-f-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; }
+.stake-f { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: var(--stake-hit); }
+.stake-f-row > .stake-f { grid-column: 1 / span 2; padding-left: 14px; }
+.stake-f-row > .stake-f-check { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0; padding: 4px 0; box-sizing: border-box; cursor: pointer; }
+.stake-f-check input { justify-self: center; margin: 0; width: 16px; height: 16px; accent-color: var(--accent-violet); }
+.stake-f-name { flex: 1 0 100%; }
 .stake-f select, .stake-f input[type="number"] {
+    min-width: 0;
+    min-height: var(--stake-hit);
+    box-sizing: border-box;
     padding: 4px 6px;
     background: rgba(0, 0, 0, 0.3);
     border: 1px solid var(--border-color);
@@ -4359,27 +4388,19 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     border-radius: 6px;
     font: inherit;
 }
-.stake-f input[type="number"] { width: 90px; }
-.stake-f input[type="range"] { vertical-align: middle; width: 120px; accent-color: var(--brand-primary); }
-.stake-filter-more { margin-top: 8px; }
-.stake-filter-more summary { cursor: pointer; color: var(--text-primary); font-weight: 600; }
-.stake-shown { color: var(--text-secondary); font-weight: 400; margin-left: 6px; }
-.stake-filter-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-    gap: 6px 16px;
-    margin-top: 8px;
-}
-.stake-f { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.stake-f-check input { accent-color: var(--brand-primary); }
+.stake-f-row select { flex: 0 1 176px; }
+.stake-f input[type="number"] { width: 144px; }   /* with room for its Clear button */
+.stake-f input[type="range"] { flex: 0 1 120px; min-width: 0; width: 80px; min-height: var(--stake-hit); margin: 0; accent-color: var(--accent-violet); }
 .stake-f-count { color: var(--warning); font-size: 0.75rem; }
-.stake-why {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 15px; height: 15px; border-radius: 50%;
-    border: 1px solid var(--border-color); color: var(--text-secondary);
-    font-size: 0.75rem; cursor: help;
-}
-.stake-why:focus { outline: 1px solid var(--brand-primary); }
+.stake-f-count:empty { display: none; }
+.stake-why { display: inline-flex; align-items: center; justify-content: center; justify-self: center; flex: none; width: var(--stake-hit); height: var(--stake-hit); font-size: 0.75rem; color: var(--text-secondary); cursor: help; }
+.stake-why > span { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--border-color); border-radius: 50%; }
+.stake-why:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; border-radius: 6px; }
+/* The help link of the card: its box is the target, and it takes no more room than the 18 px icon. */
+.stake-modal-body .help-inline-icon { width: var(--stake-hit); height: var(--stake-hit); margin: calc((18px - var(--stake-hit)) / 2); }
+.stake-modal-body #stake-title .help-inline-icon { margin-left: calc(6px + (18px - var(--stake-hit)) / 2); }
+.stake-modal-body .stake-presets .help-inline-icon { margin: 0; }
+.stake-modal-body .help-inline-icon::after { content: none; }
 .stake-apr-note { margin-top: 8px; font-size: 0.82rem; color: var(--text-secondary); }
 .stake-val-apr { color: var(--text-primary); font-weight: 600; cursor: help; }
 .stake-val-extra { margin-top: 1px; }
@@ -4399,14 +4420,17 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     border: 1px solid var(--accent-amber-line);
 }
 @media (max-width: 720px) {
-    .stake-filter-top { gap: 8px; }
-    .stake-filter-grid { grid-template-columns: 1fr; }
     .stake-picker-head { flex-wrap: wrap; }
     .stake-picker-head input { max-width: none; width: 100%; }
     .stake-picker { min-height: 0; }
     .stake-picker-list { max-height: 50vh; }
-    .stake-chip, .stake-seg-btn { padding: 7px 11px; }
-    .stake-seg { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; }
+}
+@media (max-width: 480px) {
+    /* The three parts share the row with their help; a long count goes under its word. */
+    .stake-filter-bar { padding: 8px; }
+    .stake-status { flex: 1 1 100%; }
+    .stake-filter-bar .stake-seg { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stake-filter-bar .stake-seg-btn { padding: 4px; }
 }
 
 /* --- Transaction status cards (lib/tx-status-card.js) ---------------------
@@ -6092,7 +6116,7 @@ a.validate-secondary { text-decoration: none; }
 .stake-payee { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; }
 .stake-payee legend { padding: 0; margin-bottom: 4px; font-size: 0.82rem; color: var(--text-secondary); }
 .stake-payee-opt { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.9rem; color: var(--text-primary); cursor: pointer; }
-.stake-payee-opt input { margin: 0; accent-color: var(--brand-primary); }
+.stake-payee-opt input { margin: 0; accent-color: var(--accent-violet); }
 .stake-payee:disabled .stake-payee-opt { opacity: 0.45; cursor: not-allowed; }
 .stake-payee-account { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .stake-payee-account .stake-label { margin-bottom: 0; }
@@ -6102,7 +6126,7 @@ a.validate-secondary { text-decoration: none; }
 .stake-payee-msg .validate-msg { margin: 0; }
 .stake-search-row { margin-bottom: 12px; }
 .stake-search-row input {
-    width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color);
+    width: 100%; box-sizing: border-box; min-height: max(40px, var(--stake-hit)); padding: 8px 10px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color);
     color: var(--text-primary); border-radius: var(--radius-sm); font: inherit; font-size: 0.9rem;
 }
 .stake-search-row input:focus { outline: none; border-color: var(--brand-primary); }
@@ -6131,8 +6155,14 @@ a.validate-secondary { text-decoration: none; }
 .stake-selection-extra .stake-return-basis { margin-top: 4px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
 .stake-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .stake-confirm-actions .validate-secondary, .stake-auto-btn { min-height: 44px; }
+.stake-empty p { margin: 0; }
+.stake-show-all { min-height: 44px; }
+.stake-modal-body.is-advanced .validate-disclosure > summary { padding: calc((var(--stake-hit) - 20px) / 2) 0; line-height: 20px; }
+.stake-sign [data-sc="SC-64"]:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.stake-review-link { align-self: center; min-height: var(--stake-hit); }
 .stake-sign .stake-call-wrapper { margin: 4px 0 0; font-size: 0.82rem; }
 @media (min-width: 900px) {
+    .stake-modal-body { --stake-hit: 24px; }
     /* The card holds the two columns; the scrolling part takes them over (subgrid) and lays out its own rows. */
     .stake-modal-body.is-advanced { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; }
     .stake-modal-body.is-advanced > * { grid-column: 1 / -1; min-width: 0; }
@@ -6140,8 +6170,14 @@ a.validate-secondary { text-decoration: none; }
     .stake-modal-body.is-advanced .stake-scroll > * { grid-column: 1; min-width: 0; }
     .stake-modal-body.is-advanced .stake-scroll > .stake-intro { grid-column: 1 / -1; }
     .stake-modal-body.is-advanced .stake-scroll > .stake-advanced { grid-column: 2; grid-row: 2 / -1; }
-    .stake-modal-body.is-advanced .stake-foot { align-items: flex-end; }
+    /* The foot is one row: the fee, the review link, the button. A message above it or a reason under it has a row of its own. */
+    .stake-modal-body.is-advanced .stake-foot { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 24px; }
+    .stake-modal-body.is-advanced .stake-foot > :is(#stake-modal-error, #stake-foot-summary) { flex: 1 0 100%; box-sizing: border-box; }
+    .stake-modal-body.is-advanced .stake-fee { order: 1; flex: 1 1 0; text-align: left; }
+    .stake-modal-body.is-advanced .stake-review-link { order: 2; }
+    .stake-modal-body.is-advanced :is(#stake-foot-action, #submit-stake-tx-btn) { order: 3; }
     .stake-modal-body.is-advanced #submit-stake-tx-btn.validate-primary { width: 360px; }
+    .stake-modal-body.is-advanced .stake-foot > :is(.stake-primary-reason, .stake-primary-fix) { order: 4; flex: 1 0 100%; text-align: right; }
 }
 @media (max-width: 899px) {
     .stake-modal-body.is-advanced, .stake-modal-body.is-advanced .stake-scroll { display: flex; flex-direction: column; }
@@ -6190,6 +6226,10 @@ a.validate-secondary { text-decoration: none; }
 @media (min-width: 641px) { .stake-foot-summary { display: none; } }
 @media (max-width: 899px) {
     .stake-modal-body.is-editor .stake-optional { order: 11; }
+    .stake-row-btn { min-height: 44px; }
+    .stake-filter-bar .ia-btn, .stake-search-row .ia-btn { min-width: 44px; min-height: 44px; }
+    /* The box is 44px high around one line of text: its blank part takes the gaps, so the foot stays low. */
+    .stake-foot > .stake-review-link { margin: -9px 0; }
 }
 /* A short screen (a laptop at 200% zoom, a phone on its side) has no room for a fixed foot: the whole card scrolls. */
 @media (max-height: 480px) {
@@ -6198,7 +6238,7 @@ a.validate-secondary { text-decoration: none; }
     .stake-scroll { flex: none; overflow-y: visible; }
 }
 @media (max-width: 640px) {
-    .stake-row-btn, .stake-not-earning .validate-secondary { min-height: 44px; }
+    .stake-not-earning .validate-secondary { min-height: 44px; }
     .stake-not-earning .validate-secondary { width: 100%; justify-content: center; }
     .stake-editor-row { flex-wrap: wrap; }
 }
