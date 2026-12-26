@@ -331,7 +331,7 @@ describe('nothing disappears: the 23 capabilities of section 5.3, in Advanced', 
         for (const k of ['maxCommission', 'noRecentRaise', 'identity', 'reliability', 'notBlocked', 'singlePage', 'noSlash', 'spread', 'minSelfStake']) {
             const ctl = c.q(`#stake-filter-bar [data-f="${k}"]`);
             assert.ok(ctl, k);
-            assert.ok(ctl.closest('label').querySelector('.stake-why'), `${k} has its reason`);
+            assert.ok(ctl.closest('.stake-f-row').querySelector('.stake-why'), `${k} has its reason`);
         }
         assert.equal(c.q('[data-count-for="notBlocked"]').textContent, 'hides 1');
         assert.equal(c.q('[data-count-shown]').textContent, 'showing 11 of 12');
@@ -1001,12 +1001,12 @@ describe('finding a validator: the search field (2.7)', () => {
 });
 
 describe('layout: the order a keyboard and a phone meet (section 8)', () => {
-    test('focus order in Advanced: amount, Max, rewards, search, presets, status, selects, filters, list, selection, Call details, primary', async () => {
+    test('focus order in Advanced: amount, Max, rewards, search, status, Sort, the fold (presets, filters), list, selection, Call details, review link, primary', async () => {
         const c = await card({ data: staker([1, 2]) });
         await c.type('2');
-        const order = ['#stake-amount-input', '#stake-max-btn', '#stake-rewards input[name="stake-payee"]', '#stake-validator-search', '[data-preset="recommended"]',
-            '[data-status="active"]', 'select[data-f="aprWindow"]', 'input[data-f="noRecentRaise"]', '#stake-validator-list .stake-validator-item', '#stake-selected-list .stake-val-remove',
-            '#stake-sign details.stake-call-details summary', '#submit-stake-tx-btn'];
+        const order = ['#stake-amount-input', '#stake-max-btn', '#stake-rewards input[name="stake-payee"]', '#stake-validator-search', '[data-status="active"]', 'select[data-f="sort"]',
+            'details.stake-filter-more > summary', '[data-preset="recommended"]', 'select[data-f="aprWindow"]', 'input[data-f="noRecentRaise"]', '#stake-validator-list .stake-validator-item', '#stake-selected-list .stake-val-remove',
+            '#stake-sign details.stake-call-details summary', '#stake-review-link', '#submit-stake-tx-btn'];
         const all = Array.from(c.doc.querySelectorAll('#stake-modal *'));
         const at = order.map(s => all.indexOf(c.q(s)));
         assert.ok(at.every(i => i >= 0), `missing: ${order.filter((s, i) => at[i] < 0).join(', ')}`);

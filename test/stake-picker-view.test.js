@@ -273,7 +273,7 @@ describe('the filters fold', () => {
         for (const s of ['[data-preset="recommended"]', '[data-preset="all"]', '[data-f="aprWindow"]', '[data-count-shown]', ...['maxCommission', 'noRecentRaise', 'identity', 'reliability', 'notBlocked', 'singlePage', 'noSlash', 'spread', 'minSelfStake'].map(k => `[data-f="${k}"]`)]) {
             assert.equal(c.q(s).closest('details'), c.fold(), `${s} is outside the fold`);
         }
-        assert.equal(c.q('[data-count-shown]').textContent, 'showing 1 of 4');
+        assert.equal(c.q('[data-count-shown]').textContent, 'showing 2 of 4');
     });
     test('SC-79c counts the filters that are on: the defaults, each filter, the presets; not status, Sort or Past return over', t => {
         const c = open(t);
@@ -412,7 +412,7 @@ describe('cross-file promises', () => {
     test('script.js hands natives over wrapped, never detached', () => {
         const code = stripComments(script);
         assert.match(code, /loadPickerData\(async \(url\) => \(await fetch\(url\)\)\.json\(\)\)/);
-        assert.match(code, /window\.matchMedia\('\(max-width: 720px\)'\)\.matches/);
+        assert.ok(!/matchMedia|isNarrow/.test(bodyOf(code, 'stakePickerView')), 'the fold is closed at every width, so the picker does not ask for one');
         assert.ok(!/matchMedia:\s*window\.matchMedia/.test(code));
     });
     test('the route is served from KV with an explicit short cache, and documented', () => {

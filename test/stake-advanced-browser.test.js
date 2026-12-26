@@ -55,7 +55,7 @@ describe('the scenes', { skip }, () => {
             }
         }
         const foot = document.querySelector('.stake-foot').getBoundingClientRect().height;
-        if (w <= 375 && foot > 200) out.push(`the foot takes ${Math.round(foot)} px`);
+        if (w === 320 && foot > 150) out.push(`the foot takes ${Math.round(foot)} px`);
         const review = document.querySelector('#stake-review-link');
         if (review && review.hidden !== !document.querySelector('#stake-sign').innerHTML.trim()) out.push('the review link does not follow the section');
         if (w >= 900 && review && !review.hidden) {
