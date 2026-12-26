@@ -8078,7 +8078,7 @@ function initWalletPage(address) {
         // Personal dashboard: noindex and no route JSON-LD (PII / dynamic).
         updateSeoMeta('wallet', walletDashboardSeo(address, getStoredWallet(), { isSame: isSameAddress, shortAddr: stakingShortAddress }));
         if (isValidPolkadexAddress(address)) fetchWalletDashboard(address);
-        else root.innerHTML = `<div class="list-container glass">${linePanelHtml('is-error', 'bx-error-circle', 'Invalid Polkadex address.')}</div>`;
+        else { invalidateWalletFetch(); root.innerHTML = `<div class="list-container glass">${linePanelHtml('is-error', 'bx-error-circle', 'Invalid Polkadex address.')}</div>`; }
         return;
     }
     // No address in the URL — user clicked "My Account" from the sidebar.
@@ -8481,10 +8481,11 @@ let walletAprDays = 30;
 let walletValidates = null;   // the account the chain says validates now (readWalletValidator)
 // Recent transactions loaded past the first 10, kept outside the render so a re-render does not drop them.
 const walletRecentStore = { address: null, rows: [], next: null };
-// For the item pager: the table on screen; with the state of a snapshot, only when it is the table of that account.
+// For the item pager: the table on screen; with the state of a snapshot, only when it is the table of that account
+// and no other read of a dashboard began since it was drawn: its bar would drop the older rows it asks for.
 function walletRecentTable(state) {
     const { table } = walletRecentStore;
-    if (!table || (state && state.address !== table.address)) return null;
+    if (!table || (state && (state.address !== table.address || !table.isCurrent()))) return null;
     return { getOrder: table.api.getOrder, getPlace: () => ({ ...table.api.getPlace(), address: table.address, own: isSameAddress(getStoredWallet(), table.address) }) };
 }
 
