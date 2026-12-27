@@ -4,11 +4,11 @@ Open Runtime & RPC, encode a call and choose the execution account. For a proxy 
 
 ## File or QR
 
-1. Choose Offline file or QR. Enter only the signer's public Polkadex address. Have the signing device ready: you have two minutes, see Time limit.
+1. Choose Offline file or QR. Enter only the signer's public Polkadex address. Have the signing device ready. The time you have is set by the transaction lifetime, see Time limit.
 2. Review the call, signer, nonce, fee, era, metadata and genesis. Prepare the request and leave that review open.
 3. Transfer the JSON to a compatible signer, or show every numbered QR frame in order. Verify the network, call, amounts and recipient on the device. Reject any request you cannot decode. Never share a seed, key or backup.
 4. Load a signature QR screenshot, paste a signature or import a file containing a hex signature or signed extrinsic. JSON responses use one of `signature` or `signedTransaction`. If a response echoes `payload`, keep the original structure unchanged.
-5. Choose Verify and submit. The explorer checks the result locally and rechecks the signer, call, runtime, nonce, chain checkpoint and expiry before broadcast. Start a new review after disconnect, reload, timeout or any change.
+5. Choose Verify and submit. The explorer checks the result locally and rechecks the signer, call, runtime, nonce, chain checkpoint and expiry before broadcast. Start a new review after disconnect, reload, timeout or any change. A signed response that was not sent stays valid until its expiry block, so destroy it.
 
 The JSON envelope includes the original extension payload, expiry and signing bytes. It contains public transaction details. The explorer only accepts a reply for the current review. Do not send a signed response to another party.
 
@@ -16,7 +16,7 @@ QR uses the sr25519 binary format of [Polkadot.js Apps](https://github.com/polka
 
 ### Time limit
 
-The review, the exchange and Verify and submit must all finish within two minutes. The time starts when the explorer begins preparing the review for signing, just before the review appears, so reading the review uses it too. The panel shows the time left. A longer mortal lifetime does not extend it. When the time runs out nothing is sent: start a new review and sign the new request. An old signature cannot be reused.
+The request is a mortal transaction. The review, the exchange and Verify and submit must finish before its end block, which the review and the panel show. The last 6 blocks of the lifetime are kept for sending. Offline signing uses a lifetime of 64 blocks, about 10 minutes, unless you choose another under signing options: 32 blocks gives about 4 minutes, 2048 blocks about 6 hours. A longer lifetime gives more time, and keeps an unsent signature valid for longer. The chain's block height decides. The time shown is an estimate at 12 seconds a block. Keep the tab open and connected: closing it, a reload, a dropped connection, or a change of account, call, nonce or runtime ends the review. When the time runs out nothing is sent: start a new review and sign the new request. An old signature is not accepted here again.
 
 ## Hardware through an extension
 
