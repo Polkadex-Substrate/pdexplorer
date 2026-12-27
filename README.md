@@ -1148,7 +1148,7 @@ topology where indexer stalls show up as request latency.
 > than eight; keeping the ceiling as a named knob rather than a number in prose
 > is what stops the docs and the code drifting apart again.
 
-**Cache-Control tiers.** Read-only `/api` endpoints set `Cache-Control` headers so Cloudflare absorbs the bulk of read traffic — the origin only sees about one request per endpoint per `s-maxage` window regardless of how many users are hitting the site. The tiers map onto how fast the underlying data changes:
+**Cache-Control tiers.** Read-only `/api` endpoints set `Cache-Control` headers so Cloudflare absorbs the bulk of read traffic: the origin only sees about one request per endpoint per `s-maxage` window regardless of how many users are hitting the site. The tiers map onto how fast the underlying data changes:
 
 | Tier | Headers | Endpoints |
 | --- | --- | --- |
@@ -1175,7 +1175,7 @@ topology where indexer stalls show up as request latency.
 > written twice; if you change a handler, change both.
 > `test/api-cache-default.test.js` compares both with the handlers.
 
-The `stale-while-revalidate` clause means users never block on a cache refresh — Cloudflare serves the stale copy instantly and asynchronously fetches a fresh one. Caches are only set on successful responses; errors are never cached, so a transient 5xx cannot get pinned at the edge, and neither is an answer over 512 KB.
+The `stale-while-revalidate` clause means users never block on a cache refresh: Cloudflare serves the stale copy instantly and asynchronously fetches a fresh one. Caches are only set on successful responses; errors are never cached, so a transient 5xx cannot get pinned at the edge, and neither is an answer over 512 KB.
 
 **Endpoints that must not be shared-cached.** These are either per-viewer,
 mutation-bearing, or have a URL space large enough that CDN caching wouldn't
