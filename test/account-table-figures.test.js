@@ -280,6 +280,66 @@ describe('a second visit', () => {
     });
 });
 
+// Reviewed (#283): what a remembered breakdown may do to the page's own answer when /locks does not come.
+describe('a second visit just after an own action', () => {
+    const visit = async (states, now) => {
+        const w = world(states);
+        await w.open();
+        const tx = await w.send();
+        await tx.in(IN1);
+        await w.open(OTHER);
+        Object.assign(w.srv, now);
+        return { w, tx };
+    };
+    test('/locks fails: the table goes back to the page\'s own answer, which may be of a later block', async () => {
+        const { w } = await visit({ 42: { [ME]: AFTER }, 44: { [ME]: NEXT } }, { head: 44, locksFail: true });
+        await w.open();
+        assert.deepEqual(w.now().table, four(NEXT));
+        w.srv.locksFail = false;
+        await w.back();
+        assert.deepEqual(w.now(), shown(NEXT));
+    });
+    test('the block is replaced before /locks answers: the table shows the page\'s own answer, not the one of the first visit', async () => {
+        for (const locksFail of [true, false]) {
+            const { w, tx } = await visit({ 42: { [ME]: AFTER }, 44: { [ME]: NEXT } }, { head: 44, locksFail });
+            const [p, open] = gate(); if (!locksFail) w.srv.locksGate = p;
+            await w.open();
+            await tx.replaced('0xb1');
+            assert.deepEqual(w.now().table, four(NEXT));
+            await open();
+            assert.deepEqual(w.now().table, four(NEXT));
+        }
+    });
+    test('a server copy came after the action: it is older than the page\'s own answer like any other', async () => {
+        const w = world({ 42: { [ME]: AFTER }, 43: { [ME]: st(700, 500, 60) }, 44: { [ME]: NEXT } });
+        await w.open();
+        await (await w.send()).in(IN1);
+        w.srv.head = 43;
+        await w.back();
+        await w.open(OTHER);
+        w.srv.head = 44; w.srv.locksGate = gate()[0];
+        w.open(); await flush();
+        assert.deepEqual(w.now().table, four(NEXT));
+    });
+    test('an action read late, then the newer one\'s block replaced: it is an own action\'s block too', async () => {
+        const w = world({ 42: { [ME]: AFTER }, 43: { [ME]: NEXT } });
+        await w.open();
+        const first = await w.send(), second = await w.send();
+        const [p, open] = gate(); w.node.gate = p;
+        await first.in(IN1);
+        w.node.gate = null;
+        await second.in(IN2);
+        await open();
+        assert.deepEqual(w.now(), shown(NEXT));
+        await second.replaced('0xb2');
+        assert.deepEqual(w.now(), shown(AFTER));
+        await w.open(OTHER);
+        w.srv.locksGate = gate()[0];
+        w.open(); await flush();
+        assert.deepEqual(w.now(), shown(AFTER));
+    });
+});
+
 describe('answers that say nothing', () => {
     test('/locks fails: the table keeps what it has', async () => {
         const w = world({ 42: { [ME]: AFTER } });
@@ -351,10 +411,23 @@ describe('another account opened meanwhile', () => {
     });
 });
 
+describe('the table by itself', () => {
+    test('it writes only into the cells it was made for', () => {
+        const w = world(), root = w.doc.createElement('div'), rows = (v) => `<b data-account-figure="free">${v}</b>`;
+        w.doc.body.innerHTML = rows('other');
+        w.doc.body.appendChild(root);
+        root.innerHTML = rows('1.0000');
+        const draw = tableModule.balanceTable(root), old = root.firstChild;
+        root.innerHTML = rows('2.0000');
+        draw({ balance: { free: String(P(7)) } });
+        assert.deepEqual([old.textContent, root.textContent, w.doc.body.firstChild.textContent], ['7.0000', '2.0000', 'other']);
+    });
+});
+
 describe('the amounts', () => {
     // The page as opened (the server's numbers, toFixed(4)), then the /locks answer for the same block drawn over it.
-    const both = async (planck) => {
-        const w = world({ 41: { [ME]: { free: planck, reserved: 0n, frozen: planck }, [OTHER]: THEIRS } });
+    const both = async (planck, reserved = 0n) => {
+        const w = world({ 41: { [ME]: { free: planck, reserved, frozen: planck }, [OTHER]: THEIRS } });
         const [p, open] = gate(); w.srv.locksGate = p;
         await w.open();
         const before = w.now().table;
@@ -364,6 +437,10 @@ describe('the amounts', () => {
     test('nothing moved: the last decimal does not either', async () => {
         for (const planck of [0n, 1n, 150000000n, 5000350000000n, 49999999n, 50000000n, 50000001n, 1000050000000n, 1000150000000n, 1000250000000n, 123450000000n, 999999950000000n, 9007199254740991n, 1234567890123456n])
             { const [before, after] = await both(planck); assert.deepEqual(after, before, String(planck)); }
+    });
+    test('nor for a large balance, or a total of two amounts', async () => {
+        for (const [free, reserved] of [[3683089550000000n, 3074757200000000n], [3086454078750000000n, 0n], [9007199254740993n, 0n], [19999999000050000000n, 50000000n]])
+            { const [before, after] = await both(free, reserved); assert.deepEqual(after, before, String(free)); }
     });
     test('a balance larger than a double holds keeps every digit, rounded to the nearest', async () => {
         for (const [planck, want] of [[1234567890123456789012345n, '1234567890123.4568'], [99999999999999999999999999n, '100000000000000.0000'], [98765432109876000649999999n, '98765432109876.0006'], [98765432109876000650000000n, '98765432109876.0007'], [20000000000050000000n, '20000000.0001']])
