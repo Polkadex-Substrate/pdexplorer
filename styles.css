@@ -5489,6 +5489,23 @@ a.ui-action { text-decoration: none; }
     .wallet-picker .wallet-option-retry, .wallet-picker .wallet-option-cancel, .wallet-picker .wallet-picker-back, .wallet-picker .wallet-wc-disconnect, .wallet-picker .wallet-onboarding-reload { min-height: 44px; }
     .wallet-viewing-note.is-readonly .item-link { display: inline-block; min-height: 44px; line-height: 44px; }
     .wallet-picker .wc-pairing-main { flex-direction: column; gap: 12px; }
+    /* 44 px targets on the picker: the margins give back most of the added height. */
+    .wallet-picker :is(.wallet-picker-refresh-btn, .wallet-picker-view-bar button, .wallet-get-check, .wallet-wc-retry, .wc-cancel, .mobile-wallet-copyrow :is(input, button), .wallet-picker-search input, .multisig-import input) { min-height: 44px; }
+    .wallet-picker .ms-compact > summary .wp-help-btn { min-width: 44px; min-height: 44px; }
+    .wallet-picker .validate-disclosure > summary { min-height: 44px; padding-block: 11px; box-sizing: border-box; }
+    .wallet-picker :is(.wallet-get-guide, .wallet-get-create a, .wallet-create-line a, .wallet-picker-clear-link, .ms-add-link, .ms-cancel) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+    .wallet-picker .wallet-get-guide { margin-block: -4px; }
+    .wallet-picker :is(.wallet-get-create, .wallet-create-line) { margin-block: 4px 0; }
+    .wallet-picker .wallet-picker-clear-link { margin-block: -12px; }
+    .wallet-picker .ms-compact-add { margin-top: 0; }
+    .wallet-picker .ms-add-line { margin-top: -2px; }
+    .multisig-address label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+    .wc-pending-cancel, .wc-debug-copy, .wc-debug-close { min-width: 44px; min-height: 44px; }
+    /* My Account: links that stand alone (a link inside a sentence stays as it is). */
+    #wallet-dashboard :is(.list-header > a.item-link.is-inline, .lock-details > p > a.item-link[href^="/help/"], #multisig-result a.item-link, .ms-pending-table a.address-cell) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+    #wallet-dashboard .list-header > a.item-link.is-inline { margin-block: -12px; }
+    #wallet-dashboard .lock-details > p > a.item-link[href^="/help/"] { margin-block: -12px; }
+    #wallet-dashboard .ms-pending-table a.address-cell { margin-block: -8px; }
 }
 @media (max-width: 360px) {
     .wallet-picker .wallet-option-action { display: none; }
@@ -6583,6 +6600,15 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .ui-icon-btn { width: 44px; height: 44px; }
     .page-section:not(.wallet-page) .reward-filter { flex-wrap: wrap; }
     .page-section:not(.wallet-page) .reward-filter-btn, .page-section:not(.wallet-page) .pill { min-width: 44px; min-height: 44px; }
+    /* My Account: the price chart's periods, and the paste and clear buttons (their hit area is stretched to 44 px high). */
+    #wallet-apr-card .reward-filter { flex-wrap: wrap; margin-block: -4px; }
+    #wallet-apr-card .reward-filter-btn { min-width: 44px; min-height: 44px; }
+    .wallet-page .ia-actions .ia-btn { width: 44px; }
+    .wallet-page .ia-actions .ia-btn::after { content: ""; position: absolute; inset: -8px 0; }
+    .wallet-page .ia-wrap > input[data-ia="both"] { padding-right: 96px !important; }
+    .wallet-page .ia-wrap > input[data-ia="compact"], .wallet-page .ia-wrap > input[data-ia="clear"] { padding-right: 52px !important; }
+    .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="both"] { padding-right: 140px !important; }
+    .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="compact"], .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="clear"] { padding-right: 96px !important; }
     .page-section:not(.wallet-page) .pill { justify-content: center; }
     .page-section:not(.wallet-page) .ia-actions { right: 2px; gap: 0; }
     .page-section:not(.wallet-page) .ia-actions .ia-btn { width: 44px; height: 44px; }
