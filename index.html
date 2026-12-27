@@ -313,7 +313,8 @@
                 <div id="governance-notice-zone"></div>
 
                 <!-- Top stats. script.js writes each figure; .stat-state says where it comes from (Live from the node,
-                     Cached from the last visit). Don't hard-code a value here. -->
+                     Cached from the last visit, or for Average APY also when the server's figure is old; lib/home-freshness.js).
+                     Don't hard-code a value here. -->
                 <section class="stats-grid">
                     <div class="stat-card glass">
                         <div class="stat-icon"><i class='bx bx-dollar-circle' aria-hidden="true"></i></div>
@@ -340,13 +341,15 @@
                     <div class="stat-card glass">
                         <div class="stat-icon"><i class='bx bx-trending-up' aria-hidden="true"></i></div>
                         <div class="stat-info">
-                            <h3>Average APY</h3>
+                            <h3>Average APY <span class="stat-state" id="home-apy-state"></span></h3>
                             <p class="stat-value" id="home-avg-apy">-</p>
                         </div>
                     </div>
                 </section>
 
-                <!-- Each value is written by fetchNetworkInformation() once /api/network-info returns. -->
+                <!-- Each value is written by fetchNetworkInformation() once /api/network-info returns. The line above says Cached when
+                     those values are not current. -->
+                <p class="stat-state" id="home-era-state" hidden></p>
                 <section class="staking-summary-grid ui-tiles" data-tiles="4" aria-label="Era and stakers">
                     <div class="staking-summary-card"><div class="label">Current era</div><div class="value" id="network-current-era">-</div></div>
                     <div class="staking-summary-card"><div class="label">Validators</div><div class="value" id="network-validators">-</div></div>
@@ -381,7 +384,7 @@
 
                 <section class="network-details-section">
                     <div class="section-heading">
-                        <h2>Network information</h2>
+                        <h2>Network information <span class="stat-state" id="home-network-state"></span></h2>
                     </div>
                     <div class="staking-summary-grid ui-tiles" data-tiles="6" id="home-network-details">
                         <div class="staking-summary-card"><div class="label">Avg validator commission</div><div class="value" id="network-avg-commission">Loading…</div></div>

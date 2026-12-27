@@ -6600,6 +6600,8 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .stat-info h3 { display: flex; align-items: center; gap: 8px; min-height: 24px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .stat-state:empty { display: none; }
 .stat-state .ui-chip { height: 20px; padding: 0 6px; font-size: 0.75rem; }
+/* The same chip on its own line over the era and stakers tiles (closer to them than the page's gap) and beside a heading. */
+p.stat-state { margin-bottom: -12px; }
 .stat-value { flex-wrap: nowrap; white-space: nowrap; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 @container (max-width: 270px) {
     .stat-icon { display: none; }
@@ -6608,7 +6610,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 }
 @media (min-width: 641px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1200px) { .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.section-heading h2 { font-size: 1.2rem; }
+.section-heading h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 1.2rem; }
 .list-content { max-height: none; overflow-y: visible; }
 .list-item { gap: 12px; }
 .item-main, .item-details { min-width: 0; }
