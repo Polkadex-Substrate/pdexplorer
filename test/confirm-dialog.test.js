@@ -198,6 +198,13 @@ describe('what a question before signing adds', () => {
             assert.equal(answer, true);
         }
     });
+    test('singleClicks: the second press of a double click takes no focus and selects nothing', () => {
+        for (const singleClicks of [true, false]) {
+            const doc = fakeDoc(); createConfirmDialog(doc, { singleClicks })('x');
+            const dlg = doc.querySelector('[role="alertdialog"]'), press = (el, detail) => el.dispatch('mousedown', { detail }).defaultPrevented;
+            assert.deepEqual([press(btn(dlg, 'confirm'), 2), press(dlg.parent, 2), press(btn(dlg, 'confirm'), 1), press(dlg.children[1], 1)], [singleClicks, singleClicks, false, false]);
+        }
+    });
     test('a click on its text keeps the keyboard in the dialog', () => {
         const doc = fakeDoc(); const { dlg } = open(doc);
         assert.equal(dlg.getAttribute('tabindex'), '-1');
