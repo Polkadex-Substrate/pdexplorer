@@ -263,7 +263,10 @@ describe('a second visit', () => {
         const late = Date.now() + 300000, clock = mock.method(Date, 'now', () => late);
         try {
             w.srv.head = 44; w.srv.locksFail = true;
-            await w.open();
+            const [p, open] = gate(); w.srv.locksGate = p;
+            const opened = w.open(); await flush();
+            assert.deepEqual(w.now(), { table: four(NEXT), panel: shown(AFTER).panel }, 'before /locks answers');
+            await open(); await opened;
             assert.deepEqual(w.now(), { table: four(NEXT), panel: shown(AFTER).panel });
             w.srv.head = 41; w.srv.locksFail = false;            // a server that is still behind: the breakdown decides
             await w.open();
