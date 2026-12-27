@@ -148,6 +148,7 @@ import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
 import { showPendingPage } from './lib/route-pending.js';
 import { usable } from './lib/rest-answer.js';
+import { isOld, answerNow, markHome, markNotRead } from './lib/home-freshness.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
 import { startInputActionsObserver, enhanceInputActions } from './lib/input-actions.js';
@@ -1146,6 +1147,7 @@ function paintHomeFromCache() {
     if (Number.isFinite(cached.avgApyPercent) && cached.avgApyPercent >= 0) {
         const el = document.getElementById('home-avg-apy');
         if (el) el.textContent = cached.avgApyPercent.toFixed(2) + '%';
+        markHome(document, stakingEscapeHtml, { apy: true });
     }
     if (cached.priceUsd > 0) {
         lastKnownPriceUsd = cached.priceUsd;
@@ -1272,6 +1274,7 @@ async function fetchNetworkInformation() {
     try {
         const response = await fetch('/api/network-info');
         const data = await response.json();
+        const old = isOld(data, answerNow(response));
         // Chain-head freshness banner. The backend's chain-head watchdog sets
         // chainHead.isStale=true when no new block has arrived in N minutes,
         // which usually means the upstream chain RPC has lost peers or
@@ -1280,6 +1283,7 @@ async function fetchNetworkInformation() {
         renderChainStaleBanner(data.chainHead);
         const info = usable(response, data, 'networkInfo').networkInfo;   // the last figures, when the server's node link is down
         if (!info) return;
+        markHome(document, stakingEscapeHtml, { apy: old, strip: old, network: old });
 
         setText('network-current-era', info.activeEra);
         setText('network-validators', `${info.validators.active} / ${info.validators.total}`);
@@ -1291,9 +1295,9 @@ async function fetchNetworkInformation() {
         // a second fetch.
         updateAvgApyCell(info.avgValidatorCommission);
         // Snapshot to localStorage so the next page load can paint these
-        // cells instantly (before the live fetch returns).
+        // cells instantly (before the live fetch returns). Old figures are not stored: they would look new again.
         const apyForCache = estimatedApy(info.avgValidatorCommission);
-        writeHomeCache({
+        if (!old) writeHomeCache({
             currentEra:           info.activeEra ?? null,
             validatorsActive:     info.validators && info.validators.active != null ? info.validators.active : null,
             validatorsTotal:      info.validators && info.validators.total  != null ? info.validators.total  : null,
@@ -1310,6 +1314,7 @@ async function fetchNetworkInformation() {
         setHtml('network-last-era-rewards', tileAmount(info.lastEraRewardsTotal));
     } catch (err) {
         console.error("Error fetching network information:", err);
+        markNotRead(document, stakingEscapeHtml);
         document.querySelectorAll('#home-network-details .value').forEach(el => { if (/^Loading/.test(el.textContent)) el.textContent = '-'; });
     }
 }
