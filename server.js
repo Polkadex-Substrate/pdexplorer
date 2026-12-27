@@ -1670,7 +1670,7 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
     try {
         const blockHash = await getBlockHashCached(blockNumber);
         // No hash (or all zeros): the node is behind this height. A reader must not take it for a bad block.
-        if (!record && /^(0x0*)?$/.test(String(blockHash || ''))) return { blockNumber, transactions: [], ok: false, transient: true };
+        if (!record && /^(0x0*)?$/.test(String(blockHash || ''))) throw new Error('rpc not ready (no hash for this height)');
         const [events, timestamp] = await Promise.all([
             getEventsAtBlock(blockHash, err => { why = err; }),
             getBlockTimestampAt(blockHash, err => { timeWhy = err; })
