@@ -244,22 +244,33 @@ describe('what a page answers when blocks cannot be read', () => {
     });
 });
 
+const ZERO = `0x${'0'.repeat(64)}`;
+
 // The route over the real scan of one block, and a node that fails in one of these ways at block 95.
 function node(state, ledger = []) {
     const AWAY = () => { throw new Error('WebSocket is not connected'); };
     const hang = () => new Promise(() => {});
-    const events = { hangs: hang, away: AWAY, refused: () => { throw new Error('Unable to decode storage system.events'); } }[state] || (async () => []);
-    const stamp = { 'no time': AWAY, 'bad time': () => { throw new Error('State already discarded'); } }[state] || (async () => NOW);
+    const fail = (message) => () => { throw Object.assign(new Error(message), /^-/.test(message) ? { code: parseInt(message, 10) } : {}); };
+    const BUSY = fail('-32009: Server is busy, try again later'), GONE = fail('State already discarded');
+    const events = { hangs: hang, away: AWAY, refused: fail('Unable to decode storage system.events'), busy: BUSY, limit: fail('[429]: Too Many Requests'), discarded: GONE }[state] || (async () => []);
+    const stamp = { 'no time': AWAY, 'bad time': GONE, 'busy time': BUSY }[state] || (async () => NOW);
+    const hashes = { 'no hash': AWAY, 'busy hash': BUSY, 'zero hash': () => ZERO, 'missing hash': () => null };
+    const at = async (hash) => {
+        if (hash !== '0x95') throw new Error('Unable to retrieve header and parent from supplied hash');
+        return { query: { system: { events } } };
+    };
+    // `cached`: the events come from the cache and the api is gone by the time the timestamp is read.
     const names = {
-        ...rpcErrors, globalApi: state === 'no api' ? null : { at: async () => ({ query: { system: { events } } }), query: { timestamp: { now: { at: stamp } } } },
-        eventsAtCache: { get: () => undefined, set() {} }, getBlockHashCached: async () => (state === 'no hash' ? AWAY() : '0x95'), storedEventsFor: () => null, eventsReason: () => '',
+        ...rpcErrors, globalApi: state === 'no api' || state === 'cached' ? null : { at, query: { timestamp: { now: { at: stamp } } } },
+        eventsAtCache: { get: () => (state === 'cached' ? [] : undefined), set() {} }, getBlockHashCached: async () => (hashes[state] ? hashes[state]() : '0x95'), storedEventsFor: () => null, eventsReason: () => '',
         EVENTS_STRICT: true, db: { recordScanFailure: (...a) => ledger.push(a) }, deferTransientScan: (...a) => ledger.push(['deferred', ...a.slice(0, 2)]), console: { warn() {} }
     };
     return new Function(...Object.keys(names), ['getBlockTimestampAt', 'getEventsAtBlock', 'scanBlockForTransactions'].map(n => 'async ' + bodyOf(SERVER, n)).join('\n') + '\nreturn scanBlockForTransactions;')(...Object.values(names));
 }
 
 describe('which code the route answers', () => {
-    const CODES = { hangs: 'BLOCK_NO_ANSWER', away: 'BLOCK_NO_ANSWER', 'no hash': 'BLOCK_NO_ANSWER', 'no time': 'BLOCK_NO_ANSWER', 'no api': 'BLOCK_NO_ANSWER', refused: 'BLOCK_UNREAD', 'bad time': 'BLOCK_UNREAD' };
+    const CODES = { hangs: 'BLOCK_NO_ANSWER', away: 'BLOCK_NO_ANSWER', 'no hash': 'BLOCK_NO_ANSWER', 'no time': 'BLOCK_NO_ANSWER', 'no api': 'BLOCK_NO_ANSWER', refused: 'BLOCK_UNREAD', 'bad time': 'BLOCK_UNREAD',
+        busy: 'BLOCK_NO_ANSWER', limit: 'BLOCK_NO_ANSWER', 'busy time': 'BLOCK_NO_ANSWER', 'busy hash': 'BLOCK_NO_ANSWER', 'zero hash': 'BLOCK_NO_ANSWER', 'missing hash': 'BLOCK_NO_ANSWER', cached: 'BLOCK_NO_ANSWER', discarded: 'BLOCK_UNREAD' };
     for (const [state, code] of Object.entries(CODES)) {
         test(`${state}: ${code}`, async () => {
             const ledger = [];
@@ -274,6 +285,28 @@ describe('which code the route answers', () => {
             // With no api the events fail first, as a node that is away.
             assert.equal((await node(state, ledger)(95)).ok, false);
             assert.deepEqual(ledger, [state === 'no api' ? ['deferred', 'transactions', 95] : ['transactions', 95, 'block timestamp unavailable at this height (F-114)']], state);
+        }
+    });
+});
+
+describe('the indexer with a node in trouble, and a batch read that throws', () => {
+    test('a busy node or a zero hash is recorded as before', async () => {
+        const events = 'events could not be decoded at this height (F-006)';
+        const rows = {
+            busy: events, limit: events, 'zero hash': events, discarded: events,
+            'busy time': 'block timestamp unavailable at this height (F-114)', cached: 'block timestamp unavailable at this height (F-114)',
+            'busy hash': '-32009: Server is busy, try again later'
+        };
+        for (const [state, text] of Object.entries(rows)) {
+            const ledger = [];
+            assert.equal((await node(state, ledger)(95)).ok, false, state);
+            assert.deepEqual(ledger, [['transactions', 95, text]], state);
+        }
+    });
+    test('readBlocksWithin: a thrown error says whether it was the node', async () => {
+        const busy = Object.assign(new Error('-32603: Internal error'), { code: -32603 });
+        for (const [error, transient] of [[new Error('WebSocket is not connected'), true], [busy, true], [new Error('State already discarded'), false], [new Error('boom'), false]]) {
+            assert.deepEqual(await paging.readBlocksWithin([95], async () => { throw error; }, 1000), [{ blockNumber: 95, transactions: [], ok: false, transient }], error.message);
         }
     });
 });

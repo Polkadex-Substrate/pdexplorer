@@ -136,3 +136,63 @@ describe('a decode error is about the block, whatever words its text holds', () 
         assert.match(out, /createtype\(x\)/);
     });
 });
+
+// #281: what a reader is told. The messages are as polkadot.js words them ("<code>: <message>: <data>").
+describe('isNodeTroubleError', () => {
+    const rpc = (message) => Object.assign(new Error(message), /^-?\d+:/.test(message) ? { code: parseInt(message, 10) } : {});
+    const trouble = [
+        '-32603: Internal error',
+        '-32000: Server error',
+        '-32099: Server error',
+        '-32009: Server is busy, try again later',
+        'Server is busy',
+        'Too Many Requests',
+        'Too many connections. Please try again later',
+        '-32029: Rate limit exceeded',
+        'Request timeout',
+        'The operation timed out',
+        '[429]: Too Many Requests',
+        '[502]: Bad Gateway',
+        '[503]: Service Unavailable',
+        '[504]: Gateway Timeout',
+        'Unexpected server response: 503',
+        'HTTP 502'
+    ];
+    const block = [
+        '4003: Client error: Api called for an unknown Block: State already discarded for 0x01',
+        '-32000: Client error: UnknownBlock: State already discarded',
+        '-32603: UnknownBlock: Header was not found in the database',
+        'State already discarded',
+        '-32008: Response is too big: Exceeded max limit of 15728640',
+        'Unable to decode storage system.events:: createType(Lookup26):: request timeout',
+        '-32603: createType(Vec<EventRecord>):: failed',
+        '-32601: Method not found',
+        '-32100: Something else',
+        '-31999: Something else',
+        'Unable to retrieve header and parent from supplied hash',
+        'Block 503 could not be read',
+        'Unknown pallet timestamp',
+        'wasm trap: unreachable',
+        ''
+    ];
+    for (const message of trouble) {
+        test(`trouble of the node: ${message}`, () => {
+            assert.equal(rpcErrors.isNodeTroubleError(rpc(message)), true);
+            assert.equal(isRpcUnavailableError(rpc(message)), false, 'the indexer goes on as before');
+            assert.ok(!RPC_UNAVAILABLE_PATTERNS.some(p => ` ${message.toLowerCase()}`.includes(p)));
+        });
+    }
+    for (const message of block) {
+        test(`about the block: ${message || '(empty)'}`, () => assert.equal(rpcErrors.isNodeTroubleError(rpc(message)), false));
+    }
+    test('transport errors count, and nothing at all does not', () => {
+        assert.equal(rpcErrors.isNodeTroubleError(new Error('WebSocket is not connected')), true);
+        assert.equal(rpcErrors.isNodeTroubleError(null), false);
+        assert.equal(rpcErrors.isNodeTroubleError(undefined), false);
+    });
+    test('behind a block decode error, what then went wrong decides', () => {
+        const wrap = (cause) => Object.assign(new Error('Server is busy'), { blockDecodeError: 'x', cause });
+        assert.equal(rpcErrors.isNodeTroubleError(wrap(rpc('-32603: Internal error'))), true);
+        assert.equal(rpcErrors.isNodeTroubleError(wrap(new Error('State already discarded'))), false);
+    });
+});

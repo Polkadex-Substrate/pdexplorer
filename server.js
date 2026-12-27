@@ -20,7 +20,7 @@ import { govSyncsForEvents, govCallsOf, makeSyncRunner, isFreshRequest, GOV_MIN_
 import { MAX_APY_BASE, estimatedApy, apyFields, APY_CAVEAT } from './lib/apy.js';
 import { withNominatorApy, nominatorApyFields, nominatorApyForAddress, withPerEraNominatorApy } from './lib/nominator-apy.js';
 import { deriveIndexStatus, describeIndexStatus, coverageOf } from './lib/index-status.js';
-import { isRpcUnavailableError, shortErrorMessage } from './lib/rpc-errors.js';
+import { isRpcUnavailableError, isNodeTroubleError, shortErrorMessage } from './lib/rpc-errors.js';
 import { completeStoredEvents, storedTransfers, storedRewardsExact } from './lib/stored-events.js';
 import { summarizeRewards, buildClaimedIndex, claimedRewardKey } from './lib/reward-dedup.js';
 import { attributeBatchRewards, isBatchDelimiter, isAttributableBatch } from './lib/reward-attribution.js';
@@ -1669,6 +1669,8 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
     let why = null, timeWhy = null;
     try {
         const blockHash = await getBlockHashCached(blockNumber);
+        // No hash (or all zeros): the node is behind this height. A reader must not take it for a bad block.
+        if (!record && /^(0x0*)?$/.test(String(blockHash || ''))) return { blockNumber, transactions: [], ok: false, transient: true };
         const [events, timestamp] = await Promise.all([
             getEventsAtBlock(blockHash, err => { why = err; }),
             getBlockTimestampAt(blockHash, err => { timeWhy = err; })
@@ -1691,7 +1693,7 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
             if (!EVENTS_STRICT) return { blockNumber, transactions: [], ok: true };
             if (record) db.recordScanFailure('transactions', blockNumber,
                 'events could not be decoded at this height (F-006)' + eventsReason(why));
-            return { blockNumber, transactions: [], ok: false };
+            return { blockNumber, transactions: [], ok: false, transient: !record && isNodeTroubleError(why) };
         }
         // F-114: refuse to write rows stamped with a time we do not know.
         // The error text deliberately avoids the words requeueTransientScanFailures
@@ -1700,8 +1702,8 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
         if (timestamp === null) {
             if (record) db.recordScanFailure('transactions', blockNumber,
                 'block timestamp unavailable at this height (F-114)');
-            // A reader is told when it was the node that was away.
-            return { blockNumber, transactions: [], ok: false, transient: isRpcUnavailableError(timeWhy) };
+            // A reader is told when it was the node that was away or in trouble.
+            return { blockNumber, transactions: [], ok: false, transient: (record ? isRpcUnavailableError : isNodeTroubleError)(timeWhy) };
         }
         const blockTransactions = [];
         events.forEach((record, eventIndex) => {
@@ -1720,7 +1722,7 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
         }
         console.warn(`Financial transaction scan skipped block ${blockNumber}: ${short}`);
         if (record) db.recordScanFailure('transactions', blockNumber, short);
-        return { blockNumber, transactions: [], ok: false };
+        return { blockNumber, transactions: [], ok: false, transient: !record && isNodeTroubleError(err) };
     }
 }
 
