@@ -136,9 +136,16 @@ describe('the states', () => {
         await t.open();
         t.$('#deep-search-btn').focus();
         t.$('#deep-search-btn').click();
+        t.$('#deep-search-btn').disabled = false;
         t.$('#deep-search-btn').blur();   // a browser takes the focus from a disabled button
+        assert.equal(t.doc.activeElement, t.doc.body);
         await tick(10);
         assert.equal(t.doc.activeElement.id, 'deep-search-btn');
+        t.$('#deep-search-btn').click();
+        t.$('#search-input').focus();     // the reader went on to the top bar: it keeps the focus
+        await tick(10);
+        assert.match(t.box(), /did not answer/);
+        assert.equal(t.doc.activeElement.id, 'search-input');
     });
     const failures = [
         ['404 for a number', '5', answer(404), /No block 5 on the network\./, 'inline-search-submit-btn'],
