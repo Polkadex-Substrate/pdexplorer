@@ -2293,8 +2293,8 @@ function sortTransactions() {
     });
 }
 
-async function fetchTransactions(force = false) {
-    if (txFetched && !force) return;
+async function fetchTransactions(force = false) {   // true once the list is read
+    if (txFetched && !force) return true;
     try {
         if (!fullTransactionsListEl) return;
         if ((!force || transactions.length === 0) && !transactionsTableApi) {
@@ -2332,6 +2332,7 @@ async function fetchTransactions(force = false) {
         txFetched = true;
         sortTransactions();
         renderFullTransactions();
+        return true;
 
     } catch (err) {
         console.error("Error fetching transactions:", err);
@@ -2488,8 +2489,8 @@ function financialTransactionRows(rows) {
     return (rows || []).map(normalizeTransactionRow).filter(isFinancialTransactionRow);
 }
 
-async function fetchBlocks(force = false) {
-    if (blocksFetched && !force) return;
+async function fetchBlocks(force = false) {   // true once the list is read
+    if (blocksFetched && !force) return true;
     try {
         if (!fullBlocksListEl) return;
         if ((!force || fullBlocks.length === 0) && !blocksTableApi) {
@@ -2522,6 +2523,7 @@ async function fetchBlocks(force = false) {
         transactions = dropReplacedTxs(transactions, fullBlocks);
         blocksFetched = true;
         renderFullBlocks();
+        return true;
 
     } catch (err) {
         console.error("Error fetching blocks:", err);
@@ -2698,8 +2700,8 @@ eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
 
 const newestEventAnswers = newestAnswers();   // by the box: an older copy of the server's or the CDN's answer is not drawn
 let eventsPlace;   // the place the list was left in, when it is built again for the link back of an item
-async function fetchEvents(force = false) {
-    if (eventsFetched && !force) return;
+async function fetchEvents(force = false) {   // true once the list is read
+    if (eventsFetched && !force) return true;
     const left = eventsTableApi ? null : itemPager.takeState('events');
     if (left) { eventsPlace = left; eventsRoutineBox.checked = left.routine === true; }
     const routine = eventsRoutineBox.checked;
@@ -2723,6 +2725,7 @@ async function fetchEvents(force = false) {
         eventsFetched = true;
         setText('events-note', '');
         renderFullEvents();
+        return true;
 
     } catch (err) {
         console.error("Error fetching events:", err);
@@ -2841,7 +2844,7 @@ function renderFullEvents() {
 // Search: the /search page is lib/search-page.js. The recent lists it reads are this file's.
 const searchPage = createSearchPage({
     doc: document, win: window, navigate: navigateTo, routeGeneration: () => routeGeneration, esc: stakingEscapeHtml,
-    load: (force) => Promise.all([fetchTransactions(force), fetchBlocks(force), fetchEvents(force)]),
+    load: (force) => Promise.all([fetchTransactions(force), fetchBlocks(force), fetchEvents(force)]).then(read => read.every(Boolean)),
     lists: () => ({ blocks: fullBlocks, transactions, events: fullEvents, loaded: txFetched && blocksFetched && eventsFetched }),
     makeTable, addressLink: shortAddressLink, isAddress: isSearchableAddress, toAddress: toPolkadexAddress, fetch: (url) => fetch(url)
 });
@@ -7392,8 +7395,8 @@ function onWalletChanged() {
     closeSigningModals(document);           // a modal opened for the old account must not sign for the new one
     refreshWalletPageTitle();               // /wallet/<address> becomes, or stops being, "My Account" in place
     const here = readRouteFromLocation();
-    // discussions, council, treasury... re-render for the new identity; /staking-rewards follows on its own
-    if (!isWalletRoute(here) && !selfManagedRoute(here)) routeTo(here);
+    // discussions, council, treasury... re-render for the new identity; /staking-rewards follows on its own; /search has nothing of the wallet
+    if (!isWalletRoute(here) && !selfManagedRoute(here) && here !== 'search') routeTo(here);
 }
 
 // The /wallet/<address> title follows the session (lib/wallet-aware.js walletDashboardSeo); other pages are left alone.

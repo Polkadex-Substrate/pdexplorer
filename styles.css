@@ -6836,5 +6836,5 @@ span.stat-state { display: flex; }
     #search-results-container { padding: 16px; }
     .search-page :is(.validate-primary, .validate-secondary) { display: flex; width: 100%; }
     .search-links { flex-direction: column; }
-    #search-results-container p > a.item-link { display: inline-flex; align-items: center; min-height: 44px; }
+    #search-results-container a.item-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }

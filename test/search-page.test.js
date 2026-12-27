@@ -2,6 +2,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { runPage, parse } from './helpers/head-page.js';
 import { readRepo } from './helpers/source.js';
 import { createSearchPage, capQuery, searchTarget, classifyQuery, networkState } from '../lib/search-page.js';
@@ -24,6 +25,7 @@ describe('the query and the answer', () => {
     });
     test('64 hex characters get 0x; only numbers and hashes go to the network', () => {
         assert.deepEqual(classifyQuery('ab'.repeat(32)), { value: HASH, kind: 'hash' });
+        assert.deepEqual(classifyQuery('0X' + 'ab'.repeat(32)), { value: HASH, kind: 'hash' });
         assert.equal(classifyQuery('12').kind, 'number');
         assert.equal(classifyQuery('0xab').kind, 'other');
     });
@@ -101,6 +103,43 @@ describe('the states', () => {
         await tick(40);
         assert.match(slow.box(), /Recent activity is not loaded yet\./);
     });
+    test('lists read before but not again: the old ones are named, never a plain "nothing matches"', async () => {
+        for (const load of [async () => false, () => new Promise(() => {}), async () => { throw new Error('x'); }]) {
+            const t = rig({ url: 'search?q=12345', load, waitMs: 20 });
+            await t.open();
+            await tick(30);
+            assert.match(t.box(), /could not be read again\. ?Nothing matches 12345 in what was loaded before\./);
+            assert.deepEqual(t.pink(), ['deep-search-btn']);
+            t.$('#search-retry-btn').focus();
+            t.$('#search-retry-btn').click();
+            await tick(40);
+            assert.equal(t.doc.activeElement.id, 'search-retry-btn');   // the redraw keeps the focus
+        }
+        const some = rig({ url: 'search?q=7', load: async () => false, blocks: [{ number: 7, hash: HASH }] });
+        await some.open();
+        assert.match(some.box(), /Results may be missing\./);
+    });
+    test('matching ignores case, and markup in the query stays text above results', async () => {
+        const LOUD = '0x' + 'AB'.repeat(32);
+        for (const [typed, listed] of [[LOUD, HASH], [HASH, LOUD]]) {
+            const t = rig({ url: 'search?q=' + typed, blocks: [{ number: 7, hash: listed }] });
+            await t.open();
+            assert.match(t.box(), /^1 result for/);
+        }
+        const t = rig({ url: 'search?q=' + encodeURIComponent(BAD), blocks: [{ number: 7, hash: BAD }] });
+        await t.open();
+        assert.equal(t.$('#search-query-display').textContent, BAD);
+        assert.equal(t.$('#search-results-container img'), null);
+    });
+    test('a failed network search keeps the focus on its button', async () => {
+        const t = rig({ url: 'search?q=5', fetch: answer(503) });
+        await t.open();
+        t.$('#deep-search-btn').focus();
+        t.$('#deep-search-btn').click();
+        t.$('#deep-search-btn').blur();   // a browser takes the focus from a disabled button
+        await tick(10);
+        assert.equal(t.doc.activeElement.id, 'deep-search-btn');
+    });
     const failures = [
         ['404 for a number', '5', answer(404), /No block 5 on the network\./, 'inline-search-submit-btn'],
         ['404 for a hash', HASH, answer(404), /No block has this hash\./, 'inline-search-submit-btn'],
@@ -156,6 +195,20 @@ describe('the states', () => {
             await tick(5);
             assert.equal(t.box(), before);
         }
+        // The same page, a newer search: the first answer comes last.
+        const answers = [];
+        const held = rig({ url: 'search?q=5', load: () => new Promise(r => answers.push(r)) });
+        held.page.visit();
+        await tick(5);
+        held.win.history.pushState(null, '', '/search?q=6');
+        held.page.visit();
+        await tick(5);
+        answers[0]();
+        await tick(5);
+        assert.match(held.box(), /^Searching recent/);
+        answers[1]();
+        await tick(5);
+        assert.match(held.box(), /Nothing recent matches 6\./);
         let release;
         const t = rig({ url: 'search?q=5', load: () => new Promise(r => { release = r; }) });
         await t.open();
@@ -191,6 +244,7 @@ describe('the states', () => {
 // The whole explorer: the address, the history and the lists.
 const BLOCK = (n) => ({ number: n, hash: '0x' + String(n).padStart(64, '0'), extrinsicsCount: 1, eventsCount: 1, timestamp: 1700000000000, authorAddress: ADDR });
 const API = { '/api/blocks': { blocks: [BLOCK(100), BLOCK(101)], status: 'Synced' }, '/api/transactions': { transactions: [], status: 'Synced' }, '/api/events': { events: [], status: 'Synced' } };
+const OTHER_FORM = encodeAddress(decodeAddress(ADDR), 42);   // the same account as other networks write it
 const BOX = { dump: '#search-results-container' };
 const at = (expr) => ({ js: expr });
 const enter = (q) => [{ type: '#search-input', value: q }, { js: "document.getElementById('search-input').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' }))", wait: 100 }];
@@ -202,6 +256,11 @@ const PAGES = {
     address: { path: 'blocks', steps: [...enter(ADDR), at('[location.pathname + location.search, history.length]'), { back: true, wait: 100 }, at('location.pathname + location.search')] },
     markup: { path: 'search?q=' + encodeURIComponent(BAD), steps: [BOX, at("document.querySelectorAll('.search-page img').length")] },
     odd: { path: 'search?q=%E0%A4%A', steps: [BOX] },
+    event: { path: 'search?q=77', api: { '/api/events': { events: [{ hash: '77-1', block: 77, section: 'balances', method: 'Transfer', signerAddress: ADDR, signerName: 'Unknown', timestamp: 1700000000000 }], status: 'Synced' } }, steps: [BOX] },
+    unread: { path: 'search?q=12345', api: { '/api/blocks': { __status: 503, error: 'x' } }, steps: [BOX] },
+    failedAgain: { path: 'search?q=12345', steps: [BOX, at("(window.fetch = globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); }, 1)"), ...enter('12345'), BOX] },
+    prefix: { path: 'search?q=' + OTHER_FORM, steps: [at('location.pathname')] },
+    wallet: { path: 'search?q=12345', steps: [{ type: '#inline-search-input', value: 'typed' }, { storage: { pdex_wallet_address: ADDR }, wait: 100 }, at("document.getElementById('inline-search-input').value")] },
     long: { path: 'search?q=' + 'a'.repeat(200), steps: [at('location.search.length')] }
 };
 const R = {};
@@ -210,7 +269,7 @@ before(async () => {
     await Promise.all([0, 1, 2].map(async () => {
         while (queue.length) {
             const [k, s] = queue.shift();
-            R[k] = await runPage({ api: API, seed: { pdex_tour_seen_v1: '1' }, ...s });
+            R[k] = await runPage({ seed: { pdex_tour_seen_v1: '1' }, ...s, api: { ...API, ...s.api } });
         }
     }));
 }, { timeout: 200000 });
@@ -242,6 +301,14 @@ describe('/search in the explorer', () => {
         assert.deepEqual(values('address')[0], ['/account/' + ADDR, 2]);
         assert.equal(values('address')[1], '/blocks');
     });
+    test('events are searched, and an unread list or a failed new read says so', () => {
+        assert.match(boxes('event')[0], /^1 result for 77\s*Matching events/);
+        assert.match(boxes('unread')[0], /Recent activity is not loaded yet\./);
+        assert.match(boxes('failedAgain')[0], /Nothing recent matches 12345\./);
+        assert.match(boxes('failedAgain')[1], /Recent activity could not be read again\./);
+    });
+    test('an address of another prefix opens the page of the Polkadex form', () => assert.equal(values('prefix')[0], '/account/' + ADDR));
+    test('a wallet change leaves the search and the typed text alone', () => assert.equal(values('wallet')[0], 'typed'));
     test('markup, a broken percent sequence and a long q', () => {
         assert.ok(boxes('markup')[0].includes(BAD));
         assert.equal(values('markup')[0], 0);
