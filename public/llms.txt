@@ -57,7 +57,8 @@ Access notes:
   echo resumeInBlock back as ?resumeBlock=&resumeCount= or you will re-read
   that height forever (audit F-078). A page can end early (time, or a block that
   could not be read); follow its cursor. 503 BLOCK_UNREAD with block when the
-  block at the cursor could not be read: ask again, or pass over it with
+  block at the cursor could not be read, or BLOCK_NO_ANSWER when the node did
+  not answer for it in time: ask again, or pass over it with
   ?before=<block>. 429 with Retry-After when rate limited
   (60 a minute per IP; at most 3 chain scans at once).
 - GET /api/extrinsic/:block/:txHash — single-extrinsic detail

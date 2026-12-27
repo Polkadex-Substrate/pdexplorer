@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { encodeAddress } from '@polkadot/util-crypto';
 import * as paging from '../lib/tx-paging.js';
+import * as rpcErrors from '../lib/rpc-errors.js';
 import { mergeRows, txRank, txIdentity } from '../lib/merge-rows.js';
 import { readRepo, bodyOf } from './helpers/source.js';
 import { runPage } from './helpers/head-page.js';
@@ -25,6 +26,7 @@ const list = (rows, over = {}) => ({ status: 'Synced', backfillComplete: true, t
 const older = (rows, nextBeforeBlock, over = {}) => ({ transactions: rows, nextBeforeBlock, resumeInBlock: null, scannedBlocks: 5000, ...over });
 const api = (o, l) => ({ '/api/transactions/older': o, '/api/transactions': l });
 const REFUSED = { __status: 503, error: 'Block 95 could not be read.', code: 'BLOCK_UNREAD', block: 95 };
+const NO_ANSWER = { __status: 503, error: 'The node did not answer for block 95 in time.', code: 'BLOCK_NO_ANSWER', block: 95 };
 // The bar as a person meets it.
 const bar = (html) => {
     const d = docOf(html), b = d.querySelector('.js-older-btn');
@@ -59,6 +61,12 @@ describe('the page', () => {
             // Block 95 is refused three times; then the reader goes on below it.
             refused: { api: api({ __seq: [REFUSED, REFUSED, REFUSED, older([row(90)], 90), older([], 0, { endOfChain: true })] }, list(span(100, 5))), steps: [{ focus: BTN }, { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR },
                 { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR }, { click: BTN }, { dump: BAR }] },
+            // A slow node, five times: nothing is counted or skipped.
+            noAnswer: { api: api({ __seq: [NO_ANSWER, NO_ANSWER, NO_ANSWER, NO_ANSWER, NO_ANSWER, older([row(95), row(90)], 90)] }, list(span(100, 5))),
+                steps: [...Array(5).fill([{ click: BTN }, { dump: BAR }]).flat(), { click: BTN }, { dump: BAR }, { dump: TABLE }] },
+            // Two refusals, two slow answers, the third refusal.
+            mixed: { api: api({ __seq: [REFUSED, NO_ANSWER, REFUSED, NO_ANSWER, NO_ANSWER, REFUSED] }, list(span(100, 5))),
+                steps: Array(6).fill([{ click: BTN }, { dump: BAR }]).flat() },
             // The list is read again every 12 s: the page's rows stay and the next cursor is the one after them.
             refresh: { api: api({ __seq: [older([row(90), row(89)], 89), older([row(80)], 80)] }, { __seq: [list(span(100, 5)), list(span(102, 5), { totalCount: 82270 })] }),
                 steps: [{ click: BTN }, { wait: 12600 }, { dump: BAR }, { dump: TABLE }, { click: BTN }, { dump: BAR }, { dump: TABLE }] }
@@ -150,6 +158,17 @@ describe('the page', () => {
         assert.deepEqual([at('refused', 4).button, at('refused', 4).done], [null, 'No older transfers. 1 block could not be read.']);
         assert.deepEqual(olderUrls(P.refused).map(q => q.beforeBlock), ['97', '97', '97', '95', '90']);
     });
+    test('a node that does not answer, more than three times: Retry each time, the same cursor, nothing skipped, then the rows', () => {
+        for (let i = 0; i < 5; i++) assert.deepEqual([at('noAnswer', i).alert, at('noAnswer', i).button, at('noAnswer', i).status], ['Could not load older transfers.', 'Retry', '']);
+        assert.deepEqual(olderUrls(P.noAnswer).map(q => q.beforeBlock), Array(6).fill('97'));
+        assert.equal(at('noAnswer', 5).status, 'Loaded 2 older transfers (7 of 82,268)');
+        assert.ok([95, 90].every(n => blocks(P.noAnswer.dumps[6]).includes(n)));
+    });
+    test('refused and unanswered mixed: only the refusals count', () => {
+        for (let i = 0; i < 5; i++) assert.deepEqual([at('mixed', i).button, at('mixed', i).status], ['Retry', ''], String(i));
+        assert.equal(at('mixed', 5).status, 'Block #95 could not be read. Skipped.');
+        assert.deepEqual(olderUrls(P.mixed).map(q => q.beforeBlock), Array(6).fill('97'));
+    });
     test('the 12 s refresh keeps the loaded rows and the cursor', () => {
         const kept = [102, 101, 100, 99, 98, 97, 96, 90, 89];
         assert.ok(P.refresh.fetched.filter(u => /\/api\/transactions$/.test(u)).length >= 2, 'fixture: the list was read again');
@@ -165,9 +184,9 @@ describe('the page', () => {
 const SERVER = readRepo('server.js', import.meta.url);
 
 // The route's handler with the real scan over `chain`: Map(height -> rows). `fault(n)` says how this read of a block
-// ends: 'refused' (the node said no), 'hangs' (no answer ever comes), else it is read.
+// ends: 'refused' (the node said no), 'away' (the node was unavailable), 'hangs' (no answer ever comes), else it is read.
 const SCAN_MS = 20;
-function route(chain, head, { fault = () => null, header = async () => ({ number: { toNumber: () => head } }) } = {}) {
+function route(chain, head, { fault = () => null, scanBlock = null, header = async () => ({ number: { toNumber: () => head } }) } = {}) {
     const start = SERVER.indexOf("app.get('/api/transactions/older'"), end = SERVER.indexOf('\n});', start) + 4;
     let handler = null;
     const names = {
@@ -175,12 +194,13 @@ function route(chain, head, { fault = () => null, header = async () => ({ number
         app: { get: (_, f) => { handler = f; } }, TX_SCAN_BATCH_SIZE: 25, TX_CACHE_LIMIT: 500, TX_INITIAL_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_MS: SCAN_MS, TX_OLDER_HEAD_MS: SCAN_MS,
         requireRpc: () => true, chainScans: { older: () => () => {} }, readPositiveInteger: (v, d) => (Number(v) > 0 ? Number(v) : d), db: { withEventExtrinsic: (r) => r },
         globalApi: { rpc: { chain: { getHeader: header } } }, DEV_API_TIMEOUT_MS: 20000,
-        scanBlockForTransactions: async (n, { record = true } = {}) => {
+        scanBlockForTransactions: scanBlock || (async (n, { record = true } = {}) => {
             assert.equal(record, false, 'a page for a reader writes to the failure queue');
             const f = fault(n);
             if (f === 'hangs') await new Promise(() => {});
-            return f ? { blockNumber: n, transactions: [], ok: false, transient: n % 2 === 0 } : { blockNumber: n, transactions: chain.get(n) || [], ok: true };
-        },
+            // Amended 2026-12-27 (#281): `transient` follows the kind of fault; it used to follow the block number.
+            return f ? { blockNumber: n, transactions: [], ok: false, transient: f === 'away' } : { blockNumber: n, transactions: chain.get(n) || [], ok: true };
+        }),
         serverError: (res, e) => { if (e && e.code === 'ERR_ASSERTION') wrong.push(e); return res.status(500).json({ error: 'Internal error.' }); }
     };
     const wrong = [];
@@ -200,11 +220,12 @@ describe('what a page answers when blocks cannot be read', () => {
     const chain = new Map([[100, [row(100)]], [95, [row(95)]], [90, [row(90)]], [40, [row(40)]]]);
     const ask = (read, q) => soon(read('/api/transactions/older?' + q));
     test('it ends above the first block it could not read, and the next page starts at that block', async () => {
-        for (const kind of ['refused', 'hangs']) {
+        // Amended 2026-12-27 (#281): a hang or an unavailable node is BLOCK_NO_ANSWER, not BLOCK_UNREAD.
+        for (const [kind, code] of [['refused', 'BLOCK_UNREAD'], ['hangs', 'BLOCK_NO_ANSWER'], ['away', 'BLOCK_NO_ANSWER']]) {
             const read = route(chain, 200, { fault: (n) => (n === 92 || n === 85 ? kind : null) });
             const a = await ask(read, 'beforeBlock=101');
             assert.deepEqual([a.transactions.map(r => r.block), a.nextBeforeBlock, a.scannedBlocks, a.resumeInBlock], [[100, 95], 93, 8, null], kind);
-            await assert.rejects(ask(read, 'beforeBlock=93'), (e) => e.status === 503 && e.code === 'BLOCK_UNREAD' && e.block === 92, kind);
+            await assert.rejects(ask(read, 'beforeBlock=93'), (e) => e.status === 503 && e.code === code && e.block === 92, kind);
             assert.deepEqual((await ask(read, 'beforeBlock=92')).transactions.map(r => r.block), [90], 'going on below it');
         }
     });
@@ -223,6 +244,73 @@ describe('what a page answers when blocks cannot be read', () => {
     });
 });
 
+const ZERO = `0x${'0'.repeat(64)}`;
+
+// The route over the real scan of one block, and a node that fails in one of these ways at block 95.
+function node(state, ledger = []) {
+    const AWAY = () => { throw new Error('WebSocket is not connected'); };
+    const hang = () => new Promise(() => {});
+    const fail = (message) => () => { throw Object.assign(new Error(message), /^-/.test(message) ? { code: parseInt(message, 10) } : {}); };
+    const BUSY = fail('-32009: Server is busy, try again later'), GONE = fail('State already discarded');
+    const events = { hangs: hang, away: AWAY, refused: fail('Unable to decode storage system.events'), busy: BUSY, limit: fail('[429]: Too Many Requests'), discarded: GONE }[state] || (async () => []);
+    const stamp = { 'no time': AWAY, 'bad time': GONE, 'busy time': BUSY }[state] || (async () => NOW);
+    const hashes = { 'no hash': AWAY, 'busy hash': BUSY, 'zero hash': () => ZERO, 'missing hash': () => null };
+    const at = async (hash) => {
+        if (hash !== '0x95') throw new Error('Unable to retrieve header and parent from supplied hash');
+        return { query: { system: { events } } };
+    };
+    // `cached`: the events come from the cache and the api is gone by the time the timestamp is read.
+    const names = {
+        ...rpcErrors, globalApi: state === 'no api' || state === 'cached' ? null : { at, query: { timestamp: { now: { at: stamp } } } },
+        eventsAtCache: { get: () => (state === 'cached' ? [] : undefined), set() {} }, getBlockHashCached: async () => (hashes[state] ? hashes[state]() : '0x95'), storedEventsFor: () => null, eventsReason: () => '',
+        EVENTS_STRICT: true, db: { recordScanFailure: (...a) => ledger.push(a) }, deferTransientScan: (...a) => ledger.push(['deferred', ...a.slice(0, 2)]), console: { warn() {} }
+    };
+    return new Function(...Object.keys(names), ['getBlockTimestampAt', 'getEventsAtBlock', 'scanBlockForTransactions'].map(n => 'async ' + bodyOf(SERVER, n)).join('\n') + '\nreturn scanBlockForTransactions;')(...Object.values(names));
+}
+
+describe('which code the route answers', () => {
+    const CODES = { hangs: 'BLOCK_NO_ANSWER', away: 'BLOCK_NO_ANSWER', 'no hash': 'BLOCK_NO_ANSWER', 'no time': 'BLOCK_NO_ANSWER', 'no api': 'BLOCK_NO_ANSWER', refused: 'BLOCK_UNREAD', 'bad time': 'BLOCK_UNREAD',
+        busy: 'BLOCK_NO_ANSWER', limit: 'BLOCK_NO_ANSWER', 'busy time': 'BLOCK_NO_ANSWER', 'busy hash': 'BLOCK_NO_ANSWER', 'zero hash': 'BLOCK_NO_ANSWER', 'missing hash': 'BLOCK_NO_ANSWER', cached: 'BLOCK_NO_ANSWER', discarded: 'BLOCK_UNREAD' };
+    for (const [state, code] of Object.entries(CODES)) {
+        test(`${state}: ${code}`, async () => {
+            const ledger = [];
+            const read = route(new Map(), 200, { scanBlock: node(state, ledger) });
+            await assert.rejects(soon(read('/api/transactions/older?beforeBlock=96')), (e) => e.status === 503 && e.code === code && e.block === 95);
+            assert.deepEqual(ledger, [], 'a reader writes nothing to the failure queue');
+        });
+    }
+    test('the indexer records a timestamp it could not read as before, whatever the reason', async () => {
+        for (const state of ['no time', 'bad time', 'no api']) {
+            const ledger = [];
+            // With no api the events fail first, as a node that is away.
+            assert.equal((await node(state, ledger)(95)).ok, false);
+            assert.deepEqual(ledger, [state === 'no api' ? ['deferred', 'transactions', 95] : ['transactions', 95, 'block timestamp unavailable at this height (F-114)']], state);
+        }
+    });
+});
+
+describe('the indexer with a node in trouble, and a batch read that throws', () => {
+    test('a busy node or a zero hash is recorded as before', async () => {
+        const events = 'events could not be decoded at this height (F-006)';
+        const rows = {
+            busy: events, limit: events, 'zero hash': events, discarded: events,
+            'busy time': 'block timestamp unavailable at this height (F-114)', cached: 'block timestamp unavailable at this height (F-114)',
+            'busy hash': '-32009: Server is busy, try again later'
+        };
+        for (const [state, text] of Object.entries(rows)) {
+            const ledger = [];
+            assert.equal((await node(state, ledger)(95)).ok, false, state);
+            assert.deepEqual(ledger, [['transactions', 95, text]], state);
+        }
+    });
+    test('readBlocksWithin: a thrown error says whether it was the node', async () => {
+        const busy = Object.assign(new Error('-32603: Internal error'), { code: -32603 });
+        for (const [error, transient] of [[new Error('WebSocket is not connected'), true], [busy, true], [new Error('State already discarded'), false], [new Error('boom'), false]]) {
+            assert.deepEqual(await paging.readBlocksWithin([95], async () => { throw error; }, 1000), [{ blockNumber: 95, transactions: [], ok: false, transient }], error.message);
+        }
+    });
+});
+
 describe('the cursor neither skips nor repeats a transfer', () => {
     const HEAD = 400;
     // Quiet stretches, single rows, twins (same parties and amount in one block) and one block of 230 transfers.
@@ -235,7 +323,8 @@ describe('the cursor neither skips nor repeats a transfer', () => {
         m.set(0, [row(0, 1)]);
         return m;
     };
-    // `never`: the blocks no read ever answers for. Their rows, and only theirs, are missing at the end, each named once.
+    // Amended 2026-12-27 (#281): only a refused block can be in `never`; one that gets no answer is never passed over.
+    // `never`: the blocks every read refuses. Their rows, and only theirs, are missing at the end, each named once.
     async function walk(t, { m = chain(), listed = 5, failOnce = false, fault, never = new Set(), midway = () => false } = {}) {
         assert.equal(typeof lib.mountTransactionsOlder, 'function', 'the page has no mount for the transactions list');
         const win = new Window({ url: 'http://localhost/' });
@@ -279,6 +368,8 @@ describe('the cursor neither skips nor repeats a transfer', () => {
         return walk(t, { never, fault: (n) => (never.has(n) ? 'refused' : null) });
     });
     for (let seed = 1; seed <= 12; seed++) {
+        // Amended 2026-12-27 (#281): a hang or an unavailable node ends after a few tries, more than a refusal needs to
+        // be passed over, and its rows arrive; only refused blocks are dead.
         test(`a random chain with refused, slow and dead blocks, and refreshes midway (seed ${seed})`, (t) => {
             let x = seed * 2654435761 >>> 0;
             const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
@@ -287,8 +378,12 @@ describe('the cursor neither skips nor repeats a transfer', () => {
                 const c = rnd();
                 if (c < 0.3) m.set(n, Array.from({ length: c < 0.01 ? 100 + Math.floor(rnd() * 150) : 1 + Math.floor(rnd() * 4) }, (_, i) => row(n, i, rnd() < 0.3 ? { amount: '1.5 PDEX' } : {})));
                 const f = rnd();
-                if (f < 0.06) kind.set(n, rnd() < 0.4 ? 'hangs' : 'refused');
-                if (f < 0.02) never.add(n); else if (f < 0.06) left.set(n, 1 + Math.floor(rnd() * 2));   // once or twice, then it is read
+                const pick = f < 0.06 ? rnd() : 0;   // drawn for every faulty block, so each seed keeps the chain it had
+                if (f < 0.02) { never.add(n); kind.set(n, 'refused'); }
+                else if (f < 0.06) {
+                    kind.set(n, ['hangs', 'away', 'refused'][Math.floor(pick * 3)]);
+                    left.set(n, 1 + Math.floor(rnd() * (kind.get(n) === 'refused' ? 2 : 5)));   // then it is read
+                }
             }
             // A block is read once in the page that stops at or above it and again in the next, so its faults are spent page by page.
             const fault = (n) => { if (never.has(n)) return kind.get(n); const k = left.get(n) || 0; if (!k) return null; left.set(n, k - 1); return kind.get(n); };
