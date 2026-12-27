@@ -371,16 +371,18 @@ backoff — it is not a permanent error. `RPC_NOT_READY` is currently the only
   /api/staking-rewards-status, /api/discussions, /api/analytics/timeseries, /api/analytics/snapshot,
   /api/consts/*, /api/runtime, /api/labels/:address
 - Long: public, max-age=300, s-maxage=600, stale-while-revalidate=3600: /api/price-history,
-  /api/governance/calendar, /api/rpc/metadata, /api/decode/:block, /api/proxy-types, 
+  /api/governance/calendar, /api/rpc/metadata, /api/decode/:block, /api/proxy-types,
   GET /api/rpc/call
 
 - Not cached with ?fresh=1: /api/account/:address/locks, /api/council, /api/technical-committee,
   /api/treasury, /api/treasury/spends, /api/democracy, /api/democracy/referendum/:index,
   /api/democracy/proposal/:index, /api/democracy/external/:hash, /api/council/motion/:id,
   /api/technical-committee/motion/:id, /api/validator/:address/status.
-- Long instead with ?at=: /api/state/*.
-- Not cached while loading or incomplete: /api/staking/validator-choice, /api/validator/statuses,
-  /api/proxied-stashes/:address, /api/telemetry/node.
+- Long instead with ?at=, but not with ?entries=1: /api/state/*.
+- Not cached while loading: /api/staking/validator-choice.
+- Not cached when part of it could not be read: /api/validator/statuses,
+  /api/proxied-stashes/:address.
+- Not cached until the node list has arrived: /api/telemetry/node.
 - Long instead with ?at=: /api/consts/*, /api/runtime.
 - Not cached when you are signed in: /api/labels/:address.
 - Short instead while the series is not ready: /api/analytics/timeseries.

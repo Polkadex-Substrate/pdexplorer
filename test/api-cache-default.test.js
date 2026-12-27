@@ -18,6 +18,7 @@ import cors from 'cors';
 import { readRepo, bodyOf, stripComments } from './helpers/source.js';
 import { CACHE_TIERS, renderCacheTiers, cacheNoteText } from '../lib/api-reference.js';
 import { isFreshRequest } from '../lib/gov-refresh.js';
+import { registerProxiedStashesRoute } from '../lib/proxied-stashes.js';
 
 const SERVER = readRepo('server.js', import.meta.url);
 const SHORT = 'public, max-age=5, s-maxage=10, stale-while-revalidate=30';
@@ -481,6 +482,37 @@ describe('conditional tiers: the real handlers answer as the table says', () => 
             assert.equal(await run(p, { ...at, params }), tier('Medium'), p);
             assert.equal(await run(p, { ...at, params, query: { at: '1' } }), tier('Long'), p);
         }
+    });
+    test('?at= on storage: a value is Long, a ?entries=1 listing stays Short', async () => {
+        const p = '/api/state/:pallet/:item', params = { pallet: 's', item: 'm' };
+        const entry = async () => 1;
+        entry.entriesPaged = async () => [];
+        const api = { query: { s: { m: entry } } };
+        api.at = async () => api;
+        const read = (query, keyCount) => run(p, {
+            ...at, globalApi: api, params, query, describeStorageEntry: () => ({ keyCount, keyTypes: [] }), withRpcBudget: (_, fn) => fn(), DEV_API_MAX_ENTRIES: 100
+        });
+        assert.equal(await read({}, 0), tier('Short'));
+        assert.equal(await read({ at: '1' }, 0), tier('Long'));
+        assert.equal(await read({ entries: '1' }, 1), tier('Short'));
+        assert.equal(await read({ at: '1', entries: '1' }, 1), tier('Short'));
+    });
+    // The other conditions of the lib routes run in telemetry, validator-status and balance-locks (test/*.test.js).
+    test('proxied stashes: a failed read is not cached, a missing index is', async () => {
+        const ask = async (got) => {
+            let handler;
+            registerProxiedStashesRoute({ get: (_, fn) => { handler = fn; } }, {
+                api: () => ({}), ready: () => true, gate: () => ({ address: 'A' }), events: async () => ({ rows: [], ...got }),
+                cacheShort: (res) => res.set('Cache-Control', SHORT), serverError: (res, err) => { throw err; }
+            });
+            const res = fakeRes();
+            await handler({ query: {}, params: {} }, res);
+            assert.equal(res.statusCode, 200);
+            return res.headers['cache-control'];
+        };
+        assert.equal(await ask({}), SHORT);
+        assert.equal(await ask({ limited: true }), SHORT);
+        assert.equal(await ask({ partial: true }), 'no-store');
     });
     test('?fresh=1 on the council', async () => {
         const deps = { db: { getKv: () => ({}), getCouncilMotions: () => [] }, governanceHistoryMeta: () => ({}), govFreshness: () => ({}) };

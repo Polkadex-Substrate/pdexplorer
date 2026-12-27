@@ -697,8 +697,10 @@ Hot endpoints carry `Cache-Control` headers in these tiers. Clients (mobile, web
 Some routes send something else, depending on the request:
 
 - Not cached with `?fresh=1`: `/api/account/:address/locks`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/validator/:address/status`.
-- Long instead with `?at=`: `/api/state/*`.
-- Not cached while loading or incomplete: `/api/staking/validator-choice`, `/api/validator/statuses`, `/api/proxied-stashes/:address`, `/api/telemetry/node`.
+- Long instead with `?at=`, but not with `?entries=1`: `/api/state/*`.
+- Not cached while loading: `/api/staking/validator-choice`.
+- Not cached when part of it could not be read: `/api/validator/statuses`, `/api/proxied-stashes/:address`.
+- Not cached until the node list has arrived: `/api/telemetry/node`.
 - Long instead with `?at=`: `/api/consts/*`, `/api/runtime`.
 - Not cached when you are signed in: `/api/labels/:address`.
 - Short instead while the series is not ready: `/api/analytics/timeseries`.
@@ -1158,8 +1160,10 @@ topology where indexer stalls show up as request latency.
 | `cacheLong` | `max-age=300, s-maxage=600, stale-while-revalidate=3600` | `/api/price-history`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call` |
 
 - Not cached with `?fresh=1`: `/api/account/:address/locks`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/validator/:address/status`.
-- Long instead with `?at=`: `/api/state/*`.
-- Not cached while loading or incomplete: `/api/staking/validator-choice`, `/api/validator/statuses`, `/api/proxied-stashes/:address`, `/api/telemetry/node`.
+- Long instead with `?at=`, but not with `?entries=1`: `/api/state/*`.
+- Not cached while loading: `/api/staking/validator-choice`.
+- Not cached when part of it could not be read: `/api/validator/statuses`, `/api/proxied-stashes/:address`.
+- Not cached until the node list has arrived: `/api/telemetry/node`.
 - Long instead with `?at=`: `/api/consts/*`, `/api/runtime`.
 - Not cached when you are signed in: `/api/labels/:address`.
 - Short instead while the series is not ready: `/api/analytics/timeseries`.
@@ -1185,14 +1189,14 @@ help:
 - `/api/extrinsic-by-hash/:txHash` — **listed separately on purpose.** A rule written as `/api/extrinsic/*` does not match it: the path is `extrinsic-by-hash`, not a child of `extrinsic/`. It is also the single most expensive route we have (it scans up to 2000 blocks backwards from the head per call), so an edge rule that silently misses it is the one omission on this list that costs RPC budget as well as freshness
 - `/api/transactions/older`, `/api/proxies/:address`, `/api/multisigs/:address` - per-address or cursor-keyed
 - `/api/discussions/:id` - sends `no-store` at the origin; an edge rule must not override it, or readers see a thread as it was before its newest posts
-- every `/api/labels/*` route — the GET's payload contains the *caller's own* `viewerVote`, so caching one user's response would show their vote to everyone
+- `/api/labels/:address` with a session, and every `POST` and `DELETE` under `/api/labels/`: the signed-in answer holds the *caller's own* `viewerVote`, so caching one user's response would show their vote to everyone
 - everything under `/api/auth/*`, `/api/email/*`, `/api/discussions/*/posts`, plus `POST /api/rpc/call`
 - `/api/version`, `/api/health`, `/api/identity/:address`, and all of `/api/diag/*`
 
 Audit F-083: this list is enforced at the origin. Each of these routes sends
 `no-store`, either from its handler or from the default for an `/api` response
-that names no caching (see *API reference → Caching tiers*). The one exception
-is the anonymous `GET /api/labels/:address`, which is `cacheMedium` with
+that names no caching (see *API reference → Caching tiers*). The anonymous
+`GET /api/labels/:address` is not on the list: it is `cacheMedium` with
 `Vary: Authorization`. Keep the edge rules in step with this list all the same:
 a "Cache Everything" rule with its own edge TTL overrides the origin's headers.
 
