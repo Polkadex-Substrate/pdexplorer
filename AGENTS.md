@@ -91,7 +91,8 @@ transaction or shows amounts is MONEY; a pure display view is not.
 - **Call building and decoding:** `lib/extrinsic-workspace.js`, `lib/composer-draft.js`,
   `lib/scale-params.js`, `lib/scale-params-view.js`, `lib/scale-call-view.js`,
   `lib/call-tree.js`, `lib/call-args-format.js`, `lib/raw-decoder.js`,
-  `lib/raw-decoder-view.js`, `lib/offline-codecs.js`, `lib/old-runtime-types.js`,
+  `lib/raw-decoder-view.js`, `lib/offline-codecs.js`,
+  `lib/data/metadata-mainnet-394.json`, `lib/old-runtime-types.js`,
   `lib/extrinsic-decode.js`, `lib/extrinsic-formats.js`, `lib/extrinsic-summary.js`,
   `lib/preimage-directory.js`, `lib/preimage-directory-view.js`, `lib/runtime-apis.js`,
   `lib/rpc-direct.js`, `lib/playground-bridge.js`, `lib/playground-vm.js`.

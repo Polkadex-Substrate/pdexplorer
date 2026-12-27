@@ -149,6 +149,7 @@ import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
 import { showPendingPage } from './lib/route-pending.js';
 import { usable } from './lib/rest-answer.js';
+import { newestAnswers } from './lib/newest-answer.js';
 import { isOld, answerNow, markHome, markNotRead } from './lib/home-freshness.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
@@ -2694,6 +2695,7 @@ function refreshRecentViews() {
 const eventsRoutineBox = document.getElementById('events-routine');
 eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
 
+const newestEventAnswers = newestAnswers();   // by the box: an older copy of the server's or the CDN's answer is not drawn
 let eventsPlace;   // the place the list was left in, when it is built again for the link back of an item
 async function fetchEvents(force = false) {
     if (eventsFetched && !force) return;
@@ -2707,7 +2709,7 @@ async function fetchEvents(force = false) {
         const response = await fetch(routine ? '/api/events' : '/api/events?routine=0');
         const answer = await response.json();
         if (routine !== eventsRoutineBox.checked) return;   // the box changed meanwhile: its own request answers it
-        const data = usable(response, answer, 'events');
+        const data = newestEventAnswers.take(routine, usable(response, answer, 'events'));
 
         // Audit F-020: spin only while there are no rows (see fetchBlocks).
         if (data.events.length === 0 && !eventsTableApi && (data.status === 'Initializing' || data.status === 'Syncing')) {

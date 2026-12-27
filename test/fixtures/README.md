@@ -31,6 +31,12 @@ from blocks of the same runtime (`extrinsics`). The JSON fields `network`,
 `endpoint`, `fetchedAt`, `specVersion`, `blockHash` and `blockNumber` record
 the source. Read-only JSON-RPC reads; no keys are involved.
 
+The site never loads these files. It ships `lib/data/metadata-mainnet-394.json`,
+which holds the ten fields the site reads, and `test/product-metadata.test.js`
+compares it with the fixture. After a refresh of the 394 fixture, copy those
+fields over on purpose, or leave the site's file and restore the fixture. The
+digest pinned in `lib/explorer-settings.js` must match the new metadata.
+
 ## Refreshing
 
 Needs Node 22 and network access to the RPC.
