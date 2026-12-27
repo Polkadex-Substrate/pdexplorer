@@ -312,10 +312,19 @@ describe('the five actions', () => {
         test('the wallet goes A to B to A while it is open: it closes, nothing is signed, and the reason is said', async () => {
             const w = await asked(name);
             w.switchTo(B); w.switchTo(A);
-            assert.equal(w.q.box(), null, 'still open for another wallet session');
+            assert.equal(w.q.count(), 0, 'still open for another wallet session');
             assert.equal(await w.yes(), false);
             assert.ok(w.notes().includes(WALLET_CHANGED_STALE), 'the change is not said');
             if (name === 'Clear identity') assert.equal(w.identityError(), WALLET_CHANGED_STALE);
+            nothing(w);
+        });
+        // As from another tab or the wallet itself: the page stays, so no change of the page closes the question.
+        test('the wallet is disconnected and the page stays: the question closes and the reason is said', async () => {
+            const w = await asked(name), page = w.run('routeGeneration');
+            w.run('walletSession').disconnect(); await flush();
+            assert.equal(w.run('routeGeneration'), page, 'the page was left: this test needs one that stays');
+            assert.equal(w.q.count(), 0, 'still open for a wallet that is gone');
+            assert.ok(w.notes().includes(WALLET_CHANGED_STALE), 'the change is not said');
             nothing(w);
         });
         test('if nothing had closed it, submitSignedTx still refuses', async () => {
@@ -342,7 +351,7 @@ describe('the five actions', () => {
         test('the page is left while it is open: it goes, nothing is signed, no hold stays, and the next attempt works', async () => {
             const w = await asked(name);
             w.leave();
-            assert.equal(w.q.box(), null, 'the question is on the next page');
+            assert.equal(w.q.count(), 0, 'the question is on the next page');
             if (name === 'Clear identity') assert.equal(w.modal.style.display, 'none', 'its dialog is on the next page');
             await flush();
             nothing(w);
