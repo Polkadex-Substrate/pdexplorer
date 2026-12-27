@@ -685,13 +685,27 @@ A web app at a different origin will be blocked by the browser's CORS check unti
 
 ### Caching tiers
 
-Hot endpoints carry `Cache-Control` headers in three tiers — clients (mobile, web, server-side) should respect these and not poll faster than `max-age`:
+Hot endpoints carry `Cache-Control` headers in these tiers. Clients (mobile, web, server-side) should respect them and not poll faster than `max-age`:
 
 | Tier | Used by | Header |
 |---|---|---|
-| **Short** | High-velocity feeds: `/api/blocks`, `/api/transactions`, `/api/events`, `/api/council`, `/api/technical-committee`, `/api/treasury/spends` (no-store for `?fresh=1`), the governance item endpoints (`/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`; no-store for `?fresh=1` and 404), `/api/governance/latest`, `/api/state/*` at the current head, `/api/staking/validator-choice` (no-store while initializing), `/api/account/:address`, `/api/account/:address/history`, `/api/validator/:address`, `/api/block/:id`, `/api/extrinsic/:block/:txHash`, `/api/validator/:address/status`, `/api/validator/statuses` (no-store when one address could not be read), `/api/proxied-stashes/:address`, `/api/telemetry/node` | `public, max-age=5, s-maxage=10, stale-while-revalidate=30` |
-| **Medium** | `/api/validators`, `/api/validator/params`, `/api/network-info`, `/api/holders`, `/api/price-latest`, `/api/staking-rewards-status`, `/api/discussions`, `/api/analytics/*`, `/api/labels/:address` (anonymous only), `/api/consts/*` + `/api/runtime` at head | `public, max-age=30, s-maxage=60, stale-while-revalidate=120` |
-| **Long** | `/api/price-history`, `/api/treasury`, `/api/democracy`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call`, and any inspection route pinned to a past block with `?at=` | `public, max-age=300, s-maxage=600, stale-while-revalidate=3600` |
+| **Short** | `/api/blocks`, `/api/transactions`, `/api/events`, `/api/account/:address`, `/api/account/:address/history`, `/api/account/:address/locks`, `/api/account/:address/staking-status`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/governance/latest`, `/api/democracy/referendums`, `/api/democracy/referendums/:index`, `/api/assets/bridged`, `/api/state/*`, `/api/staking/validator-choice`, `/api/validator/:address`, `/api/validator/:address/status`, `/api/validator/statuses`, `/api/block/:id`, `/api/extrinsic/:block/:txHash`, `/api/proxied-stashes/:address`, `/api/telemetry/node` | `public, max-age=5, s-maxage=10, stale-while-revalidate=30` |
+| **15 seconds** | `/api/validator/:address/unpaid-payouts` | `public, max-age=15` |
+| **Medium** | `/api/validators`, `/api/validator/params`, `/api/network-info`, `/api/holders`, `/api/price-latest`, `/api/staking-rewards-status`, `/api/discussions`, `/api/analytics/timeseries`, `/api/analytics/snapshot`, `/api/consts/*`, `/api/runtime`, `/api/labels/:address` | `public, max-age=30, s-maxage=60, stale-while-revalidate=120` |
+| **Long** | `/api/price-history`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call` | `public, max-age=300, s-maxage=600, stale-while-revalidate=3600` |
+
+Some routes send something else, depending on the request:
+
+- Not cached with `?fresh=1`: `/api/account/:address/locks`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/validator/:address/status`.
+- Long instead with `?at=`: `/api/state/*`.
+- Not cached while loading or incomplete: `/api/staking/validator-choice`, `/api/validator/statuses`, `/api/proxied-stashes/:address`, `/api/telemetry/node`.
+- Long instead with `?at=`: `/api/consts/*`, `/api/runtime`.
+- Not cached when you are signed in: `/api/labels/:address`.
+- Short instead while the series is not ready: `/api/analytics/timeseries`.
+- Not cached while the counts are not ready: `/api/analytics/snapshot`.
+- Not cached when the answer says `status: "Error"`: `/api/network-info`.
+
+Errors are not cached, and neither is an answer over 512 KB.
 
 `/sitemap.xml` sets its own `public, max-age=300, s-maxage=300`.
 
@@ -1134,13 +1148,23 @@ topology where indexer stalls show up as request latency.
 > than eight; keeping the ceiling as a named knob rather than a number in prose
 > is what stops the docs and the code drifting apart again.
 
-**Cache-Control tiers.** Read-only `/api` endpoints set `Cache-Control` headers so Cloudflare absorbs the bulk of read traffic — the origin only sees about one request per endpoint per `s-maxage` window regardless of how many users are hitting the site. The three tiers map onto how fast the underlying data changes:
+**Cache-Control tiers.** Read-only `/api` endpoints set `Cache-Control` headers so Cloudflare absorbs the bulk of read traffic — the origin only sees about one request per endpoint per `s-maxage` window regardless of how many users are hitting the site. The tiers map onto how fast the underlying data changes:
 
 | Tier | Headers | Endpoints |
 | --- | --- | --- |
-| `cacheShort` | `max-age=5, s-maxage=10, stale-while-revalidate=30` | `/api/blocks`, `/api/events`, `/api/transactions`, `/api/council`, `/api/technical-committee`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id` (404s are no-store), `/api/governance/latest`, `/api/state/*`, `/api/staking/validator-choice`, `/api/account/:address`, `/api/account/:address/history`, `/api/validator/:address`, `/api/block/:id`, `/api/extrinsic/:block/:txHash` |
-| `cacheMedium` | `max-age=30, s-maxage=60, stale-while-revalidate=120` | `/api/network-info`, `/api/validators`, `/api/holders`, `/api/price-latest`, `/api/discussions`, `/api/staking-rewards-status`, `/api/analytics/*`, `GET /api/labels/:address` (anonymous callers only) |
-| `cacheLong` | `max-age=300, s-maxage=600, stale-while-revalidate=3600` | `/api/treasury`, `/api/democracy`, `/api/price-history`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call`, and inspection routes pinned to a past block with `?at=` |
+| `cacheShort` | `max-age=5, s-maxage=10, stale-while-revalidate=30` | `/api/blocks`, `/api/transactions`, `/api/events`, `/api/account/:address`, `/api/account/:address/history`, `/api/account/:address/locks`, `/api/account/:address/staking-status`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/governance/latest`, `/api/democracy/referendums`, `/api/democracy/referendums/:index`, `/api/assets/bridged`, `/api/state/*`, `/api/staking/validator-choice`, `/api/validator/:address`, `/api/validator/:address/status`, `/api/validator/statuses`, `/api/block/:id`, `/api/extrinsic/:block/:txHash`, `/api/proxied-stashes/:address`, `/api/telemetry/node` |
+| 15 seconds | `max-age=15` | `/api/validator/:address/unpaid-payouts` |
+| `cacheMedium` | `max-age=30, s-maxage=60, stale-while-revalidate=120` | `/api/validators`, `/api/validator/params`, `/api/network-info`, `/api/holders`, `/api/price-latest`, `/api/staking-rewards-status`, `/api/discussions`, `/api/analytics/timeseries`, `/api/analytics/snapshot`, `/api/consts/*`, `/api/runtime`, `/api/labels/:address` |
+| `cacheLong` | `max-age=300, s-maxage=600, stale-while-revalidate=3600` | `/api/price-history`, `/api/governance/calendar`, `/api/rpc/metadata`, `/api/decode/:block`, `/api/proxy-types`, `GET /api/rpc/call` |
+
+- Not cached with `?fresh=1`: `/api/account/:address/locks`, `/api/council`, `/api/technical-committee`, `/api/treasury`, `/api/treasury/spends`, `/api/democracy`, `/api/democracy/referendum/:index`, `/api/democracy/proposal/:index`, `/api/democracy/external/:hash`, `/api/council/motion/:id`, `/api/technical-committee/motion/:id`, `/api/validator/:address/status`.
+- Long instead with `?at=`: `/api/state/*`.
+- Not cached while loading or incomplete: `/api/staking/validator-choice`, `/api/validator/statuses`, `/api/proxied-stashes/:address`, `/api/telemetry/node`.
+- Long instead with `?at=`: `/api/consts/*`, `/api/runtime`.
+- Not cached when you are signed in: `/api/labels/:address`.
+- Short instead while the series is not ready: `/api/analytics/timeseries`.
+- Not cached while the counts are not ready: `/api/analytics/snapshot`.
+- Not cached when the answer says `status: "Error"`: `/api/network-info`.
 
 > **Audit F-083.** `/api/council` was listed here as `cacheLong` long after the
 > handler was moved to `cacheShort`. That direction of drift is the dangerous
@@ -1149,8 +1173,9 @@ topology where indexer stalls show up as request latency.
 > motions where a fresh vote could hide for the whole window. The tier lists in
 > *API reference → Caching tiers* above and this table are the same facts
 > written twice; if you change a handler, change both.
+> `test/api-cache-default.test.js` compares both with the handlers.
 
-The `stale-while-revalidate` clause means users never block on a cache refresh — Cloudflare serves the stale copy instantly and asynchronously fetches a fresh one. Caches are only set on 200-success responses; errors are never cached so a transient 5xx can't get pinned at the edge.
+The `stale-while-revalidate` clause means users never block on a cache refresh — Cloudflare serves the stale copy instantly and asynchronously fetches a fresh one. Caches are only set on successful responses; errors are never cached, so a transient 5xx cannot get pinned at the edge, and neither is an answer over 512 KB.
 
 **Endpoints that must not be shared-cached.** These are either per-viewer,
 mutation-bearing, or have a URL space large enough that CDN caching wouldn't

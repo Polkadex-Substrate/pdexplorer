@@ -355,21 +355,37 @@ backoff — it is not a permanent error. `RPC_NOT_READY` is currently the only
 
 ## Caching tiers (respect the Cache-Control headers)
 
-- Short — high-velocity feeds (/api/blocks, /api/transactions, /api/events,
-  /api/council, /api/technical-committee, /api/governance/latest, /api/state/* at the current head,
-  /api/staking/validator-choice, /api/account/:address, /api/account/:address/history,
-  /api/validator/:address, /api/validator/:address/status, /api/block/:id, /api/extrinsic/:block/:txHash,
-  /api/validator/statuses, /api/proxied-stashes/:address, /api/telemetry/node):
-  public, max-age=5, s-maxage=10, stale-while-revalidate=30
-- Medium — /api/validators, /api/validator/params, /api/network-info, /api/holders, /api/price-latest,
-  /api/discussions, /api/staking-rewards-status, /api/analytics/*, and
-  /api/consts/* + /api/runtime when queried at the current head:
-  public, max-age=30, s-maxage=60, stale-while-revalidate=120
-- Long — /api/price-history, /api/treasury, /api/democracy,
-  /api/governance/calendar, /api/rpc/metadata, /api/decode/:block,
-  /api/proxy-types, GET /api/rpc/call, and any inspection route pinned to a
-  past block with ?at= :
-  public, max-age=300, s-maxage=600, stale-while-revalidate=3600
+- Short: public, max-age=5, s-maxage=10, stale-while-revalidate=30: /api/blocks, /api/transactions,
+  /api/events, /api/account/:address, /api/account/:address/history, /api/account/:address/locks,
+  /api/account/:address/staking-status, /api/council, /api/technical-committee, /api/treasury,
+  /api/treasury/spends, /api/democracy, /api/democracy/referendum/:index,
+  /api/democracy/proposal/:index, /api/democracy/external/:hash, /api/council/motion/:id,
+  /api/technical-committee/motion/:id, /api/governance/latest, /api/democracy/referendums,
+  /api/democracy/referendums/:index, /api/assets/bridged, /api/state/*,
+  /api/staking/validator-choice, /api/validator/:address, /api/validator/:address/status,
+  /api/validator/statuses, /api/block/:id, /api/extrinsic/:block/:txHash,
+  /api/proxied-stashes/:address, /api/telemetry/node
+- 15 seconds: public, max-age=15: /api/validator/:address/unpaid-payouts
+- Medium: public, max-age=30, s-maxage=60, stale-while-revalidate=120: /api/validators,
+  /api/validator/params, /api/network-info, /api/holders, /api/price-latest,
+  /api/staking-rewards-status, /api/discussions, /api/analytics/timeseries, /api/analytics/snapshot,
+  /api/consts/*, /api/runtime, /api/labels/:address
+- Long: public, max-age=300, s-maxage=600, stale-while-revalidate=3600: /api/price-history,
+  /api/governance/calendar, /api/rpc/metadata, /api/decode/:block, /api/proxy-types, 
+  GET /api/rpc/call
+
+- Not cached with ?fresh=1: /api/account/:address/locks, /api/council, /api/technical-committee,
+  /api/treasury, /api/treasury/spends, /api/democracy, /api/democracy/referendum/:index,
+  /api/democracy/proposal/:index, /api/democracy/external/:hash, /api/council/motion/:id,
+  /api/technical-committee/motion/:id, /api/validator/:address/status.
+- Long instead with ?at=: /api/state/*.
+- Not cached while loading or incomplete: /api/staking/validator-choice, /api/validator/statuses,
+  /api/proxied-stashes/:address, /api/telemetry/node.
+- Long instead with ?at=: /api/consts/*, /api/runtime.
+- Not cached when you are signed in: /api/labels/:address.
+- Short instead while the series is not ready: /api/analytics/timeseries.
+- Not cached while the counts are not ready: /api/analytics/snapshot.
+- Not cached when the answer says status: "Error": /api/network-info.
 
 /sitemap.xml sends its own public, max-age=300, s-maxage=300.
 
@@ -380,8 +396,8 @@ child of /api/extrinsic/), /api/transactions/older, /api/proxies/:address,
 /api/multisigs/:address, /api/discussions/:id, /api/version, /api/health,
 POST /api/rpc/call, everything under /api/auth/*, /api/email/* and /api/diag/*,
 GET /api/labels/:address when the caller presents a session (that response
-contains the caller's own vote), and errors. A route that names no caching is
-no-store by default.
+contains the caller's own vote), errors, and answers over 512 KB. A route that names
+no caching is no-store by default.
 
 ## Addresses
 

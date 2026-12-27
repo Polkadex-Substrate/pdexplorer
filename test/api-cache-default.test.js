@@ -16,7 +16,8 @@ import { Readable } from 'node:stream';
 import express from 'express';
 import cors from 'cors';
 import { readRepo, bodyOf, stripComments } from './helpers/source.js';
-import { CACHE_TIERS, renderCacheTiers } from '../lib/api-reference.js';
+import { CACHE_TIERS, renderCacheTiers, cacheNoteText } from '../lib/api-reference.js';
+import { isFreshRequest } from '../lib/gov-refresh.js';
 
 const SERVER = readRepo('server.js', import.meta.url);
 const SHORT = 'public, max-age=5, s-maxage=10, stale-while-revalidate=30';
@@ -262,5 +263,252 @@ describe('the documented tiers say the same', () => {
     });
     test('README and llms.txt no longer describe routes that send no header', () => {
         for (const f of ['README.md', 'public/llms.txt']) assert.ok(!/sends? no `?Cache-Control`? (header )?at all|sends? no header/i.test(readRepo(f, import.meta.url)), f);
+    });
+});
+
+// ── the table against the handlers: every registered /api route ──
+//
+// What a handler asks for is read from its source (registration and the helpers that answer for it): cacheShort,
+// cacheMedium, cacheLong, a Cache-Control it sets itself, and a no-store on an answer that is not an error. That set
+// must be exactly what CACHE_TIERS says for the route: its tier, plus what the tier's notes name. A route in no tier
+// is documented as no-store. A route or a call that cannot be read fails, unless named in NOT_JUDGED with a reason.
+
+const NOT_JUDGED = {};   // 'get /api/x': 'why the source cannot say'
+const headerOf = (name) => bodyOf(SERVER, name).match(/res\.set\('Cache-Control', '([^']+)'\)/)[1];
+const SETTERS = { cacheShort: headerOf('cacheShort'), cacheMedium: headerOf('cacheMedium'), cacheLong: headerOf('cacheLong') };
+const sourceOf = (f) => stripComments(f === 'server.js' ? SERVER : fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+
+// Helpers that answer for a route: their source is read with the handler.
+const ANSWERS = ['sendWalletTitles', 'runConsoleRuntimeApi', 'handle'];
+// Helpers that get `res` to refuse a request or to report a failure. None may send a public header (checked below).
+const REFUSALS = ['serverError', 'requireRpc', 'ready', 'devApiGate', 'diagGate', 'gate', 'gateAddressParams', 'gateAccountAddress', 'authRateGate'];
+// noStore and refuse send no-store; the scan limits refuse with no-store; the last four answer the alert pages, which are
+// never cached. The files behind them are checked below for anything public.
+const OTHER_RES_CALLS = ['noStore', 'refuse', 'chainScans.older', 'chainScans.lookup', 'html', 'invalidConfirm', 'expiredConfirm', 'invalidUnsub'];
+
+// From a line to the end of the statement that starts there: the same line, or the first `...);` at the same indent.
+function statementAt(code, from) {
+    const lineEnd = code.indexOf('\n', from);
+    const first = code.slice(from, lineEnd);
+    const count = (c) => first.split(c).length - 1;
+    if (/\);\s*(\/\/.*)?$/.test(first) && count('(') === count(')')) return first;
+    const indent = first.match(/^[ \t]*/)[0];
+    const close = new RegExp(`\\n${indent}\\}[^\\n]*\\);`, 'g');
+    close.lastIndex = lineEnd;
+    const m = close.exec(code);
+    assert.ok(m, `no end found for ${first.trim()}`);
+    return code.slice(from, m.index + m[0].length);
+}
+
+function handlerSources() {
+    const out = [];
+    for (const f of ['server.js', ...libFiles.map(n => `lib/${n}`)]) {
+        const code = sourceOf(f);
+        const registered = routesOf(f, code);
+        const lines = [...code.matchAll(/^[ \t]*app\.(?:get|post|put|patch|delete|all|options|head)\(/gm)];
+        assert.equal(lines.length, registered.length, `${f}: a route is not registered at the start of a line`);
+        registered.forEach((r, i) => {
+            if (!/^\/api\//i.test(r.path)) return;
+            let text = statementAt(code, lines[i].index);
+            for (const helper of ANSWERS) {
+                if (!new RegExp(`\\b${helper}\\(`).test(text)) continue;
+                if (helper === 'handle') {
+                    const at = code.indexOf('const handle = ');
+                    assert.ok(at !== -1, `${f}: handle not found`);
+                    text += code.slice(at, code.indexOf('\n    };', at));
+                } else text += bodyOf(code, helper);
+            }
+            out.push({ ...r, key: `${r.verb} ${r.path}`, text });
+        });
+    }
+    return out;
+}
+
+const ERROR_ANSWER = /status\(\s*[45]\d\d|status\(a\.status|serverError\(/;
+// The set of Cache-Control values a handler asks for on an answer that is not an error.
+function asksOf({ key, text }) {
+    const asks = new Set();
+    for (const m of text.matchAll(/(?<![\w.])([A-Za-z_]\w*(?:\.\w+)?)\((?=res\b|req, res\b)/g)) {
+        const name = m[1].replace(/^(deps|d)\./, '');
+        if (['async', 'if', 'function', 'handle'].includes(name)) continue;
+        assert.ok(SETTERS[name] || [...ANSWERS, ...REFUSALS, ...OTHER_RES_CALLS].includes(name), `${key}: cannot tell what ${name}(res) sends`);
+    }
+    assert.ok(!/res\.(setHeader|writeHead|header|append)\(|res\.set\(\s*\{/.test(text), `${key}: sets headers in a way this cannot read`);
+    for (const m of text.matchAll(/\b(cacheShort|cacheMedium|cacheLong)\(res\)/g)) asks.add(SETTERS[m[1]]);
+    const lines = text.split('\n');
+    lines.forEach((line, i) => {
+        const near = `${line}\n${lines[i + 1] || ''}`;
+        for (const m of line.matchAll(/res\.set\(\s*['"]Cache-Control['"]\s*,\s*([^)]+)\)|\bnoStore\(res\)/g)) {
+            let value = 'no-store';
+            if (m[1] !== undefined) {
+                const arg = m[1].trim();
+                const literal = arg.match(/^'([^']*)'$/);
+                const constant = literal ? null : libFiles.map(f => fs.readFileSync(new URL(f, LIB), 'utf8').match(new RegExp(`const ${arg.replace(/\W/g, '')} = '([^']+)'`))).find(Boolean);
+                assert.ok(literal || constant, `${key}: cannot read the header ${arg}`);
+                value = (literal || constant)[1];
+            }
+            if (value !== 'no-store' || !ERROR_ANSWER.test(near)) asks.add(value);
+        }
+    });
+    return asks;
+}
+
+const covers = (entry, route) => {
+    const [, verb, path] = entry.match(/^(?:([A-Z]+) )?(\S+)$/);
+    const pathHit = path.endsWith('/*') ? route.path.startsWith(path.slice(0, -1)) : route.path === path;
+    return pathHit && (!verb || verb.toLowerCase() === route.verb);
+};
+const tierHeader = (name) => (name === 'no-store' ? 'no-store' : CACHE_TIERS.find(t => t.name === name).header);
+// What the table says about one route: { tier, entry, notes, headers }. In a public tier an entry without a method is a GET.
+function documented(tiers, route) {
+    const hits = tiers.flatMap(t => t.routes
+        .filter(e => covers(t.header === 'no-store' || e.includes(' ') ? e : `GET ${e}`, route))
+        .map(entry => ({ tier: t, entry })));
+    assert.ok(hits.length <= 1, `${route.key} is in the table ${hits.length} times`);
+    if (!hits.length) return { notes: [], headers: ['no-store'] };
+    const { tier, entry } = hits[0];
+    const notes = (tier.notes || []).filter(n => n.routes.includes(entry));
+    return { tier, entry, notes, headers: [...new Set([tier.header, ...notes.map(n => tierHeader(n.sends))])] };
+}
+
+// Every route whose table entry does not match its handler, as one line each.
+function mismatches(tiers) {
+    const out = [];
+    for (const route of handlerSources()) {
+        if (NOT_JUDGED[route.key]) continue;
+        const asked = asksOf(route);
+        const says = documented(tiers, route);
+        const publics = [...asked].filter(v => v !== 'no-store');
+        // A route that never asks for caching is no-store (the middleware), whether it says so itself or not.
+        const sends = publics.length ? [...asked] : ['no-store'];
+        if (sends.sort().join(' | ') !== [...says.headers].sort().join(' | ')) out.push(`${route.key}: sends ${sends.join(' | ')}; documented ${says.headers.join(' | ')}`);
+    }
+    return out;
+}
+
+describe('the cache table says what every handler sends', () => {
+    test('every registered /api route has the tier and the notes its handler asks for', () => {
+        assert.deepEqual(mismatches(CACHE_TIERS), []);
+    });
+    test('a route dropped from the table, or put in another tier, is named', () => {
+        const without = (route) => CACHE_TIERS.map(t => ({ ...t, routes: t.routes.filter(r => r !== route) }));
+        assert.match(mismatches(without('/api/holders')).join('\n'), /^get \/api\/holders: /);
+        const moved = without('/api/holders').map(t => (t.name === 'Long' ? { ...t, routes: [...t.routes, '/api/holders'] } : t));
+        assert.match(mismatches(moved).join('\n'), /^get \/api\/holders: /);
+    });
+    test('conditions are named for what they depend on', () => {
+        for (const route of handlerSources()) {
+            const { notes } = documented(CACHE_TIERS, route);
+            if (/isFresh\w*\(|query\.fresh\b/.test(route.text)) {
+                assert.ok(notes.some(n => n.sends === 'no-store' && n.when.includes('?fresh=1')), `${route.key}: no ?fresh=1 note`);
+            }
+            if (/if \(at\) cacheLong/.test(route.text)) assert.ok(notes.some(n => n.sends === 'Long' && n.when.includes('?at=')), `${route.key}: no ?at= note`);
+        }
+    });
+    test('every entry and every note of the table belongs to a registered route', () => {
+        const routes = handlerSources();
+        for (const t of CACHE_TIERS) {
+            for (const e of t.routes) assert.ok(routes.some(r => covers(e, r)), `${t.name}: ${e} matches no route`);
+            for (const n of t.notes || []) for (const r of n.routes) assert.ok(t.routes.includes(r), `${t.name}: a note names ${r}, not in the tier`);
+        }
+    });
+    test('operator routes are not on the page, and are never public', () => {
+        assert.ok(!renderCacheTiers().includes('/api/diag'));
+        const diag = handlerSources().filter(r => r.path.startsWith('/api/diag/'));
+        assert.ok(diag.length >= 4);
+        for (const r of diag) assert.deepEqual([...asksOf(r)].filter(v => v !== 'no-store'), [], r.key);
+    });
+    test('the helpers that refuse a request send nothing public', () => {
+        for (const name of REFUSALS) {
+            if (!SERVER.includes(`function ${name}(`)) continue;
+            assert.ok(!/cache(Short|Medium|Long)\(|public,/.test(bodyOf(stripComments(SERVER), name)), name);
+        }
+        for (const f of ['lib/scan-limits.js', 'lib/validator-alerts-api.js']) assert.ok(!/cache(Short|Medium|Long)\(|public,/.test(sourceOf(f)), f);
+    });
+    test('a route left out of the judgement is registered and has a reason', () => {
+        const keys = handlerSources().map(r => r.key);
+        for (const [key, why] of Object.entries(NOT_JUDGED)) assert.ok(keys.includes(key) && why, key);
+    });
+    test('README.md and llms.txt list the same routes and notes', () => {
+        const readme = readRepo('README.md', import.meta.url);
+        const llms = readRepo('public/llms.txt', import.meta.url).replace(/\s+/g, ' ');
+        const tables = [...readme.matchAll(/^\| Tier \| (?:Used by|Headers) \|.*\n\|.*\n((?:\|.*\n)+)/gm)].map(m => m[1].trim().split('\n'));
+        assert.equal(tables.length, 2);
+        const publics = CACHE_TIERS.filter(t => t.header !== 'no-store');
+        for (const rows of tables) {
+            assert.equal(rows.length, publics.length);
+            publics.forEach((t, i) => {
+                const cell = rows[i].split('|').find(c => c.includes('`/api/'));
+                assert.deepEqual([...cell.matchAll(/`([^`]+)`/g)].map(m => m[1]), t.routes, `${t.name} row`);
+                assert.ok(rows[i].includes(t.header.replace('public, ', '')), `${t.name} header`);
+            });
+        }
+        for (const n of CACHE_TIERS.flatMap(t => t.notes || [])) {
+            assert.equal(readme.split(`- ${cacheNoteText(n)}.`).length - 1, 2, cacheNoteText(n));
+            assert.ok(llms.includes(cacheNoteText(n, (x) => x)), cacheNoteText(n));
+        }
+        for (const t of publics) assert.ok(llms.includes(`${t.header}: ${t.routes.join(', ')}`), `llms.txt ${t.name}`);
+    });
+});
+
+// ── conditional headers: the real handlers ──
+
+describe('conditional tiers: the real handlers answer as the table says', () => {
+    const tier = (name) => tierHeader(name);
+    async function run(p, { params = {}, query = {}, helpers = [], ...over } = {}) {
+        let handler;
+        const ctx = {
+            app: { get: (_, fn) => { handler = fn; } }, console: { warn() {}, error() {}, log() {} }, requireRpc: () => true, devApiGate: () => true,
+            serverError: (res) => { res.status(500).json({ error: 'x' }); }, isFreshRequest, ...over
+        };
+        vm.createContext(ctx);
+        vm.runInContext(`${['cacheShort', 'cacheMedium', 'cacheLong', ...helpers].map(n => bodyOf(SERVER, n)).join('\n')}\n${routeSource(p)}`, ctx);
+        const res = fakeRes();
+        await handler({ params, query, path: p, headers: {} }, res);
+        assert.equal(res.statusCode, 200, `${p}: ${JSON.stringify(res.body)}`);
+        return res.headers['cache-control'];
+    }
+    const num = { toNumber: () => 1, toString: () => 'x' };
+    const chain = {
+        consts: { s: { c: 1 } }, runtimeVersion: { specName: 'a', implName: 'b', specVersion: num, implVersion: num },
+        rpc: { state: { getRuntimeVersion: async () => ({ specName: 'a', implName: 'b', specVersion: num, implVersion: num }) } }
+    };
+    chain.at = async () => chain;
+    const at = { globalApi: chain, resolveAtBlock: async (a) => (a ? { hash: '0x', block: 1 } : null), withTimeout: (p) => p, DEV_API_TIMEOUT_MS: 1, serialiseCodec: () => ({}) };
+
+    test('?at= on constants and runtime', async () => {
+        for (const [p, params] of [['/api/consts/:pallet/:item', { pallet: 's', item: 'c' }], ['/api/runtime', {}]]) {
+            assert.equal(await run(p, { ...at, params }), tier('Medium'), p);
+            assert.equal(await run(p, { ...at, params, query: { at: '1' } }), tier('Long'), p);
+        }
+    });
+    test('?fresh=1 on the council', async () => {
+        const deps = { db: { getKv: () => ({}), getCouncilMotions: () => [] }, governanceHistoryMeta: () => ({}), govFreshness: () => ({}) };
+        assert.equal(await run('/api/council', deps), tier('Short'));
+        assert.equal(await run('/api/council', { ...deps, query: { fresh: '1' } }), 'no-store');
+    });
+    test('labels, signed out and in', async () => {
+        const deps = {
+            params: { address: 'A' }, isValidAddress: () => true, normalizeAddress: (a) => a, REPORT_HIDE_THRESHOLD: 1,
+            db: { getLabelsForAddress: () => [], getTopLabel: () => null }
+        };
+        assert.equal(await run('/api/labels/:address', { ...deps, getAuthAddress: () => null }), tier('Medium'));
+        assert.equal(await run('/api/labels/:address', { ...deps, getAuthAddress: () => 'me' }), 'no-store');
+    });
+    test('analytics, ready and not ready', async () => {
+        const series = (cached) => ({ ANALYTICS_TS_RANGES: [30], hasSeriesData: (s) => !!(s && s.length), db: { getKv: () => cached, getDailyAnalytics: () => [], getSyncState: () => ({}) } });
+        assert.equal(await run('/api/analytics/timeseries', series({ series: [1] })), tier('Medium'));
+        assert.equal(await run('/api/analytics/timeseries', series(null)), tier('Short'));
+        const counts = (computedAt) => ({ db: { getKv: (k) => (k === 'analytics_counts' ? { computedAt } : {}) } });
+        assert.equal(await run('/api/analytics/snapshot', counts(1)), tier('Medium'));
+        assert.equal(await run('/api/analytics/snapshot', counts(0)), 'no-store');
+    });
+    test('network info, read and failed', async () => {
+        const deps = { db: { getKv: () => null }, CHAIN_HEAD_STALE_MS: 1 };
+        assert.equal(await run('/api/network-info', { ...deps, getNetworkInfo: async () => ({}) }), tier('Medium'));
+        assert.equal(await run('/api/network-info', { ...deps, getNetworkInfo: async () => { throw new Error('rpc'); } }), 'no-store');
+    });
+    test('the stake picker while it is being built', async () => {
+        assert.equal(await run('/api/staking/validator-choice', { db: { getKv: () => null } }), 'no-store');
     });
 });
