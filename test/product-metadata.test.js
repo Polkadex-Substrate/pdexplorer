@@ -23,7 +23,7 @@ function testPaths(source) {
     return [
         ...code.matchAll(/['"`}](?:[^'"`\s{}]*\.\.\/|\.?\/)?test\/[^'"`\s]*/g),
         ...code.matchAll(/['"`}][^'"`\s{}]*\.\.\/test['"`]/g),
-        ...code.matchAll(/\b(?:join|resolve)\([^;\n]*?['"`]test['"`]/g)
+        ...code.matchAll(/\b(?:join|resolve)\((?:(?:[^;\n()]|\([^()\n]*\))*,\s*)?['"`]test['"`]\s*[,)]/g)
     ].map(m => m[0]);
 }
 
@@ -40,19 +40,23 @@ test('the scan finds every form of a path into test/, and only those', () => {
         "readFileSync(ROOT + '/test/fixtures/a.json');",
         "readdirSync(new URL('../test', import.meta.url));",
         "readFileSync(join(ROOT, 'test', 'fixtures', 'a.json'));",
+        "readFileSync(path.join(path.dirname(file), 'test', 'a.json'));",
         "import('./data/../../test/a.js');"
     ]) assert.equal(testPaths('const a = 1;\n' + planted + '\n').length, 1, planted);
     for (const clean of [
         "// import f from '../test/fixtures/a.json';",
         "/*\n * import('../test/fixtures/a.json')\n */",
         "import f from './data/a.json';",
-        "fetch('/api/latest/block'); go('contest/1'); name === 'test';"
+        "fetch('/api/latest/block'); go('contest/1'); name === 'test';",
+        "Promise.resolve(env === 'test');",
+        "names.join(', ') + (mode === 'test' ? 'a' : 'b');"
     ]) assert.deepEqual(testPaths(clean), [], clean);
 });
 
 test('no product file imports or reads anything in test/', () => {
-    const files = ['script.js', 'server.js', 'db.js', 'email.js',
-        ...readdirSync(new URL('../lib', import.meta.url), { recursive: true }).filter(f => /\.[cm]?js$/.test(f)).map(f => 'lib/' + f)];
+    const files = ['script.js', 'server.js', 'db.js', 'email.js', 'backfill-transactions-from-events.mjs', 'migrate-add-indexes.mjs',
+        ...['lib', 'payout-bot'].flatMap(dir => readdirSync(new URL('../' + dir, import.meta.url), { recursive: true })
+            .filter(f => /\.[cm]?js$/.test(f)).map(f => dir + '/' + f))];
     for (const known of ['lib/explorer-settings.js', 'lib/offline-codecs.js', 'lib/rpc-direct-worker.js']) assert.ok(files.includes(known), known);
     const found = files.flatMap(f => testPaths(readRepo(f, import.meta.url)).map(path => f + ': ' + path));
     assert.deepEqual(found, []);
