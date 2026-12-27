@@ -204,6 +204,7 @@ h1, h2, h3 { font-weight: 600; }
 .call-review-ack { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
 .call-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .call-review-actions button { min-height: 44px; white-space: normal; }
+.offline-panel details, .offline-panel [data-offline-download] { margin-top: 16px; }
 .offline-request { max-height: 14rem; overflow: auto; }
 .offline-qr { display: block; width: 100%; max-width: 28rem; image-rendering: pixelated; }
 .offline-qr[hidden] { display: none; }
