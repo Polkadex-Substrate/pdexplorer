@@ -4115,22 +4115,23 @@ app.get('/api/blocks', (req, res) => {
     } catch (err) { /* F-084 */ console.error('[api] /api/blocks failed:', err && err.stack ? err.stack : err); res.status(500).json({ blocks: [], status: 'Error', error: 'Internal error.' }); }
 });
 // The newest events, kept for the CDN's 10 s under the two questions the route answers. The query string is not the key: a
-// caller who adds a parameter to get past a cache reads the store, not the database.
+// caller who adds a parameter to get past a cache reads the store, not the database. asOf in the answer is when it was read.
 const newestEvents = (() => {
     const kept = new Map();
     return (routine) => {
         const was = kept.get(routine), now = Date.now();
-        if (was && now - was.at < 10000) return was.events;
-        const events = db.getRecentEvents(500, { routine });
-        kept.set(routine, { at: now, events });
-        return events;
+        if (was && now - was.at < 10000) return was;
+        const read = { at: now, events: db.getRecentEvents(500, { routine }) };
+        kept.set(routine, read);
+        return read;
     };
 })();
 app.get('/api/events', (req, res) => {
     try {
         const state = db.getSyncState('chain_index');
         cacheShort(res);
-        res.json({ events: newestEvents(req.query.routine !== '0'), lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
+        const { at, events } = newestEvents(req.query.routine !== '0');
+        res.json({ events, asOf: at, lastSync: state.lastSync || 0, status: state.status || 'Initializing', coverage: coverageOf(state) });
     } catch (err) { /* F-084 */ console.error('[api] /api/events failed:', err && err.stack ? err.stack : err); res.status(500).json({ events: [], status: 'Error', error: 'Internal error.' }); }
 });
 

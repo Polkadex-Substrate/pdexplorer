@@ -82,9 +82,27 @@ describe('GET /api/events', () => {
         for (const q of [{ routine: '0' }, { routine: '0', x: '1' }, { routine: '0', x: '2', y: 'z' }, {}, { x: '3' }, { routine: '7' }]) assert.equal(ask(q), 1);
         assert.deepEqual(reads, [false, true]);
     });
+    test('asOf is when the events were read: the same with the same rows for 10 s, a new one after, and one per question', () => {
+        let now = 1000000, reads = 0, handler;
+        const counting = { getSyncState: () => ({}), getRecentEvents: () => [{ hash: 'r' + ++reads }] };
+        const at = SERVER.indexOf("\napp.get('/api/events'"), ctx = vm.createContext({ app: { get: (_, f) => { handler = f; } }, db: counting, console, Date: { now: () => now }, Map, coverageOf: () => null });
+        vm.runInContext(bodyOf(SERVER, 'cacheShort') + newestEvents() + SERVER.slice(at, SERVER.indexOf('\n});', at) + 4), ctx);
+        const ask = (query = {}) => { const res = { set() { return this; }, status() { return this; }, json(b) { this.body = b; } }; handler({ query }, res); return [res.body.asOf, res.body.events[0].hash]; };
+        assert.deepEqual(ask(), [1000000, 'r1']);
+        now += 4000;
+        assert.deepEqual(ask({ routine: '0' }), [1004000, 'r2']);
+        now += 5999;
+        assert.deepEqual(ask(), [1000000, 'r1']);
+        now += 1;
+        assert.deepEqual(ask(), [1010000, 'r3']);
+        assert.deepEqual(ask({ routine: '0' }), [1004000, 'r2']);
+    });
     test('it is documented for people and for agents', () => {
         const r = API_SECTIONS.flatMap(s => s.routes).find(x => x.path === '/api/events');
-        for (const s of [r.summary, readRepo('README.md', import.meta.url), readRepo('public/llms.txt', import.meta.url)]) assert.match(s, /routine=0/);
+        for (const s of [r.summary, readRepo('README.md', import.meta.url), readRepo('public/llms.txt', import.meta.url)]) {
+            assert.match(s, /routine=0/);
+            assert.match(s, /asOf`? is when the events were read/);
+        }
     });
 });
 

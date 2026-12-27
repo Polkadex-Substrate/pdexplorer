@@ -48,7 +48,7 @@ Access notes:
 - GET /api/events - the newest 500 on-chain events, of every kind.
   ?routine=0 leaves out system.ExtrinsicSuccess, the result every extrinsic
   that worked reports, and answers with up to 500 of the rest from the
-  newest 50,000 events
+  newest 50,000 events. asOf is when the events were read (ms)
 - GET /api/transactions — most recent transactions. BALANCE TRANSFERS ONLY —
   see the caveat below
 - GET /api/transactions/older?before=<n> — pagination further back.
