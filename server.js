@@ -1477,10 +1477,12 @@ const SCAN_AMNESTY_BATCH = 25;
 
 const EVENTS_STRICT = String(process.env.EVENTS_STRICT ?? '1') !== '0';
 
-async function getBlockTimestampAt(blockHash) {
+async function getBlockTimestampAt(blockHash, onError = null) {
     try {
+        if (!globalApi) throw new Error('rpc not ready (disconnected mid-fetch)');
         return Number(await globalApi.query.timestamp.now.at(blockHash));
     } catch (err) {
+        if (onError) onError(err);
         return null;
     }
 }
@@ -1664,12 +1666,12 @@ function deferTransientScan(indexer, blockNumber, short) {
 // rationale on the two-field shape. record: false for a visitor's request: the
 // failure queue belongs to the indexer, and only its own reads count there.
 async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
-    let why = null;
+    let why = null, timeWhy = null;
     try {
         const blockHash = await getBlockHashCached(blockNumber);
         const [events, timestamp] = await Promise.all([
             getEventsAtBlock(blockHash, err => { why = err; }),
-            getBlockTimestampAt(blockHash)
+            getBlockTimestampAt(blockHash, err => { timeWhy = err; })
         ]);
         const copy = events ? null : storedEventsFor(blockNumber, blockHash);
         const copied = copy && storedTransfers(copy, normalizeAddress);
@@ -1698,7 +1700,8 @@ async function scanBlockForTransactions(blockNumber, { record = true } = {}) {
         if (timestamp === null) {
             if (record) db.recordScanFailure('transactions', blockNumber,
                 'block timestamp unavailable at this height (F-114)');
-            return { blockNumber, transactions: [], ok: false };
+            // A reader is told when it was the node that was away.
+            return { blockNumber, transactions: [], ok: false, transient: isRpcUnavailableError(timeWhy) };
         }
         const blockTransactions = [];
         events.forEach((record, eventIndex) => {
@@ -1735,7 +1738,7 @@ async function scanFinancialTransactions({
     cancelled = () => false,       // true: stop before the next batch
     // A page for a reader, not the indexer: nothing is written to the failure queue, and the page ends above the first
     // block that could not be read or did not answer by `deadline` (epoch ms). When that is its very first block, the
-    // scan throws with `unreadBlock`.
+    // scan throws with `unreadBlock`, and `transient` when the node did not answer for it.
     forReader = false,
     deadline = Infinity
 }) {
@@ -1758,11 +1761,11 @@ async function scanFinancialTransactions({
 
         // Per-block scan logic now lives in scanBlockForTransactions —
         // shared with the gap-fill retry phase in syncTransactions.
-        let batchResults, unread = null;
+        let batchResults, unread = null, transient;
         if (forReader) {
             const answered = await readBlocksWithin(blockNumbers, n => scanBlockForTransactions(n, { record: false }), deadline - Date.now());
-            ({ blocks: batchResults, unread } = cutAtUnread(answered));
-            if (unread === startBlock) throw Object.assign(new Error(`Block ${unread} could not be read.`), { unreadBlock: unread });
+            ({ blocks: batchResults, unread, transient } = cutAtUnread(answered));
+            if (unread === startBlock) throw Object.assign(new Error(`Block ${unread} could not be read.`), { unreadBlock: unread, transient });
         } else {
             batchResults = await Promise.all(blockNumbers.map(n => scanBlockForTransactions(n)));
         }
@@ -4082,11 +4085,13 @@ app.get('/api/transactions/older', async (req, res) => {
             status: 'Synced'
         });
     } catch (err) {
-        // Nothing could be returned: the block at the cursor is the one the node refused. The client asks again, or goes
-        // on below it with ?beforeBlock=<block>.
+        // Nothing could be returned for the block at the cursor. BLOCK_UNREAD: the node answered and the block cannot be
+        // read. BLOCK_NO_ANSWER: no answer. The client asks again, or goes on below it with ?beforeBlock=<block>.
         if (err && err.unreadBlock !== undefined) {
             res.set('Cache-Control', 'no-store');
-            return res.status(503).json({ error: `Block ${err.unreadBlock} could not be read.`, code: 'BLOCK_UNREAD', block: err.unreadBlock });
+            const block = err.unreadBlock;
+            const [code, error] = err.transient ? ['BLOCK_NO_ANSWER', `The node did not answer for block ${block} in time.`] : ['BLOCK_UNREAD', `Block ${block} could not be read.`];
+            return res.status(503).json({ error, code, block });
         }
         serverError(res, err, req.path);
     } finally { release(); }

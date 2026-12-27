@@ -154,7 +154,7 @@ test('the API reference, README and llms.txt give the limit and the codes, and n
     const { API_SECTIONS } = await import('../lib/api-reference.js');
     const flat = JSON.stringify(API_SECTIONS);
     for (const [name, src] of [['api-reference', flat], ['README.md', readRepo('README.md', import.meta.url)], ['llms.txt', readRepo('public/llms.txt', import.meta.url)]]) {
-        for (const key of ['INVALID_HASH', 'BLOCK_UNREAD']) assert.ok(src.includes(key), `${name}: no ${key}`);
+        for (const key of ['INVALID_HASH', 'BLOCK_UNREAD', 'BLOCK_NO_ANSWER']) assert.ok(src.includes(key), `${name}: no ${key}`);
         assert.equal((src.replace(/\s+/g, ' ').match(/60 a minute per IP/g) || []).length >= 2, true, `${name}: no allowance`);
         assert.doesNotMatch(src, /TX_OLDER_PER_MIN|TX_HASH_LOOKUP_PER_MIN/, name);
     }
