@@ -384,6 +384,7 @@ test('Spanish labels survive send-as changes without changing the origin or sign
 const EXPIRED='Time ran out. Nothing was sent. Start a new review to try again.';
 const WAITING='Waiting for the offline signature. Nothing is sent until you choose Verify and submit.';
 const settle=async(n=100)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
+const eventually=async(ok,what)=>{for(let i=0;i<500&&!ok();i++)await new Promise(r=>setTimeout(r,10));assert.ok(ok(),what);};
 async function offlineReview(x,confirm=true){
     const until=async s=>{for(let i=0;i<400&&!x.q(s);i++)await new Promise(r=>setImmediate(r));assert.ok(x.q(s),s+' missing: '+x.q('[data-call-result]').textContent);return x.q(s);};
     x.encode();x.field('[data-signing-device]','offline');
@@ -435,6 +436,20 @@ test('offline signing uses 64 blocks when the lifetime is blank, a chosen lifeti
         }finally{await x.close();}
     }
 });
+test('a wallet or a hardware extension keeps its own path: tracker first, no new block subscription, no offline time',async()=>{
+    for(const mode of ['wallet','hardware']){
+        const x=setup(async()=>'0x'+'33'.repeat(32));
+        try{
+            x.encode();x.field('[data-signing-device]',mode);
+            x.q('[data-review-call]').click();const approve=await x.wait('[data-review-confirm]');
+            assert.equal(x.w.headWatches(),0,mode);
+            assert.match(x.q('[data-call-result]').textContent,/wallet/i,mode+': the tracker already runs');
+            assert.doesNotMatch(x.q('.call-review').textContent,/Offline signing/,mode);
+            x.q('.call-review-ack input').click();approve.click();await eventually(()=>x.w.submitted.length,mode);
+            assert.equal(x.signatures(),1,mode);assert.equal(x.w.submitted.length,1,mode);assert.equal(x.w.headWatches(),0,mode);
+        }finally{await x.close();}
+    }
+});
 test('the page says it waits for the offline signature, then that it sends, and gives the button back',async()=>{
     const x=setup(async()=>'0x'+'33'.repeat(32)),said=[];
     const seen=new x.win.MutationObserver(()=>said.push(x.q('[data-call-result]').textContent));
@@ -446,7 +461,7 @@ test('the page says it waits for the offline signature, then that it sends, and 
             assert.equal(b.className,'ui-action');assert.equal(b.getAttribute('aria-busy'),'true');
         };
         waiting();await o.go();waiting();
-        o.sign();await settle(200);
+        o.sign();await eventually(()=>/^Sent to the network/.test(x.q('[data-call-result]').textContent),'sent');
         assert.equal(x.w.submitted.length,1);assert.equal(x.signatures(),0);
         assert.ok(said.includes('Sending the signed transaction…'),said.join(' | '));
         assert.ok(!said.some(s=>/wallet/i.test(s)),said.join(' | '));

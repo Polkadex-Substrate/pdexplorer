@@ -493,6 +493,34 @@ offlineTest('the subscription is closed on every way out', async () => {
         w.api.query.system.account = undefined; w.drop();
     }
 });
+offlineTest('a node that stops answering after the reply ends the run in two minutes, not at the end of the lifetime', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w).waiting();
+    w.api.rpc.chain.getHeader = () => new Promise(() => {});
+    o.reply(); await o.open(); t.mock.timers.tick(119999); await o.open();
+    t.mock.timers.tick(1); const { error } = await o.ended();
+    assert.equal(error, 'The node did not answer. Nothing was sent. Start a new review. ' + DESTROY);
+    assert.equal(w.submitted.length, 0); assert.deepEqual(o.models, []); assert.equal(w.headWatchers(), 0);
+});
+offlineTest('a node that stops answering after the approval never opens the signer', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = signFirst(w, { confirm: async () => { w.api.rpc.chain.getHeader = () => new Promise(() => {}); return true; } });
+    await o.open(); t.mock.timers.tick(120000);
+    assert.equal((await o.ended()).error, 'The node did not answer. Nothing was sent. Start a new review.'); assert.equal(o.asked, 0);
+});
+offlineTest('a node that stops answering before the broadcast is named, and nothing is sent', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = signFirst(w, { show: m => { if (m.stage === 'signing') w.api.rpc.chain.getHeader = () => new Promise(() => {}); } });
+    await o.waiting(); o.reply(); await o.open(); t.mock.timers.tick(120000);
+    assert.equal((await o.ended()).error, 'The node did not answer. Nothing was sent. Start a new review. ' + DESTROY); assert.equal(w.submitted.length, 0);
+});
+offlineTest('a subscription that starts after the page was left is closed at once', async w => {
+    const page = new AbortController(); let started, off = 0;
+    w.api.rpc.chain.subscribeNewHeads = () => new Promise(resolve => { started = () => resolve(() => { off++; }); });
+    const o = signFirst(w, { signal: page.signal }); await o.open(); assert.ok(started);
+    page.abort(); await o.ended(); started(); await spin();
+    assert.equal(off, 1); assert.equal(o.confirms.length, 0); assert.equal(o.asked, 0);
+});
 offlineTest('every other signing path keeps its two minutes, its tracker order and opens no subscription', async (w, t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
     const o = await signFirst(w, { signFirst: undefined }).waiting();
