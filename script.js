@@ -135,6 +135,7 @@ import { walletEntryQuery, pickerHash } from './lib/wallet-tabs.js';
 import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, publicShellHtml, showPublicPart, pendingFrame, pendingHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
+import { balanceTable } from './lib/account-balance-table.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
 import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { sendableBalance } from './lib/balance-locks.js';
@@ -5877,7 +5878,7 @@ async function fetchAccountDetails(address, place = accountPlace(address)) {
                     </tr>
                     <tr>
                         <td>balance total</td>
-                        <td>${data.balanceTotal.toFixed(4)} <span class="ui-caption">(PDEX)</span></td>
+                        <td><span data-account-figure="total">${data.balanceTotal.toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
                     </tr>
                     <tr>
                         <td>balance reserved</td>
@@ -5887,15 +5888,15 @@ async function fetchAccountDetails(address, place = accountPlace(address)) {
                              carries the real frozen amount, which is a different
                              quantity, so the fallback would print locks under a
                              "reserved" label — the exact confusion F-136 is about. -->
-                        <td>${Number(data.balanceReserved ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span></td>
+                        <td><span data-account-figure="reserved">${Number(data.balanceReserved ?? 0).toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
                     </tr>
                     <tr>
                         <td>balance frozen</td>
-                        <td>${Number(data.balanceFrozen ?? 0).toFixed(4)} <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting, staking): part of free, not added to it</span></td>
+                        <td><span data-account-figure="frozen">${Number(data.balanceFrozen ?? 0).toFixed(4)}</span> <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting, staking): part of free, not added to it</span></td>
                     </tr>
                     <tr>
                         <td>balance free</td>
-                        <td>${data.balanceFree.toFixed(4)} <span class="ui-caption">(PDEX)</span></td>
+                        <td><span data-account-figure="free">${data.balanceFree.toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
                     </tr>
                     <tr>
                         <td>roles</td>
@@ -5925,7 +5926,7 @@ async function fetchAccountDetails(address, place = accountPlace(address)) {
         `;
         accountDetailsContainer.innerHTML = html;
         mountPager();
-        mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch() });
+        mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch(), onModel: balanceTable(accountDetailsContainer) });
         mountNominationStatus(document.getElementById('account-nominations-slot'), data.account, { fetchJson: fetchApiJson, helpIcon });
 
         // Audit F-122: bind copy with addEventListener and read the address
