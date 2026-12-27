@@ -1282,7 +1282,7 @@ async function fetchNetworkInformation() {
         // it so users aren't silently looking at stale data.
         renderChainStaleBanner(data.chainHead);
         const info = usable(response, data, 'networkInfo').networkInfo;   // the last figures, when the server's node link is down
-        if (!info) { if (old) markNotRead(document, stakingEscapeHtml); return; }
+        if (!info) return;
         markHome(document, stakingEscapeHtml, { apy: old, strip: old, network: old });
 
         setText('network-current-era', info.activeEra);

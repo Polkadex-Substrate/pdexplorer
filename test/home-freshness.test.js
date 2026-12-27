@@ -22,6 +22,10 @@ const SCENES = {
     staleOld: { api: answer({ status: 'Stale', lastSync: NOW - 3 * HOUR }) },
     // The answer's own Date header is the clock: an hour-old lastSync beside an hour-old Date is current.
     serverClock: { api: answer({ lastSync: NOW - HOUR, __headers: { date: new Date(NOW - HOUR + MIN).toUTCString() } }) },
+    // A copy kept on the way for half an hour: its Date is as old as it is, Age says so.
+    keptCopy: { api: answer({ lastSync: NOW - 31 * MIN, __headers: { date: new Date(NOW - 30 * MIN).toUTCString(), age: '1800' } }) },
+    waiting: { api: { '/api/network-info': { __hang: true } }, seed: seeded },
+    noFigures: { api: answer({ networkInfo: null }), seed: seeded },
     failedSeeded: { api: failed, seed: seeded },
     failedNothing: { api: failed },
     errorNoFigures: { api: answer({ status: 'Error', error: 'Internal error.', networkInfo: null }), seed: seeded },
@@ -68,6 +72,17 @@ describe('which figures are marked', () => {
     test("the age is measured by the answer's Date header, not the visitor's clock", () => {
         assert.deepEqual(marks(page('serverClock')), NONE);
     });
+    test('a copy kept on the way is as old as its Age says', () => {
+        assert.deepEqual(marks(page('keptCopy')), ALL);
+    });
+    test('while the answer is awaited, Average APY of the last visit is marked and the page does not move', () => {
+        const d = page('waiting');
+        assert.equal(d.getElementById('home-avg-apy').textContent, '10.00%');
+        assert.deepEqual(marks(d), { apy: true, strip: false, network: false });
+    });
+    test('an answer without figures and without an error leaves the marks of the last visit alone', () => {
+        assert.deepEqual(marks(page('noFigures')), { apy: true, strip: false, network: false });
+    });
     test('a failed read marks what is on screen from the last visit, and not the dashes of Network information', () => {
         for (const k of ['failedSeeded', 'errorNoFigures']) assert.deepEqual(marks(page(k)), { apy: true, strip: true, network: false }, k);
     });
@@ -97,6 +112,8 @@ describe('lib/home-freshness.js', () => {
     test('answerNow: the Date header when it parses, else the clock here', () => {
         const answerNow = need('answerNow'), date = 'Sat, 26 Dec 2026 10:00:00 GMT';
         assert.equal(answerNow({ headers: new Map([['date', date]]) }), Date.parse(date));
+        assert.equal(answerNow({ headers: new Map([['date', date], ['age', '90']]) }), Date.parse(date) + 90000);
+        for (const age of ['', 'x', '-5', 'Infinity']) assert.equal(answerNow({ headers: new Map([['date', date], ['age', age]]) }), Date.parse(date), age);
         for (const r of [undefined, {}, { headers: new Map() }, { headers: new Map([['date', 'soon']]) }]) {
             const a = Date.now(), t = answerNow(r);
             assert.ok(t >= a && t <= Date.now());
