@@ -104,7 +104,7 @@ function page({ path = '/democracy', wallet = ME, fns = [], ctx = {}, prelude = 
         stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 8) + '…' + String(a).slice(-6),
         stakingFormatPDEX: (n) => Number(n || 0).toFixed(4), stakingFormatNumber: (n) => String(n),
         pdexToPlanck, isPositiveNumberInput, buildTransferTx, labelConvictions, lockPeriodDays, payoutSignSet, sendableBalance, sendRecipientProblem, renderRecipientRefusal, ss58PrefixOf,
-        ...uiParts, ...ctx
+        ...uiParts, ...signWait, ...ctx
     });
     vm.runInContext(prelude + fns.map(lift).join(''), context);
     return { win, doc, context, calls, notices, fn: (n) => context[n], get: (id) => doc.getElementById(id) };

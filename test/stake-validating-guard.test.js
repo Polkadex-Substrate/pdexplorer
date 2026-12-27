@@ -23,6 +23,7 @@ import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import * as stakePlan from '../lib/stake-plan.js';
 import * as stakeCardView from '../lib/stake-card-view.js';
+import { holdingDialog, wireCloseControls } from '../lib/close-control.js';
 import { FEE_MARGIN } from '../lib/fee-preflight.js';
 import { pdexToPlanck } from '../lib/wallet-safety.js';
 import { createStakePicker, loadPickerData, maxNominationsFrom } from '../lib/stake-picker-view.js';
@@ -275,6 +276,63 @@ describe('S12 the NM-21 refusal points to Bond more on the validator page', () =
         const c = await card({ data: staker([]) });
         const f = c.q('#stake-primary-fix');
         assert.ok(!f || f.hidden || !f.querySelector('a'));
+        c.close();
+    });
+});
+
+// Issue #293: the two reads at the press have a limit of 15 s each, and a press that was stopped changes nothing any more.
+describe('the press as a signing attempt', () => {
+    const LATE = [], real = globalThis.setTimeout;
+    before(() => { globalThis.setTimeout = (f, ms, ...rest) => (ms === 15000 ? (LATE.push(f), 0) : real(f, ms, ...rest)); });
+    after(() => { globalThis.setTimeout = real; });
+    const defer = () => { const d = {}; d.promise = new Promise((r) => { d.resolve = r; }); return d; };
+    async function pressed(data) {
+        chain.size = 0; LATE.length = 0;
+        const c = await card({ data }), modal = c.doc.getElementById('stake-modal');
+        const handler = holdingDialog(modal, c.tab.fn('submitStakeTx'), (stopped) => (stopped ? c.tab.ctx.stakeCard.letGo() : c.tab.ctx.stakeCard.render()));
+        const press = () => { handler({ currentTarget: c.primary() }); };
+        const timeUp = async () => { assert.ok(LATE.length, 'the read has no limit'); LATE.pop()(); await flush(); };
+        return Object.assign(c, { modal, press, timeUp, body: modal.querySelector('.stake-modal-body') });
+    }
+    const inert = (c) => !!c.modal.querySelector('#stake-sign').hasAttribute('inert') || c.body.getAttribute('aria-busy') === 'true';
+
+    test('the stash read never answers: Checking…, then SC-109b, nothing built or signed; a late answer changes nothing', async () => {
+        const c = await pressed(staker([])), read = defer();
+        const label = c.primary().textContent;
+        chain.size = read.promise;
+        c.press(); await flush();
+        assert.deepEqual([c.primary().disabled, c.primary().getAttribute('aria-busy'), c.primary().textContent.trim()], [true, 'true', 'Checking…'], 'the card drew over the busy button');
+        await c.timeUp();
+        assert.deepEqual([c.primary().getAttribute('aria-busy'), c.primary().textContent, c.reason(), inert(c)], [null, label, SC109B, false]);
+        read.resolve(0); await flush();
+        assert.deepEqual([c.builds(), c.sent.length, c.reason()], [0, 0, SC109B]);
+        c.close();
+    });
+    test('the validator list never answers: it counts as a list that failed to load, and signing goes on', async () => {
+        const c = await pressed(staker([]));
+        c.tab.ctx.loadValidatorsForPicker = () => new Promise(() => {});
+        c.press(); await flush();
+        assert.equal(c.sent.length, 0);
+        await c.timeUp();
+        assert.deepEqual(signedCalls(c).map(name), ['staking.nominate']);
+        c.close();
+    });
+    test('stopped while the list is read: the card is free at once, and the old answer does not touch the next press', async () => {
+        const c = await pressed(staker([])), first = defer(), second = defer();
+        const said = [];
+        wireCloseControls(c.doc, { getDepth: () => 0, setDepth() {}, back() {}, navigate() {}, confirmFn: () => false, notice: (m) => said.push(m) });
+        const amount = c.doc.getElementById('stake-amount-input'); amount.value = '10'; amount.dispatchEvent(new c.doc.defaultView.Event('input', { bubbles: true })); await flush();
+        const list = c.tab.ctx.validatorsCache, closedList = { ...list, validators: list.validators.map((v) => ({ ...v, active: false })) };
+        c.tab.ctx.loadValidatorsForPicker = () => first.promise; c.press(); await flush();
+        assert.equal(inert(c), true);
+        c.doc.getElementById('close-stake-modal').click();
+        assert.deepEqual([inert(c), c.primary().disabled, c.primary().getAttribute('aria-busy'), amount.disabled], [false, false, null, false]);
+        c.tab.ctx.loadValidatorsForPicker = () => second.promise; c.press(); await flush();
+        first.resolve(closedList); await flush();
+        assert.deepEqual([inert(c), c.primary().getAttribute('aria-busy'), c.sent.length], [true, 'true', 0], 'the old press let go of the new one');
+        second.resolve(list); await flush();
+        assert.equal(c.sent.length, 1);
+        assert.deepEqual([c.modal.style.display, said], ['flex', []]);
         c.close();
     });
 });

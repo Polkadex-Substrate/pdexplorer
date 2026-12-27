@@ -961,12 +961,13 @@ describe('the card is released when the wallet never answers (money path: a fail
         const one = await pressing(c);
         clock.advance(SIGNING_CAP_MS + 1); await flush();
         assert.deepEqual(held(c), NONE_HELD, 'released by the end of tracking');
-        c.tab.ctx.loadValidatorsForPicker = () => new Promise(() => {});
+        let end;
+        c.tab.ctx.loadValidatorsForPicker = () => new Promise((r) => { end = r; });
         const two = await pressing(c);
         assert.deepEqual(held(c), ALL_HELD, 'a second press holds the card');
         answer(); await one.done; await flush();
         assert.deepEqual(held(c), ALL_HELD, 'the first press released the second one\'s hold');
-        void two;
+        c.doc.getElementById('stake-modal').style.display = 'none'; end(null); await two.done;   // the read has a limit now (#293): end the press before the page goes
         c.close();
     });
 });

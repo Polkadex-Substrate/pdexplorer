@@ -4,76 +4,12 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Subject } from 'rxjs';
-import { Window } from 'happy-dom';
-import { encodeAddress } from '@polkadot/util-crypto';
-import { runPage, parse, INDEX_HTML } from './helpers/head-page.js';
-import { bodyOf, readRepo } from './helpers/source.js';
-import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
+import { runPage, parse } from './helpers/head-page.js';
+import { chainFixture, addr } from './helpers/call-review-world.js';
+import { world, type, ACTIONS, identityDialog, flush, defer, ME } from './helpers/dialog-world.js';
 import * as closeControl from '../lib/close-control.js';
-import { closeSigningModals, createRouteScope } from '../lib/wallet-aware.js';
-import { trackSignedTx } from '../lib/tx-submit.js';
 import { SIGNING_CAP_MS } from '../lib/tx-status.js';
-import { mountIdentityEditor } from '../lib/identity-editor-view.js';
-import { questionWorld } from './helpers/sign-question-world.js';
 
-const SCRIPT = readRepo('script.js', import.meta.url), ME = encodeAddress(new Uint8Array(32).fill(7), 88);
-const BODY = INDEX_HTML.slice(INDEX_HTML.indexOf('<body'), INDEX_HTML.lastIndexOf('</body>') + 7).replace(/^<body[^>]*>/, '').replace(/<\/body>$/, '').replace(/<script[\s\S]*?<\/script>/g, '');
-const settings = { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true };
-const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setTimeout(r, 1)); };
-const defer = () => { const d = {}; d.promise = new Promise((y, n) => { d.resolve = y; d.reject = n; }); return d; };
-const lift = (name) => (SCRIPT.includes(`async function ${name}(`) ? 'async ' : '') + bodyOf(SCRIPT, name);
-
-const FNS = ['openStakeModal', 'openSendModal', 'openUnstakeModal', 'openIdentityModal', 'submitStakeTx', 'submitSendTx', 'submitUnstakeTx',
-    'submitWithdrawUnbonded', 'submitSetIdentity', 'submitClearIdentity', 'submitSignedTx', 'leavePayoutModal', 'wireIdentityModalHandlers', 'wireWalletStakingModals'];
-const LETS = 'let routeGeneration = 0, payoutRun = null, stakeSelected = new Map(), sendValidRecipient, sendLastFeePDEX = null, sendFeeEstimateFailed = false, sendFeeDebounce = null, unstakeFullUnbondIntent = false, unstakeMaxPlanck = null, withdrawControllerAddress = null;';
-
-function world() {
-    const win = new Window({ url: 'https://explorer.test/wallet/' + ME, settings }), doc = win.document;
-    doc.body.innerHTML = BODY;
-    const w = { win, doc, signers: [], signs: [], spans: null, recheck: null, trackers: [], mount: null, errors: [], multisig: null, reviews: [] };
-    const tx = { method: { toHex: () => '0x00' }, nonce: { toNumber: () => 1 }, signAsync: () => { const d = defer(); w.signs.push(d); return d.promise; } };
-    const api = { registry: {}, on() {}, off() {}, rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 5 } }) } },
-        tx: { staking: { withdrawUnbonded: () => tx, chill: () => tx, unbond: () => tx }, identity: { clearIdentity: () => tx } },
-        query: { staking: { slashingSpans: () => (w.spans ? w.spans.promise : Promise.resolve({ isSome: false })) } } };
-    w.question = questionWorld({ doc, notice: (m) => w.errors.push(m) });
-    const release = Object.assign(() => {}, { stage() {} });
-    const scope = {
-        ...closeControl, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
-        currentWalletData: { address: ME, identity: 'Unknown', balance: {}, staking: { activeStaked: 100, totalStaked: 0, nominating: [] }, network: { minStake: 1 } },
-        getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names,
-        democracyView: { stop() {} }, govDetailPage: { stop() {} }, IDENTITY_FIELD_KEYS: ['display'],
-        stakeCard: { press: (d) => ({ data: d }), planOptions: () => ({}), render() {}, recheck: async () => { if (w.recheck) await w.recheck.promise; return release; } },
-        stakeCardView: () => ({ open: () => 1, setPayee() {} }), stakeRefresh: { tracked() {}, opened() {} }, loadStakeChoice: async () => {},
-        stakeFormPlan: () => ({ plan: { primary: 'SC-1' } }), stakeCopy: () => 'Sign', stakeResultParams: () => ({}), buildStakeTx: () => tx, buildCheckedUnbondTx: () => tx, buildTransferTx: () => tx,
-        signerRoles: () => ({ controllerDiffers: false }), isPositiveNumberInput: (s) => Number(s) > 0, refreshWithdrawableUnbonded: async () => {}, pdexToPlanck: (s) => s, stakingFormatPDEX: String,
-        sendRecipientProblem: () => null, sendableBalance: () => 100, getExistentialDepositPDEX: () => 0,
-        multisigStore: { find: () => w.multisig }, multisigUI: { review: async (o) => { w.reviews.push(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
-        walletSession: { signingCheck: () => () => true, revision: () => 1, source: () => 'x' }, liveRuntimeError: () => null, assertCallableTransaction: async () => {},
-        resolveWalletSigner: (fail) => { const d = defer(); w.signers.push({ ...d, fail }); return d.promise; },
-        postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) }, showTxStatus: (a, stage) => ({ stage: typeof stage === 'string' ? stage : 'broadcast', text: 'said' }), showTxNotice: (m) => w.errors.push(m),
-        mountIdentityEditor: async () => { if (w.mount) await w.mount.promise; return { hasIdentity: true, destroy() {}, save: () => ({ buildTx: () => tx, revision: 1 }) }; }
-    };
-    // What routeTo does before it looks at the new page: every navigation (a link, Back) goes through it.
-    const route = bodyOf(SCRIPT, 'routeTo'), cut = route.indexOf('let mainTarget = target;');
-    assert.ok(cut > 0, 'the start of routeTo changed');
-    const own = new Set([...FNS, 'routeTo', ...LETS.match(/(?<=(let|,) )\w+/g)]);
-    const env = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !own.has(k), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => undefined) });
-    const run = new Function('env', `with (env) { return (function () { ${LETS}\n${FNS.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\nreturn { ${FNS.join(', ')}, routeTo }; })(); }`)(env);
-    const el = (id) => doc.getElementById(id), shown = (id) => !!el(id).style.display && el(id).style.display !== 'none';
-    return Object.assign(w, { run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
-        answer: async (i = w.signers.length - 1) => { w.signers[i].resolve({ account: { address: ME }, signer: {} }); await flush(); } });
-}
-
-const type = (w, id, v) => { w.el(id).value = v; };
-const openUnstake = async (w) => { w.run.openUnstakeModal(); type(w, 'unstake-amount-input', '10'); };
-const ACTIONS = {
-    Send: { modal: 'send-modal', button: 'submit-send-tx-btn', open: async (w) => { w.run.openSendModal(); type(w, 'send-to-input', 'x'); type(w, 'send-amount-input', '5'); } },
-    Unstake: { modal: 'unstake-modal', button: 'submit-unstake-tx-btn', open: openUnstake },
-    Withdraw: { modal: 'unstake-modal', button: 'submit-withdraw-tx-btn', open: openUnstake },
-    'Save identity': { modal: 'identity-modal', button: 'submit-identity-tx-btn', open: (w) => w.run.openIdentityModal() },
-    'Clear identity': { modal: 'identity-modal', button: 'clear-identity-tx-btn', open: (w) => w.run.openIdentityModal() },
-    Stake: { modal: 'stake-modal', button: 'submit-stake-tx-btn', open: (w) => w.run.openStakeModal() }
-};
 // One click, up to the moment the wallet is asked for the account.
 async function clicked(a) {
     const w = world();
@@ -96,7 +32,7 @@ for (const [name, a] of Object.entries(ACTIONS)) describe(name, () => {
     });
     test('stays while the wallet is asked for the account, while it signs and while the transaction is sent; the wallet is asked once', async () => {
         const w = await clicked(a);
-        assert.equal(w.el(a.button).getAttribute('aria-busy'), null, 'this is not the moment before the tracker');
+        assert.deepEqual([w.trackers.length, w.el(a.button).textContent.trim()], [0, 'Open your wallet…'], 'this is not the moment before the tracker');   // busy from the click on (#293)
         w.leave();
         assert.equal(w.shown(a.modal), true, 'closed while the wallet is asked for the account');
         await w.answer();
@@ -164,15 +100,14 @@ describe('waits before the wallet is asked', () => {
         w.leave();
         assert.equal(w.shown('send-modal'), false);
     });
-    test('Unstake and Withdraw together: the end of one does not let go of the other', async () => {
-        for (const first of [0, 1]) {
-            const w = await clicked(ACTIONS.Unstake);
-            w.press('submit-withdraw-tx-btn'); await flush();
-            assert.equal(w.signers.length, 2);
-            w.signers[first].resolve(undefined); await flush();
+    test('Unstake and Withdraw: a press of one while the other runs starts nothing and lets go of nothing (#293)', async () => {
+        for (const [first, second] of [['Unstake', 'Withdraw'], ['Withdraw', 'Unstake']]) {
+            const w = await clicked(ACTIONS[first]);
+            w.press(ACTIONS[second].button); await flush();
+            assert.equal(w.signers.length, 1);
             w.leave();
             assert.equal(w.shown('unstake-modal'), true);
-            w.signers[1 - first].resolve(undefined); await flush();
+            w.signers[0].resolve(undefined); await flush();
             w.leave();
             assert.equal(w.shown('unstake-modal'), false);
         }
@@ -220,20 +155,7 @@ describe('the actions with their own review in the Identity dialog', () => {
     let chain;
     before(async () => { chain = await chainFixture(); });
     after(() => chain.disconnect());
-    const some = (v) => ({ isSome: true, isNone: false, unwrap: () => v }), none = { isSome: false, isNone: true };
-    async function dialog() {
-        const w = reviewWorld(chain), { api, state } = w, win = new Window({ url: 'https://explorer.test/', settings }), doc = win.document;
-        doc.body.innerHTML = BODY;
-        const modal = doc.getElementById('identity-modal'), info = api.tx.identity.setIdentity({ display: { Raw: 'Team' } }).method.args[0];
-        api.query.identity = { identityOf: async () => some({ info, deposit: '1', judgements: [] }), superOf: async () => none,
-            registrars: async () => [some({ account: addr(7), fee: '5', fields: '3' })] };
-        modal.style.display = 'flex';
-        const asked = [];
-        const editor = await mountIdentityEditor(modal, { getContext: w.context, getSigner: () => { const d = defer(); asked.push(d); return d.promise; } });
-        const until = async (f, what) => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(f(), what + ': ' + modal.querySelector('[data-judgement-status]').textContent); };
-        const signs = [], signer = { signPayload: () => { const d = defer(); signs.push(d); return d.promise; } };
-        return { modal, asked, api, pair: w.pair, drop: w.drop, until, signs, signer, q: (s) => modal.querySelector(s), close: async () => { editor.destroy(); await win.happyDOM.close(); } };
-    }
+    const dialog = () => identityDialog(chain);
     test('a judgement: held while the wallet is asked and signs, not while the review waits for the reader', async () => {
         const x = await dialog();
         try {
