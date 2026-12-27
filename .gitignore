@@ -18,6 +18,8 @@ public/vendor/
 *_cache.json
 cache.json
 data/
+# Not runtime data: product files that ship with the site.
+!lib/data/
 *.db
 *.db-shm
 *.db-wal

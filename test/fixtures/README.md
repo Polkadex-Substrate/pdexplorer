@@ -31,6 +31,8 @@ from blocks of the same runtime (`extrinsics`). The JSON fields `network`,
 `endpoint`, `fetchedAt`, `specVersion`, `blockHash` and `blockNumber` record
 the source. Read-only JSON-RPC reads; no keys are involved.
 
+The site never loads these files: it ships its own copy of the mainnet 394 metadata, `lib/data/metadata-mainnet-394.json`, which `test/product-metadata.test.js` compares with the fixture.
+
 ## Refreshing
 
 Needs Node 22 and network access to the RPC.
