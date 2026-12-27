@@ -5,6 +5,7 @@ import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
 import { shareCall } from '../lib/composer-draft.js';
+import { createActivity } from '../lib/transaction-activity.js';
 let chain;
 before(async () => { chain = await chainFixture(); });
 after(async () => { await chain.disconnect(); });
@@ -380,24 +381,120 @@ test('Spanish labels survive send-as changes without changing the origin or sign
     }finally{await x.close();}
 });
 
+const EXPIRED='Time ran out. Nothing was sent. Start a new review to try again.';
+const WAITING='Waiting for the offline signature. Nothing is sent until you choose Verify and submit.';
+const settle=async(n=100)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
+async function offlineReview(x,confirm=true){
+    const until=async s=>{for(let i=0;i<400&&!x.q(s);i++)await new Promise(r=>setImmediate(r));assert.ok(x.q(s),s+' missing: '+x.q('[data-call-result]').textContent);return x.q(s);};
+    x.encode();x.field('[data-signing-device]','offline');
+    x.field('[data-offline-account]',x.w.pair.address,'input');
+    x.q('[data-review-call]').click();
+    const approve=await until('[data-review-confirm]');
+    const sign=()=>{
+        const p=JSON.parse(x.q('[data-offline-request]').textContent).payload;
+        x.q('[data-offline-reply]').value=x.w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(x.w.pair).signature;
+        x.q('[data-offline-submit]').click();
+    };
+    const go=async()=>{x.q('.call-review-ack input').click();approve.click();return until('[data-offline-request]');};
+    if(confirm)await go();
+    return {until,sign,go};
+}
+const rows=x=>JSON.parse(x.win.localStorage.getItem('pdex.activity.v1')||'[]');
+const ready=x=>{
+    const b=x.q('[data-review-call]');
+    assert.equal(b.disabled,false);assert.equal(b.className,'validate-primary');assert.equal(b.getAttribute('aria-busy'),null);
+};
 test('an offline exchange shows its real time left and ends with a plain message, nothing sent and a way to start again',async t=>{
     t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:7000000});
     const x=setup(async()=>'0x'+'33'.repeat(32));
-    const until=async s=>{for(let i=0;i<400&&!x.q(s);i++)await new Promise(r=>setImmediate(r));assert.ok(x.q(s),s);return x.q(s);};
     try{
-        x.encode();x.field('[data-signing-device]','offline');
-        x.field('[data-offline-account]',x.w.pair.address,'input');
-        x.q('[data-review-call]').click();
-        const approve=await until('[data-review-confirm]');
+        const o=await offlineReview(x,false);
         t.mock.timers.tick(30000);
-        x.q('.call-review-ack input').click();approve.click();
-        await until('[data-offline-request]');
-        assert.equal(x.q('[data-offline-time]')?.textContent,'Time left 1:30','reading the review uses the same two minutes');
-        t.mock.timers.tick(90000);
-        for(let i=0;i<100;i++)await new Promise(r=>setImmediate(r));
+        await o.go();
+        assert.equal(x.q('[data-offline-time]')?.textContent,'About 11 min left. Ends at block 314.','reading the review uses the same time');
+        t.mock.timers.tick(120000);await settle();
+        assert.ok(x.q('[data-offline-request]'),'two minutes no longer end it');
+        x.w.head(314);await settle();
         assert.equal(x.q('[data-offline-request]'),null);
-        assert.equal(x.q('[data-call-result]').textContent,'Time ran out. Nothing was sent. Start a new review to try again.');
-        assert.equal(x.q('[data-review-call]').disabled,false);
+        assert.equal(x.q('[data-call-result]').textContent,EXPIRED);
+        ready(x);
         assert.equal(x.w.submitted.length,0);assert.equal(x.signatures(),0);
     }finally{await x.close();}
+});
+test('offline signing uses 64 blocks when the lifetime is blank, a chosen lifetime wins, and the wallet path sets none',async()=>{
+    for(const [mode,period,want] of [['offline','',64],['offline','256',256],['wallet','',undefined]]){
+        const x=setup(async()=>'0x'+'33'.repeat(32)),info=x.w.api.derive.tx.signingInfo,seen=[];
+        x.w.api.derive.tx.signingInfo=(address,nonce,era)=>{seen.push(era);return info(address,nonce,era);};
+        try{
+            x.encode();x.field('[data-signing-device]',mode);
+            if(mode==='offline')x.field('[data-offline-account]',x.w.pair.address,'input');
+            x.q('[data-sign-period]').value=period;
+            x.q('[data-review-call]').click();await x.wait('[data-review-confirm]');
+            assert.equal(seen.at(-1),want,mode+' '+period);
+            x.q('[data-review-cancel]').click();await tick();
+        }finally{await x.close();}
+    }
+});
+test('the page says it waits for the offline signature, then that it sends, and gives the button back',async()=>{
+    const x=setup(async()=>'0x'+'33'.repeat(32)),said=[];
+    const seen=new x.win.MutationObserver(()=>said.push(x.q('[data-call-result]').textContent));
+    try{
+        const o=await offlineReview(x,false),b=x.q('[data-review-call]');
+        seen.observe(x.q('[data-call-result]'),{childList:true,characterData:true,subtree:true});
+        const waiting=()=>{
+            assert.equal(x.q('[data-call-result]').textContent,WAITING);assert.equal(b.disabled,true);
+            assert.equal(b.className,'ui-action');assert.equal(b.getAttribute('aria-busy'),'true');
+        };
+        waiting();await o.go();waiting();
+        o.sign();await settle(200);
+        assert.equal(x.w.submitted.length,1);assert.equal(x.signatures(),0);
+        assert.ok(said.includes('Sending the signed transaction…'),said.join(' | '));
+        assert.ok(!said.some(s=>/wallet/i.test(s)),said.join(' | '));
+        assert.equal(x.q('[data-offline-submit]'),null);
+        assert.match(x.q('[data-call-result]').textContent,/^Sent to the network/);assert.equal(b.disabled,true,'watched until it is in a block');
+        x.w.state.revision++;x.change();await settle();ready(x);
+    }finally{seen.disconnect();await x.close();}
+    for(const end of ['cancel','review','expiry','refused','disconnect']){
+        const y=setup(async()=>'0x'+'33'.repeat(32));
+        try{
+            const o=await offlineReview(y,end!=='review');
+            assert.equal(y.q('[data-review-call]').getAttribute('aria-busy'),'true');
+            if(end==='cancel')y.q('[data-offline-cancel]').click();
+            if(end==='review')y.q('[data-review-cancel]').click();
+            if(end==='expiry')y.w.head(314);
+            if(end==='refused'){y.w.state.nonce='6';o.sign();}
+            if(end==='disconnect')y.w.drop();
+            await settle();ready(y);
+            assert.match(y.q('[data-call-result]').textContent,{cancel:/^Offline signing cancelled\. Nothing was sent\.$/,review:/^Transaction review cancelled\. Nothing was signed\.$/,
+                expiry:/^Time ran out\./,refused:/^The signer nonce changed\. Something changed after you signed\. Nothing was sent\./,disconnect:/^The connection to the node dropped\. Nothing was sent\./}[end]);
+            assert.equal(y.w.submitted.length,0,end);
+            assert.equal(rows(y)[0].stage,'failed',end);
+        }finally{await y.close();}
+    }
+});
+test('the activity row is signing while the offline signature is awaited, and the same call cannot be reviewed twice',async()=>{
+    const x=setup(async()=>'0x'+'33'.repeat(32));
+    try{
+        await offlineReview(x);assert.equal(x.q('[data-review-call]').getAttribute('aria-busy'),'true');
+        assert.equal(rows(x)[0].stage,'signing');assert.equal(rows(x)[0].nonce,'5');
+        const store=createActivity(x.win.localStorage),{genesisHash,signer,callHash,kind}=rows(x)[0];
+        assert.throws(()=>store.start({genesisHash,signer,callHash,kind}),/Already pending/);
+        x.w.head(314);await settle();assert.equal(rows(x)[0].stage,'failed');
+    }finally{await x.close();}
+});
+test('the offline review states its end block, its time and that the tab must stay open',async()=>{
+    for(const [period,time,hint] of [['','11 min',false],['32','5 min',true]]){
+        const x=setup(async()=>'0x'+'33'.repeat(32));
+        try{
+            x.encode();x.field('[data-signing-device]','offline');x.field('[data-offline-account]',x.w.pair.address,'input');
+            x.q('[data-sign-period]').value=period;
+            x.q('[data-review-call]').click();await x.wait('[data-review-confirm]');
+            const text=x.q('.call-review').textContent;
+            assert.ok(text.includes('Offline signing must finish before block '+(period?282:314)+', in about '+time+'. The last 6 blocks are kept for sending.'),text.slice(-600));
+            assert.ok(text.includes('Keep this tab open and connected. Closing it or losing the connection ends the review.'));
+            assert.equal(text.includes('For more time, cancel and choose a longer lifetime under signing options.'),hint);
+            assert.equal(text.includes('The fee could not be estimated.'),false);
+            x.q('[data-review-cancel]').click();await tick();
+        }finally{await x.close();}
+    }
 });

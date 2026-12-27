@@ -110,53 +110,119 @@ async function panel(options){
 }
 const flush=async(n=60)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
 
-test('the offline panel counts down to the deadline it is given, then says nothing was sent and takes no reply',async t=>{
+// The limit the submission service hands over: blocks decide, the clock only draws.
+function limitOf(blocks,{head=1000,now=Date.now()}={}){
+    const heads=new Set();
+    const limit={death:head+blocks+6,cutoff:head+blocks,head,headAt:now,blockMs:12000,onHead:f=>{heads.add(f);return()=>heads.delete(f);}};
+    return {limit,watchers:()=>heads.size,emit:n=>{limit.head=n;limit.headAt=Date.now();for(const f of [...heads])f(n);}};
+}
+test('the offline panel counts down to the cutoff block it is given, from heads, then says nothing was sent and takes no reply',async t=>{
     t.mock.timers.enable({apis:['setInterval','Date'],now:1000000});
-    const p=await panel({deadline:1000000+95000});
+    const x=limitOf(60),p=await panel({limit:x.limit});
     try{
-        assert.equal(p.el('time')?.textContent,'Time left 1:35');
+        assert.equal(p.el('time')?.textContent,'About 12 min left. Ends at block 1060.');
         assert.equal(p.el('time').getAttribute('role'),'timer');
-        t.mock.timers.tick(1000);assert.equal(p.el('time').textContent,'Time left 1:34');
-        t.mock.timers.tick(86000);assert.equal(p.el('time').textContent,'Time left 0:08');
+        t.mock.timers.tick(1000);assert.equal(p.el('time').textContent,'About 11 min left. Ends at block 1060.');
+        x.emit(1056);assert.equal(p.el('time').textContent,'Less than a minute left. Ends at block 1060.');
         assert.equal(p.el('submit').disabled,false);
         p.el('reply').value=p.sign();
-        t.mock.timers.tick(8000);
-        assert.equal(p.el('time').textContent,'Time left 0:00');
-        assert.equal(p.el('status').textContent,EXPIRED);
+        x.emit(1060);
+        assert.equal(p.el('status').textContent,EXPIRED+' Destroy the old signed response. It stays valid until block 1066.');
+        assert.equal(p.el('time').hidden,true);
         for(const k of ['submit','download','file','reply'])assert.equal(p.el(k).disabled,true,k);
         p.el('submit').onclick();
         assert.ok(p.el('time'),'a late reply is not accepted');
         assert.equal(p.el('cancel').disabled,false);
         p.el('cancel').click();
-        assert.match((await p.settled).e.message,/cancelled/i);
+        assert.equal((await p.settled).e.message,'Offline signing cancelled. Nothing was sent.');
+        assert.equal(x.watchers(),0);
     }finally{await p.close();}
 });
-test('Submit refuses a reply after the deadline even when the timer has not ticked',async t=>{
-    let now=1000000;
-    t.mock.method(Date,'now',()=>now);
+test('a reply after the cutoff is refused by the fresh height read even when no head and no tick arrived',async t=>{
     t.mock.timers.enable({apis:['setInterval']});
-    const p=await panel({deadline:now+60000});
+    const x=limitOf(60),p=await panel({limit:x.limit});
     try{
+        x.emit(1060);
+        assert.equal(p.el('status').textContent,EXPIRED,'without a loaded reply there is nothing to destroy');
         p.el('reply').value=p.sign();
-        now+=60001;
         let done=false;p.settled.then(()=>{done=true;});
-        p.el('submit').click();await flush(5);
+        p.el('submit').onclick();await flush(5);
         assert.equal(done,false,'the reply is not accepted');
-        assert.equal(p.el('status').textContent,EXPIRED);
-        assert.equal(p.el('time').textContent,'Time left 0:00');
-        for(const k of ['submit','download','file','reply'])assert.equal(p.el(k).disabled,true,k);
+    }finally{await p.close();}
+    const w=reviewWorld(chain);
+    const result=await submitReviewedCall({callHex:w.callHex,getContext:w.context,signFirst:true,expiredText:EXPIRED,confirm:async()=>true,
+        signer:{signPayload:async payload=>{
+            w.state.height=314;
+            return {id:1,signature:w.api.registry.createType('ExtrinsicPayload',payload,{version:payload.version}).sign(w.pair).signature};
+        }}});
+    w.api.query.system.account=undefined;w.drop();
+    assert.equal(result.error,EXPIRED+' Destroy the old signed response. It stays valid until block 320.');
+    assert.equal(w.submitted.length,0);
+});
+test('the time left reads in hours and minutes, a head corrects it, and a missing head is said',async t=>{
+    t.mock.timers.enable({apis:['setInterval','Date'],now:1000000});
+    const x=limitOf(1025),p=await panel({limit:x.limit}),time=()=>p.el('time').textContent;
+    try{
+        assert.equal(time(),'About 3 h 25 min left. Ends at block 2025.');
+        x.emit(1725);assert.equal(time(),'About 1 h left. Ends at block 2025.');
+        x.emit(1965);assert.equal(time(),'About 12 min left. Ends at block 2025.');
+        t.mock.timers.tick(59000);assert.equal(time(),'About 11 min left. Ends at block 2025.');
+        t.mock.timers.tick(1000);
+        assert.equal(time(),'About 11 min left. Ends at block 2025. No new block seen for a minute. The time shown may be wrong.');
+        x.emit(1967);assert.equal(time(),'About 11 min left. Ends at block 2025.');
+        x.emit(2021);assert.equal(time(),'Less than a minute left. Ends at block 2025.');
+    }finally{await p.close();}
+});
+test('the clock alone never ends the offline panel, and a clock set back never shows more than the blocks allow',async t=>{
+    t.mock.timers.enable({apis:['setInterval','Date'],now:90000000});
+    const x=limitOf(20),p=await panel({limit:x.limit});
+    try{
+        t.mock.timers.tick(3600000);
+        assert.match(p.el('time').textContent,/^Less than a minute left\. Ends at block 1020\./);
+        for(const k of ['submit','download','file','reply'])assert.equal(p.el(k).disabled,false,k);
+        x.limit.headAt=Date.now()+7200000;t.mock.timers.tick(1000);
+        assert.equal(p.el('time').textContent,'About 4 min left. Ends at block 1020.');
+        p.el('reply').value=p.sign();p.el('submit').click();
+        assert.ok((await p.settled).v.signature);
+    }finally{await p.close();}
+});
+test('the panel says it is checking after Verify and submit, takes no second click, and goes when the review ends',async()=>{
+    const p=await panel({limit:limitOf(60).limit});
+    try{
+        p.el('reply').value=p.sign();p.el('submit').click();
+        assert.ok((await p.settled).v.signature);
+        assert.equal(p.el('status')?.textContent,'Checking the signature and the chain…');
+        for(const k of ['submit','download','file','reply','cancel'])assert.equal(p.el(k).disabled,true,k);
+        p.stop.abort();assert.equal(p.root.children.length,0);
+    }finally{await p.close();}
+});
+test('a loaded reply is reported to the service, so an expiry can name it',async()=>{
+    const x=limitOf(60),p=await panel({limit:x.limit});
+    try{
+        assert.ok(!x.limit.replied);
+        p.el('reply').value='0x12';p.el('reply').oninput();assert.equal(x.limit.replied,true);
+        p.el('reply').value='';p.el('reply').oninput();assert.equal(x.limit.replied,false);
+    }finally{await p.close();}
+});
+test('the panel has no inline style, one main button and one secondary action button',async()=>{
+    const p=await panel({limit:limitOf(60).limit});
+    try{
+        assert.equal(p.root.querySelectorAll('[style]').length,0);
+        assert.deepEqual([...p.root.querySelectorAll('.validate-primary')].map(b=>b.textContent),['Verify and submit']);
+        assert.deepEqual([...p.root.querySelectorAll('.ui-action')].map(b=>b.textContent),['Save request']);
     }finally{await p.close();}
 });
 test('the countdown stops on every way out of the offline panel',async t=>{
     const live=new Set(),set=globalThis.setInterval,clear=globalThis.clearInterval;
     t.after(()=>{globalThis.setInterval=set;globalThis.clearInterval=clear;});
     for(const exit of ['cancel','abort','submit','expiry']){
-        const opts={deadline:Date.now()+(exit==='expiry'?-1:60000)};
+        const x=limitOf(60),opts={limit:x.limit};
         globalThis.setInterval=(f,ms)=>{const id=set(f,ms);live.add(id);return id;};
         globalThis.clearInterval=id=>{live.delete(id);clear(id);};
         const p=await panel(opts);
         try{
-            assert.equal(live.size,exit==='expiry'?0:1,exit+': one countdown while there is time');
+            assert.equal(live.size,1,exit+': one countdown while there is time');
+            if(exit==='expiry')x.emit(1060);
             if(exit==='cancel')p.el('cancel').click();
             if(exit==='abort')p.stop.abort();
             if(exit==='submit'){p.el('reply').value=p.sign();p.el('submit').click();assert.ok((await p.settled).v.signature);}
@@ -211,10 +277,13 @@ test('an expiry after broadcast started never claims nothing was sent',async t=>
         assert.equal(w.submitted.length,1);assert.match(error,/timed out/i);assert.doesNotMatch(error,/nothing was sent/i);
     }finally{w.api.query.system.account=undefined;w.drop();}
 });
-test('the guide states the time limit and that a longer lifetime does not extend it',()=>{
+test('the guide states that the end block sets the time limit and that a longer lifetime gives more time',()=>{
     const text=readFileSync(new URL('../docs/offline-signing.md',import.meta.url),'utf8');
-    assert.match(text,/two minutes/i);
-    assert.match(text,/longer mortal lifetime does not extend/i);
+    assert.match(text,/end block/);
+    assert.match(text,/64 blocks/);
+    assert.match(text,/longer lifetime gives more time/i);
+    assert.doesNotMatch(text,/two minutes/i);
+    assert.doesNotMatch(text,/does not extend/i);
     assert.doesNotMatch(text,/lifetime long enough to complete the exchange/);
 });
 
@@ -239,7 +308,7 @@ test('the QR encoder is not part of the code every visitor downloads',()=>{
 });
 test('the QR is drawn only when opened; a failed load is short, can be retried and leaves the file route working',async()=>{
     let calls=0,broken=true;
-    const p=await panel({deadline:Date.now()+60000,drawQr:async frame=>{
+    const p=await panel({limit:limitOf(60).limit,drawQr:async frame=>{
         calls++;if(broken)throw new Error('chunk 404 https://example.invalid/a.js');
         return qrImage(frame);
     }});
@@ -266,7 +335,7 @@ test('the QR is drawn only when opened; a failed load is short, can be retried a
 });
 test('a QR that loads after the panel closed changes nothing',async()=>{
     let release;
-    const p=await panel({deadline:Date.now()+60000,drawQr:()=>new Promise(r=>{release=r;})});
+    const p=await panel({limit:limitOf(60).limit,drawQr:()=>new Promise(r=>{release=r;})});
     try{
         const image=p.el('image');
         p.el('qr').open=true;p.el('qr').ontoggle();

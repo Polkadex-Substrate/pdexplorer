@@ -23,7 +23,8 @@ export function reviewWorld(chain) {
     // Local development key; all author RPC goes to the in-memory array below.
     const pair = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri('//Alice');
     const state = { nonce: '5', height: 256, fee: '123', pending: null, proxies: [], revision: 0, address: pair.address, assetId: null };
-    const registry = chain.registry, submitted = [], listeners = new Map();
+    const registry = chain.registry, submitted = [], listeners = new Map(), heads = new Set();
+    let opened = 0;
     const header = () => registry.createType('Header', { number: state.height });
     const api = { registry, runtimeMetadata: chain.runtimeMetadata, runtimeVersion: chain.runtimeVersion, genesisHash: chain.genesisHash,
         isConnected: true, extrinsicType: 4, hasSubscriptions: true, consts: chain.consts,
@@ -36,8 +37,10 @@ export function reviewWorld(chain) {
         derive: { tx: { signingInfo: () => of({ header: header(), mortalLength: 64, nonce: registry.createType('Index', state.nonce) }),
             events: () => of({ block: { extrinsics: [] }, events: [] }) } },
         call: {},
+        // New heads are pushed by head(n) below; like a node, a new subscriber gets the current one first.
         rpc: { state: { getRuntimeVersion: async () => api.runtimeVersion }, system: { accountNextIndex: async () => registry.createType('Index', state.nonce) },
-            chain: { getHeader: async () => header(), getBlockHash: async n => registry.createType('Header', { number: n }).hash },
+            chain: { getHeader: async () => header(), getBlockHash: async n => registry.createType('Header', { number: n }).hash,
+                subscribeNewHeads: async fn => { opened++; heads.add(fn); fn(header()); return () => { heads.delete(fn); }; } },
             author: { submitAndWatchExtrinsic: ext => { submitted.push(ext.toHex()); return of(registry.createType('ExtrinsicStatus', 'Ready')); } } },
         on: (name, fn) => { const set = listeners.get(name) || new Set(); set.add(fn); listeners.set(name, set); },
         off: (name, fn) => listeners.get(name)?.delete(fn)
@@ -52,5 +55,6 @@ export function reviewWorld(chain) {
     const multisig = normalizeMultisig({ signers: [pair.address, addr(2), addr(3)], threshold: 2 });
     const callHex = api.tx.balances.transferKeepAlive(addr(4), '9007199254740993').method.toHex();
     const drop = () => { api.isConnected = false; for (const fn of [...(listeners.get('disconnected') || [])]) fn(); };
-    return { api, pair, state, context, multisig, callHex, submitted, drop, header, listenerCount: () => [...listeners.values()].reduce((n, set) => n + set.size, 0) };
+    const head = n => { state.height = n; for (const fn of [...heads]) fn(header()); };
+    return { api, pair, state, head, headWatchers: () => heads.size, headWatches: () => opened, context, multisig, callHex, submitted, drop, header, listenerCount: () => [...listeners.values()].reduce((n, set) => n + set.size, 0) };
 }
