@@ -14,6 +14,7 @@ import { closeSigningModals, createRouteScope } from '../lib/wallet-aware.js';
 import { trackSignedTx } from '../lib/tx-submit.js';
 import { SIGNING_CAP_MS } from '../lib/tx-status.js';
 import { mountIdentityEditor } from '../lib/identity-editor-view.js';
+import { questionWorld } from './helpers/sign-question-world.js';
 
 const SCRIPT = readRepo('script.js', import.meta.url), ME = encodeAddress(new Uint8Array(32).fill(7), 88);
 const BODY = INDEX_HTML.slice(INDEX_HTML.indexOf('<body'), INDEX_HTML.lastIndexOf('</body>') + 7).replace(/^<body[^>]*>/, '').replace(/<\/body>$/, '').replace(/<script[\s\S]*?<\/script>/g, '');
@@ -34,11 +35,12 @@ function world() {
     const api = { registry: {}, on() {}, off() {}, rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 5 } }) } },
         tx: { staking: { withdrawUnbonded: () => tx, chill: () => tx, unbond: () => tx }, identity: { clearIdentity: () => tx } },
         query: { staking: { slashingSpans: () => (w.spans ? w.spans.promise : Promise.resolve({ isSome: false })) } } };
+    w.question = questionWorld({ doc, notice: (m) => w.errors.push(m) });
     const release = Object.assign(() => {}, { stage() {} });
     const scope = {
         ...closeControl, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
         currentWalletData: { address: ME, identity: 'Unknown', balance: {}, staking: { activeStaked: 100, totalStaked: 0, nominating: [] }, network: { minStake: 1 } },
-        getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, confirm: () => true,
+        getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names,
         democracyView: { stop() {} }, govDetailPage: { stop() {} }, IDENTITY_FIELD_KEYS: ['display'],
         stakeCard: { press: (d) => ({ data: d }), planOptions: () => ({}), render() {}, recheck: async () => { if (w.recheck) await w.recheck.promise; return release; } },
         stakeCardView: () => ({ open: () => 1, setPayee() {} }), stakeRefresh: { tracked() {}, opened() {} }, loadStakeChoice: async () => {},
@@ -78,6 +80,8 @@ async function clicked(a) {
     await a.open(w); await flush();
     assert.equal(w.shown(a.modal), true, 'the dialog did not open: ' + w.errors.join());
     w.press(a.button); await flush();
+    if (w.question.yes()) await flush();   // Clear identity asks first
+    assert.deepEqual(w.question.asked, [], 'the browser was asked');
     assert.equal(w.signers.length, 1, 'the click did not reach the wallet: ' + w.doc.querySelector(`#${a.modal} [id$=error]`)?.textContent);
     return w;
 }

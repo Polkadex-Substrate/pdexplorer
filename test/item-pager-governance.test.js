@@ -12,6 +12,7 @@ import { renderGovDetailSummary, renderNotFound, createGovDetailPage } from '../
 import { runPage, ACCOUNT, INDEX_HTML } from './helpers/head-page.js';
 import { declsAt } from './helpers/phone-width.js';
 import { readRepo, bodyOf } from './helpers/source.js';
+import { questionWorld } from './helpers/sign-question-world.js';
 
 const need = (o, name) => { assert.equal(typeof o[name], 'function', `${name} is missing`); return o[name]; };
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -361,8 +362,9 @@ describe('on the real page: council', () => {
     });
     test('the page was left while the seat was read: the vote is not asked for over another motion', async () => {
         const api = { '/api/council?fresh=1': { ...council(), __after: 300 }, ...councilApi() };
-        const asked = { js: `(window.confirm = globalThis.confirm = (m) => { (window.__asked ||= []).push(m); return false; }, 1)` };
-        const r = await page({ path: 'council/motion/7', seed, api, steps: [link('/council/motion/9'), asked, { click: '[data-gd-act="aye"]' }, { back: true }, { js: '1', wait: 500 }, { js: 'window.__asked || []' }, SEEN] });
+        // Every question ever put on the page, also one that is gone again.
+        const asked = { js: `(window.confirm = globalThis.confirm = (m) => { (window.__asked ||= []).push(m); return false; }, new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.querySelector?.('[role="alertdialog"]')) (window.__asked ||= []).push(n.textContent); }).observe(document.body, { childList: true }), 1)` };
+        const r = await page({ path: 'council/motion/7', seed, api, steps: [body, link('/council/motion/9'), asked, { click: '[data-gd-act="aye"]' }, { back: true }, { js: '1', wait: 500 }, { js: 'window.__asked || []' }, SEEN] });
         assert.deepEqual([r.dumps.at(-2), r.dumps.at(-1)[2]], [[], '/council/motion/7']);
     });
 });
@@ -371,12 +373,12 @@ describe('on the real page: council', () => {
 function signWorld() {
     const doc = new Window({ url: 'https://explorer.test/democracy', settings: { disableJavaScriptEvaluation: true } }).document;
     doc.body.innerHTML = INDEX_HTML.slice(INDEX_HTML.indexOf('<div id="referendum-vote-modal"'), INDEX_HTML.indexOf('</button>', INDEX_HTML.indexOf('id="submit-referendum-vote-btn"'))) + '</button></div></div><div id="list"><button class="democracy-second-btn" data-prop-index="3" data-seconds="1"></button><button class="motion-aye-btn" data-hash="0xab" data-index="4"></button><button class="motion-close-btn" data-hash="0xab" data-index="4"></button></div>';
-    const w = { doc, sent: [], asked: [], page: createGovDetailPage({ root: () => null }) };
-    const scope = { document: doc, getStoredWallet: () => ACCOUNT, labelConvictions() {}, lockPeriodDays: () => 28, globalApi: {}, isPositiveNumberInput: (x) => Number(x) > 0, pdexToPlanck: String, fanStage: A.fanStage, showTxNotice: (m) => w.asked.push(m), confirm: () => true,
-        democracyView: { stage: () => () => {} }, govDetailPage: w.page, buildSecondTx: () => {}, buildWalletConnectPrompt: () => '', submitSignedTx: (o) => { const d = defer(); w.sent.push({ ...o, end: d.resolve }); return d.promise; },
+    const w = { doc, sent: [], asked: [], question: questionWorld({ doc }), page: createGovDetailPage({ root: () => null }) };
+    const scope = { document: doc, getStoredWallet: () => ACCOUNT, labelConvictions() {}, lockPeriodDays: () => 28, globalApi: {}, isPositiveNumberInput: (x) => Number(x) > 0, pdexToPlanck: String, fanStage: A.fanStage, showTxNotice: (m) => w.asked.push(m), ...w.question.names, walletSession: { revision: () => 'r1' }, stakingFormatPDEX: String,
+        democracyView: { stage: () => () => {}, data: () => null }, govDetailPage: w.page, buildSecondTx: () => {}, buildWalletConnectPrompt: () => '', submitSignedTx: (o) => { const d = defer(); w.sent.push({ ...o, end: d.resolve }); return d.promise; },
         councilMotionVote: (...a) => { const d = defer(); w.sent.push({ a, end: d.resolve }); return d.promise; }, councilMotionClose: (...a) => { const d = defer(); w.sent.push({ a, end: d.resolve }); return d.promise; } };
     const iife = SCRIPT.slice(SCRIPT.indexOf('(function wireReferendumVoteModal()'), SCRIPT.indexOf('// Second a public proposal: the Public Proposals tab'));
-    const code = `let pendingReferendumVote = null;\n${bodyOf(SCRIPT, 'openReferendumVoteModal')}\n${bodyOf(SCRIPT, 'closeReferendumVoteModal')}\nasync ${bodyOf(SCRIPT, 'submitReferendumVote')}\n${bodyOf(SCRIPT, 'secondPublicProposal')}\n${bodyOf(SCRIPT, 'wireMotionActionButtons')}\n${iife}\nreturn { open: openReferendumVoteModal, wire: wireMotionActionButtons };`;
+    const code = `let pendingReferendumVote = null;\n${bodyOf(SCRIPT, 'openReferendumVoteModal')}\n${bodyOf(SCRIPT, 'closeReferendumVoteModal')}\nasync ${bodyOf(SCRIPT, 'submitReferendumVote')}\nasync ${bodyOf(SCRIPT, 'secondPublicProposal')}\n${bodyOf(SCRIPT, 'wireMotionActionButtons')}\n${iife}\nreturn { open: openReferendumVoteModal, wire: wireMotionActionButtons };`;
     Object.assign(w, new Function(...Object.keys(scope), code)(...Object.values(scope)));
     w.modal = doc.getElementById('referendum-vote-modal'); w.button = doc.getElementById('submit-referendum-vote-btn');
     w.vote = (i) => { w.open(i, 'aye'); doc.getElementById('referendum-vote-amount').value = '5'; w.button.click(); return w.sent.at(-1); };
@@ -387,13 +389,22 @@ describe('the clicks of the list pages and of the vote dialog', () => {
         const w = signWorld(), click = (s) => () => { w.doc.querySelector(s).click(); return w.sent.at(-1); };
         w.wire(w.doc.getElementById('list'), { key: 'council' });
         for (const go of [click('.democracy-second-btn'), click('.motion-aye-btn'), click('.motion-close-btn'), () => w.vote(5)]) {
-            const n = w.sent.length, sent = go();
+            const n = w.sent.length;
+            let sent = go();
+            if (w.question.box()) {   // Second asks first: nothing is signed yet, so the page is free until the answer
+                assert.deepEqual([w.sent.length, C.anyDialogHeld()], [n, false]);
+                w.question.yes(); await flush();
+                sent = w.sent.at(-1);
+            }
             assert.equal(w.sent.length, n + 1);
             assert.equal(C.anyDialogHeld(), true);
             sent.end(); await flush();
             assert.equal(C.anyDialogHeld(), false);
         }
+        // The last one is the hold of the click, which a question lets go of while it is open.
+        for (const x of w.sent.slice(1, 3)) assert.equal(typeof x.a.pop().take, 'function');
         assert.deepEqual(w.sent.slice(1, 3).map(x => x.a), [['0xab', '4', true, 'council'], ['0xab', '4', 'council']]);
+        assert.deepEqual(w.question.asked, [], 'the browser was asked');
     });
     test('left while the wallet is asked: the dialog stays, and goes when the wallet is silent, though the call never returns', async () => {
         const w = signWorld(), sent = w.vote(5);

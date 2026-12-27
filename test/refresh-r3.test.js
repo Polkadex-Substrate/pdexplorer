@@ -36,6 +36,7 @@ import { pdexToPlanck } from '../lib/wallet-safety.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { STRINGS, REFRESH_UI, say } from '../lib/refresh-ui.js';
 import { ME, OTHER, V1, V2, V3, REGISTRY } from './helpers/payout-events.js';
+import { answeredYes } from './helpers/sign-question-world.js';
 
 // New in R3; missing before it.
 const sectionsModule = await import('../lib/wallet-sections.js').then((m) => m, () => ({}));
@@ -122,7 +123,7 @@ function walletPage({ realBlock = false } = {}) {
     const ctx = {
         console: { log() {}, warn() {}, error() {} }, Promise, Object, JSON, Array, Map, Set, WeakMap, WeakSet, String, Number, Math, Date, Error, encodeURIComponent, parseInt, parseFloat,
         TextEncoder, TextDecoder, queueMicrotask,
-        window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } }, confirm: () => true, fetch,
+        window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } }, ...answeredYes().names, fetch,
         setTimeout: (f, ms) => { const tm = { f, ms, live: true }; timers.push(tm); return tm; }, clearTimeout: (tm) => { if (tm) tm.live = false; },
         globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
         walletSession: { signingCheck: () => () => true, revision: () => 1 },
@@ -176,7 +177,7 @@ function walletPage({ realBlock = false } = {}) {
     const p = {
         win, doc, ctx, srv, log, timers, q, glue: ctx.__glue,
         render: async (data = { ...srv.state, freshness: fresh() }) => { ctx.renderWalletDashboard(data, null); await flush(); },
-        emit: async (status, events) => { onStatus({ status, events, txHash: { toHex: () => '0x' + 'cd'.repeat(32) } }); await flush(); await flush(); },
+        emit: async (status, events) => { assert.ok(onStatus, 'nothing was sent'); onStatus({ status, events, txHash: { toHex: () => '0x' + 'cd'.repeat(32) } }); await flush(); await flush(); },
         input: (sel, v) => { q(sel).value = v; },
         // the user is typing in the add-proxy form while the action runs
         typing: () => { const i = q('#proxy-add-delegate'); i.focus(); i.value = 'esTyped'; i.setSelectionRange(3, 3); return i; },
@@ -365,7 +366,7 @@ describe('R3: each wallet action repaints only what changed, in place', () => {
         const seen = p.observe();
         p.q('.proxy-remove-btn').click();
         await flush();
-        assert.equal(p.log.built.at(-1).name, 'proxy.removeProxy');
+        assert.equal(p.log.built.at(-1)?.name, 'proxy.removeProxy');
         await p.emit({ type: 'Ready' });
         await p.emit(IN_BLOCK, [ev('proxy', 'ProxyRemoved', [ME, V3, 'Staking', 0]), success()]);
         const chip = p.q('#wallet-proxy-list .ui-chip.is-positive');
@@ -685,7 +686,7 @@ describe('R3 review 4 (LOW) and 5 (LOW): the proxy list', () => {
         await flush();
         p.q('.proxy-remove-btn[data-delay="7"]').click();
         await flush();
-        assert.deepEqual(p.log.built.at(-1).args, [V3, 'Staking', 7]);
+        assert.deepEqual(p.log.built.at(-1)?.args, [V3, 'Staking', 7]);
         await p.emit({ type: 'Ready' });
         await p.emit(IN_BLOCK, [ev('proxy', 'ProxyRemoved', [ME, V3, 'Staking', 7]), success()]);
         const rows = Array.from(p.doc.querySelectorAll('#wallet-proxy-list tbody tr'));

@@ -5,7 +5,7 @@ import { capabilityTestContext } from './helpers/capability-context.js';
 //      A -> Disconnect -> A, or the same key from another extension, while the
 //      wallet was signing still stored a token. It now takes the same
 //      wallet-session revision and source check as a transaction.
-//   2. A flow that captured its wallet before a confirm() (Clear identity) must
+//   2. A flow that captured its wallet before its question (Clear identity) must
 //      capture the session revision at that moment, not later at submit entry.
 //      The multisig review does the same when it opens.
 //   3. The refusals before the wallet is asked all use one stale-request wording.
@@ -31,6 +31,7 @@ import { normalizeMultisig } from '../lib/multisig.js';
 import { createPostAction } from '../lib/post-action.js';
 import { createKnownResults } from '../lib/known-results.js';
 import { effectsFor } from '../lib/action-effects.js';
+import { questionWorld } from './helpers/sign-question-world.js';
 // R3: the proxy list is painted by the wallet sections (absent before R3).
 const sections = await import('../lib/wallet-sections.js').then((m) => m, () => ({}));
 const advancedView = await import('../lib/wallet-advanced-view.js').then((m) => m, () => ({}));
@@ -94,16 +95,19 @@ function world({ wc = false, member = false } = {}) {
         multisigUI: { mountAccounts() {}, review: async (r) => { reviews.push(r); } },
         showTxStatus: (a, st, ev, err, ex) => buildTxModel(a, st, ev, err, ex),
         postAction: createPostAction({ effects: effectsFor, known: createKnownResults({ storage: null }) }),   // R1: submitSignedTx observes every submission (real core)
-        trackSignedTx, WALLET_CHANGED_STALE: STALE, confirm: () => true, alert: () => {}
+        trackSignedTx, WALLET_CHANGED_STALE: STALE, alert: () => {}
     });
     vm.runInContext('async ' + bodyOf(SCRIPT, 'submitSignedTx'), tab.ctx);
+    // The question before signing, as script.js makes it: the real dialog on a document of its own.
+    const notices = [], question = questionWorld({ wallet: () => tab.fn('walletSession').revision(), notice: (m) => notices.push(m) });
+    Object.assign(tab.ctx, question.names, { showTxNotice: (m) => notices.push(m) });
     const origEnable = ext.provider.enable;
     ext.provider.enable = async () => { if (hold.enable) await hold.enable.promise; return origEnable(); };
     if (wc) tab.fn('selectWallet')(addr(1, 0), 'walletconnect');
     else if (member) { multisigFind.value = () => ({ name: 'Team' }); tab.fn('selectWallet')(M, 'polkadot-js'); }
     else tab.fn('selectWallet')(A, 'polkadot-js');
     const w = {
-        profile, tab, calls, button, hold, ext, gate, reviews, multisigFind, signed, tx, api,
+        profile, tab, calls, button, hold, ext, gate, reviews, multisigFind, signed, tx, api, question, notices,
         broadcasts: () => calls.send + calls.signAndSend,
         submit: (extra = {}) => tab.fn('submitSignedTx')({ buildTx: () => (hold.build ? hold.build.promise.then(() => tx) : tx), label: 'Test', button, idleText: 'Go',
             onError: (m) => calls.errors.push(m),
@@ -246,35 +250,41 @@ describe('#70 follow-up 2: the revision is captured with expectedWallet, before 
     beforeEach(() => { mock.timers.enable({ apis: ['setTimeout'] }); });
     afterEach(() => { mock.timers.reset(); closeTabs(); });
 
-    test('Clear identity: the wallet goes A -> B -> A while confirm() is open, so nothing is signed', async () => {
+    test('Clear identity: the wallet goes A -> B -> A while the question is open, so nothing is signed', async () => {
         const w = world();
         const errs = [];
         Object.assign(w.tab.ctx, {
             currentWalletData: { address: A, identity: 'Someone' },
-            hideIdentityError() {}, showIdentityError: (m) => { errs.push(m); },
-            confirm: () => { w.tab.fn('selectWallet')(B, 'polkadot-js'); w.tab.fn('selectWallet')(A, 'polkadot-js'); return true; }
+            hideIdentityError() {}, showIdentityError: (m) => { errs.push(m); }
         });
         w.api.tx = { identity: { clearIdentity: () => w.tx } };
         vm.runInContext('async ' + bodyOf(SCRIPT, 'submitClearIdentity'), w.tab.ctx);
-        await w.tab.fn('submitClearIdentity')();
-        await flush();
+        const done = w.tab.fn('submitClearIdentity')();
+        assert.ok(w.question.box(), 'no question');
+        w.tab.fn('selectWallet')(B, 'polkadot-js'); w.tab.fn('selectWallet')(A, 'polkadot-js');
+        w.question.yes();   // pressed all the same
+        await done; await flush();
         assert.equal(w.calls.sign, 0, 'the wallet was asked to sign a request begun in the previous session');
         assert.equal(w.broadcasts(), 0);
         assert.equal(errs.length, 1, JSON.stringify(errs));
         assert.match(errs[0], /out of date/i);
     });
 
-    test('Clear identity: nothing changes while confirm() is open, so the wallet is asked', async () => {
+    test('Clear identity: nothing changes while the question is open, so the wallet is asked', async () => {
         const w = world();
         Object.assign(w.tab.ctx, {
             currentWalletData: { address: A, identity: 'Someone' },
-            hideIdentityError() {}, showIdentityError() {}, confirm: () => true
+            hideIdentityError() {}, showIdentityError() {}
         });
         w.api.tx = { identity: { clearIdentity: () => w.tx } };
         vm.runInContext('async ' + bodyOf(SCRIPT, 'submitClearIdentity'), w.tab.ctx);
         w.tab.fn('submitClearIdentity')();
         await flush();
+        assert.equal(w.calls.sign, 0, 'signed before the answer');
+        w.question.yes();
+        await flush();
         assert.equal(w.calls.sign, 1);
+        assert.deepEqual(w.question.asked, [], 'the browser was asked');
     });
 });
 
@@ -374,23 +384,29 @@ describe('Sprint 7 B4: proxy add and remove carry the wallet-session revision', 
     }
     const switchAndBack = (w) => { w.tab.fn('selectWallet')(B, 'polkadot-js'); w.tab.fn('selectWallet')(A, 'polkadot-js'); };
 
-    test('Remove: the wallet goes A -> B -> A while confirm() is open, so nothing is signed', async () => {
+    test('Remove: the wallet goes A -> B -> A while the question is open, so nothing is signed', async () => {
         const w = world();
         root(w).innerHTML = '<div id="wallet-proxy-list"></div>';
-        proxyCtx(w, { confirm: () => { switchAndBack(w); return true; } });
+        proxyCtx(w);
         await w.tab.fn('renderProxyList')(A, true);
         root(w).querySelector('.proxy-remove-btn').click();
+        assert.ok(w.question.box(), 'no question');
+        switchAndBack(w);
+        w.question.yes();
         await flush();
+        assert.deepEqual(w.notices, [STALE]);
         assert.equal(w.calls.sign, 0, 'the wallet was asked to sign a removal begun in the previous session');
         assert.equal(w.broadcasts(), 0);
     });
     test('Remove: nothing changes, so the wallet is asked', async () => {
         const w = world();
         root(w).innerHTML = '<div id="wallet-proxy-list"></div>';
-        proxyCtx(w, { confirm: () => true });
+        proxyCtx(w);
         await w.tab.fn('renderProxyList')(A, true);
         root(w).querySelector('.proxy-remove-btn').click();
+        w.question.yes();
         await flush();
+        assert.deepEqual(w.question.asked, [], 'the browser was asked');
         assert.equal(w.calls.sign, 1);
     });
     test('Add: the wallet goes A -> B -> A after the form was drawn, so nothing is signed', async () => {

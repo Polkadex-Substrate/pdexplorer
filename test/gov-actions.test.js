@@ -228,11 +228,12 @@ function fakeEl() {
 }
 function world({ body, api = null, account = MEMBER, actions, timers } = {}) {
     const root = fakeEl();
-    const calls = { fetch: [], actions: [] };
+    const calls = { fetch: [], actions: [], holds: [] };
     let current = body;
     let who = account;
     const fetchFn = nativeLike(async (url) => { calls.fetch.push(url); return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(current)) }; });
-    const log = (name) => (...args) => { calls.actions.push([name, ...args]); return actions && actions[name] ? actions[name](...args) : undefined; };
+    // The last argument of an action that asks first is the hold of its click (lib/close-control.js): kept apart.
+    const log = (name) => (...args) => { if (args.at(-1) && args.at(-1).take) calls.holds.push(args.pop()); calls.actions.push([name, ...args]); return actions && actions[name] ? actions[name](...args) : undefined; };
     const page = createGovDetailPage({
         root: () => root, h, fetchFn, visible: () => true,
         timers: timers || { setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {} },
@@ -268,7 +269,8 @@ describe('the item page runs the list pages\' actions', () => {
         w.page.open('democracy/proposal/5');
         await flush(); await flush();
         w.button('second').click();
-        assert.deepEqual(w.calls.actions, [['second', 5, 1]]);
+        assert.deepEqual(w.calls.actions, [['second', 5, 1, prop().deposit]], 'with the deposit the page shows');
+        assert.equal(w.calls.holds.length, 1, 'and the hold of the click');
         assert.equal(w.button('second').disabled, true, 'disabled at once, before the wallet answers');
         assert.equal(w.page.act('second'), false, 'double-submit guard');
         assert.equal(w.calls.actions.length, 1);
@@ -282,6 +284,7 @@ describe('the item page runs the list pages\' actions', () => {
         await flush(); await flush();
         w.button('aye').click();
         assert.deepEqual(w.calls.actions[0], ['motionVote', M1, 8, true, 'technicalCommittee']);
+        assert.equal(w.calls.holds.length, 1);
     });
     test('motion: Close only once closeable', async () => {
         const w = world({ body: motion({ ayes: 2, ayeVoters: [{ address: OTHER }, { address: THIRD }] }) });
@@ -289,6 +292,7 @@ describe('the item page runs the list pages\' actions', () => {
         await flush(); await flush();
         w.button('close').click();
         assert.deepEqual(w.calls.actions[0], ['motionClose', M1, 8, 'council']);
+        assert.equal(w.calls.holds.length, 1);
         const early = world({ body: motion() });
         early.page.open('council/motion/8');
         await flush(); await flush();
@@ -416,6 +420,24 @@ describe('review fixes', () => {
         assert.equal(w.button('second').disabled, false);
         assert.equal(w.calls.actions.length, 1);
     });
+    test('over(): what the page knows of an item a question is about: closed, the seat gone, or nothing', async () => {
+        const w = world({ body: prop() });
+        assert.equal(typeof w.page.over, 'function', 'the page cannot be asked');
+        assert.equal(w.page.over('prop:5'), '', 'nothing loaded');
+        w.page.open('democracy/proposal/5'); await flush(); await flush();
+        assert.equal(w.page.over('prop:5'), '');
+        w.page.current().status = 'Canceled';
+        assert.deepEqual([w.page.over('prop:5'), w.page.over('prop:6'), w.page.over('council:' + M1)], ['closed', '', '']);
+        const m = world({ body: motion() });
+        m.page.open('council/motion/8'); await flush(); await flush();
+        assert.deepEqual([m.page.over('council:' + M1), m.page.over('technicalCommittee:' + M1)], ['', '']);
+        m.page.current().members = [{ address: OTHER }];
+        assert.equal(m.page.over('council:' + M1), 'seat');
+        m.page.current().members = undefined;
+        assert.equal(m.page.over('council:' + M1), '', 'the members are not known');
+        m.page.current().status = 'executed';
+        assert.equal(m.page.over('council:' + M1), 'closed');
+    });
     test('M1: a failure re-enables Second and its message is dropped on leaving', async () => {
         const w = world({ body: prop() });
         w.page.open('democracy/proposal/5');
@@ -503,9 +525,9 @@ describe('script.js wiring', () => {
     const govInit = /const govDetailPage = createGovDetailPage\(\{[\s\S]*?\}\);\n/.exec(script)[0];
     test('the item page\'s actions are the list pages\' functions', () => {
         assert.match(govInit, /vote: \(i, side\) => openReferendumVoteModal\(i, side\)/);
-        assert.match(govInit, /second: \(i, seconds\) => secondPublicProposal\(i, seconds\)/);
-        assert.match(govInit, /return councilMotionVote\(hash, i, aye, key\)/);
-        assert.match(govInit, /return councilMotionClose\(hash, i, key\)/);
+        assert.match(govInit, /second: \(i, seconds, deposit, hold\) => secondPublicProposal\(i, seconds, deposit, hold\)/);
+        assert.match(govInit, /return councilMotionVote\(hash, i, aye, key, hold\)/);
+        assert.match(govInit, /return councilMotionClose\(hash, i, key, hold\)/);
         assert.match(govInit, /connectPrompt: \(\) => buildWalletConnectPrompt\(\)/);
         assert.match(govInit, /same: \(a, b\) => isSameAddress\(a, b\)/);
     });
@@ -544,8 +566,8 @@ describe('script.js wiring', () => {
         assert.match(ensure, /if \(await refreshCollectiveForSubmit\(view\)\) return true;/);
         assert.match(ensure, /showTxNotice\(/);
         assert.ok(!/if \(!view\.getData\(\)\)/.test(ensure), 'not only when nothing is loaded');
-        assert.match(govInit, /motionVote: async \(hash, i, aye, key\) => \{ if \(!\(await ensureCollectiveData\(key\)\)\) return; return councilMotionVote/);
-        assert.match(govInit, /motionClose: async \(hash, i, key\) => \{ if \(!\(await ensureCollectiveData\(key\)\)\) return; return councilMotionClose/);
+        assert.match(govInit, /motionVote: async \(hash, i, aye, key, hold\) => \{ if \(!\(await ensureCollectiveData\(key\)\)\) return; return councilMotionVote/);
+        assert.match(govInit, /motionClose: async \(hash, i, key, hold\) => \{ if \(!\(await ensureCollectiveData\(key\)\)\) return; return councilMotionClose/);
     });
     test('a wallet change reaches the item page', () => {
         assert.match(bodyOf(script, 'onWalletChanged'), /govDetailPage\.accountChanged\(\);/);

@@ -30,6 +30,8 @@ import { STRINGS, REFRESH_UI } from '../lib/refresh-ui.js';
 import { ME, OTHER, V1, V2, REGISTRY } from './helpers/payout-events.js';
 import { plural } from '../lib/relative-time.js';
 import * as UI from '../lib/ui-parts.js';
+import { overlayLiveMembers } from '../lib/collective-live.js';
+import { answeredYes } from './helpers/sign-question-world.js';
 const { pageHeadHtml, tabsHtml, revealActiveTab } = UI;
 
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -103,16 +105,16 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         queueMicrotask: (f) => queueMicrotask(f),
         fetch: fakeFetch, parseJsonResponse: async (r) => r.json(),
         globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE,
-        walletSession: { signingCheck: () => () => true }, getStoredWallet: () => world.wallet, isSameAddress: (x, y) => x === y,
+        walletSession: { signingCheck: () => () => true, revision: () => 'r1' }, getStoredWallet: () => world.wallet, isSameAddress: (x, y) => x === y,
         readRouteFromLocation: () => world.route,
         multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
         resolveWalletSigner: async () => ({ account: { address: world.wallet }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev2, err, ex) => buildTxModel(act, st, ev2, err, ex), recheckSignedTxs: () => {},
         createKnownResults, createPostAction, effectsFor, pageHeadHtml, copyBtnHtml: UI.copyBtnHtml, plural, tabsHtml, revealActiveTab, caughtUp, pollDeadlineMs, samePayload, createGovRefresh, createCouncilCandidacyUI, freshPlan,
-        showTxNotice: (m) => { world.notices.push(m); }, requireWallet: () => true, confirm: () => true,
+        showTxNotice: (m) => { world.notices.push(m); }, requireWallet: () => true, overlayLiveMembers,
         stakingEscapeHtml: escapeHtml, stakingFormatNumber: (n) => String(n), copyToClipboard() {}, buildWalletConnectPrompt: noop, helpIcon: noop,
         renderCouncilMotions() {}, renderCollectiveMotions() {}, overlayLiveMotions: (m) => m, liveMotions: () => null,
-        motionStage: () => () => {}, fanStage: (...fs) => (s, m) => fs.forEach(f => f && f(s, m)), govDetailPage: { stage: () => () => {} },
+        motionStage: () => () => {}, fanStage: (...fs) => (s, m) => fs.forEach(f => f && f(s, m)), govDetailPage: { stage: () => () => {}, over: () => '' },
         // treasury
         SPEND_RULE_TEXT: '', governanceIndexNote: noop, tryOpenFromQueryString() {},
         renderTreasuryOverview: (d) => `<div id="treasury-pot">${d.spendableFunds}</div>`, renderTreasuryProposals: noop, renderTreasuryApproved: noop, renderTreasuryHistory: noop,
@@ -123,6 +125,8 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         democracyView: { fetchRest: (fresh) => fakeFetch(fresh ? '/api/democracy?fresh=1' : '/api/democracy'), update: () => { world.demUpdates = (world.demUpdates || 0) + 1; } },
         renderDemocracy: () => { world.demRenders = (world.demRenders || 0) + 1; doc.getElementById('democracy-content').innerHTML = '<div class="list-header ui-page-head"><h1 class="ui-page-title">Democracy</h1></div><div class="list-container glass"><div>body</div></div>'; }
     };
+    const question = answeredYes({ notice: ctx.showTxNotice });   // a vote or a close asks first: the real dialog, answered Yes
+    Object.assign(ctx, question.names);
     vm.createContext(ctx);
     // lib/council-candidacy-view.js defaults its document to the page's global one, as in the browser.
     globalThis.document = doc;
@@ -134,13 +138,13 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         line('let treasuryData = '), line('let treasuryTab = '), line('let democracyData = '), line('let democracyTab = '), line('let routeGeneration = '),
         line('const knownResults = createKnownResults('), line('const postAction = createPostAction('), line('const govRefresh = createGovRefresh('),
         'async ' + bodyOf(SCRIPT, 'fetchCouncilData'), 'async ' + bodyOf(SCRIPT, 'fetchTechnicalCommitteeData'),
-        bodyOf(SCRIPT, 'councilMotionVote'), bodyOf(SCRIPT, 'councilMotionClose'), 'async ' + bodyOf(SCRIPT, 'submitCouncilCandidacy'),
+        ...(SCRIPT.includes('function motionOver(') ? [bodyOf(SCRIPT, 'motionOver')] : []), 'async ' + bodyOf(SCRIPT, 'councilMotionVote'), 'async ' + bodyOf(SCRIPT, 'councilMotionClose'), 'async ' + bodyOf(SCRIPT, 'submitCouncilCandidacy'),
         'async ' + bodyOf(SCRIPT, 'fetchTreasuryData'), bodyOf(SCRIPT, 'renderTreasury'), 'async ' + bodyOf(SCRIPT, 'fetchDemocracyData'),
         'async ' + bodyOf(SCRIPT, 'submitSignedTx'),
         'globalThis.__glue = { knownResults, postAction, treasuryTab: () => treasuryTab, treasuryData: () => treasuryData, councilData: () => councilData };'
     ].join('\n');
     vm.runInContext(src, ctx);
-    const emit = async (status, events) => { onStatus({ status, events, txHash: { toHex: () => '0x' + 'cd'.repeat(32) } }); await flush(); };
+    const emit = async (status, events) => { assert.ok(onStatus, 'nothing was sent'); onStatus({ status, events, txHash: { toHex: () => '0x' + 'cd'.repeat(32) } }); await flush(); };
     // Page timers (the core's polls, the indicator's T1 and T2) run when the fake clock passes them.
     const advance = async (ms) => {
         const end = Date.now() + ms;

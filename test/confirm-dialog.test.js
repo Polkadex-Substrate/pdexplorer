@@ -131,3 +131,75 @@ describe('the confirm stacked over a .modal', () => {
         assert.equal(log.modalCloses, 0);
     });
 });
+
+// A question before a transaction is signed (lib/sign-question.js) needs a few facts, a way to be closed with its page, and
+// the focus back on a button that was drawn again. All of it is optional.
+describe('what a question before signing adds', () => {
+    const ps = (dlg) => dlg.querySelectorAll('p').map((p) => p.textContent);
+    test('a string is one paragraph that describes the dialog, drawn as before', () => {
+        const doc = fakeDoc(); const { dlg } = open(doc, 'One line');
+        assert.deepEqual(dlg.children.map((c) => c.tag || c.tagName).map((x) => String(x).toLowerCase()), ['h2', 'p', 'div']);
+        assert.equal(dlg.children[1].getAttribute('id'), dlg.getAttribute('aria-describedby'));
+        assert.equal(dlg.children[1].getAttribute('class'), null);
+    });
+    test('a list is one line each, together the description, and never markup', () => {
+        const doc = fakeDoc(); const { dlg } = open(doc, ['First.', '<b>Second</b>.', 'Third.']);
+        assert.deepEqual(ps(dlg), ['First.', '<b>Second</b>.', 'Third.']);
+        const described = dlg.querySelectorAll('div').filter((d) => d.getAttribute('id') === dlg.getAttribute('aria-describedby'));
+        assert.equal(described.length, 1);
+        assert.equal(described[0].querySelectorAll('p').length, 3);
+    });
+    test('close() from outside is a No: the dialog goes, the focus returns, and the next question works', async () => {
+        const doc = fakeDoc(); const opener = doc.createElement('button'); doc.body.appendChild(opener); opener.focus();
+        const ask = createConfirmDialog(doc);
+        assert.equal(typeof ask.close, 'function', 'no way to close it from outside');
+        ask.close();   // nothing is open
+        const p = ask('x');
+        ask.close();
+        assert.equal(doc.querySelector('[role="alertdialog"]'), null);
+        assert.equal(await p, false);
+        assert.equal(doc.activeElement, opener);
+        ask.close();
+        const again = ask('y');
+        btn(doc.querySelector('[role="alertdialog"]'), 'confirm').click();
+        assert.equal(await again, true);
+    });
+    test('refocus() is asked only when the button that opened it is gone', async () => {
+        for (const redrawn of [true, false]) {
+            const doc = fakeDoc(); const opener = doc.createElement('button'), fresh = doc.createElement('button');
+            doc.body.appendChild(opener); opener.focus();
+            let asked = 0;
+            const ask = createConfirmDialog(doc), p = ask('x', { refocus: () => { asked++; fresh.focus(); } });
+            if (redrawn) { opener.remove(); doc.body.appendChild(fresh); }
+            btn(doc.querySelector('[role="alertdialog"]'), 'cancel').click();
+            assert.equal(await p, false);
+            assert.deepEqual([asked, doc.activeElement === (redrawn ? fresh : opener)], [redrawn ? 1 : 0, true]);
+        }
+    });
+    test('a refocus() that throws does not lose the answer', async () => {
+        const doc = fakeDoc(); const opener = doc.createElement('button'); doc.body.appendChild(opener); opener.focus();
+        const ask = createConfirmDialog(doc), p = ask('x', { refocus: () => { throw new Error('gone'); } });
+        opener.remove();
+        btn(doc.querySelector('[role="alertdialog"]'), 'confirm').click();
+        assert.equal(await p, true);
+    });
+    test('singleClicks: the second click of a double click that opened it answers nothing', async () => {
+        for (const singleClicks of [true, false]) {
+            const doc = fakeDoc(); const ask = createConfirmDialog(doc, { singleClicks });
+            let answer = 'open'; ask('x').then((a) => { answer = a; });
+            const dlg = doc.querySelector('[role="alertdialog"]');
+            btn(dlg, 'confirm').dispatch('click', { detail: 2 });
+            await new Promise((r) => setImmediate(r));
+            assert.equal(answer, singleClicks ? 'open' : true, 'the other users of the dialog are as they were');
+            if (!singleClicks) continue;
+            dlg.parent.dispatch('click', { detail: 2 }); await new Promise((r) => setImmediate(r));
+            assert.equal(answer, 'open');
+            btn(dlg, 'confirm').dispatch('click', { detail: 1 }); await new Promise((r) => setImmediate(r));
+            assert.equal(answer, true);
+        }
+    });
+    test('a click on its text keeps the keyboard in the dialog', () => {
+        const doc = fakeDoc(); const { dlg } = open(doc);
+        assert.equal(dlg.getAttribute('tabindex'), '-1');
+    });
+});
