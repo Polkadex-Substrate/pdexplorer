@@ -150,6 +150,7 @@ import { createScrollMemory } from './lib/scroll-reset.js';
 import { showPendingPage } from './lib/route-pending.js';
 import { usable } from './lib/rest-answer.js';
 import { newestAnswers } from './lib/newest-answer.js';
+import { createSearchPage } from './lib/search-page.js';
 import { isOld, answerNow, markHome, markNotRead } from './lib/home-freshness.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
@@ -2837,154 +2838,13 @@ function renderFullEvents() {
 // an increment survives turns dead code into a ReferenceError inside a live
 // click handler.
 
-// Search Logic
-const searchInput = document.getElementById('search-input');
-const searchResultsContainer = document.getElementById('search-results-container');
-const searchQueryDisplay = document.getElementById('search-query-display');
-const deepSearchBtn = document.getElementById('deep-search-btn');
-const searchCloseBtn = document.getElementById('search-close-btn');
-let currentSearchQuery = '';
-
-// Close-button on the search-results header. Sends the user back to the
-// inline empty-state prompt with the current query pre-filled so they can
-// edit it (e.g. fix a typo, change "12345" to "12346") rather than retyping
-// from scratch. The topbar input keeps the query as well.
-if (searchCloseBtn) {
-    searchCloseBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        renderSearchPrompt(undefined, currentSearchQuery);
-    });
-}
-
-if (searchInput) {
-    searchInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            const query = searchInput.value.trim();
-            if (query) {
-                navigateTo('search');
-                performSearch(query);
-            }
-        }
-    });
-}
-
-// The deep-search button has two modes:
-//   - "deep" (default): label "Deep Search Network", triggers an on-chain RPC
-//     lookup via deepSearchNetwork().
-//   - "back": shown after a successful deep-search result lands. Repurposes
-//     the same button as "← Back to search", returning the user to the local
-//     search view. The dataset attribute keeps the state on the element so
-//     we don't have to swap event listeners on the fly.
-function setDeepSearchButtonMode(mode) {
-    if (!deepSearchBtn) return;
-    if (mode === 'back') {
-        deepSearchBtn.dataset.mode = 'back';
-        deepSearchBtn.innerHTML = icon('bx-arrow-back') + 'Back to search';
-        deepSearchBtn.classList.remove('ui-action');
-        deepSearchBtn.classList.add('validate-secondary');
-        deepSearchBtn.style.display = '';
-    } else if (mode === 'hidden') {
-        // No query yet — the inline prompt below has its own Search button,
-        // so a second deep-search button down here would be redundant noise.
-        deepSearchBtn.dataset.mode = 'hidden';
-        deepSearchBtn.style.display = 'none';
-    } else {
-        deepSearchBtn.dataset.mode = 'deep';
-        deepSearchBtn.innerHTML = icon('bx-globe') + 'Deep Search Network';
-        deepSearchBtn.classList.remove('validate-secondary');
-        deepSearchBtn.classList.add('ui-action');
-        deepSearchBtn.style.display = '';
-    }
-}
-
-// Empty-state for /search: shows a prominent search box with paste + clear
-// affordances, focused and ready to type into. Triggered when the user lands
-// on /search via a page refresh (where currentSearchQuery has been lost),
-// when they explicitly cleared a previous query, or when they close a search
-// result via the header X. `note` is an optional banner above the input
-// (e.g. "type a query before searching the network"). `prefillQuery` is an
-// optional initial value for the input — set when the user closes a result
-// page so the query stays editable instead of disappearing.
-function renderSearchPrompt(note, prefillQuery) {
-    if (!searchResultsContainer) return;
-    if (searchQueryDisplay) searchQueryDisplay.textContent = '';
-    // Hide the header text ("Search Results for: ") since there are no results.
-    const header = document.querySelector('.search-page .list-header h2');
-    if (header) header.style.display = 'none';
-    // Hide the close button in the prompt view — there's nothing to close.
-    if (searchCloseBtn) searchCloseBtn.style.display = 'none';
-    setDeepSearchButtonMode('hidden');
-
-    // Mirror the staking-rewards page layout: the input field hosts both the
-    // Paste and Clear icon buttons inside its right edge (absolute-positioned
-    // over the field's reserved padding-right), with the Search button as a
-    // separate sibling. Reuses the existing .staking-search-bar styling so
-    // visual treatment stays consistent across the app.
-    searchResultsContainer.innerHTML = `
-        <div style="text-align: center; padding: 32px 16px;">
-            <h3 style="margin: 0 0 10px; font-size: 1.25rem;">Search the Polkadex Mainnet</h3>
-            <p class="ui-lede" style="margin: 0 auto 22px; max-width: 540px;">
-                Look up a block number, block hash, transaction hash, or account address. The local index is checked first;
-                you can also drill into the chain RPC directly with <strong>Deep Search</strong>.
-            </p>
-            ${note ? `<div class="ui-caption" style="margin-bottom: 14px;">${stakingEscapeHtml(note)}</div>` : ''}
-            <div class="staking-search-bar" style="max-width: 640px; margin: 0 auto;">
-                <div style="flex: 1 1 320px; position: relative; display: flex; align-items: center;">
-                    <input id="inline-search-input" data-input-kind="search" type="text" inputmode="search"
-                        placeholder="12345 · 0xhash · es1…address"
-                        autocomplete="off" spellcheck="false"
-                        style="width: 100%;">
-                </div>
-                <button id="inline-search-submit-btn" type="button"><i class='bx bx-search'></i> Search</button>
-            </div>
-            <p class="ui-caption" style="margin-top: 14px;">
-                Tip: pressing <kbd>Enter</kbd> submits.
-            </p>
-        </div>`;
-
-    const inputEl  = document.getElementById('inline-search-input');
-    const submitBtn = document.getElementById('inline-search-submit-btn');
-    const submit = () => {
-        const q = (inputEl && inputEl.value || '').trim();
-        if (!q) { if (inputEl) inputEl.focus(); return; }
-        // Sync the topbar input too so users see what they searched for.
-        if (searchInput) searchInput.value = q;
-        // Restore header visibility before performSearch repaints the container.
-        if (header) header.style.display = '';
-        performSearch(q);
-    };
-    if (submitBtn) submitBtn.addEventListener('click', submit);
-    if (inputEl) {
-        inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-        // Pre-fill from the previous query when the user closed a result via
-        // the header X, so they can tweak and re-submit instead of retyping.
-        if (prefillQuery) inputEl.value = prefillQuery;
-        // Focus on next tick so the cursor lands in the field after layout settles.
-        // When pre-filled, place the caret at the end of the existing text so the
-        // user can immediately append or correct it.
-        setTimeout(() => {
-            inputEl.focus();
-            if (prefillQuery) {
-                const end = inputEl.value.length;
-                try { inputEl.setSelectionRange(end, end); } catch (e) { /* ignore */ }
-            }
-        }, 30);
-    }
-}
-
-if (deepSearchBtn) {
-    // Initialise to deep mode (matches the static HTML defaults).
-    setDeepSearchButtonMode('deep');
-    deepSearchBtn.addEventListener('click', () => {
-        if (deepSearchBtn.dataset.mode === 'back') {
-            // Go back to the local search view. performSearch() resets the
-            // button to "deep" mode internally so it's ready for re-use.
-            performSearch(currentSearchQuery);
-        } else {
-            deepSearchNetwork(currentSearchQuery);
-        }
-    });
-}
+// Search: the /search page is lib/search-page.js. The recent lists it reads are this file's.
+const searchPage = createSearchPage({
+    doc: document, win: window, navigate: navigateTo, routeGeneration: () => routeGeneration, esc: stakingEscapeHtml,
+    load: (force) => Promise.all([fetchTransactions(force), fetchBlocks(force), fetchEvents(force)]),
+    lists: () => ({ blocks: fullBlocks, transactions, events: fullEvents, loaded: txFetched && blocksFetched && eventsFetched }),
+    makeTable, addressLink: shortAddressLink, isAddress: isSearchableAddress, toAddress: toPolkadexAddress, fetch: (url) => fetch(url)
+});
 
 // True only for something the user meant as an ACCOUNT, so search can redirect
 // to /account/<addr>.
@@ -3002,161 +2862,6 @@ function isSearchableAddress(value) {
     if (/^\d+$/.test(s)) return false;         // block number
     if (s.length < 46 || s.length > 50) return false;
     return isValidPolkadexAddress(s);
-}
-
-async function performSearch(query) {
-    currentSearchQuery = query;
-
-    // An SS58 address goes straight to its account page.
-    //
-    // Local search only scans the RECENT cached transactions/blocks/events and
-    // matches by exact string equality, so searching a wallet address usually
-    // found nothing (or a stray hit or two) and reported "No results found in
-    // recent local history" — for an address the explorer has full indexed
-    // history on. /account/<addr> is that history: balances, staking, and
-    // paginated transactions and events.
-    //
-    // The address is normalised to the Polkadex SS58 prefix (88) first, so a
-    // prefix-42 or prefix-0 form of the SAME account lands on one canonical
-    // URL instead of a second page that looks like a different account.
-    const addrCandidate = String(query || '').trim();
-    if (isSearchableAddress(addrCandidate)) {
-        navigateTo(`/account/${encodeURIComponent(toPolkadexAddress(addrCandidate))}`, { replace: true });
-        return;
-    }
-
-    // Always reset the deep-search button to its default state when a fresh
-    // local search starts. If a previous deep-search result had left the
-    // button in "Back to search" mode (or the empty-state prompt had hidden
-    // it), this puts it back to "Deep Search Network" so the user can drill
-    // deeper from any new query.
-    setDeepSearchButtonMode('deep');
-    // The empty-state prompt hides the page's H2 header; restore it.
-    const header = document.querySelector('.search-page .list-header h2');
-    if (header) header.style.display = '';
-    // Show the close (×) button so the user can return to the prompt with
-    // the query pre-filled for editing.
-    if (searchCloseBtn) searchCloseBtn.style.display = '';
-    if (searchQueryDisplay) searchQueryDisplay.innerText = query;
-    if (searchResultsContainer) searchResultsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Searching local indexer...</div>';
-
-    // Ensure all data is fetched
-    await Promise.all([fetchTransactions(), fetchBlocks(), fetchEvents()]);
-
-    let html = '';
-    let found = false;
-
-    // Results are rendered as real tables (makeTable), matching every other
-    // listing in the app: sortable, filterable, paginated, with links through
-    // to detail pages. They used to be emitted as raw <div>/<br> blobs — a
-    // wall of unlinked text that made a wallet-address search unusable.
-    // Containers are laid out first, then hydrated after innerHTML lands.
-    const pendingTables = [];
-
-    // Search Blocks (by number or hash)
-    const matchingBlocks = fullBlocks.filter(b => b.number.toString() === query || b.hash.toLowerCase() === query.toLowerCase());
-    if (matchingBlocks.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Blocks <span class="search-result-count">${matchingBlocks.length}</span></h3>
-                 <div id="search-blocks-table"></div>`;
-        pendingTables.push({
-            id: 'search-blocks-table',
-            rows: matchingBlocks,
-            columns: [
-                { key: 'number', label: 'Block', searchable: true,
-                  sort: (a, b) => (a.number || 0) - (b.number || 0),
-                  format: r => `<a href="/block/${r.number}" class="item-link">${stakingEscapeHtml(String(r.number))}</a>` },
-                { key: 'hash', label: 'Hash', searchable: true,
-                  format: r => `<a href="/block/${r.hash}" class="item-link mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</a>` },
-                { key: 'extrinsicsCount', label: 'Extrinsics',
-                  sort: (a, b) => (a.extrinsicsCount || 0) - (b.extrinsicsCount || 0) },
-                { key: 'eventsCount', label: 'Events',
-                  sort: (a, b) => (a.eventsCount || 0) - (b.eventsCount || 0) },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'number', dir: 'desc' }
-        });
-    }
-
-    // Search Transactions (by hash or address)
-    const matchingTx = transactions.filter(t => t.hash.toLowerCase() === query.toLowerCase() || t.from.toLowerCase() === query.toLowerCase() || t.to.toLowerCase() === query.toLowerCase());
-    if (matchingTx.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Transactions <span class="search-result-count">${matchingTx.length}</span></h3>
-                 <div id="search-tx-table"></div>`;
-        pendingTables.push({
-            id: 'search-tx-table',
-            rows: matchingTx,
-            columns: [
-                { key: 'hash', label: 'Tx hash', searchable: true,
-                  format: r => r.block
-                      ? `<a href="/tx/${r.block}/${r.hash}" class="item-link mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</a>`
-                      : `<span class="mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</span>` },
-                { key: 'from', label: 'From', searchable: true,
-                  format: r => shortAddressLink(r.from) },
-                { key: 'to', label: 'To', searchable: true,
-                  format: r => shortAddressLink(r.to) },
-                { key: 'numericAmount', label: 'Amount (PDEX)',
-                  sort: (a, b) => (Number(a.numericAmount) || 0) - (Number(b.numericAmount) || 0),
-                  format: r => stakingEscapeHtml(String(r.amount != null ? r.amount : r.numericAmount)) },
-                { key: 'block', label: 'Block',
-                  sort: (a, b) => (a.block || 0) - (b.block || 0),
-                  format: r => r.block ? `<a href="/block/${r.block}" class="item-link">${stakingEscapeHtml(String(r.block))}</a>` : '—' },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'block', dir: 'desc' }
-        });
-    }
-
-    // Search Events (by hash, address, or block)
-    const matchingEvents = fullEvents.filter(e => e.hash.toLowerCase() === query.toLowerCase() || (e.txHash && e.txHash.toLowerCase() === query.toLowerCase()) || e.signerAddress.toLowerCase() === query.toLowerCase() || e.block.toString() === query);
-    if (matchingEvents.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Events <span class="search-result-count">${matchingEvents.length}</span></h3>
-                 <div id="search-events-table"></div>`;
-        pendingTables.push({
-            id: 'search-events-table',
-            rows: matchingEvents,
-            columns: [
-                { key: 'section', label: 'Event', searchable: true,
-                  format: r => `<strong>${stakingEscapeHtml(r.section)}</strong>.${stakingEscapeHtml(r.method)}` },
-                { key: 'block', label: 'Block',
-                  sort: (a, b) => (a.block || 0) - (b.block || 0),
-                  format: r => `<a href="/block/${r.block}" class="item-link">${stakingEscapeHtml(String(r.block))}</a>` },
-                { key: 'signerAddress', label: 'Signer', searchable: true,
-                  format: r => (r.signerName && r.signerName !== 'Unknown')
-                      ? stakingEscapeHtml(r.signerName)
-                      : shortAddressLink(r.signerAddress) },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'block', dir: 'desc' }
-        });
-    }
-
-    if (!found) {
-        html = stateLine('empty', 'No results found in recent local history. Try deep search.');
-    }
-
-    if (searchResultsContainer) {
-        searchResultsContainer.innerHTML = html;
-        // Hydrate after the containers exist in the DOM.
-        for (const t of pendingTables) {
-            const container = document.getElementById(t.id);
-            if (!container) continue;
-            makeTable({
-                container,
-                rows: t.rows,
-                columns: t.columns,
-                defaultSort: t.defaultSort,
-                globalSearch: false,               // the page already has a search box
-                pagination: { pageSize: 25, showMoreMax: 100 },
-                emptyMessage: 'No matching rows.'
-            });
-        }
-    }
 }
 
 // Address cell: short, monospaced, and linked through to the account page.
@@ -3307,78 +3012,6 @@ async function fetchApiJson(url, options) {
         throw err;
     }
     return data;
-}
-
-async function deepSearchNetwork(query) {
-    // Guard: an empty query usually means the page was refreshed and
-    // `currentSearchQuery` was reset. Calling /api/search/ with no path param
-    // produces a 404 (or a Cloudflare 502 when the origin can't be reached),
-    // which surfaces as a confusing error. Render the empty-state prompt
-    // instead so the user can type a query.
-    const q = (query || '').trim();
-    if (!q) {
-        renderSearchPrompt('Type a query before searching the network.');
-        return;
-    }
-
-    if (searchResultsContainer) searchResultsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Querying Deep Network RPC...</div>';
-    try {
-        const response = await fetch(`/api/search/${encodeURIComponent(q)}`);
-        if (!response.ok) {
-            // Try to read a JSON-shaped error message first; if the upstream
-            // returned an nginx/Cloudflare HTML error page, parseJsonResponse
-            // converts it to a readable string instead of throwing
-            // "Unexpected token '<'".
-            try {
-                const err = await parseJsonResponse(response);
-                searchResultsContainer.innerHTML = stateLine('failed', 'Deep Search Failed: ' + (err.error || 'unknown error'));
-            } catch (e) {
-                searchResultsContainer.innerHTML = `<div class="ui-state is-failed" role="alert">${icon('bx-error')}Deep Search Failed: ${stakingEscapeHtml(e.message)}<br><span class="ui-caption">If this keeps happening, the chain RPC is likely timing out; try again in a minute.</span></div>`;
-            }
-            return;
-        }
-
-        const data = await parseJsonResponse(response);
-        let html = '';
-
-        // Audit F-180 (round 2). Every one of these was interpolated RAW into
-        // innerHTML, and `data.data.name` is the account's ON-CHAIN IDENTITY —
-        // an arbitrary string any account can set for the price of the identity
-        // deposit. So anyone willing to pay it could put script into the deep
-        // search results of every visitor who looked them up, on the same
-        // origin that signs transactions.
-        //
-        // This is the same class as F-013, which was closed on the account
-        // Display cell — a DIFFERENT paint path for the same field. The round-1
-        // escaping test only grepped renderBlocks/renderTransactions, so it
-        // could not see this one; test/escaping.test.js now covers it too.
-        //
-        // Numbers go through the escaper as well. They are numbers today, but
-        // "it is a number so it cannot be markup" is exactly the assumption
-        // that made `name` raw in the first place.
-        const E = stakingEscapeHtml;
-        if (data.type === 'block') {
-            html += `<h3 class="ui-section-title ui-ruled" style="margin-top: 20px;">Block Detail (Deep Search)</h3>`;
-            html += `<div style="padding: 10px 0;">Block <strong>${E(data.data.number)}</strong> (${E(data.data.hash)})<br>Author: ${E(data.data.authorAddress)}<br>${E(data.data.extrinsicsCount)} extrinsics, ${E(data.data.eventsCount)} events</div>`;
-        } else if (data.type === 'account') {
-            html += `<h3 class="ui-section-title ui-ruled" style="margin-top: 20px;">Account Detail (Deep Search)</h3>`;
-            html += `<div style="padding: 10px 0;">Address: <strong>${E(data.data.address)}</strong><br>Identity: ${E(data.data.name)}<br>Total Balance: ${E(Number(data.data.balance).toFixed(4))} PDEX<br>Free: ${E(Number(data.data.free).toFixed(4))} PDEX, Reserved: ${E(Number(data.data.reserved).toFixed(4))} PDEX</div>`;
-        }
-
-        if (html) {
-            if (searchResultsContainer) searchResultsContainer.innerHTML = html;
-            // A real result is on screen — repurpose the button as "Back to search"
-            // so the user has an obvious one-click way back to the local view.
-            setDeepSearchButtonMode('back');
-        } else {
-            // The chain didn't recognise the query as a block or account.
-            // Leave the button in "deep" mode so the user can refine and retry.
-            if (searchResultsContainer) searchResultsContainer.innerHTML = stateLine('empty', 'No matching block or account found on-chain for that query.');
-        }
-
-    } catch (err) {
-        searchResultsContainer.innerHTML = stateLine('failed', 'Deep search error: ' + err.message);
-    }
 }
 
 // --- SEO router (clean URLs + per-route metadata) ----------------------------
@@ -4398,13 +4031,7 @@ function routeTo(target) {
             } else if (mainTarget === 'treasury') {
                 fetchTreasuryData();
             } else if (mainTarget === 'search') {
-                // /search reached without an active query — usually a page
-                // refresh on the search results page, which loses the
-                // in-memory `currentSearchQuery`. Render the inline prompt
-                // so users have a paste-friendly box to retype into, instead
-                // of staring at an empty results panel with a deep-search
-                // button that has nothing to query.
-                if (!currentSearchQuery) renderSearchPrompt();
+                searchPage.visit();
             } else if (mainTarget === 'privacy' || mainTarget === 'cookies') {
                 // /privacy and /cookies are fully static HTML — no fetcher.
                 // Inject a route-scoped JSON-LD WebPage entry so crawlers

@@ -98,12 +98,13 @@ describe('2.3 rows of index.html, read from the markup as it ships', () => {
         assert.deepEqual([p.background, p.border], ['var(--bg-dark)', '1px solid var(--border-color)']);
         assert.deepEqual([t.color, t['font-weight']], ['var(--text-primary)', '700']);
     });
-    test('I8: the search head: the query is .ui-strong (white), the close link is the shared .close-control', () => {
-        assert.ok(cls(byId('search-query-display'), 'ui-strong') && !byId('search-query-display').hasAttribute('style'));
-        const x = byId('search-close-btn');
-        assert.ok(cls(x, 'close-control'), describeEl(x));
-        assert.ok(!COLOUR.test(';' + (x.getAttribute('style') || '')), describeEl(x));
-        assert.ok(cls(x.closest('.list-header'), 'is-ruled'), 'P15: the search head is not .list-header.is-ruled');
+    // Amended (search page): the head is the shared page head, and the close link is gone with the screen it edited. The
+    // query's .ui-strong is drawn by lib/search-page.js and checked in test/search-page.test.js.
+    test('I8: the search head is .ui-page-head above the card, with one h1 and no inline style', () => {
+        const head = IDX.querySelector('.search-page .list-header');
+        assert.ok(cls(head, 'ui-page-head') && !head.closest('.glass') && !head.hasAttribute('style'), describeEl(head));
+        assert.equal(IDX.querySelectorAll('.search-page h1.ui-page-title').length, 1);
+        assert.equal(IDX.querySelectorAll('.search-page [style]:not(.search-page)').length, 0);
     });
     test('I9: the storage notice is .storage-notice; its icon is blue information, its text .ui-lede, its strong .ui-strong, its link .item-link.is-inline', () => {
         const b = byId('storage-notice-banner');

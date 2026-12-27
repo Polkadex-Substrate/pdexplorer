@@ -6821,3 +6821,20 @@ span.stat-state { display: flex; }
     .calendar-dot { padding: 1px 2px; }
     .network-status, .connect-wallet-btn .connect-wallet-sub { display: none !important; }
 }
+
+/* Search (/search): one field and one button, the results under them. */
+.search-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; max-width: 720px; padding: 24px 24px 0; }
+#search-results-container { padding: 24px; overflow-wrap: anywhere; }
+.search-page :is(.validate-primary, .validate-secondary) { min-height: 44px; box-sizing: border-box; justify-content: center; }
+/* A message and the sentence under it read as one block. */
+#search-results-container:has(.ui-state) { text-align: center; }
+#search-results-container .ui-state { padding: 0 0 8px; }
+.search-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.search-page .list-footer[hidden] { display: none; }
+@media (max-width: 640px) {
+    .search-form { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 0; }
+    #search-results-container { padding: 16px; }
+    .search-page :is(.validate-primary, .validate-secondary) { display: flex; width: 100%; }
+    .search-links { flex-direction: column; }
+    #search-results-container p > a.item-link { display: inline-flex; align-items: center; min-height: 44px; }
+}
