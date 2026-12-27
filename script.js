@@ -53,6 +53,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
+import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
@@ -2946,6 +2947,8 @@ wireCloseControls(document, {
     back: () => history.back(), navigate: (p) => navigateTo(p),
     confirmFn: createConfirmDialog(document)
 });
+// The question before a vote, a close, a second, a proxy removal or a cleared identity is signed (lib/sign-question.js).
+const askToSign = createSignQuestion({ doc: document, page: () => routeGeneration, wallet: () => walletSession.revision(), notice: showTxNotice });
 
 const chainPages = createChainPages({ takePlace: (lists) => itemPager.takePlace(lists), mount: (...item) => itemPager.mount(...item) });
 // Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
@@ -3840,6 +3843,7 @@ function routeTo(target) {
     stopCouncilPolling(); democracyView.stop(); govDetailPage.stop();
     leavePayoutModal();
     if (!target) target = 'home';
+    askToSign.close();   // an open question belongs to its page: a No
     leavePageDialogs(document);   // Stake, Send, Unstake, Identity: with their page, unless something is being signed
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
@@ -7392,6 +7396,7 @@ function onWalletChanged() {
     invalidateWalletFetch();
     democracyView.restart();                // "You voted" follows the wallet
     govDetailPage.accountChanged();         // and so does an item page's Actions panel
+    askToSign.close();                      // nor an open question; it says why
     closeSigningModals(document);           // a modal opened for the old account must not sign for the new one
     refreshWalletPageTitle();               // /wallet/<address> becomes, or stops being, "My Account" in place
     const here = readRouteFromLocation();
@@ -9301,13 +9306,15 @@ async function submitClearIdentity(event, hold = null) {
     const data = currentWalletData;
     if (!data) return showIdentityError('Wallet data is not loaded.');
     if (!isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this wallet to clear its identity.');
-    const expectedRevision = walletSession.revision();   // with data.address, before confirm() can hold the page
-    if (!confirm('Clear your on-chain identity and reclaim the deposit? You can set a new identity at any time.')) return;
+    const expectedRevision = walletSession.revision();   // with data.address, before the question
+    // A wallet change closes the dialog too, so the reason is also shown outside it.
+    const error = (m) => { showIdentityError(m); if (document.getElementById('identity-modal')?.style.display === 'none') showTxNotice(m); };
+    if (!(await askToSign(clearIdentityQuestion(), { hold, button: '#clear-identity-tx-btn', error }))) return;
     await submitSignedTx({
         wait: hold,
         buildTx: (api) => api.tx.identity.clearIdentity(),
         label: 'Clear identity',
-        expectedWallet: data.address,   // the wallet may change while confirm() is open
+        expectedWallet: data.address,   // the wallet may change while the question is open
         expectedRevision,
         action: { key: 'identity.clear' },
         button: document.getElementById('clear-identity-tx-btn'),
@@ -10208,9 +10215,9 @@ const govDetailPage = createGovDetailPage({ root: () => document.getElementById(
     h: { esc: stakingEscapeHtml, num: stakingFormatNumber, pdex: stakingFormatPDEX, shortAddr: stakingShortAddress, fmtDate: formatLocalDateTime, helpIcon, connectPrompt: () => buildWalletConnectPrompt() },
     // The Actions panel runs the Democracy and Council pages' own functions (lib/gov-actions.js).
     same: (a, b) => isSameAddress(a, b),
-    actions: { vote: (i, side) => openReferendumVoteModal(i, side), second: (i, seconds) => secondPublicProposal(i, seconds),
-        motionVote: async (hash, i, aye, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key); },
-        motionClose: async (hash, i, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key); } },
+    actions: { vote: (i, side) => openReferendumVoteModal(i, side), second: (i, seconds, deposit, hold) => secondPublicProposal(i, seconds, deposit, hold),
+        motionVote: async (hash, i, aye, key, hold) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key, hold); },
+        motionClose: async (hash, i, key, hold) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key, hold); } },
     loadThread: (id, el, o) => fetchDiscussionThread(id, o.focus, el, { embedded: true, onRendered: o.onRendered, quiet: o.quiet }), setSeo: (o) => updateSeoMeta('governance-details', { canonicalPath: window.location.pathname, ...o }),
     mountPager: (...a) => itemPager.mount(...a),
     getApi: () => globalApi, toAddress: toPolkadexAddress, account: () => getStoredWallet(), location: () => window.location, env: { navigator, document },
@@ -11015,11 +11022,11 @@ function wireMotionActionButtons(scope, view) {
     // attempt: a motion opened while this one is being signed stays on screen until it is over (lib/gov-actions.js createGovHolds).
     const on = (cls, run) => scope.querySelectorAll(cls).forEach(b => b.addEventListener('click', () => {
         const hash = b.getAttribute('data-hash');
-        govDetailPage.attempt(view.key + ':' + hash, () => run(hash, b.getAttribute('data-index')));
+        govDetailPage.attempt(view.key + ':' + hash, (hold) => run(hash, b.getAttribute('data-index'), hold));
     }));
-    on('.motion-aye-btn', (hash, index) => councilMotionVote(hash, index, true, view.key));
-    on('.motion-nay-btn', (hash, index) => councilMotionVote(hash, index, false, view.key));
-    on('.motion-close-btn', (hash, index) => councilMotionClose(hash, index, view.key));
+    on('.motion-aye-btn', (hash, index, hold) => councilMotionVote(hash, index, true, view.key, hold));
+    on('.motion-nay-btn', (hash, index, hold) => councilMotionVote(hash, index, false, view.key, hold));
+    on('.motion-close-btn', (hash, index, hold) => councilMotionClose(hash, index, view.key, hold));
 }
 
 // Wire the filter controls and per-motion action buttons.
@@ -11084,7 +11091,14 @@ function renderResolvedMotions(resolved, view = COLLECTIVE_VIEWS.council) {
     </div>`;
 }
 
-function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
+// Why a motion can no longer be voted on or closed, as far as the page knows by now, or '' (lib/sign-question.js).
+function motionOver(view, hash, idx, wallet) {
+    const d = view.getData(), live = liveMotions(view.key);
+    return motionGone({ motions: d && Array.isArray(d.motions) ? overlayLiveMotions(d.motions, live) : null, members: d && overlayLiveMembers(d.members, live, isSameAddress), hash, idx,
+        mine: (m) => isSameAddress(m.address, wallet), page: govDetailPage.over(view.key + ':' + hash) });
+}
+
+async function councilMotionVote(hash, index, approve, collectiveKey = 'council', hold = null) {
     const view = collectiveView(collectiveKey);
     const data = view.getData();
     if (!data || !data.collectivePallet) return showTxNotice(`${view.label} data is not ready yet.`);
@@ -11113,7 +11127,8 @@ function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
                      `That usually means the motion just closed, or the page data is stale. Reload and try again.\n\n` +
                      `(Refusing rather than guessing: an unset index would encode as 0 and cast your vote on motion #0.)`);
     }
-    if (!confirm(`Cast a ${approve ? 'AYE' : 'NAY'} vote on ${view.label.toLowerCase()} motion #${idx}?`)) return;
+    const expectedRevision = walletSession.revision();   // with stored, before the question
+    if (!(await askToSign(motionVoteQuestion({ body: view.label.toLowerCase(), idx, aye: approve }), { hold, button: `.motion-${approve ? 'aye' : 'nay'}-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     const pallet = data.collectivePallet;
     return submitSignedTx({
         buildTx: (api) => {
@@ -11140,13 +11155,14 @@ function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
             } catch (e) { /* diagnostics must never block a vote */ }
             return tx;
         },
+        expectedWallet: stored, expectedRevision,
         label: `${view.label} motion #${idx} ${approve ? 'aye' : 'nay'} vote`,
         action: { key: 'council.vote', params: { aye: approve, idx, body: view.label.toLowerCase() } },
         onStage: fanStage(motionStage(view, hash, approve ? 'aye' : 'nay'), govDetailPage.stage(view.key + ':' + hash, approve ? 'aye' : 'nay'))
     });
 }
 
-function councilMotionClose(hash, index, collectiveKey = 'council') {
+async function councilMotionClose(hash, index, collectiveKey = 'council', hold = null) {
     const view = collectiveView(collectiveKey);
     const data = view.getData();
     if (!data || !data.collectivePallet) return showTxNotice(`${view.label} data is not ready yet.`);
@@ -11174,11 +11190,13 @@ function councilMotionClose(hash, index, collectiveKey = 'council') {
     if (!Number.isInteger(idx) || idx < 0) {
         return showTxNotice('This motion has no on-chain vote index available, so it cannot be closed safely.\n\nReload the page and try again.');
     }
-    if (!confirm(`Close ${view.label.toLowerCase()} motion #${idx}?\n\nThis finalizes the vote and, if it passed, dispatches the proposed call.`)) return;
+    const expectedRevision = walletSession.revision();   // with stored, before the question
+    if (!(await askToSign(motionCloseQuestion({ body: view.label.toLowerCase(), idx }), { hold, button: `.motion-close-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     const pallet = data.collectivePallet;
     const weightBound = { refTime: motion.weightRefTime || '10000000000', proofSize: motion.weightProofSize || '500000' };
     return submitSignedTx({
         buildTx: (api) => api.tx[pallet].close(hash, idx, weightBound, motion.lengthBound || 0),
+        expectedWallet: stored, expectedRevision,
         label: `${view.label} motion #${idx} close`,
         action: { key: 'council.close', params: { idx, method: motion.method, body: view.label.toLowerCase() } },
         onStage: fanStage(motionStage(view, hash, 'close'), govDetailPage.stage(view.key + ':' + hash, 'close'))
@@ -12212,15 +12230,18 @@ async function submitReferendumVote() {
     document.addEventListener('click', e => {
         const b = e.target && e.target.closest ? e.target.closest('.democracy-second-btn') : null;
         if (!b || b.disabled || !/^\d+$/.test(b.getAttribute('data-prop-index') || '')) return;
-        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), () => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0));
+        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), (hold) => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0, b.getAttribute('data-deposit'), hold));
     });
 })();
 
 // Second a public proposal: the Public Proposals tab and the proposal's own page.
-function secondPublicProposal(idx, seconds) {
+// deposit: in PDEX, as the page shows it.
+async function secondPublicProposal(idx, seconds, deposit, hold = null) {
     if (!/^\d+$/.test(String(idx))) return showTxNotice('Invalid proposal index.');   // F-118: Number('') is 0
-    if (!confirm(`Second public proposal #${idx}? This locks a deposit equal to the proposer's until the proposal is tabled.`)) return;
-    return submitSignedTx({ buildTx: api => buildSecondTx(api, idx, seconds), label: `Second public proposal #${idx}`,
+    const expectedWallet = getStoredWallet(), expectedRevision = walletSession.revision();   // before the question
+    const gone = () => proposalGone({ proposals: (democracyView.data() || {}).publicProposals, idx, page: govDetailPage.over('prop:' + idx) });
+    if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
+    return submitSignedTx({ buildTx: api => buildSecondTx(api, idx, seconds), expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
         action: { key: 'democracy.second', params: { n: idx } }, onStage: fanStage(democracyView.stage('prop:' + idx, 'second'), govDetailPage.stage('prop:' + idx, 'second')) });
 }
 
@@ -12335,18 +12356,19 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
         // Drawn in place (lib/wallet-sections.js): an unchanged list is not touched; a row a block proved removed settles, then leaves.
         // Remove handlers on the rows drawn: each fires proxy.removeProxy(delegate, type, delay).
         walletSections.paintProxies(el, { address, isOwn: isOwnWallet, payload: data, ctx, bind: (list) => { if (isOwnWallet) {
-            list.querySelectorAll('.proxy-remove-btn').forEach(btn => btn.addEventListener('click', () => {
+            list.querySelectorAll('.proxy-remove-btn').forEach(btn => btn.addEventListener('click', async () => {
                 const proxyType = btn.getAttribute('data-proxy-type');
                 const delay = parseInt(btn.getAttribute('data-delay'), 10) || 0;
                 // Chain-read, not typed: re-encode to the chain prefix and never block the removal.
                 let delegate = btn.getAttribute('data-delegate');
                 try { delegate = chainDelegate(delegate, ss58PrefixOf(globalApi)); } catch (_) { /* keep the chain's own string */ }
-                if (!confirm(`Remove proxy ${stakingShortAddress(delegate)} (${proxyType})?`)) return;
+                const row = proxyButton(btn), drawn = () => document.getElementById('wallet-proxy-list');   // the list may be drawn again meanwhile
+                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay }), { button: row, gone: () => proxyGone(drawn(), row) }))) return;
                 submitSignedTx({
                     buildTx: api => api.tx.proxy.removeProxy(delegate, proxyType, delay),
                     label: `Remove ${proxyType} proxy`,
                     action: { key: 'proxy.remove', params: { delegate, type: proxyType, delay } },
-                    button: btn,
+                    button: drawn()?.querySelector(row) || btn,
                     busyText: 'Signing…',
                     expectedWallet: address,
                     expectedRevision
