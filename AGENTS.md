@@ -281,7 +281,7 @@ them that does the same kind of work.
 - **Frozen tests, snapshots and fixtures:** `test/wp3-freeze.test.js`,
   `test/countdown-wordings.test.js`, `test/s10-approved-wordings.test.js`,
   `test/s12-block-nominations-wordings.test.js`, `test/stake-wp1-review.test.js`,
-  `test/helpers/wp3-freeze-collect.js`,
+  `test/frozen-signing-files.test.js`, `test/helpers/wp3-freeze-collect.js`,
   `test/helpers/wp3-freeze-snapshot.mjs`, `test/helpers/wp3-rebaselines.js`,
   `test/helpers/wp3-world.js`, `test/snapshots/`, `test/fixtures/`.
 - **Parity contract data:** `docs/mainnet-parity.json`, `docs/parity-acceptance.json`.
