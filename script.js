@@ -7396,7 +7396,7 @@ function onWalletChanged() {
     invalidateWalletFetch();
     democracyView.restart();                // "You voted" follows the wallet
     govDetailPage.accountChanged();         // and so does an item page's Actions panel
-    askToSign.close();                      // nor an open question; it says why
+    askToSign.close();                      // an open question was asked for the old account; it says why
     closeSigningModals(document);           // a modal opened for the old account must not sign for the new one
     refreshWalletPageTitle();               // /wallet/<address> becomes, or stops being, "My Account" in place
     const here = readRouteFromLocation();
