@@ -8,6 +8,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeAddress } from '@polkadot/util-crypto';
 import * as plan from '../lib/stake-plan.js';
+import { successCopy } from '../lib/tx-status.js';
 import { sameKey } from '../lib/stake-pick.js';
 
 const { planStakeCalls, planProblemMessage, stakeFormPlan, buildStakeTx, stakeCopy, STAKE_COPY } = plan;
@@ -17,6 +18,34 @@ const PDEX = 10n ** 12n;
 const SC109B = 'The explorer cannot confirm yet what this account has staked, so nothing is signed from here. Close this card and open it again in a minute.';
 const NM21 = 'This account is a validator. Choosing validators from it would stop it validating, so it is not done here.';
 const diffOf = (cur, next, same) => plan.nominationDiff(cur, next, same);
+
+describe('nomination results describe the signed change', () => {
+    const result = params => successCopy('staking.bondNominate', params).body;
+    const paramsFor = (currentTargets, targets, options = {}) =>
+        plan.stakeResultParams(planStakeCalls({ hasBond: true, currentTargets, targets, same: sameKey, ...options }));
+    test('one addition counts the same address once and keeps addresses out of the result', () => {
+        const params = paramsFor([A, B], [addr(11, 42), C, B, C]);
+        assert.deepEqual(params.nomination, { kept: 2, removed: 0, added: 1 });
+        assert.equal(result(params), stakeCopy('NM-30s', { n: 3 }));
+    });
+    test('two additions show the new total alongside a rewards change', () => {
+        const params = paramsFor([A], [A, B, C], { currentPayee: { kind: 'staked' }, payee: 'stash' });
+        assert.equal(result(params), stakeCopy('NM-30', { a: 2, n: 3 }) + ' Rewards now go to: this account.');
+    });
+    test('removals and replacement report all three counts, including zero', () => {
+        assert.equal(result(paramsFor([A, B, C], [B])), stakeCopy('NM-31', { k: 1, r: 2, a: 0 }));
+        assert.equal(result(paramsFor([A, B], [C, D])), stakeCopy('NM-31', { k: 0, r: 2, a: 2 }));
+    });
+    test('first selections, old results and inconsistent counts retain the total only', () => {
+        const fallback = stakeCopy('SC-132', { n: 2 });
+        assert.equal(result(paramsFor([], [A, B])), fallback);
+        for (const nomination of [undefined, {}, { kept: 1, removed: 1, added: 2 },
+            { kept: 0, removed: 0, added: 2 }, { kept: 2, removed: 0, added: 0 },
+            { kept: 1, removed: -1, added: 1 }, { kept: 1.5, removed: 1, added: 0.5 }]) {
+            assert.equal(result({ n: 2, first: false, nomination }), fallback);
+        }
+    });
+});
 
 describe('nominationDiff: kept in the on-chain order, removed, added in the order added (rule V1)', () => {
     test('add only', () => {

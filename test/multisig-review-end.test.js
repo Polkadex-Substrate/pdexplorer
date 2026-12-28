@@ -83,7 +83,7 @@ function world({ threshold = 2, accounts = [{ address: A, name: 'Alice', source:
     const open = (extra = {}) => ui.review({ multisig, callHex: CALL, onSuccess: () => successes.push(1), onEnd: (outcome, model) => ends.push({ outcome, model }), ...extra });
     const sign = () => parts['#multisig-review-sign'].fire('click');
     const close = async () => { modal.style.display = 'none'; await new Promise(r => setTimeout(r, 0)); };
-    return { open, sign, close, modal, submits, ends, successes, last: () => submits[submits.length - 1], parts: () => parts };
+    return { api, open, sign, close, modal, submits, ends, successes, last: () => submits[submits.length - 1], parts: () => parts };
 }
 
 describe('the multisig review reports how it ended', () => {
@@ -363,6 +363,30 @@ describe('callGuard: the final approval re-checks the call against the chain as 
     beforeEach(() => { saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver }; });
     afterEach(() => { globalThis.document = saved.document; globalThis.MutationObserver = saved.MutationObserver; });
 
+    test('the final signer passes the verified pending timepoint to the guard', async () => {
+        let seen;
+        const w = world({ callGuard: async (_api, _call, _m, pending) => { seen = pending; return ['Settings changed']; } });
+        const when = { height: '345', index: '4' };
+        w.api.query.multisig.multisigs = async () => ({ unwrap: () => ({ when, approvals: [B], depositor: B, deposit: '2' }) });
+        await w.open({ mode: 'approve' });
+        await w.sign();
+        await assert.rejects(w.last().buildTx(), /Settings changed/);
+        assert.deepEqual(seen?.when, when);
+    });
+    test('a runtime, network or wallet session change during the guard invalidates execution', async () => {
+        for (const change of ['runtime', 'network', 'session']) {
+            let rev = 1;
+            const w = world({ threshold: 1, revision: () => rev, callGuard: async api => {
+                if (change === 'runtime') api.runtimeVersion.specVersion = 393;
+                if (change === 'network') api.genesisHash.toHex = () => '0x' + '11'.repeat(32);
+                if (change === 'session') rev++;
+                return [];
+            } });
+            await w.open();
+            await w.sign();
+            await assert.rejects(w.last().buildTx(), /changed/i, change);
+        }
+    });
     test('execute: a guard problem refuses at signing with the reason; nothing is returned to sign', async () => {
         const seen = [];
         const w = world({ threshold: 1, callGuard: async (api, call, m) => { seen.push([call.section, call.method, m.address]); return ['The minimum commission changed since you reviewed this: it is now 6%.']; } });

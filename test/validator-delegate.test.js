@@ -711,7 +711,7 @@ describe('validatorCallGuard round 2: pass-through cases and a visible note when
     test('A3: the review shows the note (multisig-view takes callNote, script wires it)', async () => {
         const fs = await import('node:fs');
         assert.match(fs.readFileSync(new URL('../lib/multisig-view.js', import.meta.url), 'utf8'), /callNote/);
-        assert.match(fs.readFileSync(new URL('../script.js', import.meta.url), 'utf8'), /callNote: \(api, call, m\) => validatorCallNote\(api, call, m\.address\)/);
+        assert.match(fs.readFileSync(new URL('../script.js', import.meta.url), 'utf8'), /callNote: \(api, call, m, pending\) => validatorCallNote\(api, call, m\.address, pending\)/);
     });
 });
 
@@ -744,5 +744,73 @@ describe('final review: a lone staking.validate on a stash not validating yet', 
         api.query.staking.validators.size = async () => { throw new Error('rpc down'); };
         const x = await DC.readPendingValidatorOps(api, m, { recover: async () => validate.toHex(), isSame });
         assert.equal(x.ops[0].label, 'Change commission to 5%', 'a failed read keeps the label of today');
+    });
+});
+
+describe('pending multisig validator preferences at final approval', () => {
+    const pending = { when: { height: '1234', index: '3' } };
+    const hash = '0x' + 'ab'.repeat(32), parent = '0x' + 'bc'.repeat(32);
+    const validate = (commission, blocked) => registry.createType('Call', ex.staking.validate({ commission, blocked }).toHex());
+    function history(now = {}, original = {}, before = original) {
+        const api = chainApi(now);
+        api.rpc = { chain: {
+            getBlockHash: async height => String(height) === '1234' ? hash : null,
+            getHeader: async h => String(h) === hash ? { parentHash: parent } : null
+        } };
+        api.at = async h => {
+            if (String(h) === hash) return chainApi(original);
+            if (String(h) === parent) return chainApi(before);
+            throw new Error('unknown block');
+        };
+        return api;
+    }
+    const check = (api, commission = 50_000_000, blocked = true) =>
+        DC.validatorCallGuard(api, validate(commission, blocked), STASH, pending);
+
+    test('a stop or accept cannot restore an old commission or replay a changed flag', async () => {
+        assert.match((await check(history({ commission: 70_000_000 }))).join(' '), /changed/i);
+        assert.match((await check(history({ blocked: true }))).join(' '), /changed/i);
+        assert.match((await check(history({ commission: 60_000_000, blocked: true }, { blocked: true }), 50_000_000, false)).join(' '), /changed/i);
+    });
+    test('unchanged preferences allow stop, accept and deliberate commission-only changes', async () => {
+        assert.deepEqual(await check(history()), []);
+        assert.deepEqual(await check(history({ blocked: true }, { blocked: true }), 50_000_000, false), []);
+        assert.deepEqual(await check(history(), 70_000_000, false), []);
+        assert.match((await check(history({ blocked: true }), 70_000_000, false)).join(' '), /changed/i);
+        assert.match((await check(history(), 70_000_000, true)).join(' '), /separately/i);
+        assert.match((await check(history({ minComm: 80_000_000 }), 70_000_000, false)).join(' '), /minimum commission/i);
+    });
+    test('role changes and an ambiguous first approval block require a fresh proposal', async () => {
+        assert.match((await check(history({ validating: false }))).join(' '), /changed/i);
+        assert.match((await check(history({}, { validating: false }))).join(' '), /changed/i);
+        assert.match((await check(history({}, {}, { blocked: true }))).join(' '), /changed/i);
+        const setup = { validating: false };
+        assert.deepEqual(await check(history(setup, setup), 50_000_000, false),
+            await DC.validatorCallGuard(chainApi(setup), validate(50_000_000, false), STASH));
+    });
+    test('missing or malformed history and failed live reads never grant a final approval', async () => {
+        for (const breakRead of [
+            api => { api.at = async () => { throw new Error('pruned'); }; },
+            api => { api.rpc.chain.getBlockHash = async () => '0x' + '00'.repeat(32); },
+            api => { api.at = async () => chainApi({ commission: NaN }); },
+            api => { api.query.staking.validators.size = async () => { throw new Error('offline'); }; },
+            api => { const size = api.query.staking.validators.size; api.query.staking.validators = Object.assign(async () => ({}), { size }); }
+        ]) {
+            const api = history();
+            breakRead(api);
+            assert.match((await check(api)).join(' '), /could not|cannot/i);
+        }
+        assert.match((await DC.validatorCallGuard(history(), validate(50_000_000, true), STASH, {})).join(' '), /could not|cannot/i);
+    });
+    test('pending validation never promises that a failed check can be skipped', async () => {
+        const api = history();
+        api.query.staking.validators.size = async () => { throw new Error('offline'); };
+        assert.match(await DC.validatorCallNote(api, validate(50_000_000, true), STASH, pending), /cannot|could not/i);
+        assert.doesNotMatch(await DC.validatorCallNote(api, validate(50_000_000, true), STASH, pending), /chain will decide/);
+    });
+    test('a preference change while reading history is caught by a subsequent live check', async () => {
+        const api = history(), at = api.at;
+        api.at = async h => { api.st.commission = 90_000_000; return at(h); };
+        assert.match((await check(api)).join(' '), /changed/i);
     });
 });

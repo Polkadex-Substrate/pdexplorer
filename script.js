@@ -7343,8 +7343,8 @@ function multisigUIDeps() { return {
     pageId: () => routeGeneration, revision: () => walletSession.revision(), post: () => postAction, onPending: (address, count) => walletSections.waiting(address, count),
     knownAccounts: () => walletSources.accounts(walletSources.enabledKeys()),   // the wallets connected this visit: none is asked
     // A multisig stash's validator change: the Sprint 3 and 4 rules again at the approval that runs it.
-    callGuard: (api, call, m) => validatorCallGuard(api, call, m.address),
-    callNote: (api, call, m) => validatorCallNote(api, call, m.address)
+    callGuard: (api, call, m, pending) => validatorCallGuard(api, call, m.address, pending),
+    callNote: (api, call, m, pending) => validatorCallNote(api, call, m.address, pending)
 }; }
 const councilCandidacyUI = createCouncilCandidacyUI({
     api: () => globalApi, selected: getStoredWallet,

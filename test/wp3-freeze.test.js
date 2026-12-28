@@ -78,14 +78,14 @@ const HASHED = {
     'lib/validator-manage.js': '464ee102e8028b21859fe6d27b18b8466087955a45461f48e29df8fc5f8ecd29',   // re-baselined 2026-11-25 (Q3, Q26), 2026-11-28 (block new nominations)
     'lib/validator-manage-chain.js': 'd3de9f260db4c62f9f9e2c270f21cec8bc12bb8f74e8639761cb6243b1963019',
     'lib/validator-delegate.js': 'abff32a976095470fd1eaf05fdcfd855232789fd0f6adfa73e94aa914aefd70a',   // re-baselined 2026-11-28 (block new nominations: the pending label)
-    'lib/validator-delegate-chain.js': '8db6e24bdef45e7e3cf21268f3eea15f7d37e73b73f8eae26ad0eb198a37e701',
+    'lib/validator-delegate-chain.js': '849f8add63eb24b3bb353470b277034c0b1f7c52a1e678231fdbbfb8e5cd9a9a',
     'lib/tx-submit.js': '793796faebdc1cac3db14e2c1c28d602bd58c33ad46f2d1f46be610095cb62b7', // PAR-03, reviewed signing options and pre-broadcast validation
     'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27',
     // Baseline of the next four files: 2026-12-27, issue #290, not the restyle.
     'lib/wallet-sources.js': 'acd78b8329196e20d68c8aaba195710e64623300ce807fc7882caf63f23d9a47',
     'lib/signer-tracking.js': '6d6c5e503e08e756b038c0c9ff7c801d9c5e807574b6ccb964194b98e652fb5a',
     'lib/wallet-session.js': '6f805a992174af5e983a58c22eed83ef474b9e1a37076d210245d024298b8aff',
-    'lib/tx-status.js': 'f72ef6abecc40271610a3eed12f9e94123dc096c6fb686ed8300d75e80e9f65e'
+    'lib/tx-status.js': 'ffe622a5bc6543cd357063539e71c1e0dd63b7bdf83bfa45f7cd43aef537fdf9'
 };
 describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
     for (const [file, want] of Object.entries(HASHED)) {
