@@ -158,6 +158,8 @@ for (const name of Object.keys(ACTIONS)) describe(name, () => {
             const w = await opened(name);
             await w.go();
             w.modal.style.display = 'none'; if (back) w.modal.style.display = 'flex';
+            await flush();
+            allIdle(w, 'hidden, before the wallet answers');
             await w.answer();
             nothingAsked(w, 'hidden');
             allIdle(w, 'hidden');
@@ -258,6 +260,29 @@ describe('the reads before the wallet is asked', () => {
     });
 });
 
+test('Withdraw: an account that needs its controller says so only in the opening of the click', async () => {
+    const w = await opened('Withdraw');
+    w.run.setController('someone else'); w.spans = defer();
+    await w.go(); WAYS.X(w);
+    await w.a.open(w); await flush();
+    w.spans.resolve({ isSome: false }); await flush();
+    assert.equal(w.line(), '', 'the old click wrote in the new opening');
+    w.spans = null; await w.go();
+    assert.match(w.line(), /controller is a different account/);
+    nothingAsked(w, 'the controller is another account');
+});
+
+test('a panel that was closed: its signer refuses, also when its work goes on', async () => {
+    const w = world(), modal = w.el('identity-modal'), button = w.el('clear-identity-tx-btn'), asked = [], work = defer();
+    modal.style.display = 'flex';
+    let signer;
+    const run = closeControl.reviewAttempt(button, async (reading, sending, mine) => { mine.review(); signer = mine.gate({ signPayload: async () => { asked.push(1); return 'signed'; } }); await work.promise; }, { say() {}, cancel() {} });
+    escape(modal);
+    await assert.rejects(signer.signPayload({}), { message: CLOSED });
+    assert.equal(asked.length, 0);
+    work.resolve(); await run;
+});
+
 describe('Clear identity', () => {
     test('its question holds the other button, and Cancel gives everything back without a word', async () => {
         const w = await opened('Clear identity');
@@ -319,6 +344,10 @@ describe('the panels of the Identity dialog', { timeout: 60000 }, () => {
         if (link) {
             x.q('[data-links-panel]').open = true; await flush();
             x.q('[data-links-action]').innerHTML = '<option value="add" selected>Add</option>'; x.q('[data-links-target]').value = addr(8); x.q('[data-links-label]').value = 'Desk';
+            const none = { isSome: false, isNone: true }, some = (v) => ({ isSome: true, isNone: false, unwrap: () => v }), me = x.pair.address;
+            Object.assign(x.api.query.identity, { identityOf: async () => some({ toHex: () => '0x1234' }), subsOf: async () => [0, []], pendingUsernames: async () => none, usernameOf: async () => none,
+                usernameInfoOf: async () => some({ owner: me, provider: { type: 'Allocation' } }), authorityOf: async () => none, unbindingUsernames: async () => none });
+            x.api.query.system = { ...x.api.query.system, number: async () => 100 };
             x.q('[data-links-choice]').innerHTML = '<option value="primary" selected>Make primary</option>'; x.q('[data-links-name]').value = 'desk.dot';
         }
         const button = x.q(names[name]), all = [save, x.q('#clear-identity-tx-btn'), ...Object.values(names).map((n) => x.q(n))];
@@ -368,8 +397,8 @@ describe('the panels of the Identity dialog', { timeout: 60000 }, () => {
             assert.equal(x.asked.length, 0);
         } finally { await x.close(); }
     });
-    test('the wallet is asked, then X with typed text: a signer that answers behind the question goes nowhere', async () => {
-        const x = await panel('judgement');
+    for (const name of Object.keys(names)) test(`${name}: the wallet is asked, then X with typed text: a signer that answers behind the question goes nowhere`, async () => {
+        const x = await panel(name);
         try {
             const f = x.modal.querySelector('#identity-display'); f.value = 'New name'; f.dispatchEvent(new x.doc.defaultView.Event('input', { bubbles: true }));
             x.button.click(); await x.until(() => x.asked.length, 'the wallet was not asked');
@@ -383,8 +412,8 @@ describe('the panels of the Identity dialog', { timeout: 60000 }, () => {
             assert.deepEqual([x.q('.call-review'), x.signs.length, x.modal.style.display, f.value, x.status.textContent], [null, 0, 'flex', 'New name', STOPPED]);
         } finally { await x.close(); }
     });
-    test('its review on screen, then X with typed text: the review goes too, and nothing can be signed from it', async () => {
-        const x = await panel('judgement');
+    for (const name of Object.keys(names)) test(`${name}: its review on screen, then X with typed text: the review goes too, and nothing can be signed from it`, async () => {
+        const x = await panel(name);
         try {
             const f = x.modal.querySelector('#identity-display'); f.value = 'New name'; f.dispatchEvent(new x.doc.defaultView.Event('input', { bubbles: true }));
             const label = x.button.textContent;
@@ -398,8 +427,8 @@ describe('the panels of the Identity dialog', { timeout: 60000 }, () => {
             assert.deepEqual([x.signs.length, x.status.textContent, x.notices], [0, STOPPED, []]);
         } finally { await x.close(); }
     });
-    test('once the wallet has the request nothing says that nothing was sent, and no second attempt starts until it ends', async () => {
-        const x = await panel('judgement');
+    for (const name of Object.keys(names)) test(`${name}: once the wallet has the request nothing says that nothing was sent, and no second attempt starts until it ends`, async () => {
+        const x = await panel(name);
         try {
             x.button.click(); await x.until(() => x.asked.length, 'the wallet was not asked');
             x.asked[0].resolve(x.signer); await x.until(() => x.q('.call-review'), 'no review');

@@ -66,7 +66,7 @@ export function world({ real = false } = {}) {
     const fns = real ? [...FNS, 'resolveWalletSigner'] : FNS;
     const own = new Set([...fns, 'spaNavDepth', 'routeTo', ...LETS.match(/(?<=(let|,) )\w+/g)]);
     const env = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !own.has(k), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => undefined) });
-    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\n${closing}\nreturn { ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
+    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\n${closing}\nreturn { setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
     const el = (id) => doc.getElementById(id), shown = (id) => !!el(id).style.display && el(id).style.display !== 'none';
     return Object.assign(w, { api, run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
         answer: async (i = w.signers.length - 1) => { w.signers[i].resolve(real ? { status: 'ok', accounts: [{ address: ME }] } : { account: { address: ME }, signer: {} }); await flush(); } });
