@@ -70,6 +70,33 @@ describe('#109: accept the JSON response printed by author_rotateKeys', () => {
 });
 
 describe('#110: show the published validator client', () => {
+    test('the official package link and checksum advice stay separate from standalone binary commands', () => {
+        const { w, el } = dom(320);
+        try {
+            el.innerHTML = renderNodeGuide({ esc, release: { ...NODE_RELEASE, image: null } });
+            const client = el.querySelector('#node-step-client').parentElement;
+            const notes = client.querySelector('a.validate-secondary');
+            assert.equal(notes.getAttribute('href'), NODE_RELEASE.releaseNotesUrl);
+            assert.equal(notes.textContent, 'Release notes and packages');
+            assert.equal(notes.getAttribute('rel'), 'noopener noreferrer');
+            const advice = notes.parentElement.nextElementSibling;
+            assert.match(advice.textContent, /\.deb and \.rpm/);
+            assert.match(advice.textContent, /Verify .*SHA256SUMS/);
+            assert.match(advice.textContent, /standalone binary/);
+            assert.match(advice.nextElementSibling.textContent, /^Binary/);
+            for (const cmd of client.querySelectorAll('pre')) assert.doesNotMatch(cmd.textContent, /\.deb|\.rpm|docker pull/);
+        } finally { w.happyDOM.close(); }
+    });
+    test('other releases, unofficial links and incomplete data never promise packages', () => {
+        for (const release of [
+            binaryRelease,
+            { ...NODE_RELEASE, version: '7.2.0' },
+            { ...NODE_RELEASE, version: '7.2.0', releaseNotesUrl: NODE_RELEASE.releaseNotesUrl.replace('7.1.0', '7.2.0') },
+            { ...NODE_RELEASE, binarySha256: null }
+        ]) {
+            assert.doesNotMatch(renderNodeGuide({ esc, release }), /Release notes and packages|\.deb\b|\.rpm\b|SHA256SUMS/);
+        }
+    });
     test('the guide links the official v7.1.0 client release and verifies its published assets', () => {
         const { w, el } = dom();
         try {
