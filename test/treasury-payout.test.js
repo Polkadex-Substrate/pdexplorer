@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Paying out an approved treasury spend from the Treasury page's Spends tab.
 //
 // The rules, from the source (pallet-treasury 44.0.0, polkadot-stable2512-3,
@@ -607,11 +608,12 @@ function spendsWorld({ connected = ME, rows = [spend()], head = 1499 } = {}) {
     const chain = fakeChain({ head, spends: rows.map(r => ({ ...r })) });
     const el = { innerHTML: '', handlers: {}, addEventListener(t, fn) { this.handlers[t] = fn; }, querySelector() { return table; } };
     const table = { innerHTML: '' };
-    const w = { chain, el, table, selected: connected, fetches: [], submitted: [], api: chain.api, multisig: false, tables: [] };
+    const w = { chain, el, table, selected: connected, fetches: [], submitted: [], api: chain.api, multisig: false, tables: [], reviews: [], revision: 2, answer: () => true };
     w.respond = async (url) => { w.fetches.push(url); return readSpends(chain.api).then(r => JSON.parse(JSON.stringify(r))); };
     w.submitWith = async (opts) => { w.submitted.push(opts); w.lastTx = await opts.buildTx(chain.api); };
     w.ui = createSpendPayoutUI({
         api: () => w.api, selected: () => w.selected, isMultisig: () => w.multisig,
+        revision: () => w.revision, askToSign: (question, options) => { w.reviews.push({ question, options }); return w.answer(); },
         submit: (o) => w.submitWith(o), fetchJson: (u) => w.respond(u),
         makeTable: (config) => {
             const { container, rows: rs, columns } = config;
@@ -633,6 +635,77 @@ function spendsWorld({ connected = ME, rows = [spend()], head = 1499 } = {}) {
 }
 
 describe('the Spends tab', () => {
+    test('review a payout before submission, with full beneficiary, amount and fee. Cancel keeps focus and allows a retry', async () => {
+        const w = spendsWorld({ rows: [spend({ amount: '1500000000000001' })] });
+        await w.ui.mount(w.el);
+        w.answer = () => false;
+        await w.click(7);
+        assert.equal(w.submitted.length, 0);
+        const { question, options } = w.reviews[0];
+        assert.match(question.title, /#7/);
+        assert.equal(question.confirmLabel, 'Pay out');
+        assert.ok(question.lines.join(' ').includes(BEN));
+        assert.match(question.lines.join(' '), /1,500\.000000000001 PDEX.*fee.*not refunded/);
+        assert.match(options.button, /data-spend-index="7"/);
+        assert.equal(w.tables.length, 1, 'opener remains in the DOM');
+        w.answer = () => true;
+        await w.click(7);
+        assert.equal(w.submitted[0].expectedRevision, 2);
+    });
+    test('review a paid or expired record without promising a second payment', async () => {
+        for (const [status, phase] of [['Attempted', 'paid'], ['Pending', 'expired']]) {
+            const w = spendsWorld({ head: 2001, rows: [spend({ status })] });
+            await w.ui.mount(w.el);
+            w.answer = () => false;
+            await w.click(7, 'checkStatus');
+            assert.equal(w.submitted.length, 0);
+            const { question } = w.reviews[0];
+            assert.equal(question.confirmLabel, 'Clear record');
+            assert.match(question.lines.join(' '), new RegExp(phase + '.*no payment.*fee.*refunded', 'i'));
+        }
+    });
+    test('review survives no wallet round trip or page refresh, and ignores a second click', async () => {
+        for (const change of [w => w.revision++, w => { w.selected = OTHER; }, w => w.ui.refresh()]) {
+            const w = spendsWorld();
+            await w.ui.mount(w.el);
+            let finish;
+            w.answer = () => new Promise(resolve => { finish = resolve; });
+            const click = w.click(7);
+            await tick();
+            assert.equal(w.submitted.length, 0);
+            await w.click(7);
+            assert.equal(w.reviews.length, 1);
+            await change(w);
+            finish(true);
+            await click;
+            assert.equal(w.submitted.length, 0);
+        }
+    });
+    test('review rejects a different amount, beneficiary or state even if the same action remains available', async () => {
+        for (const change of [{ amount: '9' }, { beneficiary: OTHER }, { status: 'Failed' }, { status: 'Attempted' }]) {
+            const clear = change.status === 'Attempted';
+            const w = spendsWorld({ head: clear ? 2001 : 1499 });
+            await w.ui.mount(w.el);
+            w.chain.byIndex.set(7, spend(change));
+            await w.click(7, clear ? 'checkStatus' : 'payout');
+            await assert.rejects(w.submitted[0].buildTx(w.api), /changed/);
+            assert.equal(w.lastTx, undefined);
+        }
+    });
+    test('review uses the existing multisig review only for a multisig', async () => {
+        const w = spendsWorld();
+        w.multisig = true;
+        await w.ui.mount(w.el);
+        await w.click(7);
+        assert.equal(w.reviews.length, 0);
+        assert.equal(w.submitted.length, 1);
+    });
+    test('review is wired to the shared sign question and fits short screens', () => {
+        const source = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
+        assert.match(source, /createSpendPayoutUI\(\{[^}]*askToSign[^}]*revision: \(\) => walletSession\.revision\(\)/);
+        const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+        assert.match(css, /\.confirm-dialog\s*\{[^}]*max-height:\s*100%[^}]*overflow-y:\s*auto/);
+    });
     test('mount reads /api/treasury/spends and renders the table and the fee note', async () => {
         const w = spendsWorld();
         await w.ui.mount(w.el);

@@ -196,6 +196,29 @@ if(location.search==='?treasury'){
     mountTreasuryMaintenance(document.querySelector('main'),{getContext:()=>({}),watch:()=>()=>{}});
 }
 
+if (location.search === '?treasury-spends') {
+    const { createSpendPayoutUI } = await import('../lib/treasury-payout-view.js');
+    const { createSignQuestion } = await import('../lib/sign-question.js');
+    const address = registry.createType('AccountId', new Uint8Array(32).fill(7)).toString();
+    const beneficiary = registry.createType('AccountId', new Uint8Array(32).fill(8)).toString();
+    const spend = { amount: '1500000000000001', beneficiary, validFrom: 1000, expireAt: 2000 };
+    const spends = [{ ...spend, index: 7, status: 'Pending' }, { ...spend, index: 8, status: 'Attempted' }];
+    window.parity.spend = { beneficiary, submissions: 0 };
+    const revision = () => 1;
+    const ui = createSpendPayoutUI({
+        selected: () => address, isMultisig: () => false, revision,
+        askToSign: createSignQuestion({ doc: document, page: () => 1, wallet: revision, notice: () => {} }),
+        fetchJson: async () => ({ block: 1499, nextBlock: 1500, decimals: 12, spends }),
+        submit: () => { window.parity.spend.submissions++; throw new Error('No wallet in the fixture.'); },
+        formatTime: () => '',
+        makeTable({ container, rows, columns }) {
+            const action = columns.find(column => column.key === 'action');
+            container.innerHTML = rows.map(row => action.format(row)).join(' ');
+        }
+    });
+    await ui.mount(document.querySelector('main'));
+}
+
 if(location.search==='?children'){
     const {mountChildren}=await import('../lib/child-bounty-view.js');
     const address=registry.createType('AccountId',new Uint8Array(32).fill(7)).toString();
