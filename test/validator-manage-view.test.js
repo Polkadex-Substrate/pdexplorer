@@ -863,6 +863,18 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             assert.equal(title(el), '');
             assert.equal(kept(el), '');
         });
+        test('a late approval while the menu is open: focus stays on the button the person is on, and goes nowhere when it was nowhere', async () => {
+            for (const on of ['payee', null]) {
+                const { el, d, doc } = await mountMs(msApi());
+                await click(el, '[data-manage-action="chill"]');
+                await click(el, '[data-manage-action="sign"]');
+                await click(el, '[data-manage-action="cancel"]');
+                if (on) el.querySelector(`[data-manage-action="${on}"]`).focus(); else doc.activeElement.blur();
+                approved(d.submits[0]);
+                await settle();
+                assert.equal((doc.activeElement && doc.activeElement.getAttribute('data-manage-action')) || null, on);
+            }
+        });
         test('a late approval after the panel was left for another account writes nothing', async () => {
             const { el, d } = await signTwice();
             await mountValidatorManage(el, deps(), { stash: STASH, model: MODEL('active') });
@@ -1050,6 +1062,27 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             x.reviews[0].onEnd('closed', P);
             await settle();
             assert.ok(x.doc.activeElement === away);
+        });
+        test('a late end while the person is on another button of the menu: focus stays on that button', async () => {
+            const x = await world();
+            await x.press(1);
+            for (const sel of ['[data-manage-action="payee"]', `[data-manage-action="ms-approve"][data-hash="${x.hashes[0]}"]`]) {
+                x.el.querySelector(sel).focus();
+                x.reviews[0].onEnd('closed', T);
+                await settle();
+                assert.ok(x.doc.activeElement === x.el.querySelector(sel), sel);
+            }
+        });
+        test('a panel opened on a form (My stashes): a warning about one change is not lost to that form when another is approved', async () => {
+            const x = await world(3, { mount: { start: 'commission' } });
+            await click(x.el, '[data-manage-action="cancel"]');
+            await x.press(0);
+            await x.press(1);
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            x.reviews[1].onEnd('approved', { stage: 'approved', text: 'x' });
+            await settle();
+            assert.equal(said(x.el), UNSURE);
         });
         test('the next Review and approve, or a Manage form, takes it away', async () => {
             const x = await world();
