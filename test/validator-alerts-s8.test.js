@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { encodeAddress } from '@polkadot/util-crypto';
 import * as db from '../db.js';
-import { runValidatorAlertsTick, MAX_ALERT_ATTEMPTS } from '../lib/validator-alerts-run.js';
+import { runValidatorAlertsTick, MAX_ALERT_ATTEMPTS, MAX_ALERT_AGE_MS, MAX_RESERVE_FAIL_TICKS } from '../lib/validator-alerts-run.js';
 
 const addr = (n) => encodeAddress(new Uint8Array(32).fill(n), 88);
 const S1 = addr(81), S2 = addr(82);
@@ -60,6 +60,44 @@ function rig(observations, send, extra = {}) {
     const tick = (over = {}) => runValidatorAlertsTick({ db, readObservation, send, origin: ORIGIN, enabled: () => true, nameOf: async () => null, now: () => clock.t, ...extra, ...over });
     return { clock, tick };
 }
+
+describe('validator email give-up summaries', () => {
+    test('only terminal failures are counted, once per tick, even if the notifier rejects', async () => {
+        fresh();
+        const first = mail();
+        follow(first, S1);
+        follow(mail(), S1);
+        const reports = [];
+        const h = rig([obs(), obs({ disabled: true })], async m => {
+            if (m.to === first) throw new Error('provider failure');
+            return { providerId: 'accepted' };
+        }, {
+            db: { ...db, reserveValidatorAlert() { throw new Error('temporary failure'); } },
+            onGiveUp: async counts => { reports.push(counts); throw new Error('private notifier failure'); }
+        });
+        const logs = await quiet(async () => {
+            await h.tick();
+            for (let i = 1; i < MAX_RESERVE_FAIL_TICKS; i++) await h.tick();
+            const followers = db.getActiveValidatorAlertFollows();
+            for (const { subscriberId, email } of followers) {
+                const key = { eventKind: 'validator.disabled', eventId: S1 + ':queued', stash: S1, subscriberId };
+                db.reserveValidatorAlert({ ...key, now: h.clock.t });
+                if (email === first) db.deferValidatorAlert({ ...key, attempts: MAX_ALERT_ATTEMPTS - 1, nextAttemptAt: h.clock.t, lastResult: 'failed' });
+                const expired = { ...key, eventId: S1 + ':old' };
+                db.reserveValidatorAlert({ ...expired, now: h.clock.t - MAX_ALERT_AGE_MS - 1 });
+                db.deferValidatorAlert({ ...expired, attempts: 0, nextAttemptAt: h.clock.t, lastResult: 'rate-limited' });
+            }
+            await h.tick({ enabled: false });
+            assert.deepEqual(reports, [], 'no report before the final retry or while disabled');
+            assert.deepEqual(await h.tick(), { skipped: null, sent: 1, stashes: 1 });
+            await h.tick();
+        });
+        assert.deepEqual(reports, [{ failed: 1, expired: 2, unreserved: 2 }]);
+        assert.equal(logs.errs.length, 4, 'three terminal rows and one reservation error for the stash');
+        assert.doesNotMatch([...logs.errs, ...logs.warns].join(' '), /private notifier failure/);
+        assert.deepEqual(db.getDueValidatorAlerts({ now: h.clock.t + MAX_ALERT_AGE_MS }), []);
+    });
+});
 
 describe('M4: limiter refusals are not attempts; one mail per recipient per tick', () => {
     test('refused by the limiter for longer than the attempt limit, the alert is still delivered within the age bound', async () => {

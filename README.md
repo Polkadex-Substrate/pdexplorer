@@ -472,6 +472,13 @@ Optional. Set `EMAIL_PROVIDER=disabled` (the default) and the explorer runs with
 
 Schema: subscribers live in `email_subscribers`, dispatch idempotency in `email_dispatches`. Backups (see Operations) include both. Inspect with `sqlite3 data/explorer.db "SELECT email, confirmed_at, source FROM email_subscribers"`.
 
+**Optional Slack notice for validator alerts.** With validator emails enabled, an operator can bind
+`FEEDBACK_SLACK_WEBHOOK` in the Explorer backend environment to an existing Slack incoming
+webhook. Worker secrets do not carry over automatically. Keep the URL out of client builds and logs.
+An unset or invalid URL disables notices. Each tick with exhausted retries sends at most one summary
+of failed sends, expired alerts and unqueued alerts. Only counts leave the server. A Slack failure
+does not change email delivery, local error logs or retry limits.
+
 ### Indexer
 
 | Env var                          | Default | Notes                                                              |
