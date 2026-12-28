@@ -305,6 +305,25 @@ test('batch errors focus the missing control and clear after correction', async 
     await fits(page);
     if (page.viewportSize().width === 1280) {
         await page.setViewportSize({ width: 768, height: 1024 });
+        // Firefox can keep pre-resize rectangles inside collapsed details.
+        // Measure the controls at tablet width, then check the closed state too.
+        const disclosures = [
+            ['Decode raw data', '[data-raw-source]'],
+            ['Load a file', '[data-raw-file]'],
+            ['Draft and sharing', '[data-share-call]'],
+            ['Pure proxies', '[data-pure-index]'],
+            ['Import public definition', '[data-pure-json]']
+        ];
+        for (const [name, control] of disclosures) {
+            await page.getByText(name, { exact: true }).press('Enter');
+            await expect(page.locator(control)).toBeVisible();
+        }
+        await fits(page);
+        for (const [name, control] of disclosures.reverse()) {
+            await page.getByText(name, { exact: true }).press('Enter');
+            await expect(page.locator(control)).toBeHidden();
+        }
+        await expect(input).toHaveValue('0x000004cd');
         await fits(page);
     }
 });
