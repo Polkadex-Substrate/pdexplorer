@@ -53,7 +53,7 @@ import { registerProxiedStashesRoute } from './lib/proxied-stashes.js';
 import { readValidatorStatus } from './lib/validator-status-chain.js';
 import { validatorAlertsSendEnabled, observationFromStatus, MAX_FOLLOWS_PER_EMAIL } from './lib/validator-alerts.js';
 import { registerValidatorAlertRoutes, createValidatorAlertLimiters } from './lib/validator-alerts-api.js';
-import { runValidatorAlertsTick } from './lib/validator-alerts-run.js';
+import { createValidatorAlertReporter, runValidatorAlertsTick } from './lib/validator-alerts-run.js';
 import { noteUnnamed, healUnnamedNames } from './lib/identity-heal.js';
 import { registerTelemetryRoute } from './lib/telemetry-api.js';
 import { telemetryConfig, telemetryHostName, startTelemetryRelay, receiveTelemetry, startLocalTelemetry } from './lib/telemetry-relay.js';
@@ -4383,6 +4383,7 @@ registerProxiedStashesRoute(app, { api: () => globalApi, ready: requireRpc, gate
 // Off unless VALIDATOR_ALERTS_SEND=1: with it off the subscribe route answers 503 and the tick
 // reads, sends and stores nothing. Mail also needs SITE_URL, as every tokenised link does (F-185).
 const validatorAlertsOn = () => validatorAlertsSendEnabled(process.env) && canMintEmailUrls();
+const reportValidatorAlerts = createValidatorAlertReporter(process.env.FEEDBACK_SLACK_WEBHOOK);
 const validatorAlertLimiters = createValidatorAlertLimiters(db, process.env);
 const validatorAlertName = async (address) => { try { const n = await getIdentity(globalApi, address); return typeof n === 'string' && n !== 'Unknown' ? n : null; } catch (e) { return null; } };
 registerValidatorAlertRoutes(app, { db, send: sendEmail, enabled: validatorAlertsOn, canMint: canMintEmailUrls, origin: emailSiteOrigin, parseAddress: parseValidatorAddress,
@@ -4403,7 +4404,8 @@ async function dispatchValidatorAlerts() {
     if (validatorAlertsRunning || !validatorAlertsOn()) return;
     validatorAlertsRunning = true;
     try {
-        await runValidatorAlertsTick({ db, readObservation: readValidatorObservation, send: sendEmail, origin: emailSiteOrigin(), enabled: validatorAlertsOn, nameOf: validatorAlertName });
+        await runValidatorAlertsTick({ db, readObservation: readValidatorObservation, send: sendEmail, origin: emailSiteOrigin(),
+            enabled: validatorAlertsOn, nameOf: validatorAlertName, onGiveUp: reportValidatorAlerts });
     } catch (e) { console.warn('[validator-alerts] tick failed:', e && e.message ? e.message : e); }
     finally { validatorAlertsRunning = false; }
 }
