@@ -394,6 +394,63 @@ describe('on a phone', () => {
 // ─── b7. phone pairing ──────────────────────────────────────────────────────
 
 describe('phone wallet pairing', () => {
+    for (const onMobile of [true, false]) {
+        test(`Other wallets after a ${onMobile ? 'phone' : 'desktop'} connection failure is private and opt-in`, async (t) => {
+            const w = mountChooser(t, { phone: true, onMobile, wallets: onMobile ? [] : twoWallets() });
+            await w.picker.ready;
+            w.action('phone').click();
+            await tick(0);
+            w.phone.pending.reject(onMobile ? { code: 429 } : new Error('Monthly quota exceeded: provider-private-data'));
+            await w.settle();
+            assert.equal(w.phone.connects, 1);
+            assert.doesNotMatch(w.text(), /provider-private-data|quota|limit|Scan with your phone|Open your wallet app to connect/i);
+            const message = w.q('#wallet-picker-pairing [role="status"]');
+            assert.match(message.textContent, /WalletConnect is unavailable/);
+            const other = w.q('.wallet-wc-other');
+            assert.equal(other.textContent, 'Other wallets');
+            assert.equal(w.doc.activeElement, other);
+            assert.equal(other.getAttribute('aria-describedby'), message.id);
+            other.click();
+            await w.settle();
+            assert.equal(w.q('section.wallet-picker').getAttribute('data-view'), 'options');
+            assert.equal(w.phone.connects, 1);
+            assert.equal(w.totalEnables(), 0);
+            assert.equal(w.calls.select.length, 0);
+            assert.equal(w.doc.activeElement, w.action('phone'));
+            assert.equal(w.q('.wallet-wc-retry'), null);
+            if (onMobile) {
+                w.action('apps').click();
+                assert.equal(w.q('section.wallet-picker').getAttribute('data-view'), 'apps');
+            } else {
+                w.row('talisman').click();
+                await w.settle();
+                assert.deepEqual(w.enables(), { 'polkadot-js': 0, talisman: 1 });
+            }
+            assert.equal(w.phone.connects, 1);
+        });
+    }
+
+    test('retry after a generic failure resets guidance and Back ignores a late failure', async (t) => {
+        const w = mountChooser(t, { phone: true });
+        await w.picker.ready;
+        w.action('phone').click();
+        await tick(0);
+        w.phone.fail('Connection failed');
+        await w.settle();
+        w.q('.wallet-wc-retry').click();
+        await tick(0);
+        assert.equal(w.phone.connects, 2);
+        assert.equal(sub(w), 'Scan with your phone.');
+        assert.equal(w.doc.activeElement, w.q('#wallet-picker-back'));
+        assert.equal(w.q('.wallet-wc-other'), null);
+        w.phone.fail('late private error');
+        w.q('#wallet-picker-back').click();
+        await w.settle();
+        assert.equal(w.q('section.wallet-picker').getAttribute('data-view'), 'options');
+        assert.equal(w.doc.activeElement, w.action('phone'));
+        assert.doesNotMatch(w.text(), /late private error|WalletConnect is unavailable/);
+    });
+
     test('the pairing view: Back, the line, the panel drawn by WalletConnect; Back cancels the pairing', async (t) => {
         const w = mountChooser(t, { wallets: twoWallets(), phone: true });
         await w.picker.ready;

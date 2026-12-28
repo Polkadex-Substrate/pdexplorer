@@ -5370,6 +5370,12 @@ a.ui-action { text-decoration: none; }
 .wallet-onboarding-note { margin: 12px 0 8px; color: var(--text-primary); }
 .wallet-onboarding-note.ui-panel { margin: 12px 0 8px; font-size: 0.9rem; }
 .wallet-wc-panel { margin-top: 12px; }
+.wallet-wc-panel .wc-status { overflow-wrap: anywhere; }
+.wallet-wc-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.wallet-wc-actions button { min-height: 44px; max-width: 100%; justify-content: center; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .wallet-wc-actions button { width: 100%; }
+}
 /* The chooser (2026-11-16): one full-width row per way to connect. */
 .wallet-option-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .wallet-option-list[hidden], #wallet-picker-pairing[hidden], #wallet-picker-get[hidden], .wallet-picker-different[hidden], .wallet-picker-back[hidden], #wallet-accounts[hidden], .wallet-picker-divider[hidden], .wallet-picker-more[hidden] { display: none; }

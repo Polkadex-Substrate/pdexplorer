@@ -40,6 +40,18 @@ window.parity = {
     copied
 };
 
+if (location.search === '?wallet-options') {
+    const { mountWalletPicker } = await import('../lib/wallet-picker-view.js');
+    const { escapeHtml } = await import('../lib/html-escape.js');
+    const onMobile = window.innerWidth <= 640;
+    const root = document.querySelector('main');
+    mountWalletPicker(root, {
+        esc: escapeHtml, onMobile, detectRetries: 0, currentUrl: location.href,
+        getSources: () => onMobile ? [] : [{ key: 'talisman', name: 'Talisman' }],
+        walletConnect: { connect: async () => { throw new Error('429: private provider detail'); } }
+    });
+}
+
 if (location.search === '?multisig') {
     const { mountWalletBackup } = await import('../lib/multisig-backup-view.js');
     const root = document.querySelector('main');
