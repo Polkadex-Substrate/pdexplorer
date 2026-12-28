@@ -109,3 +109,29 @@ test('in a Spanish review, text that stays English is marked English and transla
         }
     }finally{await w.happyDOM.close();}
 });
+
+test('Spanish batch controls keep pallet names, methods and imported bytes exact', async () => {
+    const win = new Window(), root = win.document.body;
+    try {
+        win.localStorage.setItem('pdex_display_v1', '{"language":"es"}');
+        const f = loadFixture('metadata-mainnet-394.json'), registry = registryFromMetadata(f.metadata);
+        const ui = mountScaleCallWorkspace(root, { getContext: () => ({ ...f, registry, metadata: registry.metadata }) });
+        const get = selector => root.querySelector(selector);
+        for (const [selector, value] of [['[data-scale-pallet]', 'Utility'], ['[data-scale-method]', 'batch_all']]) {
+            const el = get(selector); el.value = value; el.dispatchEvent(new win.Event('change'));
+        }
+        assert.equal(get('[data-scale-add]').textContent, 'Añadir elemento');
+        assert.equal(get('[data-batch-import]').textContent, 'Insertar llamada');
+        for (const hex of ['0x000004ab', '0x000004cd']) {
+            get('[data-batch-input]').value = hex;
+            get('[data-batch-import]').click();
+        }
+        assert.equal(get('[data-move-up="1"]').getAttribute('aria-label'), 'Subir elemento 2');
+        get('[data-move-up="1"]').click();
+        assert.equal(get('[data-scale-remove]').textContent, 'Eliminar elemento 1');
+        assert.equal(get('[data-scale-path="args.calls[0].pallet"]').value, 'System');
+        assert.equal(get('[data-scale-path="args.calls[0].method"]').value, 'remark');
+        assert.equal(get('[data-scale-path="args.calls[0].args.remark"]').value, '0xcd');
+        ui.destroy();
+    } finally { await win.happyDOM.close(); }
+});

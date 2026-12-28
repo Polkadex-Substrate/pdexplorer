@@ -84,3 +84,31 @@ test('leaving a page removes even an acknowledged review before history restorat
         assert.equal(w.win.document.activeElement,w.start);
     }finally{await w.close();}
 });
+
+test('review acknowledgement and additional risks use the shared checkbox target', async () => {
+    const w = await world();
+    try {
+        const decision = confirmCallReview(w.root, { ...review, staking: { action: 'purgeKeys' } }, { signal: w.abort.signal });
+        assert.equal(w.root.querySelectorAll('label.ui-check.call-review-ack input[type=checkbox]').length, 2);
+        const [check, risk] = w.root.querySelectorAll('input[type=checkbox]');
+        check.click();
+        assert.equal(w.root.querySelector('[data-review-confirm]').disabled, true);
+        risk.click();
+        assert.equal(w.root.querySelector('[data-review-confirm]').disabled, false);
+        w.abort.abort();
+        assert.equal(await decision, false);
+    } finally { await w.close(); }
+});
+
+test('phone reviews provide full width actions and a 44px acknowledgement target', async () => {
+    const w = await world();
+    try {
+        const style = w.win.document.createElement('style');
+        style.textContent = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+        w.win.document.head.append(style);
+        const css = selector => w.win.getComputedStyle(w.root.querySelector(selector));
+        assert.equal(css('[data-review-confirm]').width, '100%');
+        assert.equal(css('[data-review-cancel]').width, '100%');
+        assert.equal(css('.call-review-ack').minHeight, '44px');
+    } finally { await w.close(); }
+});
