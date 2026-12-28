@@ -23,6 +23,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { makeProfile, openTab, fakeExtension } from './helpers/wallet-world.js';
 import { parseRules } from './helpers/css-rules.js';
+import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 
 const PDEX = 10n ** 12n;
 const s = (v) => v.toString();
@@ -60,6 +61,9 @@ const CEO_AFTER = (head = 42) => at(head, { ...STAKE, reserved: s(HOLD) });
 const MIXED = (head = 41, ready = 150n * PDEX) => at(head, { holds: [{ id: 'Staking.Staking', amount: s(HOLD) }],
     staking: bonded(HOLD, [{ value: s(ready), era: 1880 }, { value: s(P(280.0586)), era: 1907 }], 1883), reserved: s(HOLD + P(13.59)), frozen: s(15_000n * PDEX),
     locks: [lock('phrelect', 15_000n * PDEX)], elections: { voter: { votes: 5, stake: s(15_000n * PDEX), deposit: s(P(13.59)) }, candidacy: null } });
+// MIXED without its council vote.
+const MIXED_HOLD = [{ id: 'Staking.Staking', amount: s(HOLD) }];
+const MIXED_STAKING = bonded(HOLD, [{ value: s(150n * PDEX), era: 1880 }, { value: s(P(280.0586)), era: 1907 }], 1883);
 const ORPHAN = (head = 41) => at(head, { locks: [lock('staking ', 60n * PDEX)], frozen: s(60n * PDEX) });
 const ORPHAN_GONE = (head = 42) => at(head, {});
 
@@ -173,6 +177,12 @@ describe('pure parts: diffRows, focusAfterLeave, rowMessage', () => {
         assert.equal(rowMessage('democracy-unlock', 'refused', { text: 'Reload to see.' }).reload, true, 'S12 beside a refusal that says reload');
         assert.deepEqual(m('withdraw', 'failed', { text: 'Nope.' }), ['M12', 'error', 'bx-error-circle', 'Nope.']);
         assert.equal(rowMessage('withdraw', 'failed', { text: 'Nope.' }).alert, true);
+    });
+    test('rowMessage: a closed multisig review, M13 to M15: its own text in amber, a failed run in red, a plain close neutral', () => {
+        const m = (o) => rowMessage('withdraw', 'multisig-closed', o);
+        assert.deepEqual(m({ text: 'Not sure.', ranFailed: false }), { id: 'M13', role: 'wait', icon: 'bx-error', text: 'Not sure.' });
+        assert.deepEqual(m({ text: '', ranFailed: true }), { id: 'M14', role: 'error', icon: 'bx-error-circle', text: 'The multisig call ran and failed. This lock was not changed. Try again when you are ready.', alert: true });
+        assert.deepEqual(m({ text: '', ranFailed: false }), { id: 'M15', role: 'info', icon: 'bx-info-circle', text: 'The multisig review closed without recording an approval. Try again when you are ready.' });
     });
 });
 
@@ -700,6 +710,321 @@ describe('(review 2) a submission\'s result stays with the account that sent it'
         await bad.o.onSuccess();
         await flush();
         assert.ok(text(bad.pg.row(LEFT).querySelector('.lock-row-msg')), 'a failed check shows in its row');
+    });
+});
+
+// Issue 295: a multisig review that ended 'closed' told the row nothing. The row says what the review knows, the
+// buttons are free, and the locks are read again when the call may have changed them.
+describe('(295) a multisig review that closed: the row says how, and reads the locks again when it has to', () => {
+    const WD = '[data-lock-action="withdraw"]', RM = '[data-lock-action="elections-remove"]';
+    const READY = 'Finished unstaking', COUNCIL = 'Council vote';
+    const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+    const PART_RAN = 'The multisig call ran, but not all of it succeeded. Check the status card.';
+    const FAILED = 'The multisig call ran and failed. This lock was not changed. Try again when you are ready.';
+    const PLAIN = 'The multisig review closed without recording an approval. Try again when you are ready.';
+    const UNSURE = { stage: 'closed', text: NOT_CONFIRMED, ranFailed: false };
+    const RAN_FAILED = { stage: 'closed', text: '', ranFailed: true };
+    const QUIET = { stage: 'closed', text: '', ranFailed: false };
+    const buttons = (el) => Array.from(el.querySelectorAll('.ui-action'));
+    const free = (el) => buttons(el).length > 0 && buttons(el).every(b => !b.hasAttribute('aria-disabled'));
+    const held = (el) => buttons(el).length > 0 && buttons(el).every(b => b.getAttribute('aria-disabled') === 'true');
+    const line = (pg, name) => { const li = pg.row(name); return li && li.querySelector('.lock-row-msg'); };
+    const live = (pg) => text(pg.el.querySelector('.lock-actions-msg'));
+    // The next presses sign nothing on their own: each one's options are kept for the test to end.
+    const wallet = async (o = {}) => {
+        const open = [];
+        const pg = await page({ models: [MIXED()], submit: async (x) => { open.push(x); }, ...o });
+        return { pg, open };
+    };
+
+    const ENDS = [
+        ['closed unsigned', async (r) => { await r.close(); }, PLAIN, 'is-info', 'bx-info-circle', 0],
+        ['cancelled in the wallet, then closed', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN, 'is-info', 'bx-info-circle', 0],
+        ['closed while in flight, then not confirmed', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED, 'is-wait', 'bx-error', 1],
+        ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN, 'is-wait', 'bx-error', 1],
+        ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED, 'is-error', 'bx-error-circle', 1]
+    ];
+    for (const core of [true, false]) {
+        for (const [name, act, words, cls, glyph, reads] of ENDS) {
+            test(`the real review, ${core ? 'with' : 'without'} the core, ${name}: ${reads ? 'one fresh read' : 'no read'}, the message stays, no row leaves as released`, async () => {
+                const review = reviewDom();
+                try {
+                    const pg = await page({ models: [MIXED(), MIXED(41, 151n * PDEX)], core, submit: (o) => review.open(o) });
+                    const button = pg.el.querySelector(WD);
+                    button.focus();
+                    await pg.press(WD);
+                    assert.ok(held(pg.el), 'held while the review is open');
+                    const before = pg.reads.length, row = pg.row(READY);
+                    await act(review);
+                    await flush();
+                    assert.equal(text(line(pg, READY)), words);
+                    assert.ok(line(pg, READY).classList.contains(cls) && line(pg, READY).querySelector('.' + glyph));
+                    assert.equal(pg.el.querySelectorAll('.lock-row-msg').length, 1, 'in the pressed row only');
+                    assert.ok(free(pg.el), 'every action is free again');
+                    assert.deepEqual(pg.reads.slice(before).map(r => [/\?fresh=1$/.test(r[0]), r[1] && r[1].cache]), reads ? [[true, 'no-store']] : []);
+                    assert.equal(pg.row(READY) !== row, !!reads, 'the read was painted: this row changed');
+                    assert.equal(pg.doc.activeElement && pg.doc.activeElement.getAttribute('data-lock-action'), 'withdraw', 'focus stays on the action');
+                    assert.ok(!/Released/.test(text(pg.el)), 'nothing is called released');
+                    assert.ok(!pg.el.querySelector('.is-settled'));
+                    if (cls === 'is-error') assert.ok(!live(pg).includes(words), 'the alert says it, the polite line does not repeat it');
+                    else { assert.equal(live(pg), words); assert.equal(line(pg, READY).getAttribute('role'), null); }
+                } finally { await review.done(); }
+            });
+        }
+    }
+    test('a failed run is an alert once: the row drawn again keeps the words without the role', async () => {
+        const { pg, open } = await wallet({ models: [MIXED(), MIXED(), MIXED(41, 152n * PDEX)] });
+        await pg.press(WD);
+        open[0].onMultisigEnd('closed', RAN_FAILED);
+        assert.equal(line(pg, READY).getAttribute('role'), 'alert');
+        await flush();
+        await pg.remount();
+        await flush();
+        assert.equal(text(line(pg, READY)), FAILED);
+        assert.equal(line(pg, READY).getAttribute('role'), null, 'a repaint does not announce it again');
+    });
+    test('the re-read fails: the message stays beside the note that the section is behind', async () => {
+        const { pg, open } = await wallet({ models: [MIXED(), new Error('offline')] });
+        await pg.press(WD);
+        open[0].onMultisigEnd('closed', UNSURE);
+        await flush();
+        assert.equal(text(line(pg, READY)), NOT_CONFIRMED);
+        assert.ok(pg.el.querySelector('.lock-behind'));
+        assert.ok(free(pg.el));
+    });
+    test('the next press on the row clears it', async () => {
+        const { pg, open } = await wallet();
+        await pg.press(WD);
+        open[0].onMultisigEnd('closed', UNSURE);
+        await flush();
+        await pg.press(WD);
+        assert.ok(line(pg, READY) == null);
+        assert.equal(open.length, 2);
+    });
+    test('the review closed, then another action\'s block arrives: the row that leaves is not called released', async () => {
+        const { pg, open } = await wallet({ models: [CEO(), CEO_AFTER()] });
+        await pg.press(RM);
+        open[0].onMultisigEnd('closed', QUIET);
+        await pg.subs[0].reload({ block: 42, fresh: true, reason: 'inBlock', info: { key: 'multisig.transaction' } });
+        await flush();
+        assert.ok(pg.row(COUNCIL) == null);
+        assert.ok(!/Released/.test(text(pg.el)));
+    });
+    test('not confirmed, and later it did succeed: the warning goes and the row leaves as released', async () => {
+        const pg = await page({ models: [CEO(), CEO(), CEO_AFTER()] });
+        await pg.press(RM);
+        pg.jobs[0].o.onMultisigEnd('closed', UNSURE);
+        await flush();
+        assert.equal(text(line(pg, COUNCIL)), NOT_CONFIRMED);
+        await pg.jobs[0].inBlock(42);
+        assert.match(text(pg.row(COUNCIL)), /Released in block #42/);
+        assert.ok(line(pg, COUNCIL) == null);
+    });
+
+    describe('late, or for another account', () => {
+        const other = () => ({ ...MIXED(41, 7n * PDEX), address: OTHER });
+        const mountOther = async (pg) => {
+            pg.connect(OTHER);
+            pg.models.length = 0;
+            pg.models.push(other());
+            await mountBalanceLocks(pg.el, OTHER, pg.opts);
+            await flush();
+        };
+        for (const [name, end, words] of [['not confirmed', UNSURE, NOT_CONFIRMED], ['ran and failed', RAN_FAILED, FAILED], ['a plain close', QUIET, PLAIN]]) {
+            test(`the account changed, then the review of the old one ended (${name}): the new panel shows nothing and reads nothing; the old account keeps its message`, async () => {
+                const { pg, open } = await wallet();
+                await pg.press(WD);
+                await mountOther(pg);
+                const html = pg.el.querySelector('.lock-groups').textContent, reads = pg.reads.length, said = live(pg);
+                open[0].onMultisigEnd('closed', end);
+                await flush();
+                assert.equal(pg.el.querySelector('.lock-groups').textContent, html);
+                assert.ok(pg.el.querySelector('.lock-row-msg') == null);
+                assert.equal(live(pg), said);
+                assert.equal(pg.reads.length, reads, 'nothing is read for the old account here');
+                assert.ok(free(pg.el), 'the old signature is over: the new account can act');
+                pg.connect(ME);
+                pg.models.length = 0;
+                pg.models.push(MIXED());
+                await mountBalanceLocks(pg.el, ME, pg.opts);
+                await flush();
+                assert.equal(text(line(pg, READY)), words, 'back on the old account, its row says it');
+            });
+        }
+        test('the account changes while the read after the end is under way: its answer is not painted over the new account', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            const answer = pg.hold();
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            const mounting = (async () => { pg.connect(OTHER); await mountBalanceLocks(pg.el, OTHER, { ...pg.opts, fetchJson: async () => other() }); })();
+            await mounting;
+            await flush();
+            assert.match(text(pg.row(READY)), /^7 PDEX/);
+            answer();
+            await flush();
+            assert.match(text(pg.row(READY)), /^7 PDEX/, 'still the new account\'s figures');
+            assert.ok(pg.el.querySelector('.lock-row-msg') == null);
+        });
+        test('the same account mounted in a new slot meanwhile: the warning and the fresh read are there', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            const slot = pg.doc.createElement('div');
+            pg.el.replaceWith(slot);
+            await mountBalanceLocks(slot, ME, pg.opts);
+            await flush();
+            const reads = pg.reads.length;
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            const li = Array.from(slot.querySelectorAll('li.lock-row')).find(x => text(x.querySelector('.lock-name')) === READY);
+            assert.equal(text(li.querySelector('.lock-row-msg')), NOT_CONFIRMED);
+            assert.equal(pg.reads.length, reads + 1);
+            assert.ok(free(slot));
+        });
+
+        // The first press ends its hold (an end stage), a second one starts, then the first one's review ends.
+        const twice = async (second) => {
+            const early = [];
+            const pg = await page({ models: [CEO(), CEO(), CEO()] });
+            const real = pg.opts.actions.submit;
+            pg.models.length = 0;
+            pg.models.push(MIXED());
+            await pg.remount();
+            await flush();
+            pg.opts.actions.submit = async (o) => { early.push(o); };
+            await pg.press(WD);
+            early[0].onStage('waiting');
+            pg.opts.actions.submit = real;
+            await pg.press(second);
+            assert.equal(pg.jobs.length, 1, 'the second press is in flight');
+            assert.ok(held(pg.el));
+            return { pg, first: early[0], job: pg.jobs[0] };
+        };
+        for (const [name, end] of [['a plain close', QUIET], ['ran and failed', RAN_FAILED]]) {
+            test(`${name} of an earlier press on the same row: the newer press stays held, says its own words and settles its row`, async () => {
+                const { pg, first, job } = await twice(WD);
+                first.onMultisigEnd('closed', end);
+                await flush();
+                assert.ok(held(pg.el), 'the newer action still holds every button');
+                assert.equal(pg.el.querySelector(WD).getAttribute('aria-busy'), 'true');
+                assert.ok(line(pg, READY) == null, 'no words of the older one in the row');
+                pg.models.length = 0;
+                pg.models.push(CEO(42));
+                await job.inBlock(42);
+                assert.match(text(pg.row(READY)), /Released in block #42/, 'the newer action still settles its row');
+            });
+        }
+        test('not confirmed of an earlier press on the same row shows, and the newer press stays held and settles', async () => {
+            const { pg, first, job } = await twice(WD);
+            first.onMultisigEnd('closed', UNSURE);
+            await flush();
+            assert.equal(text(line(pg, READY)), NOT_CONFIRMED);
+            assert.ok(held(pg.el));
+            job.o.onMultisigEnd('closed', QUIET);
+            await flush();
+            assert.equal(text(line(pg, READY)), NOT_CONFIRMED, 'a plain close of the newer one does not take the warning away');
+            assert.ok(free(pg.el));
+        });
+        for (const [name, end, words] of [['a plain close', QUIET, PLAIN], ['ran and failed', RAN_FAILED, FAILED], ['not confirmed', UNSURE, NOT_CONFIRMED]]) {
+            test(`${name} of an earlier press while another row's action is in flight: that action stays held, pending and without words`, async () => {
+                const { pg, first, job } = await twice(RM);
+                first.onMultisigEnd('closed', end);
+                await flush();
+                assert.ok(held(pg.el));
+                assert.equal(text(line(pg, READY)), words, 'the words are in the row they belong to');
+                assert.ok(line(pg, COUNCIL) == null);
+                pg.models.length = 0;
+                pg.models.push(at(42, { holds: MIXED_HOLD, staking: MIXED_STAKING, reserved: s(HOLD) }));
+                await job.inBlock(42);
+                assert.match(text(pg.row(COUNCIL)), /Released in block #42/);
+            });
+        }
+        test('an earlier press goes through while a newer one is in flight: the newer one keeps the hold and lets go when it ends', async () => {
+            const { pg, first, job } = await twice(RM);
+            await first.onSuccess();
+            await flush();
+            assert.ok(held(pg.el), 'the newer action still holds every button');
+            job.o.onMultisigEnd('closed', QUIET);
+            await flush();
+            assert.ok(free(pg.el));
+        });
+        test('not confirmed, a newer press on the row fails, then the first one goes through: the words of the newer one stay', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            await pg.press(WD);
+            open[1].onStage('failed', { stage: 'failed' });
+            open[1].onError('Nope.', { stage: 'failed', text: 'Nope.' });
+            assert.equal(text(line(pg, READY)), 'Nope.');
+            await open[0].onSuccess();
+            await flush();
+            assert.equal(text(line(pg, READY)), 'Nope.');
+        });
+        test('not confirmed, and it goes through while another row\'s action is in flight: that action still settles its own row', async () => {
+            const { pg, first, job } = await twice(RM);
+            first.onMultisigEnd('closed', UNSURE);
+            await flush();
+            await first.onSuccess();
+            await flush();
+            assert.ok(line(pg, READY) == null, 'the warning goes');
+            pg.models.length = 0;
+            pg.models.push(at(42, { holds: MIXED_HOLD, staking: MIXED_STAKING, reserved: s(HOLD) }));
+            await job.inBlock(42);
+            assert.match(text(pg.row(COUNCIL)), /Released in block #42/);
+        });
+        test('the account changes while the read after the end is under way, and that read fails: the new account is not called behind', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            const answer = pg.hold();
+            pg.models.length = 0;
+            pg.models.push(new Error('offline'));
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            pg.connect(OTHER);
+            await mountBalanceLocks(pg.el, OTHER, { ...pg.opts, fetchJson: async () => other() });
+            await flush();
+            const said = live(pg);
+            answer();
+            await flush();
+            assert.ok(pg.el.querySelector('.lock-behind') == null);
+            assert.equal(live(pg), said);
+            assert.match(text(pg.row(READY)), /^7 PDEX/);
+        });
+        test('two panels on the page: the chain check of one ends while the other signs, and the first one stays held', async () => {
+            let check;
+            const open = [];
+            const pg = await page({ models: [ORPHAN()], submit: async (o) => { open.push(o); },
+                api: () => ({ query: { balances: { locks: () => new Promise(r => { check = () => r([{ id: 'staking ', amount: 60n * PDEX }]); }) }, staking: { ledger: async () => ({ isSome: false }), bonded: async () => ({ isSome: false }) } } }) });
+            await pg.press('.ui-action');
+            const landed = open[0].onSuccess();
+            await flush();
+            assert.equal(typeof check, 'function', 'the chain is being checked');
+            const slot = pg.doc.createElement('div');
+            pg.el.after(slot);
+            await mountBalanceLocks(slot, OTHER, { ...pg.opts, fetchJson: async () => other(), actions: { ...pg.opts.actions, connected: () => OTHER } });
+            slot.querySelector(RM).click();
+            await pg.clock.advance(DELIBERATE);
+            slot.querySelector('.lock-confirm .ui-action').click();
+            await flush();
+            assert.equal(open.length, 2, 'the other panel is signing');
+            const answer = pg.hold();   // the read after the check does not answer yet
+            check();
+            await landed;
+            await flush();
+            assert.ok(held(pg.el));
+            answer();
+        });
+        test('the read after an end does not let go of a newer action that is in a block and waits for its own read', async () => {
+            const { pg, first, job } = await twice(RM);
+            const answer = pg.hold();
+            first.onMultisigEnd('closed', UNSURE);
+            await flush();
+            await job.o.onSuccess();
+            answer();
+            await flush();
+            assert.ok(held(pg.el), 'the read that was under way before the block releases nothing');
+        });
     });
 });
 
