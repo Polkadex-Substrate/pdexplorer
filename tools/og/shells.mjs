@@ -13,6 +13,14 @@
 //                                   and NO og:url, so the page is not declared
 //                                   a duplicate of /democracy (the SPA sets the
 //                                   real canonical once it runs)
+//   dist/_item/<kind>.html          the page of one item (/block/5,
+//                                   /democracy/referendum/5): its own title,
+//                                   description, canonical and og:url, with
+//                                   placeholders nginx fills from the URL
+//                                   ($og_item_* in nginx.conf). The card and
+//                                   the preview text stay the section's.
+//   dist/_item/none.html            /block/<anything else>: the home shell
+//                                   with NO canonical and NO og:url
 //
 // nginx picks the file (nginx.conf: `try_files $uri $uri/index.html
 // $og_section_shell /index.html`); lib/og-route.js states the same rule for the
@@ -75,6 +83,44 @@ const CANONICAL_RE = /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/;
 const TITLE_RE = /<title>[^<]*<\/title>/;
 const HOME_LD_RE = /<script\s+type="application\/ld\+json"\s+id="home-jsonld">/;
 
+// The page of one item (#314). The words are the first ones script.js sets for it (test/item-shells.test.js compares them),
+// so a search engine that reads the HTML and one that runs the scripts see the same page. `section`: the shell whose
+// card and preview text it keeps; without one, the home page's.
+export const ITEM_SHELL_DIR = '_item';
+export const ITEM_PLACEHOLDERS = { path: '%%item-path%%', name: '%%item-name%%', about: '%%item-about%%' };
+const { name: NAME, about: ABOUT } = ITEM_PLACEHOLDERS;
+const GOVERNANCE = { title: `${NAME} - Polkadex Governance`, description: `${NAME}: status, votes, lifecycle and discussion on the Polkadex Explorer.` };
+export const ITEM_SHELLS = {
+    block: { title: `Block #${NAME} \u2014 Polkadex Explorer`, description: `Polkadex Mainnet block #${NAME}: extrinsics, events, author, and timestamp.` },
+    validator: { title: `Validator ${NAME} \u2014 Polkadex Explorer`, description: `Polkadex validator ${ABOUT}: era history, commission, stake, and nominators.` },
+    account: { title: `Account ${NAME} \u2014 Polkadex Explorer`, description: `Polkadex account ${ABOUT}: balance, transactions, and events.` },
+    tx: { title: `Transaction ${NAME}\u2026 \u2014 Polkadex Explorer`, description: `Polkadex Mainnet transaction ${ABOUT}.` },
+    democracy: { section: '/democracy', ...GOVERNANCE },
+    council: { section: '/council', ...GOVERNANCE },
+};
+
+function withoutAddress(html) {
+    html = replaceOnce(html, new RegExp(`[ \\t]*${CANONICAL_RE.source}[ \\t]*\\n?`), '', 'canonical link');
+    return removeMeta(html, 'property', 'og:url');
+}
+
+const withoutHomeLd = (html) => replaceOnce(html, HOME_LD_RE, '<script type="application/ld+json-disabled" id="home-jsonld">', 'home-jsonld script');
+
+// `kind`: a key of ITEM_SHELLS, or null for an address that is not a well formed item.
+export function buildItemShell(template, { kind, seo }) {
+    const item = kind === null ? {} : ITEM_SHELLS[kind];
+    if (!item) throw new Error(`og shells: no item kind ${kind}`);
+    const route = OG_ROUTES.find(r => r.path === (item.section || '/'));
+    let html = buildShell(template, { route, seo });
+    if (!item.section) html = withoutHomeLd(html);   // buildShell did it for a section
+    if (kind === null) return withoutAddress(html);
+    const address = OG_ORIGIN + ITEM_PLACEHOLDERS.path;
+    html = replaceOnce(html, TITLE_RE, `<title>${escapeAttr(item.title)}</title>`, '<title>');
+    html = setMeta(html, 'name', 'description', item.description);
+    html = replaceOnce(html, CANONICAL_RE, `<link rel="canonical" href="${escapeAttr(address)}">`, 'canonical link');
+    return setMeta(html, 'property', 'og:url', address);
+}
+
 // One shell. `route` is an OG_ROUTES entry; `seo` the ROUTE_SEO map.
 export function buildShell(template, { route, seo, deep = false, noindex = false }) {
     const card = OG_CARDS[route.card];
@@ -106,8 +152,7 @@ export function buildShell(template, { route, seo, deep = false, noindex = false
         html = setMeta(html, 'name', 'googlebot', 'noindex, nofollow');
     }
     if (deep) {
-        html = replaceOnce(html, new RegExp(`[ \\t]*${CANONICAL_RE.source}[ \\t]*\\n?`), '', 'canonical link');
-        html = removeMeta(html, 'property', 'og:url');
+        html = withoutAddress(html);
     } else {
         const canonical = OG_ORIGIN + (route.canonical || route.path);
         html = replaceOnce(html, CANONICAL_RE, `<link rel="canonical" href="${escapeAttr(canonical)}">`, 'canonical link');
@@ -117,8 +162,7 @@ export function buildShell(template, { route, seo, deep = false, noindex = false
     }
     // F-062: the site-wide @graph describes the home page. The SPA disables it
     // off home; do the same in the static copy.
-    html = replaceOnce(html, HOME_LD_RE, '<script type="application/ld+json-disabled" id="home-jsonld">', 'home-jsonld script');
-    return html;
+    return withoutHomeLd(html);
 }
 
 // Write every shell into distDir. Returns the list of files written, relative
@@ -153,6 +197,9 @@ export function writeShells({ distDir, scriptPath }) {
         const parent = OG_ROUTES.find(r => r.path === '/' + path.split('/')[1]);
         if (!parent) throw new Error(`og shells: ${path} has no section route`);
         outputs.push([path.slice(1) + '/index.html', buildShell(template, { route: { ...parent, path }, seo })]);
+    }
+    for (const kind of [...Object.keys(ITEM_SHELLS), null]) {
+        outputs.push([`${ITEM_SHELL_DIR}/${kind || 'none'}.html`, buildItemShell(template, { kind, seo })]);
     }
     for (const [rel, html] of outputs) {
         mkdirSync(join(distDir, rel, '..'), { recursive: true });

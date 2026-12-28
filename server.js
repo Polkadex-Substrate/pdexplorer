@@ -88,6 +88,7 @@ import { walletReferenda, walletReferendum, bridgeRegistry } from './lib/mobile-
 import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READY, rpcNotReadyExample } from './lib/api-reference.js';
 import { developersBodies } from './lib/developers-bodies.js';
 import { plural } from './lib/relative-time.js';
+import { governanceSitemapUrls } from './lib/sitemap-items.js';
 import { OG_CARDS } from './lib/og-images.js';
 import {
     selectDispatchable, selectNewlyResolved, isAnnounceableRefResult, refResultCopy
@@ -3293,6 +3294,15 @@ function buildSitemapXml() {
             }
         }
     } catch (e) { /* ignore */ }
+
+    // Referenda and motions. Each table on its own: one that is missing before the first sync must not hide the others.
+    const rowsOf = (readRows) => { try { return readRows(); } catch (e) { return []; } };
+    urls.push(...governanceSitemapUrls({
+        siteUrl: SITE_URL,
+        referenda: rowsOf(() => db.getDemocracyReferenda()),
+        councilMotions: rowsOf(() => db.getCollectiveMotionIndex('council')),
+        technicalMotions: rowsOf(() => db.getCollectiveMotionIndex('technicalCommittee')),
+    }));
 
     // Top holders — public ranking pages.
     try {
