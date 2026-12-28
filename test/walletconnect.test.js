@@ -989,6 +989,18 @@ describe('source: session + signer + panel as one wallet source', () => {
         assert.match(panel.textContent, /Choose an account/);
     });
 
+    test('pairing errors never render provider details, including before the picker handles them', async (t) => {
+        const mock = mockProvider({ approve: () => { throw new Error('429: provider-private-data'); } });
+        const { window, src } = sourceWith(t, mock);
+        const panel = window.document.createElement('div');
+        await assert.rejects(src.connect(panel));
+        assert.doesNotMatch(panel.textContent, /429|provider-private-data/);
+        assert.match(panel.textContent, /WalletConnect is unavailable/);
+        panel.setAttribute('data-back', '');
+        await assert.rejects(src.connect(panel));
+        assert.equal(panel.textContent, '', 'the picker owns the only failure message');
+    });
+
     test('a rejected session leaves a readable error in the panel', async (t) => {
         const mock = mockProvider({ approve: () => wcSession([`polkadot:91b171bb158e2d3848fa23a9f1c25182:${synth(3, 0)}`]) });
         const { window, src } = sourceWith(t, mock);
