@@ -143,9 +143,9 @@ function world({ states = {}, claimedTotal = 10, visible = true, actions = null 
         figures: () => ({ unpaid: t('#wallet-unpaid-value'), total: t('#wallet-total-value'), usd: t('#wsec-summary .value-usd'), staked: t('#wallet-staked-value'), claimed: t('#wallet-claimed-value'),
             transferable: t('[data-lock-figure="transferable"]'), locked: t('[data-lock-figure="locked"]'), reserved: t('[data-lock-figure="reserved"]'),
             row: Array.from(doc.querySelectorAll('li.lock-row')).map(li => li.querySelector('.lock-amount').textContent).sort().join(' '), send: t('#send-available') }),
-        async submit(action, { events, hash } = {}) {
+        async submit(action, { events, hash, from = ME } = {}) {
             const h = harness({ action: { id: 'a' + Math.random(), ...action }, registry: REGISTRY, core: g.post, hash, getHeader: headerOf });
-            h.run.start(); await h.run.send(h.tx, ME, {}); await h.emit(READY);
+            h.run.start(); await h.run.send(h.tx, from, {}); await h.emit(READY);
             h.land = (status = IN1) => h.emit(status, events);
             return h;
         },
@@ -419,13 +419,13 @@ describe('several actions in blocks, some of them replaced', () => {
     const cards = (w) => { const f = w.figures(); return { total: f.total, staked: f.staked, send: f.send, transferable: f.transferable, reserved: f.reserved }; };
     const want = (s) => ({ total: `${f4(s.free + s.reserved)} PDEX`, staked: `${f4(s.staked)} PDEX`, send: f4(s.free - 1), transferable: `${s.free - 1} PDEX`, reserved: `${s.reserved} PDEX` });
     let made = 0;
-    const submitted = async (w, action, events) => {
-        const h = await w.submit(action, { events, hash: '0x' + String(++made).padStart(64, '0') });
+    const submitted = async (w, action, events, from = ME) => {
+        const h = await w.submit(action, { events, from, hash: '0x' + String(++made).padStart(64, '0') });
         let at = null;
         return { in: async (hash) => { at = hash; await h.land({ type: 'InBlock', asInBlock: hash }); await flush(); }, replaced: async () => { await h.emit({ type: 'Retracted', asRetracted: at }); await flush(); } };
     };
     const send = (w) => submitted(w, { key: 'balances.transfer', params: { amount: '1', to: OTHER } }, [ev('balances', 'Transfer', [ME, OTHER, '1000000000000']), success()]);
-    const stake = (w) => submitted(w, { key: 'staking.bondNominate', params: {} }, [ev('staking', 'Bonded', [ME, '100000000000000']), success()]);
+    const stake = (w, who = ME) => submitted(w, { key: 'staking.bondNominate', params: {} }, [ev('staking', 'Bonded', [who, '100000000000000']), success()], who);
     const open = async (states) => { const w = world({ states }); await w.render(); w.srv.gate = never(); return w; };
     // The server answers again, with its copy from before the actions.
     const olderCopy = async (w) => { w.srv.gate = null; await w.render(); };
@@ -821,6 +821,269 @@ describe('several actions in blocks, some of them replaced', () => {
         fail(); await flush();
         shows(w, S43, 'the figures from before the stake went over the server\'s newer copy');
         unsettled(w);
+    });
+
+    // A stake's read that answers late, under a newer action.
+    const T44 = at(599, { reserved: 600, staked: 600 });
+    const readLate = (w) => { let go; w.node.gate = new Promise(r => { go = r; }); return async () => { go(); await flush(); }; };
+    const bests = { 'the same stake': at(650, { reserved: 600, staked: 600 }), 'no stake': at(950, { reserved: 0, staked: 0, frozen: 0 }), 'another stake': at(550, { reserved: 700, staked: 700 }) };
+    for (const [name, S] of Object.entries(bests)) for (const told of ['before', 'after']) {
+        test(`the best block read says ${name}, then a stake's own older block answers (the page heard of the stake ${told} that read): the newer read stays`, async () => {
+            const w = await open({ 42: T42, 43: T43, 44: T44, 45: S });
+            const answer = readLate(w);
+            const s = await stake(w), a = await send(w), b = await send(w);
+            await s.in('0xb1');
+            w.node.gate = null;
+            await a.in('0xb2'); await b.in('0xb3');
+            if (told === 'before') await w.fire(REFRESH_UI.showDelayMs);
+            w.node.head = 45; await b.replaced();
+            shows(w, S, 'the best block was not read');
+            if (told === 'after') { await w.fire(REFRESH_UI.showDelayMs); unsettled(w); }
+            await answer();
+            shows(w, S, 'older figures went over the read of the best block');
+            settled(w);
+        });
+    }
+    test('a stake read late under a newer action, then replaced, and the chain cannot be read: the newer figures stay, no longer settled', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        const answer = readLate(w);
+        const s = await stake(w), a = await send(w);
+        await s.in('0xb1');
+        w.node.gate = null;
+        await a.in('0xb2');
+        await w.fire(REFRESH_UI.showDelayMs);
+        await answer();
+        settled(w);
+        await s.replaced();
+        shows(w, T43, 'the transfer is still in its block');
+        unsettled(w);
+        assert.equal(chip(w), 'May be behind');
+    });
+    test('a late stake read never settles figures of a replaced block that are still on the page', async () => {
+        const w = await open({ 41: at(900, { reserved: 0, staked: 0, frozen: 0 }), 42: at(800, { reserved: 0, staked: 0, frozen: 0 }), 43: at(700, { reserved: 0, staked: 0, frozen: 0 }), 44: T44, 45: at(499, { reserved: 600, staked: 600 }) });
+        const a = await send(w), first = await stake(w), b = await send(w), s = await stake(w);
+        await a.in('0xb2'); await first.in('0xb3'); await b.in('0xb4');
+        await first.replaced();
+        const answer = readLate(w);
+        await s.in('0xb1');
+        await w.fire(REFRESH_UI.showDelayMs);
+        await b.replaced();
+        unsettled(w);
+        await answer();
+        cardsAre(w, at(700, { reserved: 0, staked: 0, frozen: 0 }), 'a replaced block\'s figures were called settled');
+    });
+    test('a stake whose figures are drawn before the page hears of it: nothing is read again and Unstake never closes', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        let reads = 0; best(w, 43, T43); const q = w.ctx.globalApi.query, account = q.system.account; q.system.account = (x) => { reads++; return account(x); };
+        const b = w.q('#wallet-act-unstake'), set = b.setAttribute.bind(b); let closed = 0;
+        b.setAttribute = (k, v) => { if (k === 'title') closed++; return set(k, v); };
+        const answer = readLate(w);
+        const s = await stake(w), later = await stake(w);
+        await s.in('0xb1'); await later.in('0xb2');
+        await answer();
+        shows(w, T43, 'the newest block is not on the page');
+        settled(w);
+        assert.equal(closed, 0, 'Unstake closed although the stake was read');
+        assert.equal(reads, 0, 'the chain was read again');
+    });
+    test('a first stake drawn before the page hears of it, then a transfer: both replaced, the page never says nothing is staked', async () => {
+        const w = await open({ 41: at(900, { reserved: 0, staked: 0, frozen: 0 }), 42: T42, 43: T43 });
+        const s = await stake(w), a = await send(w);
+        await s.in('0xb1'); await a.in('0xb2');
+        await s.replaced(); await a.replaced();
+        assert.equal(w.t('#wallet-staked-value'), want(T43).staked, 'a stake that may be in a block again is shown as 0 staked');
+        unsettled(w);
+    });
+
+    // A stake's block replaced while another account is on the page, which then loads this one again.
+    const away = (w, more = {}) => w.g.setData({ ...w.g.data(), address: OTHER, ...more });
+    const NONE = at(900, { reserved: 0, staked: 0, frozen: 0 });
+    for (const [name, START_] of [['a first stake', NONE], ['an addition', START]]) {
+        test(`${name} replaced while another account is shown: the server's older copy is on the page, unsettled until a copy has the block`, async () => {
+            const w = await open({ 41: START_, 42: T42, 43: START_ });
+            const s = await stake(w);
+            await s.in('0xb1');
+            away(w);
+            await s.replaced();
+            assert.equal(w.g.data().address, OTHER);
+            assert.equal(w.g.data().balance.free, 799, 'the other account\'s figures were changed');
+            await olderCopy(w);
+            cardsAre(w, START_, 'the replaced figures were held over the server\'s copy');
+            unsettled(w);
+            w.srv.head = 42; w.srv.gate = null; await w.render();
+            settled(w);
+        });
+    }
+    test('the same, with no account on the page: nothing is held, and a chain read at the block settles it', async () => {
+        const w = await open({ 41: NONE, 42: T42, 43: T43 });
+        const s = await stake(w);
+        await s.in('0xb1');
+        w.g.setData(null);
+        await s.replaced();
+        await olderCopy(w);
+        cardsAre(w, NONE, 'the replaced figures were held over the server\'s copy');
+        unsettled(w);
+        best(w, 41, NONE); w.g.stake.opened(ME); await flush();
+        unsettled(w);   // a node behind the block settles nothing
+        best(w, 43, T43); w.g.stake.opened(ME); await flush();
+        cardsAre(w, T43, 'the chain read is not on the page');
+        settled(w);
+    });
+    test('the same, over an earlier transfer that is still in its block: that one is held, unsettled', async () => {
+        const w = await open({ 42: S42, 43: T43 });
+        const a = await send(w), s = await stake(w);
+        await a.in('0xb1'); await s.in('0xb2');
+        away(w);
+        await s.replaced();
+        await olderCopy(w);
+        cardsAre(w, S42, 'not the transfer still in its block');
+        unsettled(w);
+    });
+    test('a stake no read has reached, replaced while another account is shown: unsettled on return', async () => {
+        const w = await open({ 41: NONE, 42: T42 });
+        const s = await stake(w);
+        w.node.fail = new Error('no state');
+        await s.in('0xb1');
+        away(w);
+        await s.replaced();
+        await olderCopy(w);
+        cardsAre(w, NONE, 'something was held');
+        unsettled(w);
+    });
+    test('the other account then stakes, unread and replaced too: the first account\'s figures never reach its page', async () => {
+        const w = await open({ 42: T42 });
+        const s = await stake(w), other = await stake(w, OTHER);
+        await s.in('0xb1');
+        away(w, { balance: { ...w.g.data().balance, free: 321, total: 654 } });
+        await s.replaced();
+        w.node.fail = new Error('no state');
+        await other.in('0xb2'); await other.replaced();
+        assert.equal(w.g.data().address, OTHER);
+        assert.equal(w.g.data().balance.free, 321, 'another account\'s balance is on the page');
+        assert.equal(w.g.data().balance.total, 654);
+        unsettled(w);
+    });
+
+    // The node has no state at the stake's block, so the stake reads the best block, two blocks later.
+    const T45 = at(499, { reserved: 600, staked: 600 });
+    const readAt44 = async (w, s, hash = '0xb1') => { w.node.fail = new Error('no state'); best(w, 44, T44); await s.in(hash); w.node.fail = null; best(w); };
+    const copyAt = async (w, n) => { w.srv.head = n; w.srv.gate = null; await w.render(); w.srv.gate = never(); };
+    test('a stake read two blocks after its own: only a server copy with the block of that read takes over', async () => {
+        const w = await open({ 42: T42, 43: T43, 44: at(598, { reserved: 600, staked: 600 }), 45: T45 });
+        await readAt44(w, await stake(w));
+        cardsAre(w, T44, 'the best block was not read');
+        settled(w);
+        for (const n of [42, 43]) { await copyAt(w, n); cardsAre(w, T44, `the server's copy at ${n} went over a read at 44`); settled(w); }
+        await copyAt(w, 44);
+        cardsAre(w, at(598, { reserved: 600, staked: 600 }), 'the server\'s copy at 44 did not take over');
+        await copyAt(w, 45);
+        cardsAre(w, T45, 'the server\'s copy at 45 did not take over');
+        settled(w);
+    });
+    test('the same, read when the card is opened', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        const s = await stake(w), b = await send(w);
+        w.node.fail = new Error('no state');
+        await s.in('0xb1');
+        best(w, 44, T44); w.g.stake.opened(ME); await flush(); best(w);
+        cardsAre(w, T44, 'the best block was not read');
+        w.node.fail = null;
+        await b.in('0xb2');
+        cardsAre(w, T44, 'the block between went over a later read');
+        await b.replaced();
+        await copyAt(w, 43);
+        cardsAre(w, T43, 'figures that hold a replaced block stayed over the server\'s copy');
+    });
+    test('the same, then the stake\'s block is replaced: nothing of the read stays', async () => {
+        const w = await open({ 42: T42 });
+        const s = await stake(w);
+        await readAt44(w, s);
+        await s.replaced();
+        cardsAre(w, START, 'the figures of a replaced block stayed');
+        unsettled(w);
+        await olderCopy(w);
+        cardsAre(w, START, 'the figures of a replaced block were held');
+        unsettled(w);
+    });
+    test('the same after a server copy between the two blocks: the chain is read again', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        const s = await stake(w);
+        await readAt44(w, s);
+        await copyAt(w, 43);
+        best(w, 45, S45);
+        await s.replaced();
+        cardsAre(w, S45, 'the chain was not read again');
+        settled(w);
+    });
+    test('the stake is read late over a transfer in the block between: one replaced, then the other', async () => {
+        for (const order of ['stake', 'transfer']) {
+            const w = await open({ 42: T42, 43: T43 });
+            const s = await stake(w), a = await send(w);
+            await a.in('0xb2');
+            await readAt44(w, s);
+            cardsAre(w, T44, 'a read of a later block was not drawn over an earlier one');
+            settled(w);
+            await (order === 'stake' ? s : a).replaced();
+            cardsAre(w, order === 'stake' ? T43 : T44, `the ${order} was replaced`);
+            await (order === 'stake' ? a : s).replaced();
+            cardsAre(w, START, 'the figures of a replaced block stayed');
+            unsettled(w);
+        }
+    });
+    test('a transfer between the two blocks is read last: not drawn over the later read, and it is what the page goes back to', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        const s = await stake(w), a = await send(w);
+        await readAt44(w, s);
+        await a.in('0xb2');
+        cardsAre(w, T44, 'an older block was drawn over a later read');
+        await s.replaced();
+        cardsAre(w, T43, 'the transfer is still in its block');
+        await a.replaced();
+        cardsAre(w, START, 'the figures of a replaced block stayed');
+    });
+    test('that transfer\'s block replaced: the read that held it gives way to the best block and to a server copy with the stake\'s block', async () => {
+        for (const by of ['the best block', 'the server']) {
+            const w = await open({ 42: T42, 43: at(698, { reserved: 600, staked: 600 }) });
+            const s = await stake(w), a = await send(w);
+            await readAt44(w, s);
+            await a.in('0xb2');
+            if (by === 'the best block') w.node.head = 43;
+            await a.replaced();
+            if (by === 'the server') await copyAt(w, 43);
+            cardsAre(w, at(698, { reserved: 600, staked: 600 }), `figures that hold a replaced block stayed over ${by}`);
+            settled(w);
+        }
+    });
+    test('an action after the block of that read is drawn over it, and gives it back', async () => {
+        const w = await open({ 42: T42, 45: T45 });
+        const s = await stake(w), a = await send(w);
+        await readAt44(w, s);
+        await a.in('0xb4');
+        cardsAre(w, T45, 'the newer block is not on the page');
+        await a.replaced();
+        cardsAre(w, T44, 'the stake is still in its block');
+        settled(w);
+    });
+    test('that later read answers after a newer action was drawn: its place is by the block it was read at', async () => {
+        const w = await open({ 42: T42, 43: T43, 45: T45 });
+        const s = await stake(w), a = await send(w), b = await send(w);
+        await a.in('0xb2');
+        let answer; const q = queryAt({ 44: T44 }, 44), account = q.system.account;
+        q.system.account = async (x) => { await new Promise(r => { answer = r; }); return account(x); };
+        w.node.fail = new Error('no state'); w.ctx.globalApi.query = q;
+        await s.in('0xb1');
+        w.node.fail = null; best(w);
+        await b.in('0xb4');
+        answer(); await flush();
+        cardsAre(w, T45, 'an older read was drawn over the newest block');
+        settled(w);
+        await b.replaced();
+        cardsAre(w, T44, 'not the newest read of an action still in its block');
+        await copyAt(w, 43);
+        cardsAre(w, T44, 'the server\'s copy at 43 went over a read at 44');
+        await a.replaced(); await s.replaced();
+        await olderCopy(w);
+        assert.notEqual(w.t('#wallet-total-value'), want(T44).total, 'the figures of a replaced block were held');
     });
     test('more actions than are kept: the list stays bounded, and the newest still go back one by one', async () => {
         const N = KEEP + 3, states = {}, hash = (i) => `0xc${i}`;
