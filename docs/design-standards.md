@@ -71,6 +71,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - Ask with `lib/confirm-dialog.js`, never the browser's `confirm()`. **New from 2026-12-24.**
 - Before signing, show what will happen, the fee (`lib/fee-preflight.js`), the risk and the waiting time. **Risk and waiting time: new from 2026-12-24.**
 - A click answers at once: a busy button, then `Checking…` and `Open your wallet…` (`lib/sign-wait.js`). Every wait has a time limit.
+- One signing attempt per dialog: wire a sign button with `holdingDialog`, or `reviewAttempt` when the call has its own review (`lib/close-control.js`). Closing before the wallet has the request stops the attempt.
 - Declining in the wallet is not an error. Show the neutral "Cancelled" from `lib/tx-status.js`, never red. **New from 2026-12-24.**
 
 ### Buttons

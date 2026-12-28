@@ -55,7 +55,7 @@ import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
 import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip, threadPanes } from './lib/discussion-links.js';
@@ -109,7 +109,7 @@ import { caughtUp, pollDeadlineMs, samePayload } from './lib/freshness.js';
 import { rewardsSeries, renderKey, planChartUpdate, applySeries, rewardsChartConfig, newChartSlot, paintChart, releaseChart, releaseCharts } from './lib/chart-update.js';
 import { pricePageChartConfig, validatorChartConfig, democracyVoteChartConfig, democracyTurnoutChartConfig, democracyTurnoutPctChartConfig, analyticsChartConfig } from './lib/chart-configs.js';
 import { createPayoutRefresh, payoutSignSet } from './lib/payout-refresh.js';
-import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, isPlainStop, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
+import { PAYOUT_CHECK_MS, WALLET_SILENT_TEXT, ACCOUNT_CHANGED_TEXT, SIGN_CLOSED_TEXT, CHECK_LATE_TEXT, isPlainStop, stopNote, withinTime, askInTime, gatedSigner, createSignWait, createModalNote } from './lib/sign-wait.js';
 import { createPayoutReview } from './lib/payout-review.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
@@ -2945,7 +2945,7 @@ function closeDetailView(fallbackPath) {
 wireCloseControls(document, {
     getDepth: () => spaNavDepth, setDepth: (d) => { spaNavDepth = d; },
     back: () => history.back(), navigate: (p) => navigateTo(p),
-    confirmFn: createConfirmDialog(document)
+    confirmFn: createConfirmDialog(document), notice: showTxNotice
 });
 // The question before a vote, a close, a second, a proxy removal or a cleared identity is signed (lib/sign-question.js).
 const askToSign = createSignQuestion({ doc: document, page: () => routeGeneration, wallet: () => walletSession.revision(), notice: showTxNotice });
@@ -8516,6 +8516,7 @@ function fillStakeMax() {
 function showStakeError(msg, declined = false) {
     const el = document.getElementById('stake-modal-error');
     if (!el) return;
+    if (stopNote(el, msg)) return;
     el.setAttribute('role', declined ? 'status' : 'alert');
     if (declined) el.setAttribute('data-state', 'note'); else el.removeAttribute('data-state');
     el.textContent = msg; el.style.display = 'block';
@@ -9008,7 +9009,7 @@ async function refreshWithdrawableUnbonded(address) {
 
 async function submitWithdrawUnbonded(event, hold = null) {
     const errEl = document.getElementById('unstake-modal-error');
-    const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(m)); errEl.style.display = 'block'; } };
+    const fail = (m) => { if (errEl && !stopNote(errEl, m)) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(document.createTextNode(m)); errEl.style.display = 'block'; } };
     // Clear any stale message first (submitUnstakeTx does; this didn't).
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const data = currentWalletData;
@@ -9016,11 +9017,17 @@ async function submitWithdrawUnbonded(event, hold = null) {
 
     // withdrawUnbonded takes the stash's slashing-span count; passing a low
     // number when spans exist fails with IncorrectSlashingSpans, so read it.
+    // A read that fails or is late signs nothing: a wrong 0 is refused by the chain after the fee is paid. Without the storage it is 0.
     let spans = 0;
     try {
-        const spansOpt = await globalApi.query.staking.slashingSpans(data.address);
+        const at = globalApi && globalApi.query.staking;
+        const spansOpt = at && at.slashingSpans ? await withinTime(at.slashingSpans(data.address), PAYOUT_CHECK_MS) : null;
         if (spansOpt && spansOpt.isSome) spans = spansOpt.unwrap().prior.length + 1;
-    } catch (e) { /* keep 0 — correct for a never-slashed stash */ }
+    } catch (e) {
+        if (!hold || hold.wanted()) fail(e && e.timedOut ? CHECK_LATE_TEXT : 'Could not check this account for past slashes. Nothing was sent. Try again in a moment.');
+        return;
+    }
+    if (hold && !hold.wanted()) return;
 
     // F-057: refuse rather than sign a call the runtime will reject. The
     // connected wallet must BE the controller; when stash and controller
@@ -9047,7 +9054,7 @@ async function submitWithdrawUnbonded(event, hold = null) {
 
 async function submitUnstakeTx(event, hold = null) {
     const errEl = document.getElementById('unstake-modal-error');
-    const fail = (m) => { if (errEl) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(errEl.ownerDocument.createTextNode(m)); errEl.style.display = 'block'; } };
+    const fail = (m) => { if (errEl && !stopNote(errEl, m)) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(errEl.ownerDocument.createTextNode(m)); errEl.style.display = 'block'; } };
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const data = currentWalletData;
     if (!data) return fail('Wallet data is not loaded.');
@@ -9212,7 +9219,7 @@ const IDENTITY_FIELD_KEYS = ['display', 'legal', 'email', 'twitter', 'web', 'rio
 
 function showIdentityError(msg) {
     const el = document.getElementById('identity-modal-error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
+    if (el && !stopNote(el, msg)) { el.textContent = msg; el.style.display = 'block'; }
 }
 
 function hideIdentityError() {
@@ -9249,17 +9256,17 @@ async function openIdentityModal() {
     modal.identityEditor?.destroy();
     modal.identityEditor = null;
     const token = modal.identityLoad = {};
-    submitBtn.disabled = true;
+    allowSign(submitBtn, false);
     try {
         const editor = await mountIdentityEditor(modal, {
             getContext: () => ({api:globalApi,address:getStoredWallet(),revision:walletSession.revision(),
                 source:walletSession.source(),error:capabilitySession.error()}),
-            getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
+            getSigner: async (wanted) => (await resolveWalletSigner(message => { throw new Error(message); }, null, wanted))?.signer,
             valid: () => modal.identityLoad === token
         });
         if (modal.identityLoad !== token) { editor.destroy(); return; }
         modal.identityEditor = editor;
-        submitBtn.disabled = false;
+        allowSign(submitBtn, true);
         if (pill) {
             pill.className = editor.hasIdentity ? 'ui-chip is-positive' : 'ui-chip is-neutral';
             pill.innerHTML = editor.hasIdentity ? '<i class="bx bx-check" aria-hidden="true"></i>Identity set' : 'Not set';
@@ -9310,6 +9317,7 @@ async function submitClearIdentity(event, hold = null) {
     // A wallet change closes the dialog too, so the reason is also shown outside it.
     const error = (m) => { showIdentityError(m); if (document.getElementById('identity-modal')?.style.display === 'none') showTxNotice(m); };
     if (!(await askToSign(clearIdentityQuestion(), { hold, button: '#clear-identity-tx-btn', error }))) return;
+    if (hold && !hold.wanted()) return;
     await submitSignedTx({
         wait: hold,
         buildTx: (api) => api.tx.identity.clearIdentity(),
@@ -9377,7 +9385,7 @@ let sendValidRecipient = false; // cached so we don't re-validate on every keyst
 
 function showSendError(msg) {
     const el = document.getElementById('send-modal-error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
+    if (el && !stopNote(el, msg)) { el.textContent = msg; el.style.display = 'block'; }
 }
 function clearSendError() {
     const el = document.getElementById('send-modal-error');
@@ -9751,7 +9759,7 @@ async function submitSendTx(event, hold = null) {
     closeOn('multisig-review-modal', 'close-multisig-review');
 
     const stakeSubmit = document.getElementById('submit-stake-tx-btn');
-    if (stakeSubmit) stakeSubmit.addEventListener('click', holdingDialog(document.getElementById('stake-modal'), submitStakeTx));
+    if (stakeSubmit) stakeSubmit.addEventListener('click', holdingDialog(document.getElementById('stake-modal'), submitStakeTx, (stopped) => { if (stakeCard) stopped ? stakeCard.letGo() : stakeCard.render(); }));
 
     const unstakeMax = document.getElementById('unstake-max-btn');
     if (unstakeMax) unstakeMax.addEventListener('click', () => {
@@ -9811,7 +9819,7 @@ async function submitSendTx(event, hold = null) {
         }
     });
     const sendSubmit = document.getElementById('submit-send-tx-btn');
-    if (sendSubmit) sendSubmit.addEventListener('click', holdingDialog(document.getElementById('send-modal'), submitSendTx));
+    if (sendSubmit) sendSubmit.addEventListener('click', holdingDialog(document.getElementById('send-modal'), submitSendTx, updateSendSignGate));
     const sendTo = document.getElementById('send-to-input');
     if (sendTo) sendTo.addEventListener('input', () => { validateSendRecipient(); refreshSendFeeEstimate(); });
     const sendAmt = document.getElementById('send-amount-input');
@@ -11708,6 +11716,7 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // onMultisigStart(): the multisig review opens now. onMultisigEnd(outcome, model): how it ended (lib/multisig-view.js).
 async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+    if (wait && wait.only) { onError = wait.only(onError); onSuccess = wait.only(onSuccess); }   // a closed attempt of a dialog (issue 293) writes in no later opening
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
     const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
@@ -11731,13 +11740,13 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
             if (staleRuntime) throw new Error(staleRuntime);
             const capabilityProblem = capabilitySession.error();
             if (capabilityProblem) throw new Error(capabilityProblem);
-            const tx = await buildTx(globalApi);
-            await assertCallableTransaction(globalApi, tx, expectedWallet);
+            // Bounded here only: on the path below the tracker has its own limit.
+            const tx = await withinTime((async () => { const t = await buildTx(globalApi); await assertCallableTransaction(globalApi, t, expectedWallet); return t; })(), PAYOUT_CHECK_MS);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
             if (wait && !wait.start()) return;
             if (onMultisigStart) onMultisigStart();
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
-        } catch (e) { return fail(e.message); }
+        } catch (e) { return fail(e.timedOut ? CHECK_LATE_TEXT : e.message); }
     }
     if (wait) wait.wallet();
     // Asked at the request itself, after the api's last chain reads: why the wallet must not get it any more, or null.

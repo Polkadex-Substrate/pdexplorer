@@ -333,6 +333,7 @@ describe('the five actions', () => {
             let answer; w.tab.ctx.askToSign = Object.assign(() => new Promise((r) => { answer = r; }), { close() {} });
             await a.open(w); await flush(); await w.press(a.button);
             assert.ok(answer, 'the question was not asked');
+            w.tab.ctx.closeSigningModals = () => [];   // nor its dialog, which would end the attempt (#293)
             w.switchTo(B); w.switchTo(A); w.notes();
             answer(true); await flush();
             assert.deepEqual([w.submits.length, w.signs.length], [1, 0]);

@@ -30,6 +30,7 @@ import { effectsFor } from '../lib/action-effects.js';
 import { caughtUp, pollDeadlineMs, samePayload } from '../lib/freshness.js';
 import * as payoutRefreshModule from '../lib/payout-refresh.js';
 import * as stakeRefreshModule from '../lib/stake-refresh.js';
+import * as signWait from '../lib/sign-wait.js';
 import { mountWalletRecentTx } from '../lib/wallet-recent-tx.js';
 import { sendableBalance } from '../lib/balance-locks.js';
 import { pdexToPlanck } from '../lib/wallet-safety.js';
@@ -125,7 +126,7 @@ function walletPage({ realBlock = false } = {}) {
         TextEncoder, TextDecoder, queueMicrotask,
         window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } }, ...answeredYes().names, fetch,
         setTimeout: (f, ms) => { const tm = { f, ms, live: true }; timers.push(tm); return tm; }, clearTimeout: (tm) => { if (tm) tm.live = false; },
-        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
+        globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, ...signWait, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
         walletSession: { signingCheck: () => () => true, revision: () => 1 },
         getStoredWallet: () => srv.connected, isSameAddress: (x, y) => x === y, readRouteFromLocation: () => 'wallet',
         payoutReview: { look: () => null }, multisigStore: { find: () => null }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
