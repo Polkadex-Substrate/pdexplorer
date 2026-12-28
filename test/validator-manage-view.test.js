@@ -748,8 +748,8 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         const title = (el) => { const h = el.querySelector('#validate-manage-panel-title'); return h ? h.textContent.trim() : ''; };
         const unsure = (o) => o.onMultisigEnd('closed', { stage: 'closed', text: UNSURE, ranFailed: false });
         const approved = (o) => o.onMultisigEnd('approved', { stage: 'approved', text: 'Approval submitted; waiting for the other signers.' });
-        const signTwice = async (o = {}) => {
-            const x = await mountMs(msApi(), o);
+        const signTwice = async (o = {}, api = msApi()) => {
+            const x = await mountMs(api, o);
             await click(x.el, '[data-manage-action="chill"]');
             await click(x.el, '[data-manage-action="sign"]');
             await click(x.el, '[data-manage-action="sign"]');
@@ -1004,6 +1004,62 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             assert.equal(kept(el), UNSURE);
             await ran(d.submits[0]);
             assert.equal(kept(el), WENT);
+        });
+        test('an approval while the way back to the menu is still reading: no result is drawn over it, the list is read again', async () => {
+            const api = msApi();
+            const { el, d } = await signTwice({}, api);
+            approved(d.submits[0]);   // the list is read again on the way to the menu
+            const gates = [], real = api.query.multisig.multisigs.entries;
+            api.query.multisig.multisigs.entries = () => new Promise(r => gates.push(r));
+            await click(el, '[data-manage-action="cancel"]');
+            assert.equal(gates.length, 1, 'the list is being read');
+            api.query.multisig.multisigs.entries = real;
+            api.st.pending = [pendingEntry(ex.staking.chill(), 900)];
+            approved(d.submits[1]);
+            assert.equal(title(el), '');
+            await settle();
+            gates[0]([]);
+            await settle();
+            assert.ok(el.querySelector('.validate-manage-pending'));
+        });
+        // The next reads of the validator wait in the list returned, until they are let go one by one.
+        const gateValidators = (api) => {
+            const gates = [], real = api.query.staking.validators;
+            api.query.staking.validators = Object.assign((...a) => new Promise(r => gates.push(() => r(real(...a)))), { size: real.size });
+            return gates;
+        };
+        test('Check again, then Back to manage while both read: the answer for the result is not drawn over the way back', async () => {
+            const { el, d } = await mount();
+            await toCommission(el, '7');
+            await click(el, '[data-manage-action="sign"]');
+            await ran(d.submits[0]);
+            const gates = gateValidators(d.api);
+            await click(el, '[data-manage-action="recheck"]');
+            await click(el, '[data-manage-action="done"]');
+            assert.equal(gates.length, 2);
+            gates[0]();
+            await settle();
+            assert.equal(title(el), '');
+            gates[1]();
+            await settle();
+            assert.ok(el.querySelector('.validate-manage-actions'));
+        });
+        test('a change goes through after the panel was left for another account, or it is left during the read: the panel that was left is not touched', async () => {
+            for (const reading of [false, true]) {
+                const { el, d } = await mountMs(msApi());
+                await toCommission(el, '7');
+                await click(el, '[data-manage-action="sign"]');
+                const gates = gateValidators(d.api);
+                if (reading) await ran(d.submits[0]); else unsure(d.submits[0]);
+                assert.equal(gates.length, reading ? 1 : 0);
+                const left = el.firstChild;
+                await mountValidatorManage(el, deps(), { stash: STASH, model: MODEL('active') });
+                await settle();
+                const html = [left.innerHTML, el.innerHTML];
+                if (reading) gates[0](); else await ran(d.submits[0]);
+                await settle();
+                assert.deepEqual([left.innerHTML, el.innerHTML], html);
+            }
         });
         test('a late approval after the panel was left for another account writes nothing', async () => {
             const { el, d } = await signTwice();
@@ -1314,6 +1370,47 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             await click(x.el, '[data-manage-action="cancel"]');
             assert.equal(x.reads(), 1);
             assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+        });
+        test('the list read once on the way back is not read again after the next form', async () => {
+            const x = await world();
+            await x.press(1);
+            await click(x.el, '[data-manage-action="payee"]');
+            x.reviews[0].onEnd('closed', P);
+            await click(x.el, '[data-manage-action="cancel"]');
+            assert.equal(x.reads(), 1);
+            await click(x.el, '[data-manage-action="payee"]');
+            await click(x.el, '[data-manage-action="cancel"]');
+            assert.equal(x.reads(), 1);
+        });
+        test('a late end behind another open review takes no focus from it; focus in a review that closed goes to the change', async () => {
+            for (const [shown, inside] of [[true, true], [true, false], [false, true]]) {
+                const x = await world();
+                const modal = x.doc.createElement('div');
+                modal.className = 'modal';
+                modal.innerHTML = '<button type="button">Sign</button>';
+                x.doc.body.appendChild(modal);
+                await x.press(1);
+                modal.style.display = shown ? 'flex' : 'none';
+                if (inside) modal.firstChild.focus(); else x.doc.activeElement.blur();
+                const before = x.doc.activeElement;
+                x.reviews[0].onEnd('closed', P);
+                await settle();
+                assert.ok(x.doc.activeElement === (shown ? before : approveBtn(x.el, x.hashes[1])), `${shown} ${inside}`);
+            }
+        });
+        test('the heading of the list can take the focus', async () => {
+            const x = await world(1);
+            assert.equal(x.el.querySelector('#validate-manage-pending-title').getAttribute('tabindex'), '-1');
+        });
+        test('the panel left for another account: the end does not touch the panel that was left', async () => {
+            const x = await world();
+            await x.press(1);
+            const left = x.el.firstChild;
+            await mountValidatorManage(x.el, deps(), { stash: STASH, model: MODEL('active') });
+            const html = left.innerHTML;
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            assert.equal(left.innerHTML, html);
         });
         test('an approval, or a call that ran, while a Manage form is open leaves the form alone; the return to the menu reads the list', async () => {
             for (const end of [(o) => o.onEnd('approved', { stage: 'approved', text: 'x' }), (o) => { o.onEnd('executed', { stage: 'executed' }); o.onSuccess(); }]) {

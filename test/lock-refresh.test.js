@@ -939,6 +939,82 @@ describe('(295) a multisig review that closed: the row says how, and reads the l
                 assert.match(text(pg.row(COUNCIL)), /Released in block #42/);
             });
         }
+        test('an earlier press goes through while a newer one is in flight: the newer one keeps the hold and lets go when it ends', async () => {
+            const { pg, first, job } = await twice(RM);
+            await first.onSuccess();
+            await flush();
+            assert.ok(held(pg.el), 'the newer action still holds every button');
+            job.o.onMultisigEnd('closed', QUIET);
+            await flush();
+            assert.ok(free(pg.el));
+        });
+        test('not confirmed, a newer press on the row fails, then the first one goes through: the words of the newer one stay', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            await pg.press(WD);
+            open[1].onStage('failed', { stage: 'failed' });
+            open[1].onError('Nope.', { stage: 'failed', text: 'Nope.' });
+            assert.equal(text(line(pg, READY)), 'Nope.');
+            await open[0].onSuccess();
+            await flush();
+            assert.equal(text(line(pg, READY)), 'Nope.');
+        });
+        test('not confirmed, and it goes through while another row\'s action is in flight: that action still settles its own row', async () => {
+            const { pg, first, job } = await twice(RM);
+            first.onMultisigEnd('closed', UNSURE);
+            await flush();
+            await first.onSuccess();
+            await flush();
+            assert.ok(line(pg, READY) == null, 'the warning goes');
+            pg.models.length = 0;
+            pg.models.push(at(42, { holds: MIXED_HOLD, staking: MIXED_STAKING, reserved: s(HOLD) }));
+            await job.inBlock(42);
+            assert.match(text(pg.row(COUNCIL)), /Released in block #42/);
+        });
+        test('the account changes while the read after the end is under way, and that read fails: the new account is not called behind', async () => {
+            const { pg, open } = await wallet();
+            await pg.press(WD);
+            const answer = pg.hold();
+            pg.models.length = 0;
+            pg.models.push(new Error('offline'));
+            open[0].onMultisigEnd('closed', UNSURE);
+            await flush();
+            pg.connect(OTHER);
+            await mountBalanceLocks(pg.el, OTHER, { ...pg.opts, fetchJson: async () => other() });
+            await flush();
+            const said = live(pg);
+            answer();
+            await flush();
+            assert.ok(pg.el.querySelector('.lock-behind') == null);
+            assert.equal(live(pg), said);
+            assert.match(text(pg.row(READY)), /^7 PDEX/);
+        });
+        test('two panels on the page: the chain check of one ends while the other signs, and the first one stays held', async () => {
+            let check;
+            const open = [];
+            const pg = await page({ models: [ORPHAN()], submit: async (o) => { open.push(o); },
+                api: () => ({ query: { balances: { locks: () => new Promise(r => { check = () => r([{ id: 'staking ', amount: 60n * PDEX }]); }) }, staking: { ledger: async () => ({ isSome: false }), bonded: async () => ({ isSome: false }) } } }) });
+            await pg.press('.ui-action');
+            const landed = open[0].onSuccess();
+            await flush();
+            assert.equal(typeof check, 'function', 'the chain is being checked');
+            const slot = pg.doc.createElement('div');
+            pg.el.after(slot);
+            await mountBalanceLocks(slot, OTHER, { ...pg.opts, fetchJson: async () => other(), actions: { ...pg.opts.actions, connected: () => OTHER } });
+            slot.querySelector(RM).click();
+            await pg.clock.advance(DELIBERATE);
+            slot.querySelector('.lock-confirm .ui-action').click();
+            await flush();
+            assert.equal(open.length, 2, 'the other panel is signing');
+            const answer = pg.hold();   // the read after the check does not answer yet
+            check();
+            await landed;
+            await flush();
+            assert.ok(held(pg.el));
+            answer();
+        });
         test('the read after an end does not let go of a newer action that is in a block and waits for its own read', async () => {
             const { pg, first, job } = await twice(RM);
             const answer = pg.hold();
