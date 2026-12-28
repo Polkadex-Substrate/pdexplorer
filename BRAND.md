@@ -98,10 +98,11 @@ The explorer's existing colour values and tokens stay as they are.
 
 ## Typography
 
-Primary face is **Inter** (Google Fonts, weights `300/400/500/600/700`), loaded once in `index.html`:
+The explorer uses self-hosted **Inter** at weights `300/400/500/600/700`.
+`index.html` loads the local stylesheet once.
 
 ```html
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="/vendor/inter.css" rel="stylesheet">
 ```
 
 Monospace stack is `Courier New, monospace` — used for addresses, hashes, URLs, and storage keys.
