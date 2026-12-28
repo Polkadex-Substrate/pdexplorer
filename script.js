@@ -7361,6 +7361,7 @@ const spendMotionUI = createSpendMotionUI({
 });
 // The Treasury page's Spends tab: Pay out and Check status for approved spends, any connected wallet.
 const spendPayoutUI = createSpendPayoutUI({
+    askToSign, revision: () => walletSession.revision(),
     selected: getStoredWallet, isMultisig: address => !!multisigStore.find(address), submit: submitSignedTx, makeTable,
     fetchJson: async (url) => { const res = await fetch(url); const d = await parseJsonResponse(res); if (!res.ok || d.error) throw new Error(d.error || ('Request failed (' + res.status + ')')); return d; },
     formatTime: formatLocalDateTime, helpIcon
