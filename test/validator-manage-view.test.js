@@ -850,6 +850,21 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             assert.equal(doc.activeElement && doc.activeElement.getAttribute('data-manage-action'), 'commission', 'focus on the button that opened the form');
             assert.equal(kept(el), '');
         });
+        for (const words of [UNSURE, 'The multisig call ran, but not all of it succeeded. Check the status card.']) {
+            test('a late review result stays visible on the Manage menu: ' + words, async () => {
+                const { el, d, doc } = await mountMs(msApi());
+                await click(el, '[data-manage-action="chill"]');
+                await click(el, '[data-manage-action="sign"]');
+                await click(el, '[data-manage-action="cancel"]');
+                const focused = doc.activeElement;
+                d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: words });
+                assert.equal(kept(el), words);
+                assert.equal(el.querySelector('#validate-manage-kept').getAttribute('role'), 'status');
+                assert.ok(doc.activeElement === focused);
+                approved(d.submits[0]); await settle();
+                assert.equal(kept(el), '');
+            });
+        }
         test('a late approval while the menu is open: the pending changes are read again, no line', async () => {
             const api = msApi();
             const { el, d } = await mountMs(api);

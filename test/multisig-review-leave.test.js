@@ -203,3 +203,27 @@ test('Pay out keeps its own rule: the review it opened closes also while the wal
         if (signing) { w.signs[0].reject(new Error('Cancelled')); await flush(); }
     }
 });
+
+test('leaving during call preparation stops the old multisig review before it opens', async () => {
+    const w = world({ review: true }), call = defer();
+    const pending = w.run.submitSignedTx({ buildTx: () => call.promise, label: 'Test' });
+    w.leave();
+    call.resolve(w.tx);
+    await pending;
+    assert.equal(w.reviews.length, 0);
+    assert.equal(w.shown(MODAL), false);
+    assert.equal(w.signers.length, 0);
+    assert.match(w.cards.join(), /nothing was sent/i);
+});
+
+test('a late preparation cannot replace a newer review on the same page', async () => {
+    const w = world({ review: true }), slow = defer();
+    const first = w.run.submitSignedTx({ buildTx: () => slow.promise, label: 'First' });
+    await w.run.submitSignedTx({ buildTx: () => w.tx, label: 'Second' });
+    assert.equal(w.shown(MODAL), true);
+    slow.resolve(w.tx);
+    await first;
+    assert.deepEqual(w.reviews.map(r => r.inner.label), ['Second']);
+    assert.equal(w.signers.length, 0);
+    w.leave();
+});

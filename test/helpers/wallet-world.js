@@ -186,6 +186,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
     for (const id of ['connect-wallet-btn', 'connect-wallet-label', 'connect-wallet-sub', 'disconnect-wallet-btn', 'nav-my-account', 'wallet-menu-who']) header[id] = el(id);
 
     const ctx = {
+        routeGeneration: 0,
         ...capabilityTestContext,
         console, Promise, Object, JSON, URLSearchParams, Array, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, encodeURIComponent, String, Number,
         encodeAddress, decodeAddress, isValidPolkadexAddress, createWalletSession, pickSigningAccount, orderSources, WALLET_KEYS,

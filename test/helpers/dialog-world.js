@@ -69,7 +69,7 @@ export function world({ real = false, review = false } = {}) {
         stakeFormPlan: () => ({ plan: { primary: 'SC-1' } }), stakeCopy: () => 'Sign', stakeResultParams: () => ({}), buildStakeTx: () => tx, buildCheckedUnbondTx: () => tx, buildTransferTx: () => tx,
         signerRoles: () => ({ controllerDiffers: false }), isPositiveNumberInput: (s) => Number(s) > 0, refreshWithdrawableUnbonded: async () => {}, pdexToPlanck: (s) => s, stakingFormatPDEX: String,
         sendRecipientProblem: () => null, sendableBalance: () => 100, getExistentialDepositPDEX: () => 0,
-        multisigStore: { find: () => w.multisig }, multisigUI: { review: async (o) => { w.reviews.push(o); if (w.ui) await w.ui.review(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
+        multisigStore: { find: () => w.multisig }, multisigUI: { generation: () => w.ui?.generation?.(), review: async (o) => { w.reviews.push(o); if (w.ui) await w.ui.review(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
         walletSession: { signingCheck: () => () => true, revision: () => w.revision, source: () => 'x', lastSource: () => 'x' }, liveRuntimeError: () => null, assertCallableTransaction: async () => { if (w.callable) await w.callable.promise; },
         allInjected: () => ({ x: {} }), signingKeys: () => ['x'], walletSources: { enabledKeys: () => ['x'], read: () => { const d = defer(); w.signers.push(d); return d.promise; },
             signer: () => ({ signPayload: () => { const d = defer(); w.requests.push(d); return d.promise; } }) },

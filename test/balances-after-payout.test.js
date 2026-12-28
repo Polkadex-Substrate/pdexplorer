@@ -318,6 +318,35 @@ describe('two payouts while the rewards index has an older height to retry (#280
         assert.equal(claimed(w), '16.5000 PDEX', 'the older block arrived and its payout is counted twice');
         assert.equal(w.g.data().rewards.claimedServed, undefined);
     });
+    for (const blockHash of [undefined, '0xff']) {
+        test('an unrelated reward at the old height does not hide the new payout, hash ' + blockHash, async () => {
+            const { w, second } = await paidTwice();
+            holds(w, FIRST, SECOND); await reread(w, 43);
+            await second.emit({ type: 'Retracted', asRetracted: '0xb2' }); await flush();
+            await second.land(AT_44); await flush();
+            holds(w, FIRST, { block: 43, rows: [{ era: 123, amount: 1, blockHash }] });
+            await reread(w, 44);
+            assert.equal(claimed(w), '17.5000 PDEX');
+        });
+    }
+    test('a payout that lands again while the index still lists the replaced block counts once', async () => {
+        const { w, second } = await paidTwice();
+        holds(w, FIRST, SECOND);
+        await reread(w, 43);
+        await second.emit({ type: 'Retracted', asRetracted: '0xb2' }); await flush();
+        await second.land(AT_44); await flush();
+        assert.equal(claimed(w), '16.5000 PDEX', 'added the payout to its old listing');
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX', 'added again on refresh');
+        holds(w, FIRST);
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX', 'temporarily missing from the index');
+        holds(w, FIRST, { ...SECOND, block: 44 });
+        await reread(w, 44);
+        assert.equal(claimed(w), '16.5000 PDEX');
+        assert.equal(w.g.data().rewards.claimedServed, undefined);
+    });
+
     test('the newer block is replaced after the server listed it, repaired there, and the payout is back in a later one', async () => {
         const { w, second } = await paidTwice();
         holds(w, FIRST, SECOND);
@@ -431,6 +460,64 @@ describe('several actions in blocks, some of them replaced', () => {
     const olderCopy = async (w) => { w.srv.gate = null; await w.render(); };
     const S42 = at(800), S43 = at(700), S44 = at(600), S45 = at(550);
     const shows = (w, s, why) => assert.deepEqual(cards(w), want(s), why);
+
+    test('a replacement discards older actions covered by the server but leaves its newer copy', async () => {
+        const w = await open({ 42: S42, 43: S43, 44: S44 });
+        const a = await send(w), b = await send(w);
+        await a.in('0xb1'); await b.in('0xb3');
+        w.srv.head = 43; w.srv.gate = null; await w.render(); w.srv.gate = never();
+        shows(w, S44);
+        await b.replaced();
+        shows(w, S43);
+        await a.replaced();
+        shows(w, S43);
+    });
+
+    test('out of order server copies never lower the rollback height under a transfer', async () => {
+        const w = await open({ 42: S42, 43: S43, 44: S44, 45: S45 });
+        const a = await send(w);
+        await a.in('0xb4');
+        w.srv.gate = null;
+        for (const head of [44, 42, 43]) { w.srv.head = head; await w.render(); }
+        w.srv.gate = never(); await a.replaced();
+        shows(w, S44);
+    });
+
+    test('the best block remains above older server copies while the first transfer is still held', async () => {
+        const w = await open({ 42: S42, 43: S43, 44: S44, 45: S45 });
+        const a = await send(w), b = await send(w);
+        await a.in('0xb1'); await b.in('0xb2');
+        w.node.head = 45;
+        await b.replaced();
+        w.srv.gate = null;
+        for (const head of [41, 44]) { w.srv.head = head; await w.render(); shows(w, S45); }
+    });
+
+    test('a late transfer read cannot cover the new best block after a replacement', async () => {
+        const w = await open({ 42: S42, 43: S43, 45: S45 });
+        const a = await send(w), b = await send(w);
+        let answer;
+        w.node.gate = new Promise(resolve => { answer = resolve; });
+        await a.in('0xb1');
+        w.node.gate = null;
+        await b.in('0xb2');
+        w.node.head = 45;
+        await b.replaced();
+        shows(w, S45, 'the best block was not read');
+        answer(); await flush();
+        shows(w, S45, 'the earlier transfer replaced fresher balances');
+    });
+
+    test('a replacement reveals the latest server copy underneath the transfer', async () => {
+        const w = await open({ 42: S42, 44: S44 });
+        const a = await send(w);
+        await a.in('0xb3');
+        shows(w, S44);
+        w.srv.head = 42; w.srv.gate = null; await w.render(); w.srv.gate = never();
+        shows(w, S44, 'the server copy covered a newer transfer');
+        await a.replaced();
+        shows(w, S42, 'rolled back past the latest copy');
+    });
 
     test('two actions, both replaced, the newest first', async () => {
         const w = await open({ 42: S42, 43: S43 });

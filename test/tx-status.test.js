@@ -483,3 +483,20 @@ describe('one model per card update', () => {
         }
     });
 });
+
+test('node rejection and access failures do not report a wallet decline', () => {
+    for (const message of ['Node rejected transaction: invalid proof', 'Permission denied by RPC provider', 'Request rejected by node', 'Subscription cancelled by server']) {
+        assert.equal(classifyThrownError(new Error(message)).stage, 'failed', message);
+        assert.equal(buildTxModel({}, 'failed', [], message).tone, 'error', message);
+    }
+    for (const message of ['User rejected the request.', 'Signature rejected by the user', 'Cancelled', 'Request declined']) {
+        assert.equal(classifyThrownError(new Error(message)).stage, 'cancelled', message);
+        assert.equal(buildTxModel({}, 'failed', [], message).tone, 'neutral', message);
+    }
+});
+test('seconding identifies when the deposit is returned and when it is lost', () => {
+    const {body} = successCopy('democracy.second', {n: 42, deposit: '12'});
+    assert.match(body, /12 PDEX/);
+    assert.match(body, /back when the proposal becomes a referendum/);
+    assert.match(body, /lose it if the proposal is cancelled or blacklisted/);
+});
