@@ -92,6 +92,13 @@ describe('5: Nay matches Aye; no off-kit red', () => {
     });
 });
 
+test('the current help topic has a violet edge, readable text and a full touch target', () => {
+    const current = d('.help-nav-link[aria-current="page"]');
+    assert.equal(current['border-inline-start-color'], 'var(--accent-violet-text)');
+    assert.equal(current.color, 'var(--text-primary)');
+    assert.ok(px(d('.help-nav-link')['min-height']) >= 44);
+});
+
 // ── The site-wide pink-text guard ──
 // Brand pink as a text colour is for one thing, the main action (a gradient fill with light text), and for glyphs at
 // 18 px or more. Skipped by kind: hover, focus and pressed states (a transient cue), and icons and glyphs (a drawn
@@ -103,17 +110,16 @@ const EXEMPT = new Map([
     ['.stat-value.highlight', 'a 24 px headline figure (.stat-value is 1.5rem), large text'],
     ['.ui-tile.is-pink', 'a glyph tile, the glyph is 20 px or more (test/colour-roles.test.js)'],
     ['.wallet-ext-tile.is-lg[data-kind="phone"]', 'a glyph at 20 px or more (test/colour-roles.test.js)'],
-    ['.help-nav-link.active', 'state marker: the current page in the help sidebar, on its own pink tint']
 ]);
 const underEighteen = (r) => { const n = px(r.decls['font-size']); return n == null || n < 18; };
 const pinkText = (rules) => rules.filter(r => PINK.test(r.decls.color || '') && underEighteen(r))
     .flatMap(r => r.selectors.filter(s => !STATE.test(s) && !ICON.test(s) && !EXEMPT.has(s)).map(s => `styles.css:${r.line} ${s} { color: ${r.decls.color} }`));
 describe('guard: no selector colours text with the brand pink under 18 px outside the named exemptions', () => {
     test('the stylesheet', () => assert.deepEqual(pinkText(RULES), [], 'pink text under 18 px (use var(--text-primary), var(--text-secondary) or a role colour, or add a reasoned exemption)'));
-    test('the guard sees what it is meant to see (a pink caption, a pink link and an rgba pink are caught; a hover, an icon, a 24 px figure and a listed state are not)', () => {
+    test('the guard sees what it is meant to see (pink captions, links and the current help topic are caught; hover, icons and large figures are not)', () => {
         const probe = parseRules('.a { color: var(--brand-primary); font-size: 0.8rem; } .b { color: var(--brand-primary); } .c { color: rgba(230, 0, 122, 0.9); font-size: 12px; } .d:hover { color: var(--brand-primary); } .e i { color: var(--brand-primary); } .f { color: var(--brand-primary); font-size: 1.5rem; } .help-nav-link.active { color: var(--brand-primary); } .g { color: var(--text-primary); }');
-        assert.equal(pinkText(probe).length, 3);
-        assert.deepEqual(pinkText(probe).map(x => x.split(' ')[1]), ['.a', '.b', '.c']);
+        assert.equal(pinkText(probe).length, 4);
+        assert.deepEqual(pinkText(probe).map(x => x.split(' ')[1]), ['.a', '.b', '.c', '.help-nav-link.active']);
     });
     test('every exemption still exists and still sets pink (a stale exemption hides nothing and must go)', () => {
         for (const sel of EXEMPT.keys()) assert.ok(RULES.some(r => r.selectors.includes(sel) && PINK.test(r.decls.color || '')), `${sel} is exempt but no longer sets pink`);

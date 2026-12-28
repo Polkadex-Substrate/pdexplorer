@@ -372,6 +372,7 @@ label.scale-field, .scale-field label, .scale-field > span { color: var(--text-s
 /* Header / Topbar */
 .topbar {
     height: 72px;
+    container: topbar / inline-size;
     padding: 0 32px;
     display: flex;
     align-items: center;
@@ -3052,13 +3053,21 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .help-sidebar {
     position: sticky;
     top: 90px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
     padding: 16px 12px;
     border-radius: var(--radius-md);
     max-height: calc(100vh - 110px);
+}
+#help-sidebar-nav {
+    position: relative;
     overflow-y: auto;
+    overflow-wrap: anywhere;
 }
 .help-search-wrap {
     position: relative;
+    flex-shrink: 0;
     margin-bottom: 12px;
 }
 .help-search-wrap input:focus {
@@ -3077,8 +3086,11 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .help-cat ul { list-style: none; margin: 0; padding: 0; }
 .help-cat li { margin: 0; }
 .help-nav-link {
-    display: block;
-    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px;
+    border-inline-start: 2px solid transparent;
     border-radius: var(--radius-sm);
     color: var(--text-primary);
     text-decoration: none;
@@ -3086,14 +3098,18 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     transition: background 0.12s ease, color 0.12s ease;
     line-height: 1.35;
 }
-.help-nav-link:hover { background: rgba(230, 0, 122, 0.08); color: var(--brand-primary); }
-.help-nav-link.active {
-    background: rgba(230, 0, 122, 0.14);
-    color: var(--brand-primary);
+.help-nav-link:hover { text-decoration: underline; }
+.help-nav-link:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.help-nav-link[aria-current="page"] {
+    border-inline-start-color: var(--accent-violet-text);
+    background: var(--accent-violet-tint);
+    color: var(--text-primary);
     font-weight: 600;
 }
 
 .help-article {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 32px 36px;
     border-radius: var(--radius-md);
     line-height: 1.65;
@@ -3105,7 +3121,14 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     font-size: 0.82rem;
     color: var(--text-secondary);
 }
-.help-breadcrumb a { text-decoration: none; }
+.help-breadcrumb a {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    text-decoration: none;
+}
 .help-breadcrumb span { color: var(--text-secondary); }
 .help-article-header h1 {
     margin: 0 0 8px;
@@ -3289,6 +3312,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 @media (max-width: 880px) {
     .help-shell { grid-template-columns: 1fr; }
     .help-sidebar { position: static; max-height: none; }
+    #help-sidebar-nav { max-height: 32vh; }
+    /* The article heading directly below already names the topic. */
+    .help-breadcrumb-title { display: none; }
     .help-article { padding: 22px 18px; }
     .help-article-footer { grid-template-columns: 1fr; }
     .help-prevnext.next { text-align: left; align-items: flex-start; }
@@ -6867,6 +6893,35 @@ span.stat-state { display: flex; }
     .calendar-cell { padding: 2px; }
     .calendar-dot { padding: 1px 2px; }
     .network-status, .connect-wallet-btn .connect-wallet-sub { display: none !important; }
+}
+
+/* At large text sizes the header runs out of room before the phone breakpoint.
+   Keep its 72px height so sticky page actions still clear it. */
+.topbar .network-status { padding-block: 0; line-height: 1.1; min-height: 38px; }
+.topbar .connect-wallet-btn.is-connected { padding-block: 3px; min-height: 44px; }
+@media (min-width: 601px) {
+    .topbar .network-status { min-width: max(7.4em, 144px); }
+    .topbar .search-container { min-width: 0; }
+}
+@container topbar (max-width: 40em) {
+    .topbar .donate-btn span { display: none; }
+    .topbar .donate-btn { min-width: 44px; min-height: 44px; justify-content: center; padding: 8px; }
+    .topbar .donate-btn i { font-size: 20px; }
+}
+@container topbar (max-width: 32em) {
+    .topbar .network-status { padding-inline: 8px; }
+    .topbar .connect-wallet-btn { white-space: normal; padding-block: 4px; min-height: 44px; }
+    @media (min-width: 601px) {
+        .topbar .connect-wallet-btn .connect-wallet-sub { display: none !important; }
+    }
+}
+@container topbar (max-width: 22em) {
+    /* Disconnect remains in the account menu, as on phones. */
+    .topbar .wallet-btn-group > .disconnect-wallet-btn { display: none !important; }
+    .topbar .connect-wallet-btn i { display: none; }
+}
+@container topbar (max-width: 20em) {
+    .topbar .connect-wallet-btn .connect-wallet-sub { display: none !important; }
 }
 
 /* Search (/search): one field and one button, the results under them. */
