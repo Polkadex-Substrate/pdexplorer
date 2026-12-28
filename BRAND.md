@@ -102,7 +102,9 @@ The explorer uses self-hosted **Inter** at weights `300/400/500/600/700`.
 `index.html` loads the local stylesheet once.
 
 ```html
-<link href="/vendor/inter.css" rel="stylesheet">
+<link
+  href="/vendor/inter.css"
+  rel="stylesheet">
 ```
 
 Monospace stack is `Courier New, monospace` — used for addresses, hashes, URLs, and storage keys.
