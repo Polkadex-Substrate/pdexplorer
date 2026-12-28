@@ -8,7 +8,7 @@ import { capabilityTestContext } from './helpers/capability-context.js';
 //   2. Proxy add and remove sign for the address the page was drawn for; a tab
 //      restored from the back-forward cache or woken up re-reads the session.
 //   3. A success callback repaints the dashboard only while it is still on screen.
-//   4. Clear identity: the confirm() dialog sits between the check and the
+//   4. Clear identity: the question sits between the check and the
 //      submit, so the submit carries the address it was checked for.
 //   5. Discussion sign-in keeps the token only if the wallet that signed is
 //      still the active one.
@@ -29,6 +29,7 @@ import { makeProfile, openTab, fakeExtension, addr } from './helpers/wallet-worl
 import { createPostAction } from '../lib/post-action.js';
 import { createKnownResults } from '../lib/known-results.js';
 import { effectsFor } from '../lib/action-effects.js';
+import { questionWorld } from './helpers/sign-question-world.js';
 
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
 const CODE = stripComments(SCRIPT);
@@ -273,21 +274,26 @@ describe('a success callback repaints the dashboard only while it is still shown
     });
 });
 
-// ─── 4. clear identity: the confirm() gap ────────────────────────────────────
+// ─── 4. clear identity: the gap while the question is open ───────────────────
 
 describe('clear identity signs only for the account the dialog was opened for', () => {
-    test('a switch while the confirm dialog is open: nothing signed, the modal says why', async () => {
+    test('a switch while the question is open: nothing signed, the modal says why', async () => {
         const w = signingTab();
         const shown = [];
         const doc = w.tab.ctx.document;
         Object.assign(w.tab.ctx, {
             currentWalletData: { address: W1 },
             hideIdentityError() {}, showIdentityError: (m) => { shown.push(m); },
-            document: { ...doc, getElementById: (id) => doc.getElementById(id) || { style: {} } },
-            confirm: () => { w.tab.fn('selectWallet')(W2, 'polkadot-js'); return true; }
+            document: { ...doc, getElementById: (id) => doc.getElementById(id) || { style: {} } }
         });
+        const question = questionWorld({ wallet: () => w.tab.fn('walletSession').revision() });
+        Object.assign(w.tab.ctx, question.names);
         addFns(w.tab, ['submitClearIdentity']);
-        await w.tab.fn('submitClearIdentity')();
+        const done = w.tab.fn('submitClearIdentity')();
+        assert.ok(question.box(), 'no question');
+        w.tab.fn('selectWallet')(W2, 'polkadot-js');
+        question.yes();   // pressed all the same
+        await done;
         assert.equal(w.sends.length, 0, 'signed clearIdentity for the account switched to during the dialog');
         assert.match(shown.join(' '), /wallet changed/i);
     });

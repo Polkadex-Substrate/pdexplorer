@@ -1428,18 +1428,21 @@
 
             <!-- Search Page -->
             <div class="search-page page-section" data-page="search" style="display: none;">
+                <div class="list-header ui-page-head">
+                    <div class="ui-page-head-title"><h1 class="ui-page-title">Search</h1></div>
+                    <p class="ui-page-head-meta"><span>Block number, block hash, transaction hash or account address</span></p>
+                </div>
                 <div class="list-container glass">
-                    <div class="list-header is-ruled">
-                        <h2>Search Results for: <span id="search-query-display" class="ui-strong"></span></h2>
-                        <a id="search-close-btn" class="close-control" href="#" role="button" title="Edit query" aria-label="Edit query" style="display: none;">
-                            <i class='bx bx-x' style="font-size: 26px;"></i>
-                        </a>
-                    </div>
-                    <div id="search-results-container" style="padding: 20px;">
-                        <!-- Results dynamically injected here -->
-                    </div>
-                    <div class="list-footer">
-                        <button id="deep-search-btn" class="ui-action"><i class='bx bx-globe' aria-hidden="true"></i>Deep Search Network</button>
+                    <form id="search-form" class="ui-form search-form" role="search" action="/search" method="get">
+                        <div class="ui-field">
+                            <label class="ui-field-label" for="inline-search-input">Block, transaction or account</label>
+                            <input id="inline-search-input" class="ui-input" name="q" type="text" inputmode="search" enterkeyhint="search" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" data-input-kind="search" placeholder="Number, 0x hash or address">
+                        </div>
+                        <button type="submit" id="inline-search-submit-btn" class="validate-primary"><i class='bx bx-search' aria-hidden="true"></i>Search</button>
+                    </form>
+                    <div id="search-results-container"></div>
+                    <div class="list-footer" id="search-footer" hidden>
+                        <button type="button" id="deep-search-btn" class="validate-secondary"><i class='bx bx-globe' aria-hidden="true"></i>Search the network</button>
                     </div>
                 </div>
             </div>

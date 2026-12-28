@@ -101,13 +101,13 @@ describe('F-118 — councilMotionClose validates its index', () => {
             'the bare Number(index) is back');
     });
 
-    test('it refuses before the confirm dialog, not after', () => {
+    test('it refuses before the question, not after', () => {
         // Otherwise the user is asked to confirm "Close council motion #NaN"
         // and only then told it cannot be done.
         const guardAt = fn.indexOf('Number.isInteger(idx)');
-        const confirmAt = fn.indexOf('if (!confirm(');
+        const confirmAt = fn.search(/await askToSign\(/);
         assert.ok(guardAt !== -1 && confirmAt !== -1);
-        assert.ok(guardAt < confirmAt, 'the index is validated after the confirm prompt');
+        assert.ok(guardAt < confirmAt, 'the index is validated after the question');
     });
 
     test('the guard rejects exactly what a DOM attribute can carry', () => {

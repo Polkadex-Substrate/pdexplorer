@@ -788,6 +788,7 @@ describe(`GET ${'/api/account/:address/locks'}`, () => {
             ready: (res) => { if (ready) return true; res.set('Cache-Control', 'no-store'); res.status(503).json({ code: 'RPC_NOT_READY' }); return false; },
             gate: (req, res) => { if (!/^e[1-9A-HJ-NP-Za-km-z]{40,}$/.test(req.params.address)) { res.status(400).json({ error: 'Invalid Polkadex address.' }); return null; } return { address: req.params.address }; },
             cacheShort: (res) => res.set('Cache-Control', SHORT),
+            isFresh: (q) => q.fresh === '1',
             serverError: (res) => { res.set('Cache-Control', 'no-store'); res.status(500).json({ error: 'Internal error.' }); }
         });
         await new Promise(r => { server = app.listen(0, '127.0.0.1', r); });
@@ -805,6 +806,10 @@ describe(`GET ${'/api/account/:address/locks'}`, () => {
         assert.equal(r.body.balance.transferable, s(P(619.9975)));
         assert.equal(r.body.items[0].status, 'orphan');
         assert.equal(r.body.block, 1_000_000);
+    });
+    test('200 with ?fresh=1: no-store', async () => {
+        const r = await get(`/api/account/${ME}/locks?fresh=1`);
+        assert.deepEqual([r.status, r.cache], [200, 'no-store']);
     });
     test('400 on a bad address', async () => {
         assert.equal((await get('/api/account/not-an-address/locks')).status, 400);

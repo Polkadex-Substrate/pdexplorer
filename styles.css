@@ -204,6 +204,10 @@ h1, h2, h3 { font-weight: 600; }
 .call-review-ack { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
 .call-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .call-review-actions button { min-height: 44px; white-space: normal; }
+.offline-panel details, .offline-panel [data-offline-download] { margin-top: 16px; }
+.offline-request { max-height: 14rem; overflow: auto; }
+.offline-qr { display: block; width: 100%; max-width: 28rem; image-rendering: pixelated; }
+.offline-qr[hidden] { display: none; }
 
 /* Metadata argument editors use native controls at every viewport width. */
 #rt-call-editor { margin-top: 18px; scroll-margin-top: 96px; overflow-wrap: anywhere; }
@@ -4711,9 +4715,13 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 /* In-app confirm for unsent text (lib/confirm-dialog.js). Not a .modal on purpose. */
 .confirm-dialog-backdrop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); padding: 16px; }
 .confirm-dialog { background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 20px; max-width: 400px; width: 100%; }
-.confirm-dialog h2 { margin: 0 0 8px; font-size: 1.05rem; }
-.confirm-dialog p { margin: 0 0 16px; color: var(--text-secondary); font-size: 0.9rem; }
-.confirm-dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.confirm-dialog:focus { outline: none; }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.confirm-dialog p { margin: 0 0 16px; color: var(--text-secondary); font-size: 0.9rem; overflow-wrap: anywhere; }
+.confirm-dialog-lines { margin-bottom: 16px; }
+.confirm-dialog-lines p { margin-bottom: 8px; }
+.confirm-dialog-lines p:last-child { margin-bottom: 0; }
+.confirm-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .confirm-dialog-actions button { min-height: 44px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
 .confirm-dialog-actions .confirm-dialog-danger { background: var(--brand-gradient); border-color: transparent; color: var(--text-primary); font-weight: 600; }
 
@@ -5485,12 +5493,33 @@ a.ui-action { text-decoration: none; }
     .wallet-picker .wallet-option-retry, .wallet-picker .wallet-option-cancel, .wallet-picker .wallet-picker-back, .wallet-picker .wallet-wc-disconnect, .wallet-picker .wallet-onboarding-reload { min-height: 44px; }
     .wallet-viewing-note.is-readonly .item-link { display: inline-block; min-height: 44px; line-height: 44px; }
     .wallet-picker .wc-pairing-main { flex-direction: column; gap: 12px; }
+    /* 44 px targets on the picker: the margins give back most of the added height. */
+    .wallet-picker :is(.wallet-picker-refresh-btn, .wallet-picker-view-bar button, .wallet-get-check, .wallet-wc-retry, .wc-cancel, .mobile-wallet-copyrow :is(input, button), .wallet-picker-search input, .multisig-import input) { min-height: 44px; }
+    .wallet-picker .ms-compact > summary .wp-help-btn { min-width: 44px; min-height: 44px; }
+    .wallet-picker .validate-disclosure > summary { min-height: 44px; padding-block: 11px; box-sizing: border-box; }
+    .wallet-picker :is(.wallet-get-create a, .wallet-create-line a, .wallet-picker-clear-link, .ms-add-link, .ms-cancel) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+    .wallet-picker .wallet-get-guide { display: inline-block; padding-block: 10px; margin-block: -4px; }
+    .wallet-picker :is(.wallet-get-create, .wallet-create-line) { margin-block: 4px 0; }
+    .wallet-picker .wallet-picker-clear-link { margin-block: -12px; }
+    .wallet-picker .ms-compact-add { margin-top: 0; }
+    .wallet-picker .ms-add-line { margin-top: -2px; }
+    .multisig-address label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+    .wc-pending-cancel, .wc-debug-copy, .wc-debug-close { min-width: 44px; min-height: 44px; }
+    /* My Account: links that stand alone (a link inside a sentence stays as it is). */
+    #wallet-dashboard :is(.list-header > a.item-link.is-inline, .lock-details > p > a.item-link[href^="/help/"], #multisig-result a.item-link, .ms-pending-table a.address-cell) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+    #wallet-dashboard .list-header > a.item-link.is-inline { margin-block: -12px; }
+    #wallet-dashboard .lock-details > p > a.item-link[href^="/help/"] { margin-block: -12px; }
+    #wallet-dashboard .ms-pending-table a.address-cell { margin-block: -8px; }
 }
 @media (max-width: 360px) {
     .wallet-picker .wallet-option-action { display: none; }
 }
 @media (max-width: 400px) {
     .wallet-picker-view .wallet-picker-view-bar, #wallet-picker-view .wallet-picker-view-bar { flex-direction: column; align-items: stretch; }
+    /* In a column the field's 320 px basis would be its height. The wrapper has that basis inline (lib/input-actions.js). */
+    .wallet-picker .wallet-picker-view-bar { flex-wrap: nowrap; }
+    .wallet-picker .wallet-picker-view-bar > input { flex: 1 1 auto; box-sizing: border-box; width: 100%; }
+    .wallet-picker .wallet-picker-view-bar > .ia-wrap { flex-basis: auto !important; }
 }
 /* Human-readable call arguments (lib/call-args-format.js) */
 .ca-call { display: block; }
@@ -6579,6 +6608,15 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
     .ui-icon-btn { width: 44px; height: 44px; }
     .page-section:not(.wallet-page) .reward-filter { flex-wrap: wrap; }
     .page-section:not(.wallet-page) .reward-filter-btn, .page-section:not(.wallet-page) .pill { min-width: 44px; min-height: 44px; }
+    /* My Account: the price chart's periods, and the paste and clear buttons (their hit area is stretched to 44 px high). */
+    #wallet-apr-card .reward-filter { flex-wrap: wrap; margin-block: -4px; }
+    #wallet-apr-card .reward-filter-btn { min-width: 44px; min-height: 44px; }
+    .wallet-page .ia-actions .ia-btn { width: 44px; }
+    .wallet-page .ia-actions .ia-btn::after { content: ""; position: absolute; inset: -8px 0; }
+    .wallet-page .ia-wrap > input[data-ia="both"] { padding-right: 100px !important; }
+    .wallet-page .ia-wrap > input[data-ia="compact"], .wallet-page .ia-wrap > input[data-ia="clear"] { padding-right: 56px !important; }
+    .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="both"] { padding-right: 148px !important; }
+    .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="compact"], .wallet-page .ia-wrap.ia-with-contacts > input[data-ia="clear"] { padding-right: 100px !important; }
     .page-section:not(.wallet-page) .pill { justify-content: center; }
     .page-section:not(.wallet-page) .ia-actions { right: 2px; gap: 0; }
     .page-section:not(.wallet-page) .ia-actions .ia-btn { width: 44px; height: 44px; }
@@ -6820,4 +6858,21 @@ span.stat-state { display: flex; }
     .calendar-cell { padding: 2px; }
     .calendar-dot { padding: 1px 2px; }
     .network-status, .connect-wallet-btn .connect-wallet-sub { display: none !important; }
+}
+
+/* Search (/search): one field and one button, the results under them. */
+.search-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; max-width: 720px; padding: 24px 24px 0; }
+#search-results-container { padding: 24px; overflow-wrap: anywhere; }
+.search-page :is(.validate-primary, .validate-secondary) { min-height: 44px; box-sizing: border-box; justify-content: center; }
+/* A message and the sentence under it read as one block. */
+#search-results-container:has(.ui-state) { text-align: center; }
+#search-results-container .ui-state { padding: 0 0 8px; }
+.search-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.search-page .list-footer[hidden] { display: none; }
+@media (max-width: 640px) {
+    .search-form { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 0; }
+    #search-results-container { padding: 16px; }
+    .search-page :is(.validate-primary, .validate-secondary) { display: flex; width: 100%; }
+    .search-links { flex-direction: column; }
+    #search-results-container a.item-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }

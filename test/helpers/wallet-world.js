@@ -225,6 +225,7 @@ export function openTab(profile, { path = '/wallet', search = '' } = {}) {
         readRouteFromLocation: () => (ctx.window.location.pathname || '/').replace(/^\/+/, '').replace(/\/+$/, '') || 'home',
         democracyView: { restart() { log.democracyRestarts++; } },
         govDetailPage: { accountChanged() { log.govAccountChanged++; } },
+        askToSign: Object.assign(async () => false, { close() {} }),   // no question is open (test/sign-question.test.js has the real one)
         // The dashboard renderer and its helpers: stubs that leave a visible mark.
         renderWalletDashboard(data) { root.innerHTML = 'DASHBOARD:' + data.address; log.renders.push(data.address); },
         renderWalletLoading() { root.innerHTML = 'LOADING'; return () => {}; },

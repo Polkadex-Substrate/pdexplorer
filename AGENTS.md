@@ -81,9 +81,9 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/transaction-activity-view.js`, `lib/signing-options.js`,
   `lib/signing-options-view.js`, `lib/call-review.js`, `lib/call-review-view.js`,
   `lib/message-signing.js`, `lib/offline-signing.js`, `lib/offline-signing-view.js`,
-  `lib/unsigned-call.js`, `lib/wallet-safety.js`, `lib/recipient-network.js`,
+  `lib/offline-signing-wait.js`, `lib/unsigned-call.js`, `lib/wallet-safety.js`, `lib/recipient-network.js`,
   `lib/private-contacts.js`, `lib/close-control.js`, `lib/item-pager-view.js`,
-  `lib/chain-pages.js`.
+  `lib/chain-pages.js`, `lib/sign-question.js`, `lib/confirm-dialog.js`.
 - **Fee, limit and runtime checks before signing:** `lib/fee-preflight.js`,
   `lib/utility-batches.js`, `lib/live-runtime.js`, `lib/runtime-capabilities.js`,
   `lib/runtime-dispatch.js`, `lib/metadata-hash.js`, `lib/tx-extensions.js`,
@@ -281,7 +281,7 @@ them that does the same kind of work.
 - **Frozen tests, snapshots and fixtures:** `test/wp3-freeze.test.js`,
   `test/countdown-wordings.test.js`, `test/s10-approved-wordings.test.js`,
   `test/s12-block-nominations-wordings.test.js`, `test/stake-wp1-review.test.js`,
-  `test/helpers/wp3-freeze-collect.js`,
+  `test/frozen-signing-files.test.js`, `test/helpers/wp3-freeze-collect.js`,
   `test/helpers/wp3-freeze-snapshot.mjs`, `test/helpers/wp3-rebaselines.js`,
   `test/helpers/wp3-world.js`, `test/snapshots/`, `test/fixtures/`.
 - **Parity contract data:** `docs/mainnet-parity.json`, `docs/parity-acceptance.json`.

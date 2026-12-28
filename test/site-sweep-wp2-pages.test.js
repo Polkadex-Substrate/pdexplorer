@@ -51,6 +51,8 @@ const councilWith = () => ({
     '/api/technical-committee': { members: [{ address: B, name: 'Bob', isPrime: true }], motions: [], proposalCount: 3, motionHistory: [], collectivePallet: 'technicalCommittee' }
 });
 
+// The recent lists answer, so a search that finds nothing says so (an unread list draws another state).
+const SEARCH_LISTS = { '/api/blocks': { status: 'Synced', blocks: [{ number: 1, hash: '0x' + '11'.repeat(32), timestamp: 1700000000000 }] }, '/api/transactions': { status: 'Synced', transactions: [] }, '/api/events': { status: 'Synced', events: [] } };
 const SCENARIOS = {
     // lists
     'val-loading': { path: 'validators', api: { '/api/validators': { __hang: true } } },
@@ -93,11 +95,11 @@ const SCENARIOS = {
     'labels-out': { path: 'account/' + ME, api: { ...accountApi(), '/api/labels/': LABELS }, wallets: { 'polkadot-js': [ME] }, seed: WALLET, steps: [{ wait: 400 }] },
     // search
     'search-prompt': { path: 'search' },
-    'search-nothing': { path: 'search', steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }, { dump: '#search-results-container' }] },
-    'search-deep-fail': { path: 'search', api: { '/api/search/': { __status: 500, error: 'upstream down' } },
-        steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { dump: '#search-results-container' }] },
-    'search-deep-ok': { path: 'search', api: { '/api/search/': { type: 'account', data: { address: A, name: 'Alice', balance: 1 } } },
-        steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { dump: '#search-results-container' }, { dump: '#deep-search-btn' }] },
+    'search-nothing': { path: 'search', api: SEARCH_LISTS, steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }, { dump: '#search-results-container' }] },
+    'search-deep-fail': { path: 'search', api: { ...SEARCH_LISTS, '/api/search/': { __status: 500, error: 'upstream down' } },
+        steps: [{ type: '#inline-search-input', value: '12345' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { dump: '#search-results-container' }] },
+    'search-deep-ok': { path: 'search', api: { ...SEARCH_LISTS, '/api/search/': { type: 'account', data: { address: A, name: 'Alice', balance: 1 } } },
+        steps: [{ type: '#inline-search-input', value: '12345' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { dump: '#search-results-container' }, { dump: '#deep-search-btn' }] },
     // staking rewards
     'rewards-ok': { path: 'staking-rewards/' + ME, api: { '/api/staking-rewards/': { address: ME, identity: 'Alice', summary: { claimedTotal: 12.5, unclaimedTotal: 3, totalRewards: 15.5 }, index: { backfillComplete: true },
         claimed: [{ era: 100, validator: O1, amount: 1.25, blockNumber: 10, timestamp: 1700000000000, claimed: true }], unclaimed: [{ era: 101, validator: O2, amount: 1, claimed: false }] } } },
@@ -356,24 +358,28 @@ describe('P1, P3, P4, P5, I19, I20, I21: search', () => {
         assert.ok(need('search-prompt', '#search-results-container p.ui-caption'));
         assert.equal(need('search-prompt', '#search-results-container kbd').hasAttribute('style'), false);
     });
-    test('P1: nothing found is an empty state (not orange): .ui-state.is-empty, the same words', () => {
-        assert.equal(text(need('search-nothing', '.ui-state.is-empty', 0)), 'No results found in recent local history. Try deep search.');
+    test('P1: nothing found is an empty state (not orange): .ui-state.is-empty, with the next step', () => {
+        assert.equal(text(need('search-nothing', '.ui-state.is-empty', 0)), 'Nothing recent matches zzzz.');
+        assert.equal(text(need('search-nothing', 'p.ui-lede', 0)), 'Search takes a block number, a hash (0x and 64 characters) or an account address. Names and parts of a hash are not searched.');
     });
-    test('P3, I20: a deep search that failed is .ui-state.is-failed with its words; the button is .ui-action (not .glass)', () => {
-        assert.match(text(need('search-deep-fail', '.ui-state.is-failed', 0)), /^Deep Search Failed: /);
+    test('P3, I20: a network search that failed is .ui-state.is-failed with its words; the button is the one pink action (not .glass)', () => {
+        assert.equal(text(need('search-deep-fail', '.ui-state.is-failed', 0)), 'The network search did not answer.');
         const btn = need('search-deep-fail', '#deep-search-btn');
-        assert.equal(btn.classList.contains('ui-action'), true);
+        assert.equal(btn.classList.contains('validate-primary'), true);
+        assert.equal(btn.classList.contains('ui-action'), false);
         assert.equal(btn.classList.contains('validate-secondary'), false);
         assert.equal(btn.classList.contains('glass'), false);
+        assert.equal(text(btn), 'Try again');
     });
-    test('I20: after a result the deep search button is .validate-secondary and no longer .ui-action, "Back to search"; no inline colour', () => {
-        const btn = need('search-deep-ok', '#deep-search-btn', 1);
-        assert.deepEqual(['ui-action', 'validate-secondary'].filter(c => btn.classList.contains(c)), ['validate-secondary']);
-        assert.equal(text(btn), 'Back to search');
-        assert.equal(colourStyle(btn), false);
+    test('I20: after a result the network button is hidden, the result link is the one pink action; no inline colour', () => {
+        assert.equal(need('search-deep-ok', '#search-footer').hasAttribute('hidden'), true);
+        const link = need('search-deep-ok', '#search-results-container a.validate-primary', 0);
+        assert.equal(text(link), 'View account');
+        assert.equal(colourStyle(link), false);
+        assert.equal(all('search-deep-ok', '.search-page .validate-primary').length, 1);
     });
-    test('I21: the deep search result heading is h3.ui-section-title.ui-ruled', () => {
-        assert.equal(text(need('search-deep-ok', '#search-results-container h3.ui-section-title.ui-ruled', 0)), 'Account Detail (Deep Search)');
+    test('I21: the network result heading is h3.ui-section-title.ui-ruled', () => {
+        assert.equal(text(need('search-deep-ok', '#search-results-container h3.ui-section-title.ui-ruled', 0)), 'Account found on the network');
     });
 });
 

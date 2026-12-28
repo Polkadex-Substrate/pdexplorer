@@ -80,7 +80,12 @@ const HASHED = {
     'lib/validator-delegate.js': 'abff32a976095470fd1eaf05fdcfd855232789fd0f6adfa73e94aa914aefd70a',   // re-baselined 2026-11-28 (block new nominations: the pending label)
     'lib/validator-delegate-chain.js': '8db6e24bdef45e7e3cf21268f3eea15f7d37e73b73f8eae26ad0eb198a37e701',
     'lib/tx-submit.js': '793796faebdc1cac3db14e2c1c28d602bd58c33ad46f2d1f46be610095cb62b7', // PAR-03, reviewed signing options and pre-broadcast validation
-    'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27'
+    'lib/fee-preflight.js': '0dc171b6c86ebeaabd883554c04ddbea245374b110e1c36137ee96b055c75b27',
+    // Baseline of the next four files: 2026-12-27, issue #290, not the restyle.
+    'lib/wallet-sources.js': 'acd78b8329196e20d68c8aaba195710e64623300ce807fc7882caf63f23d9a47',
+    'lib/signer-tracking.js': '6d6c5e503e08e756b038c0c9ff7c801d9c5e807574b6ccb964194b98e652fb5a',
+    'lib/wallet-session.js': '6f805a992174af5e983a58c22eed83ef474b9e1a37076d210245d024298b8aff',
+    'lib/tx-status.js': '5f8af6ab38781eea0f7aab8143544cc7b4300e87c81412a24e560a419a928545'
 };
 describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
     for (const [file, want] of Object.entries(HASHED)) {

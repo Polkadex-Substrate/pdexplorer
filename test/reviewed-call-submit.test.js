@@ -1,7 +1,10 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { u8aToHex } from '@polkadot/util';
+import { blake2AsHex } from '@polkadot/util-crypto';
 import { submitReviewedCall } from '../lib/reviewed-call-submit.js';
+import { trackSignedTx } from '../lib/tx-submit.js';
+import * as offline from '../lib/offline-signing.js';
 import { createWalletConnectSigner } from '../lib/walletconnect-signer.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
 let chain;
@@ -254,4 +257,290 @@ test('direct, recovered and every multisig mode stop on a paused inner call, and
         const out=await run(w,{origin});
         assert.match(String(out.errors[0]),/paused/i,name);assert.equal(w.submitted.length,0,name);assert.equal(out.asked,0,name);
     }
+});
+
+// Signing first (Offline file or QR): the signature is collected and checked
+// before the tracker starts, and the wait ends by block height.
+const EXPIRED = 'Time ran out. Nothing was sent. Start a new review to try again.';
+const DESTROY = 'Destroy the old signed response. It stays valid until block 320.';
+const spin = async (n = 60) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+const open = new Set();
+function signFirst(w, options = {}) {
+    const o = { world: w, models: [], reviews: [], confirms: [], refs: [], log: [], asked: 0, result: null };
+    const signer = { signPayload: p => { o.asked++; o.payload = p; return new Promise((resolve, reject) => {
+        o.send = value => { o.log.push('reply'); resolve(value); };
+        o.reply = (signature = sign(w, p)) => o.send({ id: 1, signature });
+        o.cancel = () => reject(new Error('Offline signing cancelled. Nothing was sent.'));
+    }); } };
+    o.done = submitReviewedCall({ getContext: w.context, callHex: w.callHex, signer, signFirst: true, expiredText: EXPIRED,
+        confirm: async (review, opts) => { o.reviews.push(review); o.confirms.push(opts); return true; },
+        show: m => { o.log.push('show ' + m.stage); o.models.push(m); }, onReference: r => o.refs.push(r), ...options })
+        .then(result => { o.result = result; return result; });
+    open.add(o);
+    o.waiting = async () => { await spin(); assert.equal(o.asked, 1, 'the offline signer must be asked: ' + o.result?.error); assert.equal(o.result, null); return o; };
+    o.ended = async () => { await spin(); assert.ok(o.result, 'the run must have ended by now'); return o.result; };
+    o.open = async () => { await spin(); assert.equal(o.result, null, 'the wait must still be open: ' + o.result?.error); };
+    return o;
+}
+const offlineTest = (name, fn) => test('sign first: ' + name, async t => {
+    const w = reviewWorld(chain);
+    // A run a failed test left open is cancelled, so no timer outlives the test.
+    try { await fn(w, t); } finally { for (const o of open) { o.cancel?.(); o.world.api.query.system.account = undefined; o.world.drop(); } open.clear(); await spin(5); w.api.query.system.account = undefined; w.drop(); await spin(5); t.mock.timers.reset(); }
+});
+const refusedAfterSigning = error => {
+    assert.match(error, /Something changed after you signed\. Nothing was sent\. Start a new review and sign the new request\. Destroy the old signed response: it stays valid until block 320\.$/);
+};
+
+offlineTest('no tracker stage shows while the offline signer is pending', async w => {
+    const o = await signFirst(w).waiting();
+    assert.deepEqual(o.models, []);
+    o.reply(); const { error } = await o.ended();
+    assert.equal(error, null); assert.equal(w.submitted.length, 1); assert.equal(o.models[0].stage, 'signing');
+});
+offlineTest('one payload is built and its signed bytes are the ones submitted', async w => {
+    let headers = 0; const info = w.api.derive.tx.signingInfo;
+    w.api.derive.tx.signingInfo = (...a) => { headers++; return info(...a); };
+    const o = await signFirst(w).waiting(), p = o.payload, signature = sign(w, p);
+    assert.deepEqual(o.models, []);
+    w.head(260); o.reply(signature); await o.ended();
+    const ext = w.api.registry.createType('Extrinsic', { method: p.method }, { version: p.version });
+    ext.addSignature(p.address, signature, p);
+    assert.deepEqual(w.submitted, [ext.toHex()]); assert.equal(headers, 1); assert.equal(o.asked, 1);
+});
+offlineTest('the carrier given to the tracker offers only the method, the fee and the signed transaction', async w => {
+    assert.equal(typeof offline.signedCarrier, 'function', 'signed transactions are handed over through a carrier');
+    const tx = w.api.tx(w.callHex); let sent = 0;
+    tx.send = async () => { sent++; return () => {}; };
+    const allowed = ['method', 'paymentInfo', 'signAsync'];
+    const carrier = new Proxy(offline.signedCarrier(w.api, tx), { get(target, key) {
+        if (!allowed.includes(key)) throw new Error('unexpected member ' + String(key));
+        return target[key];
+    } });
+    const errors = [], tracker = trackSignedTx({ api: w.api, action: { key: 'x', label: 'x' }, show: () => ({}), onError: m => errors.push(m) });
+    tracker.start(); let checked;
+    await tracker.send(carrier, w.pair.address, {}, { stillValid: () => true, beforeBroadcast: async signed => { checked = signed; } });
+    tracker.stopWaiting();
+    assert.equal(checked, tx); assert.equal(sent, 1); assert.deepEqual(errors, []);
+});
+offlineTest('the tracker starts only after the chain is read again and the signed bytes are checked', async w => {
+    const read = w.api.rpc.chain.getHeader; let o;
+    w.api.rpc.chain.getHeader = async () => { o?.log.push('read'); return read(); };
+    o = signFirst(w); await o.waiting(); o.reply(); await o.ended();
+    const after = o.log.slice(o.log.indexOf('reply'));
+    assert.ok(after.indexOf('read') > 0 && after.indexOf('read') < after.indexOf('show signing'), after.join());
+    assert.equal(o.log.indexOf('show signing') > o.log.indexOf('reply'), true, o.log.join());
+    assert.equal(after.filter(x => x === 'read').length >= 2, true, 'and once more right before the broadcast');
+});
+offlineTest('the limit is the end block of the transaction less six blocks', async w => {
+    const o = await signFirst(w).waiting(), { limit, deadline } = o.confirms[0];
+    assert.ok(limit, 'the review gets the limit'); assert.equal(deadline, undefined);
+    assert.equal(limit.death, 320); assert.equal(String(limit.death), o.reviews[0].validUntil);
+    assert.equal(limit.cutoff, 314); assert.equal(limit.head, 256); assert.equal(limit.blockMs, 12000);
+    const seen = [], off = limit.onHead(n => seen.push(n));
+    w.head(257); off(); w.head(258); assert.deepEqual(seen, [257]); assert.equal(limit.head, 258);
+    o.cancel(); await o.ended();
+});
+offlineTest('ten minutes on the clock end nothing while no new block arrives', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w).waiting();
+    t.mock.timers.tick(600000); await o.open(); assert.equal(w.submitted.length, 0);
+    o.reply(); assert.equal((await o.ended()).error, null); assert.equal(w.submitted.length, 1);
+});
+offlineTest('a head at the cutoff ends the wait, one before it does not', async w => {
+    const o = await signFirst(w).waiting(), { signal } = o.confirms[0];
+    w.head(313); await o.open(); assert.equal(signal.aborted, false);
+    w.head(314); const { error } = await o.ended();
+    assert.equal(error, EXPIRED); assert.equal(signal.aborted, true); assert.deepEqual(o.models, []);
+    w.head(300); o.reply(); await spin(); assert.equal(w.submitted.length, 0, 'a lower head opens nothing again');
+});
+offlineTest('a reply loaded before the time ran out is named, because it stays valid', async w => {
+    const o = await signFirst(w).waiting(); assert.ok(o.confirms[0].limit);
+    o.confirms[0].limit.replied = true; w.head(314);
+    assert.equal((await o.ended()).error, EXPIRED + ' ' + DESTROY);
+});
+offlineTest('a reply after the cutoff is refused by the fresh height read even when no head arrived', async w => {
+    const o = await signFirst(w).waiting();
+    w.state.height = 314; o.reply(); const { error } = await o.ended();
+    assert.equal(error, EXPIRED + ' ' + DESTROY); assert.equal(w.submitted.length, 0); assert.deepEqual(o.models, []);
+});
+offlineTest('the blocks kept for sending are used, and two before the end nothing is sent', async w => {
+    for (const [height, sent] of [[315, 1], [317, 1], [318, 0], [319, 0]]) {
+        const x = reviewWorld(chain);
+        const o = signFirst(x, { show: m => { if (m.stage === 'signing') x.head(height); } });
+        await o.waiting(); o.reply(); const { error } = await o.ended();
+        assert.equal(x.submitted.length, sent, String(height));
+        assert.equal(error, sent ? null : EXPIRED + ' ' + DESTROY, String(height));
+        const y = reviewWorld(chain), read = y.api.rpc.chain.getHeader;
+        const quiet = signFirst(y, { show: m => { if (m.stage === 'signing') y.state.height = height; } });
+        await quiet.waiting(); quiet.reply(); assert.ok(read); await quiet.ended();
+        assert.equal(y.submitted.length, sent, height + ' without a head event');
+        assert.equal(quiet.refs.length, sent);
+        for (const z of [x, y]) { z.api.query.system.account = undefined; z.drop(); }
+    }
+});
+offlineTest('a silent subscription ends the wait at twice the nominal time', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w).waiting();
+    t.mock.timers.tick(2 * 58 * 12000 - 1); await o.open();
+    t.mock.timers.tick(1); assert.equal((await o.ended()).error, EXPIRED); assert.equal(w.submitted.length, 0);
+});
+offlineTest('a lifetime with under ten blocks left is refused before the review', async w => {
+    const context = () => ({ ...w.context(), signing: { period: '32' } }), at = n => async () => w.api.registry.createType('Header', { number: n });
+    w.api.rpc.chain.getHeader = at(273); w.api.rpc.chain.subscribeNewHeads = async () => () => {};
+    const o = signFirst(w, { getContext: context }); const { error } = await o.ended();
+    assert.equal(error, 'This lifetime is too short for offline signing. Choose a longer lifetime and review again. Nothing was signed.');
+    assert.equal(o.confirms.length, 0); assert.equal(o.asked, 0);
+    w.api.rpc.chain.getHeader = at(272);
+    const ok = await signFirst(w, { getContext: context }).waiting(); assert.equal(ok.confirms.length, 1); ok.cancel(); await ok.ended();
+});
+offlineTest('a node without new blocks is refused before the review', async w => {
+    for (const broken of [undefined, async () => { throw new Error('no such method'); }, () => { throw new Error('closed'); }]) {
+        w.api.rpc.chain.subscribeNewHeads = broken;
+        const o = signFirst(w); const { error } = await o.ended();
+        assert.equal(error, 'This node does not report new blocks. Try another node. Nothing was signed.');
+        assert.equal(o.confirms.length, 0); assert.equal(o.asked, 0);
+    }
+});
+offlineTest('a balance too low for the fee is refused before the review, an unknown fee is shown in it', async w => {
+    w.api.query.system.account = async () => ({ data: { free: '1', reserved: '0', frozen: '0' } });
+    const low = signFirst(w); assert.match((await low.ended()).error, /needs at least/);
+    assert.equal(low.confirms.length, 0); assert.deepEqual(low.models, []);
+    w.api.query.system.account = async () => { throw new Error('busy'); };
+    const o = await signFirst(w).waiting(); assert.equal(o.confirms[0].feeUnknown, true); o.cancel(); await o.ended();
+    w.api.query.system.account = async () => ({ data: { free: '999999999999999999999', reserved: '0', frozen: '0' } });
+    const known = await signFirst(w).waiting(); assert.equal(known.confirms[0].feeUnknown, false); known.cancel(); await known.ended();
+});
+offlineTest('a balance that turns too low after signing is refused, and the old response is named', async w => {
+    const o = await signFirst(w).waiting();
+    w.api.query.system.account = async () => ({ data: { free: '1', reserved: '0', frozen: '0' } });
+    o.reply(); const { error } = await o.ended();
+    assert.equal(w.submitted.length, 0); assert.match(error, /^This account needs at least/); refusedAfterSigning(error);
+});
+offlineTest('a nonce that moves ends the wait at the next block, a failed nonce read does not', async w => {
+    const next = w.api.rpc.system.accountNextIndex, o = await signFirst(w).waiting();
+    w.api.rpc.system.accountNextIndex = async () => { throw new Error('busy'); };
+    w.head(257); await o.open();
+    w.api.rpc.system.accountNextIndex = next; w.state.nonce = '6';
+    w.head(258); assert.equal((await o.ended()).error, 'The signer nonce changed. Review again; nothing was sent.');
+    o.reply(); await spin(); assert.equal(w.submitted.length, 0);
+});
+offlineTest('one nonce read at a time', async w => {
+    const next = w.api.rpc.system.accountNextIndex, o = await signFirst(w).waiting(); let reads = 0, release;
+    w.api.rpc.system.accountNextIndex = () => { reads++; return new Promise(r => { release = r; }); };
+    for (const n of [257, 258, 259]) { w.head(n); await spin(5); }
+    assert.equal(reads, 1); release(await next()); await spin(5);
+    w.head(260); await spin(5); assert.equal(reads, 2); release(await next());
+    w.api.rpc.system.accountNextIndex = next; o.cancel(); await o.ended();
+});
+offlineTest('a runtime change ends the wait at the next block', async w => {
+    const o = await signFirst(w).waiting();
+    w.api.runtimeVersion = { ...w.api.runtimeVersion, specVersion: 395 }; w.head(257);
+    assert.match((await o.ended()).error, /review changed or expired/i); assert.equal(w.submitted.length, 0);
+});
+offlineTest('a dropped connection ends the wait and coming back does not revive it', async w => {
+    const o = await signFirst(w).waiting(); w.drop(); w.api.isConnected = true;
+    assert.equal((await o.ended()).error, 'The connection to the node dropped. Nothing was sent. Start a new review.');
+    o.reply(); await spin(); assert.equal(w.submitted.length, 0); assert.deepEqual(o.models, []);
+});
+offlineTest('leaving the page ends the wait and closes the subscription', async w => {
+    const page = new AbortController(), o = await signFirst(w, { signal: page.signal }).waiting();
+    assert.equal(w.headWatchers(), 1); page.abort(); await o.ended();
+    assert.equal(o.confirms[0].signal.aborted, true); assert.equal(w.headWatchers(), 0); assert.equal(w.listenerCount(), 0);
+    o.reply(); await spin(); assert.equal(w.submitted.length, 0);
+});
+offlineTest('a reply for another payload, another signer or changed bytes starts no tracker', async w => {
+    for (const make of [p => ({ signature: sign(w, { ...p, nonce: '0x09' }) }), () => ({ signature: '0x01' + 'cc'.repeat(64) }), p => signed(w, p, { tip: '0x01' })]) {
+        const o = await signFirst(w).waiting(); o.send(make(o.payload)); const { error } = await o.ended();
+        assert.ok(error); assert.deepEqual(o.models, []); assert.equal(w.submitted.length, 0);
+    }
+});
+offlineTest('one review signs once', async w => {
+    const original = w.api.tx; let signer;
+    const tx = call => { const v = original(call), go = v.signAsync.bind(v); v.signAsync = (a, opts) => { signer = opts.signer; return go(a, opts); }; return v; };
+    Object.assign(tx, original); w.api.tx = tx;
+    const o = await signFirst(w).waiting(); assert.deepEqual(o.models, []);
+    await assert.rejects(signer.signPayload(o.payload), /already used/); assert.equal(o.asked, 1);
+    o.reply(); await o.ended(); assert.equal(w.submitted.length, 1);
+});
+offlineTest('a head at the cutoff while the reply is being checked refuses it', async w => {
+    const o = await signFirst(w).waiting();
+    w.api.rpc.chain.getHeader = async () => { w.head(314); return w.api.registry.createType('Header', { number: 300 }); };
+    o.reply(); const { error } = await o.ended();
+    assert.equal(w.submitted.length, 0); assert.ok(error.startsWith(EXPIRED), error); assert.deepEqual(o.models, []);
+});
+function heldSend(w) {
+    const original = w.api.tx;
+    const tx = call => { const v = original(call); v.send = async () => { w.submitted.push(v.toHex()); w.head(314); return new Promise(() => {}); }; return v; };
+    Object.assign(tx, original); w.api.tx = tx;
+}
+offlineTest('nothing after the broadcast started claims that nothing was sent', async (w, t) => {
+    heldSend(w); t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w).waiting(); assert.equal(w.headWatchers(), 1);
+    t.mock.timers.tick(600000); await o.open();
+    o.reply(); await spin(); assert.equal(w.submitted.length, 1); assert.equal(w.headWatchers(), 0, 'closed before the broadcast');
+    assert.equal(o.result, null, 'a head at the cutoff is ignored now');
+    t.mock.timers.tick(120001); const { error } = await o.ended();
+    assert.match(error, /timed out/i); assert.doesNotMatch(error, /nothing was sent/i); assert.equal(o.models.at(-1).stage, 'waiting');
+});
+offlineTest('the subscription is closed on every way out', async () => {
+    const ways = { cancel: (w, o) => o.cancel(), expiry: w => w.head(314), refusal: (w, o) => { w.state.nonce = '6'; o.reply(); },
+        success: (w, o) => o.reply(), throw: (w, o) => o.reply() };
+    for (const [way, act] of Object.entries(ways)) {
+        const w = reviewWorld(chain);
+        const o = await signFirst(w, way === 'throw' ? { onReference: () => { throw new Error('storage full'); } } : {}).waiting();
+        assert.equal(w.headWatches(), 1, way); assert.equal(w.headWatchers(), 1, way);
+        act(w, o); await o.ended(); assert.equal(w.headWatchers(), 0, way); assert.equal(w.submitted.length, way === 'success' ? 1 : 0, way);
+        w.api.query.system.account = undefined; w.drop();
+    }
+});
+offlineTest('a node that stops answering after the reply ends the run in two minutes, not at the end of the lifetime', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w).waiting();
+    w.api.rpc.chain.getHeader = () => new Promise(() => {});
+    o.reply(); await o.open(); t.mock.timers.tick(119999); await o.open();
+    t.mock.timers.tick(1); const { error } = await o.ended();
+    assert.equal(error, 'The node did not answer. Nothing was sent. Start a new review. ' + DESTROY);
+    assert.equal(w.submitted.length, 0); assert.deepEqual(o.models, []); assert.equal(w.headWatchers(), 0);
+});
+offlineTest('a node that stops answering after the approval never opens the signer', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = signFirst(w, { confirm: async () => { w.api.rpc.chain.getHeader = () => new Promise(() => {}); return true; } });
+    await o.open(); t.mock.timers.tick(120000);
+    assert.equal((await o.ended()).error, 'The node did not answer. Nothing was sent. Start a new review.'); assert.equal(o.asked, 0);
+});
+offlineTest('a node that stops answering before the broadcast is named, and nothing is sent', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = signFirst(w, { show: m => { if (m.stage === 'signing') w.api.rpc.chain.getHeader = () => new Promise(() => {}); } });
+    await o.waiting(); o.reply(); await o.open(); t.mock.timers.tick(120000);
+    assert.equal((await o.ended()).error, 'The node did not answer. Nothing was sent. Start a new review. ' + DESTROY); assert.equal(w.submitted.length, 0);
+});
+offlineTest('a subscription that starts after the page was left is closed at once', async w => {
+    const page = new AbortController(); let started, off = 0;
+    w.api.rpc.chain.subscribeNewHeads = () => new Promise(resolve => { started = () => resolve(() => { off++; }); });
+    const o = signFirst(w, { signal: page.signal }); await o.open(); assert.ok(started);
+    page.abort(); await o.ended(); started(); await spin();
+    assert.equal(off, 1); assert.equal(o.confirms.length, 0); assert.equal(o.asked, 0);
+});
+offlineTest('every other signing path keeps its two minutes, its tracker order and opens no subscription', async (w, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000000 });
+    const o = await signFirst(w, { signFirst: undefined }).waiting();
+    assert.equal(o.models[0].stage, 'signing'); assert.equal(o.confirms[0].deadline, 5120000);
+    assert.deepEqual(Object.keys(o.confirms[0]), ['signal', 'deadline']); assert.equal(w.headWatches(), 0);
+    t.mock.timers.tick(120000); assert.equal((await o.ended()).error, EXPIRED);
+});
+offlineTest('a replacement keeps its pending, nonce and tip checks at every gate', async w => {
+    const tx = { isSigned: true, signer: w.pair.address, nonce: '5', hash: '0x' + '55'.repeat(32), tip: '0', method: w.api.registry.createType('Call', w.callHex) };
+    const row = { genesisHash: w.api.genesisHash.toHex(), signer: w.pair.address, txHash: tx.hash, nonce: '5', tip: '0',
+        callHash: blake2AsHex(w.callHex), stage: 'submitted', kind: 'direct' };
+    let pool = [tx], reads = 0; w.api.rpc.author.pendingExtrinsics = async () => { reads++; return pool; };
+    const next = w.api.rpc.system.accountNextIndex; w.api.rpc.system.accountNextIndex = async () => w.api.registry.createType('Index', 6);
+    const o = await signFirst(w, { replacement: { row, tip: '12345' } }).waiting();
+    assert.deepEqual(o.models, []); assert.equal(o.reviews[0].tip, '12345'); assert.equal(o.reviews[0].nonce, '5');
+    w.head(257); await o.open();
+    const before = reads; o.reply(); assert.equal((await o.ended()).error, null);
+    assert.equal(w.submitted.length, 1); assert.equal(reads - before >= 2, true, 'read again after the signature and before the broadcast');
+    w.state.height = 256;
+    const gone = await signFirst(w, { replacement: { row, tip: '12345' } }).waiting(); pool = []; gone.reply();
+    refusedAfterSigning((await gone.ended()).error); assert.equal(w.submitted.length, 1);
+    w.api.rpc.system.accountNextIndex = next;
 });

@@ -1017,6 +1017,7 @@ const SITE_REWARDS = { '/api/staking-rewards/': { address: SITE_ME, identity: 'A
 const SITE_SEEN = { pdex_tour_seen_v1: '1' };
 const SITE_H = '0x' + 'ab'.repeat(32), SITE_NOW = 1790000000000;
 const SITE_BLOCKS = { '/api/blocks': { status: 'Synced', blocks: [{ number: 100, hash: SITE_H, timestamp: SITE_NOW, authorAddress: P1, authorName: 'Alpha', extrinsicsCount: 2, eventsCount: 5 }, { number: 99, hash: '0x' + 'cd'.repeat(32), timestamp: SITE_NOW, authorAddress: P2, authorName: '', extrinsicsCount: 1, eventsCount: 3 }] } };
+const SITE_SEARCH = { ...SITE_BLOCKS, '/api/transactions': { status: 'Synced', transactions: [] }, '/api/events': { status: 'Synced', events: [] } };
 const SITE_VALIDATOR = { '/api/validator/': { address: P1, controller: P2, identity: 'Alpha', history: [{ era: 1, commission: 60, stake: 1000000, timestamp: SITE_NOW }, { era: 2, commission: 5, stake: 1000000, timestamp: SITE_NOW }],
     triggers: [{ era: 1, prevCommission: 5, newCommission: 60, timestamp: SITE_NOW }], nominators: [],
     scorecard: { totalEras: 30, activeEras: 10, activeEraRate: 0.3, avgCommission: 5, minCommission: 1, maxCommission: 60, commissionSpikeCount: 2, estimatedNominatorApy: 10 } } };
@@ -1067,9 +1068,9 @@ const SITE_SCENES = [
     { id: 'validators-syncing', build: () => headsWorld({ path: 'validators', api: { '/api/validators': { status: 'Syncing', validators: [] } }, seed: SITE_SEEN }) },
     { id: 'transactions-failed', build: () => headsWorld({ path: 'transactions', api: { '/api/transactions': { __throw: true } }, seed: SITE_SEEN }) },
     { id: 'blocks-loaded', build: () => headsWorld({ path: 'blocks', api: SITE_BLOCKS, seed: SITE_SEEN }) },
-    { id: 'search-nothing-found', build: () => headsWorld({ path: 'search', api: {}, seed: SITE_SEEN, steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }] }) },
-    { id: 'search-deep-failed', build: () => headsWorld({ path: 'search', api: { '/api/search/': { __status: 500, error: 'upstream down' } }, seed: SITE_SEEN,
-        steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { wait: 50 }] }) },
+    { id: 'search-nothing-found', build: () => headsWorld({ path: 'search', api: SITE_SEARCH, seed: SITE_SEEN, steps: [{ type: '#inline-search-input', value: 'zzzz' }, { click: '#inline-search-submit-btn' }] }) },
+    { id: 'search-deep-failed', build: () => headsWorld({ path: 'search', api: { ...SITE_SEARCH, '/api/search/': { __status: 500, error: 'upstream down' } }, seed: SITE_SEEN,
+        steps: [{ type: '#inline-search-input', value: '12345' }, { click: '#inline-search-submit-btn' }, { click: '#deep-search-btn' }, { wait: 50 }] }) },
     { id: 'account-summary', connected: SITE_ME, build: () => siteWorld({ path: 'account/' + SITE_ME, api: { ...headsApi.account, '/api/labels/': SITE_LABELS }, steps: [{ wait: 300 }] }) },
     { id: 'tx-found', build: () => headsWorld({ path: 'tx/100/' + SITE_H, api: { '/api/extrinsic/': { hash: SITE_H, block: 100, correctedFrom: 98, event: 'balances.transfer', from: P1, to: SITE_ME, status: 'success', time: SITE_NOW, extrinsic: {}, events: [], call: null } }, seed: SITE_SEEN }) },
     { id: 'validator-commission-alert', build: () => headsWorld({ path: 'validator/' + P1, api: SITE_VALIDATOR, seed: SITE_SEEN }) },

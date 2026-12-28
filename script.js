@@ -53,6 +53,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
+import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
@@ -150,6 +151,7 @@ import { createScrollMemory } from './lib/scroll-reset.js';
 import { showPendingPage } from './lib/route-pending.js';
 import { usable } from './lib/rest-answer.js';
 import { newestAnswers } from './lib/newest-answer.js';
+import { createSearchPage } from './lib/search-page.js';
 import { isOld, answerNow, markHome, markNotRead } from './lib/home-freshness.js';
 import { createContacts } from './lib/private-contacts.js';
 import { mountContacts, pickContact } from './lib/private-contacts-view.js';
@@ -2292,8 +2294,8 @@ function sortTransactions() {
     });
 }
 
-async function fetchTransactions(force = false) {
-    if (txFetched && !force) return;
+async function fetchTransactions(force = false) {   // true once the list is read
+    if (txFetched && !force) return true;
     try {
         if (!fullTransactionsListEl) return;
         if ((!force || transactions.length === 0) && !transactionsTableApi) {
@@ -2331,6 +2333,7 @@ async function fetchTransactions(force = false) {
         txFetched = true;
         sortTransactions();
         renderFullTransactions();
+        return true;
 
     } catch (err) {
         console.error("Error fetching transactions:", err);
@@ -2487,8 +2490,8 @@ function financialTransactionRows(rows) {
     return (rows || []).map(normalizeTransactionRow).filter(isFinancialTransactionRow);
 }
 
-async function fetchBlocks(force = false) {
-    if (blocksFetched && !force) return;
+async function fetchBlocks(force = false) {   // true once the list is read
+    if (blocksFetched && !force) return true;
     try {
         if (!fullBlocksListEl) return;
         if ((!force || fullBlocks.length === 0) && !blocksTableApi) {
@@ -2521,6 +2524,7 @@ async function fetchBlocks(force = false) {
         transactions = dropReplacedTxs(transactions, fullBlocks);
         blocksFetched = true;
         renderFullBlocks();
+        return true;
 
     } catch (err) {
         console.error("Error fetching blocks:", err);
@@ -2697,8 +2701,8 @@ eventsRoutineBox.addEventListener('change', () => fetchEvents(true));
 
 const newestEventAnswers = newestAnswers();   // by the box: an older copy of the server's or the CDN's answer is not drawn
 let eventsPlace;   // the place the list was left in, when it is built again for the link back of an item
-async function fetchEvents(force = false) {
-    if (eventsFetched && !force) return;
+async function fetchEvents(force = false) {   // true once the list is read
+    if (eventsFetched && !force) return true;
     const left = eventsTableApi ? null : itemPager.takeState('events');
     if (left) { eventsPlace = left; eventsRoutineBox.checked = left.routine === true; }
     const routine = eventsRoutineBox.checked;
@@ -2722,6 +2726,7 @@ async function fetchEvents(force = false) {
         eventsFetched = true;
         setText('events-note', '');
         renderFullEvents();
+        return true;
 
     } catch (err) {
         console.error("Error fetching events:", err);
@@ -2837,154 +2842,13 @@ function renderFullEvents() {
 // an increment survives turns dead code into a ReferenceError inside a live
 // click handler.
 
-// Search Logic
-const searchInput = document.getElementById('search-input');
-const searchResultsContainer = document.getElementById('search-results-container');
-const searchQueryDisplay = document.getElementById('search-query-display');
-const deepSearchBtn = document.getElementById('deep-search-btn');
-const searchCloseBtn = document.getElementById('search-close-btn');
-let currentSearchQuery = '';
-
-// Close-button on the search-results header. Sends the user back to the
-// inline empty-state prompt with the current query pre-filled so they can
-// edit it (e.g. fix a typo, change "12345" to "12346") rather than retyping
-// from scratch. The topbar input keeps the query as well.
-if (searchCloseBtn) {
-    searchCloseBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        renderSearchPrompt(undefined, currentSearchQuery);
-    });
-}
-
-if (searchInput) {
-    searchInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            const query = searchInput.value.trim();
-            if (query) {
-                navigateTo('search');
-                performSearch(query);
-            }
-        }
-    });
-}
-
-// The deep-search button has two modes:
-//   - "deep" (default): label "Deep Search Network", triggers an on-chain RPC
-//     lookup via deepSearchNetwork().
-//   - "back": shown after a successful deep-search result lands. Repurposes
-//     the same button as "← Back to search", returning the user to the local
-//     search view. The dataset attribute keeps the state on the element so
-//     we don't have to swap event listeners on the fly.
-function setDeepSearchButtonMode(mode) {
-    if (!deepSearchBtn) return;
-    if (mode === 'back') {
-        deepSearchBtn.dataset.mode = 'back';
-        deepSearchBtn.innerHTML = icon('bx-arrow-back') + 'Back to search';
-        deepSearchBtn.classList.remove('ui-action');
-        deepSearchBtn.classList.add('validate-secondary');
-        deepSearchBtn.style.display = '';
-    } else if (mode === 'hidden') {
-        // No query yet — the inline prompt below has its own Search button,
-        // so a second deep-search button down here would be redundant noise.
-        deepSearchBtn.dataset.mode = 'hidden';
-        deepSearchBtn.style.display = 'none';
-    } else {
-        deepSearchBtn.dataset.mode = 'deep';
-        deepSearchBtn.innerHTML = icon('bx-globe') + 'Deep Search Network';
-        deepSearchBtn.classList.remove('validate-secondary');
-        deepSearchBtn.classList.add('ui-action');
-        deepSearchBtn.style.display = '';
-    }
-}
-
-// Empty-state for /search: shows a prominent search box with paste + clear
-// affordances, focused and ready to type into. Triggered when the user lands
-// on /search via a page refresh (where currentSearchQuery has been lost),
-// when they explicitly cleared a previous query, or when they close a search
-// result via the header X. `note` is an optional banner above the input
-// (e.g. "type a query before searching the network"). `prefillQuery` is an
-// optional initial value for the input — set when the user closes a result
-// page so the query stays editable instead of disappearing.
-function renderSearchPrompt(note, prefillQuery) {
-    if (!searchResultsContainer) return;
-    if (searchQueryDisplay) searchQueryDisplay.textContent = '';
-    // Hide the header text ("Search Results for: ") since there are no results.
-    const header = document.querySelector('.search-page .list-header h2');
-    if (header) header.style.display = 'none';
-    // Hide the close button in the prompt view — there's nothing to close.
-    if (searchCloseBtn) searchCloseBtn.style.display = 'none';
-    setDeepSearchButtonMode('hidden');
-
-    // Mirror the staking-rewards page layout: the input field hosts both the
-    // Paste and Clear icon buttons inside its right edge (absolute-positioned
-    // over the field's reserved padding-right), with the Search button as a
-    // separate sibling. Reuses the existing .staking-search-bar styling so
-    // visual treatment stays consistent across the app.
-    searchResultsContainer.innerHTML = `
-        <div style="text-align: center; padding: 32px 16px;">
-            <h3 style="margin: 0 0 10px; font-size: 1.25rem;">Search the Polkadex Mainnet</h3>
-            <p class="ui-lede" style="margin: 0 auto 22px; max-width: 540px;">
-                Look up a block number, block hash, transaction hash, or account address. The local index is checked first;
-                you can also drill into the chain RPC directly with <strong>Deep Search</strong>.
-            </p>
-            ${note ? `<div class="ui-caption" style="margin-bottom: 14px;">${stakingEscapeHtml(note)}</div>` : ''}
-            <div class="staking-search-bar" style="max-width: 640px; margin: 0 auto;">
-                <div style="flex: 1 1 320px; position: relative; display: flex; align-items: center;">
-                    <input id="inline-search-input" data-input-kind="search" type="text" inputmode="search"
-                        placeholder="12345 · 0xhash · es1…address"
-                        autocomplete="off" spellcheck="false"
-                        style="width: 100%;">
-                </div>
-                <button id="inline-search-submit-btn" type="button"><i class='bx bx-search'></i> Search</button>
-            </div>
-            <p class="ui-caption" style="margin-top: 14px;">
-                Tip: pressing <kbd>Enter</kbd> submits.
-            </p>
-        </div>`;
-
-    const inputEl  = document.getElementById('inline-search-input');
-    const submitBtn = document.getElementById('inline-search-submit-btn');
-    const submit = () => {
-        const q = (inputEl && inputEl.value || '').trim();
-        if (!q) { if (inputEl) inputEl.focus(); return; }
-        // Sync the topbar input too so users see what they searched for.
-        if (searchInput) searchInput.value = q;
-        // Restore header visibility before performSearch repaints the container.
-        if (header) header.style.display = '';
-        performSearch(q);
-    };
-    if (submitBtn) submitBtn.addEventListener('click', submit);
-    if (inputEl) {
-        inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-        // Pre-fill from the previous query when the user closed a result via
-        // the header X, so they can tweak and re-submit instead of retyping.
-        if (prefillQuery) inputEl.value = prefillQuery;
-        // Focus on next tick so the cursor lands in the field after layout settles.
-        // When pre-filled, place the caret at the end of the existing text so the
-        // user can immediately append or correct it.
-        setTimeout(() => {
-            inputEl.focus();
-            if (prefillQuery) {
-                const end = inputEl.value.length;
-                try { inputEl.setSelectionRange(end, end); } catch (e) { /* ignore */ }
-            }
-        }, 30);
-    }
-}
-
-if (deepSearchBtn) {
-    // Initialise to deep mode (matches the static HTML defaults).
-    setDeepSearchButtonMode('deep');
-    deepSearchBtn.addEventListener('click', () => {
-        if (deepSearchBtn.dataset.mode === 'back') {
-            // Go back to the local search view. performSearch() resets the
-            // button to "deep" mode internally so it's ready for re-use.
-            performSearch(currentSearchQuery);
-        } else {
-            deepSearchNetwork(currentSearchQuery);
-        }
-    });
-}
+// Search: the /search page is lib/search-page.js. The recent lists it reads are this file's.
+const searchPage = createSearchPage({
+    doc: document, win: window, navigate: navigateTo, routeGeneration: () => routeGeneration, esc: stakingEscapeHtml,
+    load: (force) => Promise.all([fetchTransactions(force), fetchBlocks(force), fetchEvents(force)]).then(read => read.every(Boolean)),
+    lists: () => ({ blocks: fullBlocks, transactions, events: fullEvents, loaded: txFetched && blocksFetched && eventsFetched }),
+    makeTable, addressLink: shortAddressLink, isAddress: isSearchableAddress, toAddress: toPolkadexAddress, fetch: (url) => fetch(url)
+});
 
 // True only for something the user meant as an ACCOUNT, so search can redirect
 // to /account/<addr>.
@@ -3002,161 +2866,6 @@ function isSearchableAddress(value) {
     if (/^\d+$/.test(s)) return false;         // block number
     if (s.length < 46 || s.length > 50) return false;
     return isValidPolkadexAddress(s);
-}
-
-async function performSearch(query) {
-    currentSearchQuery = query;
-
-    // An SS58 address goes straight to its account page.
-    //
-    // Local search only scans the RECENT cached transactions/blocks/events and
-    // matches by exact string equality, so searching a wallet address usually
-    // found nothing (or a stray hit or two) and reported "No results found in
-    // recent local history" — for an address the explorer has full indexed
-    // history on. /account/<addr> is that history: balances, staking, and
-    // paginated transactions and events.
-    //
-    // The address is normalised to the Polkadex SS58 prefix (88) first, so a
-    // prefix-42 or prefix-0 form of the SAME account lands on one canonical
-    // URL instead of a second page that looks like a different account.
-    const addrCandidate = String(query || '').trim();
-    if (isSearchableAddress(addrCandidate)) {
-        navigateTo(`/account/${encodeURIComponent(toPolkadexAddress(addrCandidate))}`, { replace: true });
-        return;
-    }
-
-    // Always reset the deep-search button to its default state when a fresh
-    // local search starts. If a previous deep-search result had left the
-    // button in "Back to search" mode (or the empty-state prompt had hidden
-    // it), this puts it back to "Deep Search Network" so the user can drill
-    // deeper from any new query.
-    setDeepSearchButtonMode('deep');
-    // The empty-state prompt hides the page's H2 header; restore it.
-    const header = document.querySelector('.search-page .list-header h2');
-    if (header) header.style.display = '';
-    // Show the close (×) button so the user can return to the prompt with
-    // the query pre-filled for editing.
-    if (searchCloseBtn) searchCloseBtn.style.display = '';
-    if (searchQueryDisplay) searchQueryDisplay.innerText = query;
-    if (searchResultsContainer) searchResultsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Searching local indexer...</div>';
-
-    // Ensure all data is fetched
-    await Promise.all([fetchTransactions(), fetchBlocks(), fetchEvents()]);
-
-    let html = '';
-    let found = false;
-
-    // Results are rendered as real tables (makeTable), matching every other
-    // listing in the app: sortable, filterable, paginated, with links through
-    // to detail pages. They used to be emitted as raw <div>/<br> blobs — a
-    // wall of unlinked text that made a wallet-address search unusable.
-    // Containers are laid out first, then hydrated after innerHTML lands.
-    const pendingTables = [];
-
-    // Search Blocks (by number or hash)
-    const matchingBlocks = fullBlocks.filter(b => b.number.toString() === query || b.hash.toLowerCase() === query.toLowerCase());
-    if (matchingBlocks.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Blocks <span class="search-result-count">${matchingBlocks.length}</span></h3>
-                 <div id="search-blocks-table"></div>`;
-        pendingTables.push({
-            id: 'search-blocks-table',
-            rows: matchingBlocks,
-            columns: [
-                { key: 'number', label: 'Block', searchable: true,
-                  sort: (a, b) => (a.number || 0) - (b.number || 0),
-                  format: r => `<a href="/block/${r.number}" class="item-link">${stakingEscapeHtml(String(r.number))}</a>` },
-                { key: 'hash', label: 'Hash', searchable: true,
-                  format: r => `<a href="/block/${r.hash}" class="item-link mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</a>` },
-                { key: 'extrinsicsCount', label: 'Extrinsics',
-                  sort: (a, b) => (a.extrinsicsCount || 0) - (b.extrinsicsCount || 0) },
-                { key: 'eventsCount', label: 'Events',
-                  sort: (a, b) => (a.eventsCount || 0) - (b.eventsCount || 0) },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'number', dir: 'desc' }
-        });
-    }
-
-    // Search Transactions (by hash or address)
-    const matchingTx = transactions.filter(t => t.hash.toLowerCase() === query.toLowerCase() || t.from.toLowerCase() === query.toLowerCase() || t.to.toLowerCase() === query.toLowerCase());
-    if (matchingTx.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Transactions <span class="search-result-count">${matchingTx.length}</span></h3>
-                 <div id="search-tx-table"></div>`;
-        pendingTables.push({
-            id: 'search-tx-table',
-            rows: matchingTx,
-            columns: [
-                { key: 'hash', label: 'Tx hash', searchable: true,
-                  format: r => r.block
-                      ? `<a href="/tx/${r.block}/${r.hash}" class="item-link mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</a>`
-                      : `<span class="mono">${stakingEscapeHtml(String(r.hash).slice(0, 18))}…</span>` },
-                { key: 'from', label: 'From', searchable: true,
-                  format: r => shortAddressLink(r.from) },
-                { key: 'to', label: 'To', searchable: true,
-                  format: r => shortAddressLink(r.to) },
-                { key: 'numericAmount', label: 'Amount (PDEX)',
-                  sort: (a, b) => (Number(a.numericAmount) || 0) - (Number(b.numericAmount) || 0),
-                  format: r => stakingEscapeHtml(String(r.amount != null ? r.amount : r.numericAmount)) },
-                { key: 'block', label: 'Block',
-                  sort: (a, b) => (a.block || 0) - (b.block || 0),
-                  format: r => r.block ? `<a href="/block/${r.block}" class="item-link">${stakingEscapeHtml(String(r.block))}</a>` : '—' },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'block', dir: 'desc' }
-        });
-    }
-
-    // Search Events (by hash, address, or block)
-    const matchingEvents = fullEvents.filter(e => e.hash.toLowerCase() === query.toLowerCase() || (e.txHash && e.txHash.toLowerCase() === query.toLowerCase()) || e.signerAddress.toLowerCase() === query.toLowerCase() || e.block.toString() === query);
-    if (matchingEvents.length > 0) {
-        found = true;
-        html += `<h3 class="search-result-heading">Matching Events <span class="search-result-count">${matchingEvents.length}</span></h3>
-                 <div id="search-events-table"></div>`;
-        pendingTables.push({
-            id: 'search-events-table',
-            rows: matchingEvents,
-            columns: [
-                { key: 'section', label: 'Event', searchable: true,
-                  format: r => `<strong>${stakingEscapeHtml(r.section)}</strong>.${stakingEscapeHtml(r.method)}` },
-                { key: 'block', label: 'Block',
-                  sort: (a, b) => (a.block || 0) - (b.block || 0),
-                  format: r => `<a href="/block/${r.block}" class="item-link">${stakingEscapeHtml(String(r.block))}</a>` },
-                { key: 'signerAddress', label: 'Signer', searchable: true,
-                  format: r => (r.signerName && r.signerName !== 'Unknown')
-                      ? stakingEscapeHtml(r.signerName)
-                      : shortAddressLink(r.signerAddress) },
-                { key: 'timestamp', label: 'Time',
-                  format: r => stakingEscapeHtml(r.timestamp ? timeAgo(r.timestamp) : '—') }
-            ],
-            defaultSort: { key: 'block', dir: 'desc' }
-        });
-    }
-
-    if (!found) {
-        html = stateLine('empty', 'No results found in recent local history. Try deep search.');
-    }
-
-    if (searchResultsContainer) {
-        searchResultsContainer.innerHTML = html;
-        // Hydrate after the containers exist in the DOM.
-        for (const t of pendingTables) {
-            const container = document.getElementById(t.id);
-            if (!container) continue;
-            makeTable({
-                container,
-                rows: t.rows,
-                columns: t.columns,
-                defaultSort: t.defaultSort,
-                globalSearch: false,               // the page already has a search box
-                pagination: { pageSize: 25, showMoreMax: 100 },
-                emptyMessage: 'No matching rows.'
-            });
-        }
-    }
 }
 
 // Address cell: short, monospaced, and linked through to the account page.
@@ -3238,6 +2947,8 @@ wireCloseControls(document, {
     back: () => history.back(), navigate: (p) => navigateTo(p),
     confirmFn: createConfirmDialog(document)
 });
+// The question before a vote, a close, a second, a proxy removal or a cleared identity is signed (lib/sign-question.js).
+const askToSign = createSignQuestion({ doc: document, page: () => routeGeneration, wallet: () => walletSession.revision(), notice: showTxNotice });
 
 const chainPages = createChainPages({ takePlace: (lists) => itemPager.takePlace(lists), mount: (...item) => itemPager.mount(...item) });
 // Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
@@ -3307,78 +3018,6 @@ async function fetchApiJson(url, options) {
         throw err;
     }
     return data;
-}
-
-async function deepSearchNetwork(query) {
-    // Guard: an empty query usually means the page was refreshed and
-    // `currentSearchQuery` was reset. Calling /api/search/ with no path param
-    // produces a 404 (or a Cloudflare 502 when the origin can't be reached),
-    // which surfaces as a confusing error. Render the empty-state prompt
-    // instead so the user can type a query.
-    const q = (query || '').trim();
-    if (!q) {
-        renderSearchPrompt('Type a query before searching the network.');
-        return;
-    }
-
-    if (searchResultsContainer) searchResultsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Querying Deep Network RPC...</div>';
-    try {
-        const response = await fetch(`/api/search/${encodeURIComponent(q)}`);
-        if (!response.ok) {
-            // Try to read a JSON-shaped error message first; if the upstream
-            // returned an nginx/Cloudflare HTML error page, parseJsonResponse
-            // converts it to a readable string instead of throwing
-            // "Unexpected token '<'".
-            try {
-                const err = await parseJsonResponse(response);
-                searchResultsContainer.innerHTML = stateLine('failed', 'Deep Search Failed: ' + (err.error || 'unknown error'));
-            } catch (e) {
-                searchResultsContainer.innerHTML = `<div class="ui-state is-failed" role="alert">${icon('bx-error')}Deep Search Failed: ${stakingEscapeHtml(e.message)}<br><span class="ui-caption">If this keeps happening, the chain RPC is likely timing out; try again in a minute.</span></div>`;
-            }
-            return;
-        }
-
-        const data = await parseJsonResponse(response);
-        let html = '';
-
-        // Audit F-180 (round 2). Every one of these was interpolated RAW into
-        // innerHTML, and `data.data.name` is the account's ON-CHAIN IDENTITY —
-        // an arbitrary string any account can set for the price of the identity
-        // deposit. So anyone willing to pay it could put script into the deep
-        // search results of every visitor who looked them up, on the same
-        // origin that signs transactions.
-        //
-        // This is the same class as F-013, which was closed on the account
-        // Display cell — a DIFFERENT paint path for the same field. The round-1
-        // escaping test only grepped renderBlocks/renderTransactions, so it
-        // could not see this one; test/escaping.test.js now covers it too.
-        //
-        // Numbers go through the escaper as well. They are numbers today, but
-        // "it is a number so it cannot be markup" is exactly the assumption
-        // that made `name` raw in the first place.
-        const E = stakingEscapeHtml;
-        if (data.type === 'block') {
-            html += `<h3 class="ui-section-title ui-ruled" style="margin-top: 20px;">Block Detail (Deep Search)</h3>`;
-            html += `<div style="padding: 10px 0;">Block <strong>${E(data.data.number)}</strong> (${E(data.data.hash)})<br>Author: ${E(data.data.authorAddress)}<br>${E(data.data.extrinsicsCount)} extrinsics, ${E(data.data.eventsCount)} events</div>`;
-        } else if (data.type === 'account') {
-            html += `<h3 class="ui-section-title ui-ruled" style="margin-top: 20px;">Account Detail (Deep Search)</h3>`;
-            html += `<div style="padding: 10px 0;">Address: <strong>${E(data.data.address)}</strong><br>Identity: ${E(data.data.name)}<br>Total Balance: ${E(Number(data.data.balance).toFixed(4))} PDEX<br>Free: ${E(Number(data.data.free).toFixed(4))} PDEX, Reserved: ${E(Number(data.data.reserved).toFixed(4))} PDEX</div>`;
-        }
-
-        if (html) {
-            if (searchResultsContainer) searchResultsContainer.innerHTML = html;
-            // A real result is on screen — repurpose the button as "Back to search"
-            // so the user has an obvious one-click way back to the local view.
-            setDeepSearchButtonMode('back');
-        } else {
-            // The chain didn't recognise the query as a block or account.
-            // Leave the button in "deep" mode so the user can refine and retry.
-            if (searchResultsContainer) searchResultsContainer.innerHTML = stateLine('empty', 'No matching block or account found on-chain for that query.');
-        }
-
-    } catch (err) {
-        searchResultsContainer.innerHTML = stateLine('failed', 'Deep search error: ' + err.message);
-    }
 }
 
 // --- SEO router (clean URLs + per-route metadata) ----------------------------
@@ -4204,6 +3843,7 @@ function routeTo(target) {
     stopCouncilPolling(); democracyView.stop(); govDetailPage.stop();
     leavePayoutModal();
     if (!target) target = 'home';
+    askToSign.close();   // an open question belongs to its page: a No
     leavePageDialogs(document);   // Stake, Send, Unstake, Identity: with their page, unless something is being signed
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
@@ -4398,13 +4038,7 @@ function routeTo(target) {
             } else if (mainTarget === 'treasury') {
                 fetchTreasuryData();
             } else if (mainTarget === 'search') {
-                // /search reached without an active query — usually a page
-                // refresh on the search results page, which loses the
-                // in-memory `currentSearchQuery`. Render the inline prompt
-                // so users have a paste-friendly box to retype into, instead
-                // of staring at an empty results panel with a deep-search
-                // button that has nothing to query.
-                if (!currentSearchQuery) renderSearchPrompt();
+                searchPage.visit();
             } else if (mainTarget === 'privacy' || mainTarget === 'cookies') {
                 // /privacy and /cookies are fully static HTML — no fetcher.
                 // Inject a route-scoped JSON-LD WebPage entry so crawlers
@@ -7762,11 +7396,12 @@ function onWalletChanged() {
     invalidateWalletFetch();
     democracyView.restart();                // "You voted" follows the wallet
     govDetailPage.accountChanged();         // and so does an item page's Actions panel
+    askToSign.close();                      // an open question was asked for the old account; it says why
     closeSigningModals(document);           // a modal opened for the old account must not sign for the new one
     refreshWalletPageTitle();               // /wallet/<address> becomes, or stops being, "My Account" in place
     const here = readRouteFromLocation();
-    // discussions, council, treasury... re-render for the new identity; /staking-rewards follows on its own
-    if (!isWalletRoute(here) && !selfManagedRoute(here)) routeTo(here);
+    // discussions, council, treasury... re-render for the new identity; /staking-rewards follows on its own; /search has nothing of the wallet
+    if (!isWalletRoute(here) && !selfManagedRoute(here) && here !== 'search') routeTo(here);
 }
 
 // The /wallet/<address> title follows the session (lib/wallet-aware.js walletDashboardSeo); other pages are left alone.
@@ -9671,13 +9306,15 @@ async function submitClearIdentity(event, hold = null) {
     const data = currentWalletData;
     if (!data) return showIdentityError('Wallet data is not loaded.');
     if (!isSameAddress(getStoredWallet(), data.address)) return showIdentityError('Connect this wallet to clear its identity.');
-    const expectedRevision = walletSession.revision();   // with data.address, before confirm() can hold the page
-    if (!confirm('Clear your on-chain identity and reclaim the deposit? You can set a new identity at any time.')) return;
+    const expectedRevision = walletSession.revision();   // with data.address, before the question
+    // A wallet change closes the dialog too, so the reason is also shown outside it.
+    const error = (m) => { showIdentityError(m); if (document.getElementById('identity-modal')?.style.display === 'none') showTxNotice(m); };
+    if (!(await askToSign(clearIdentityQuestion(), { hold, button: '#clear-identity-tx-btn', error }))) return;
     await submitSignedTx({
         wait: hold,
         buildTx: (api) => api.tx.identity.clearIdentity(),
         label: 'Clear identity',
-        expectedWallet: data.address,   // the wallet may change while confirm() is open
+        expectedWallet: data.address,   // the wallet may change while the question is open
         expectedRevision,
         action: { key: 'identity.clear' },
         button: document.getElementById('clear-identity-tx-btn'),
@@ -10578,9 +10215,9 @@ const govDetailPage = createGovDetailPage({ root: () => document.getElementById(
     h: { esc: stakingEscapeHtml, num: stakingFormatNumber, pdex: stakingFormatPDEX, shortAddr: stakingShortAddress, fmtDate: formatLocalDateTime, helpIcon, connectPrompt: () => buildWalletConnectPrompt() },
     // The Actions panel runs the Democracy and Council pages' own functions (lib/gov-actions.js).
     same: (a, b) => isSameAddress(a, b),
-    actions: { vote: (i, side) => openReferendumVoteModal(i, side), second: (i, seconds) => secondPublicProposal(i, seconds),
-        motionVote: async (hash, i, aye, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key); },
-        motionClose: async (hash, i, key) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key); } },
+    actions: { vote: (i, side) => openReferendumVoteModal(i, side), second: (i, seconds, deposit, hold) => secondPublicProposal(i, seconds, deposit, hold),
+        motionVote: async (hash, i, aye, key, hold) => { if (!(await ensureCollectiveData(key))) return; return councilMotionVote(hash, i, aye, key, hold); },
+        motionClose: async (hash, i, key, hold) => { if (!(await ensureCollectiveData(key))) return; return councilMotionClose(hash, i, key, hold); } },
     loadThread: (id, el, o) => fetchDiscussionThread(id, o.focus, el, { embedded: true, onRendered: o.onRendered, quiet: o.quiet }), setSeo: (o) => updateSeoMeta('governance-details', { canonicalPath: window.location.pathname, ...o }),
     mountPager: (...a) => itemPager.mount(...a),
     getApi: () => globalApi, toAddress: toPolkadexAddress, account: () => getStoredWallet(), location: () => window.location, env: { navigator, document },
@@ -11385,11 +11022,11 @@ function wireMotionActionButtons(scope, view) {
     // attempt: a motion opened while this one is being signed stays on screen until it is over (lib/gov-actions.js createGovHolds).
     const on = (cls, run) => scope.querySelectorAll(cls).forEach(b => b.addEventListener('click', () => {
         const hash = b.getAttribute('data-hash');
-        govDetailPage.attempt(view.key + ':' + hash, () => run(hash, b.getAttribute('data-index')));
+        govDetailPage.attempt(view.key + ':' + hash, (hold) => run(hash, b.getAttribute('data-index'), hold));
     }));
-    on('.motion-aye-btn', (hash, index) => councilMotionVote(hash, index, true, view.key));
-    on('.motion-nay-btn', (hash, index) => councilMotionVote(hash, index, false, view.key));
-    on('.motion-close-btn', (hash, index) => councilMotionClose(hash, index, view.key));
+    on('.motion-aye-btn', (hash, index, hold) => councilMotionVote(hash, index, true, view.key, hold));
+    on('.motion-nay-btn', (hash, index, hold) => councilMotionVote(hash, index, false, view.key, hold));
+    on('.motion-close-btn', (hash, index, hold) => councilMotionClose(hash, index, view.key, hold));
 }
 
 // Wire the filter controls and per-motion action buttons.
@@ -11454,7 +11091,14 @@ function renderResolvedMotions(resolved, view = COLLECTIVE_VIEWS.council) {
     </div>`;
 }
 
-function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
+// Why a motion can no longer be voted on or closed, as far as the page knows by now, or '' (lib/sign-question.js).
+function motionOver(view, hash, idx, wallet) {
+    const d = view.getData(), live = liveMotions(view.key);
+    return motionGone({ motions: d && Array.isArray(d.motions) ? overlayLiveMotions(d.motions, live) : null, members: d && overlayLiveMembers(d.members, live, isSameAddress), hash, idx,
+        mine: (m) => isSameAddress(m.address, wallet), page: govDetailPage.over(view.key + ':' + hash) });
+}
+
+async function councilMotionVote(hash, index, approve, collectiveKey = 'council', hold = null) {
     const view = collectiveView(collectiveKey);
     const data = view.getData();
     if (!data || !data.collectivePallet) return showTxNotice(`${view.label} data is not ready yet.`);
@@ -11483,7 +11127,8 @@ function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
                      `That usually means the motion just closed, or the page data is stale. Reload and try again.\n\n` +
                      `(Refusing rather than guessing: an unset index would encode as 0 and cast your vote on motion #0.)`);
     }
-    if (!confirm(`Cast a ${approve ? 'AYE' : 'NAY'} vote on ${view.label.toLowerCase()} motion #${idx}?`)) return;
+    const expectedRevision = walletSession.revision();   // with stored, before the question
+    if (!(await askToSign(motionVoteQuestion({ body: view.label.toLowerCase(), idx, aye: approve }), { hold, button: `.motion-${approve ? 'aye' : 'nay'}-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     const pallet = data.collectivePallet;
     return submitSignedTx({
         buildTx: (api) => {
@@ -11510,13 +11155,14 @@ function councilMotionVote(hash, index, approve, collectiveKey = 'council') {
             } catch (e) { /* diagnostics must never block a vote */ }
             return tx;
         },
+        expectedWallet: stored, expectedRevision,
         label: `${view.label} motion #${idx} ${approve ? 'aye' : 'nay'} vote`,
         action: { key: 'council.vote', params: { aye: approve, idx, body: view.label.toLowerCase() } },
         onStage: fanStage(motionStage(view, hash, approve ? 'aye' : 'nay'), govDetailPage.stage(view.key + ':' + hash, approve ? 'aye' : 'nay'))
     });
 }
 
-function councilMotionClose(hash, index, collectiveKey = 'council') {
+async function councilMotionClose(hash, index, collectiveKey = 'council', hold = null) {
     const view = collectiveView(collectiveKey);
     const data = view.getData();
     if (!data || !data.collectivePallet) return showTxNotice(`${view.label} data is not ready yet.`);
@@ -11544,11 +11190,13 @@ function councilMotionClose(hash, index, collectiveKey = 'council') {
     if (!Number.isInteger(idx) || idx < 0) {
         return showTxNotice('This motion has no on-chain vote index available, so it cannot be closed safely.\n\nReload the page and try again.');
     }
-    if (!confirm(`Close ${view.label.toLowerCase()} motion #${idx}?\n\nThis finalizes the vote and, if it passed, dispatches the proposed call.`)) return;
+    const expectedRevision = walletSession.revision();   // with stored, before the question
+    if (!(await askToSign(motionCloseQuestion({ body: view.label.toLowerCase(), idx }), { hold, button: `.motion-close-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     const pallet = data.collectivePallet;
     const weightBound = { refTime: motion.weightRefTime || '10000000000', proofSize: motion.weightProofSize || '500000' };
     return submitSignedTx({
         buildTx: (api) => api.tx[pallet].close(hash, idx, weightBound, motion.lengthBound || 0),
+        expectedWallet: stored, expectedRevision,
         label: `${view.label} motion #${idx} close`,
         action: { key: 'council.close', params: { idx, method: motion.method, body: view.label.toLowerCase() } },
         onStage: fanStage(motionStage(view, hash, 'close'), govDetailPage.stage(view.key + ':' + hash, 'close'))
@@ -12582,15 +12230,18 @@ async function submitReferendumVote() {
     document.addEventListener('click', e => {
         const b = e.target && e.target.closest ? e.target.closest('.democracy-second-btn') : null;
         if (!b || b.disabled || !/^\d+$/.test(b.getAttribute('data-prop-index') || '')) return;
-        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), () => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0));
+        govDetailPage.attempt('prop:' + Number(b.getAttribute('data-prop-index')), (hold) => secondPublicProposal(Number(b.getAttribute('data-prop-index')), Number(b.getAttribute('data-seconds')) || 0, b.getAttribute('data-deposit'), hold));
     });
 })();
 
 // Second a public proposal: the Public Proposals tab and the proposal's own page.
-function secondPublicProposal(idx, seconds) {
+// deposit: in PDEX, as the page shows it.
+async function secondPublicProposal(idx, seconds, deposit, hold = null) {
     if (!/^\d+$/.test(String(idx))) return showTxNotice('Invalid proposal index.');   // F-118: Number('') is 0
-    if (!confirm(`Second public proposal #${idx}? This locks a deposit equal to the proposer's until the proposal is tabled.`)) return;
-    return submitSignedTx({ buildTx: api => buildSecondTx(api, idx, seconds), label: `Second public proposal #${idx}`,
+    const expectedWallet = getStoredWallet(), expectedRevision = walletSession.revision();   // before the question
+    const gone = () => proposalGone({ proposals: (democracyView.data() || {}).publicProposals, idx, page: govDetailPage.over('prop:' + idx) });
+    if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
+    return submitSignedTx({ buildTx: api => buildSecondTx(api, idx, seconds), expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
         action: { key: 'democracy.second', params: { n: idx } }, onStage: fanStage(democracyView.stage('prop:' + idx, 'second'), govDetailPage.stage('prop:' + idx, 'second')) });
 }
 
@@ -12705,18 +12356,19 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
         // Drawn in place (lib/wallet-sections.js): an unchanged list is not touched; a row a block proved removed settles, then leaves.
         // Remove handlers on the rows drawn: each fires proxy.removeProxy(delegate, type, delay).
         walletSections.paintProxies(el, { address, isOwn: isOwnWallet, payload: data, ctx, bind: (list) => { if (isOwnWallet) {
-            list.querySelectorAll('.proxy-remove-btn').forEach(btn => btn.addEventListener('click', () => {
+            list.querySelectorAll('.proxy-remove-btn').forEach(btn => btn.addEventListener('click', async () => {
                 const proxyType = btn.getAttribute('data-proxy-type');
                 const delay = parseInt(btn.getAttribute('data-delay'), 10) || 0;
                 // Chain-read, not typed: re-encode to the chain prefix and never block the removal.
                 let delegate = btn.getAttribute('data-delegate');
                 try { delegate = chainDelegate(delegate, ss58PrefixOf(globalApi)); } catch (_) { /* keep the chain's own string */ }
-                if (!confirm(`Remove proxy ${stakingShortAddress(delegate)} (${proxyType})?`)) return;
+                const row = proxyButton(btn), drawn = () => document.getElementById('wallet-proxy-list');   // the list may be drawn again meanwhile
+                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay }), { button: row, gone: () => proxyGone(drawn(), row) }))) return;
                 submitSignedTx({
                     buildTx: api => api.tx.proxy.removeProxy(delegate, proxyType, delay),
                     label: `Remove ${proxyType} proxy`,
                     action: { key: 'proxy.remove', params: { delegate, type: proxyType, delay } },
-                    button: btn,
+                    button: drawn()?.querySelector(row) || btn,
                     busyText: 'Signing…',
                     expectedWallet: address,
                     expectedRevision

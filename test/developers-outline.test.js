@@ -175,7 +175,9 @@ describe('F-083 — the documented tiers match the handlers', () => {
         // The locks breakdown is the same kind of data (live public balances and locks), so it joins them.
         // The proxied stashes (Sprint 7) are public chain data too: the proxy events and Proxy.Proxies, the same for every visitor.
         // The validator page is public too: era history, scorecard and payouts health, the same for every visitor.
-        const PUBLIC_ACCOUNT = ['/api/validator/:address', '/api/account/:address', '/api/account/:address/history', '/api/account/:address/locks', '/api/account/:address/staking-status', '/api/validator/:address/status', '/api/proxied-stashes/:address'];
+        // The unpaid payouts of a validator are public chain data. The labels of an address are public for an anonymous
+        // caller only; the table says so and test/api-cache-default.test.js holds the handler to it.
+        const PUBLIC_ACCOUNT = ['/api/validator/:address/unpaid-payouts', '/api/labels/:address', '/api/validator/:address', '/api/account/:address', '/api/account/:address/history', '/api/account/:address/locks', '/api/account/:address/staking-status', '/api/validator/:address/status', '/api/proxied-stashes/:address'];
         const shareable = CACHE_TIERS.filter(t => t.header.startsWith('public'));
         for (const t of shareable) {
             for (const r of t.routes.filter(r => !PUBLIC_ACCOUNT.includes(r))) {

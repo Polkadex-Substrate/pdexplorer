@@ -125,15 +125,19 @@ describe('F-180 — the deep-search paint path (round 2)', () => {
     // The lesson is about the TEST, not just the code: an escaping test scoped
     // to named functions verifies those functions, not the property. This block
     // is scoped to the sink instead.
+    // The paint path lives in lib/search-page.js (networkResultHtml).
+    const paint = readRepo('lib/search-page.js', import.meta.url);
     function deepSearchBlock() {
-        const at = src.indexOf("if (data.type === 'block')");
+        const at = paint.indexOf('export function networkResultHtml');
         assert.notEqual(at, -1, 'the deep-search render block moved or was renamed');
-        return src.slice(at, src.indexOf('if (html) {', at));
+        return paint.slice(at, paint.indexOf('return html;', at));
     }
 
     test('every interpolation in the deep-search result is escaped', () => {
+        // link() escapes its own argument twice over (checked on the next line); the author branch is that link or a fixed word.
+        assert.match(deepSearchBlock(), /const link = \(address\) => `<a href="\/account\/\$\{E\(encodeURIComponent\(address\)\)\}" class="item-link mono">\$\{E\(address\)\}<\/a>`;/);
         const raw = interpolations(deepSearchBlock())
-            .filter(e => !/^E\(|stakingEscapeHtml|escapeHtml/.test(e));
+            .filter(e => !/^E\(|stakingEscapeHtml|escapeHtml/.test(e) && e !== "author === 'System' ? 'System' : link(author)" && e !== 'link(author)');
         assert.deepEqual(raw, [],
             `deep search interpolates unescaped chain data: ${raw.join(' | ')}`);
     });
@@ -141,14 +145,15 @@ describe('F-180 — the deep-search paint path (round 2)', () => {
     test('the on-chain identity specifically goes through the escaper', () => {
         // Naming the field, because this is the one an attacker controls
         // directly and cheaply.
-        assert.match(deepSearchBlock(), /Identity: \$\{E\(data\.data\.name\)\}/,
+        assert.match(deepSearchBlock(), /Identity: \$\{E\(account\.name\)\}/,
             'the on-chain identity is raw in deep search again — that IS F-180');
+        assert.match(src, /createSearchPage\(\{[^}]*esc: stakingEscapeHtml/, 'the page is given the shared escaper');
     });
 
     test('NO innerHTML sink in this file interpolates data.data.* raw', () => {
         // The generalised form. F-013 closed one path, F-180 was a second one
         // for the same data. Catch the third.
-        const bad = [...src.matchAll(/\$\{(data\.data\.[A-Za-z_.]+)\}/g)].map(m => m[1]);
+        const bad = [...(src + paint).matchAll(/\$\{((?:data\.data|block|account)\.(?:hash|name|address|authorAddress))\}/g)].map(m => m[1]);
         assert.deepEqual(bad, [],
             `raw data.data.* interpolation(s) remain: ${bad.join(', ')}`);
     });

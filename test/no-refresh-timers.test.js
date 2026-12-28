@@ -71,7 +71,7 @@ export const ALLOW = [
     { file: 'lib/account-load-older.js', has: /button\.disabled = false;\s+button\.textContent = 'Retry'/, why: 'ui: the Load older button is pressable again once Retry-After has passed (it reads nothing)' },
     { file: 'script.js', has: /blocksFetched = false; fetchBlocks\(\)/, why: 'retry: the blocks list waits for the indexer to initialise (page load, not an action)' },
     { file: 'script.js', has: /eventsFetched = false; fetchEvents\(\)/, why: 'retry: the events list waits for the indexer to initialise (page load, not an action)' },
-    { file: 'script.js', has: /inputEl\.focus\(\)/, why: 'ui: the search box takes focus after layout' },
+    { file: 'lib/search-page.js', has: /setTimeout\(resolve, ms, late\)/, why: 'time limit: a list or network search that does not answer ends in a state (reads nothing again)' },
     { file: 'script.js', has: /helpSearchTimer = setTimeout/, why: 'debounce: help search while typing' },
     { file: 'lib/brand-page.js', has: /brand-swatch-hex/, why: 'ui: "copied!" on a brand swatch fades' },
     { file: 'script.js', has: /councilCatchup\[key\] = setTimeout/, why: 'catch-up: the live council feed saw a change the server snapshot lacks (8 s, allowed by the R4 review)' },

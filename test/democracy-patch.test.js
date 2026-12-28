@@ -143,6 +143,12 @@ describe('cells', () => {
         assert.match(action, /disabled/);
     });
 
+    test('the Second button carries the deposit of its row, and nothing when that is no number above 0', () => {
+        const cells = democracyCells(h), at = (deposit) => /data-deposit="([^"]*)"/.exec(cells.cell('prop', { index: 4, seconds: 2, deposit }, 'action'));
+        assert.ok(at(7), 'no deposit on the button');
+        assert.deepEqual([7, '12.5', 0, null, undefined, 'x"><b>', NaN, -1].map((d) => at(d)[1]), ['7', '12.5', '', '', '', '', '', '']);
+    });
+
     test('index values that are not integers never reach an attribute', () => {
         const cells = democracyCells(h);
         assert.equal(cells.cell('ref', { refIndex: '"><script>', status: 'Ongoing' }, 'vote'), '');
