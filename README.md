@@ -1353,7 +1353,13 @@ Before submitting:
 
 ## License
 
-[MIT](./LICENSE) — though check the file before assuming.
+Polkadex Explorer's original source code is available under the [MIT License](./LICENSE).
+Keep the copyright and permission notices with copies or substantial portions of the code.
+
+Third-party software and assets retain their own terms. See the [site notices](./public/THIRD-PARTY-NOTICES.txt)
+for WalletConnect and the [font credits](./tools/og/README.md#fonts-and-licences) for the preview image.
+The [standalone validator payout bot](https://github.com/Polkadex-Substrate/validator-payout-bot)
+has its own license.
 
 ---
 
