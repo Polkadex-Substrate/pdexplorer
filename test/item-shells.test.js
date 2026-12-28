@@ -54,7 +54,7 @@ const ITEMS = {
 // Addresses that look like items and are not, or that the scripts send to another address: no canonical at all.
 const NOT_ITEMS = [
     '/block/abc', '/block/0100', '/block/-1', '/block/1.5', '/block/12345678901', '/block/100/x', `/block/${HASH}`,
-    '/block/100\n', '/block/"><script>alert(1)</script>', '/block/100"onload="x',
+    '/block/100\n', '/block/\n100', '/tx/\n/x', '/democracy/\n/5', '/block/"><script>alert(1)</script>', '/block/100"onload="x',
     '/validator/abc', `/validator/${ADDR}x`, `/validator/${ADDR.slice(0, -1)}`, `/validator/${ADDR.slice(0, -1)}0`, `/account/${ADDR}/y`,
     '/account/15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5', '/account/<b>',
     '/tx/5', `/tx/x/${HASH}`, `/tx/5/${HASH.slice(0, -1)}`, `/tx/5/${HASH}0`, `/tx/05/${HASH}`, `/tx/5/${HASH.toUpperCase()}`, '/tx/5/event-5-1',
@@ -189,6 +189,17 @@ test('every Polkadex address has the shape nginx accepts', () => {
     for (const k of keys) { const a = encodeAddress(k, ring.ss58Format ?? 88); assert.equal(canonicalOf(serve(`/account/${a}`).html), `${OG_ORIGIN}/account/${a}`, a); }
 });
 
+test('every pattern that fills a page reads the address to its very end, with the end mark', () => {
+    // `$` also accepts a trailing line break in nginx, and JavaScript has no \z, so the reader above cannot tell them apart.
+    const maps = parseNginx(CONF).filter(n => n.words[0] === 'map' && /^\$og_item_/.test(n.words[2]));
+    assert.equal(maps.length, 4);
+    for (const m of maps) for (const { words: [key, value] } of m.body.filter(n => n.words[0] !== 'default')) {
+        if (value === '/_item/none.html') { assert.ok(!key.includes('?<'), key); continue; }
+        assert.match(key, /^"~\^\/.*\/\?\\z"$|^"~\^\(\?<og_path>.*\/\?\\z"$/, key);
+        assert.doesNotMatch(value, /\$uri|\$request_uri|\$args/, value);
+    }
+});
+
 test('the two servers use the same rules for pages', () => {
     const rules = (port) => locationsIn(serverOn(parseNginx(CONF), port), m => m === '/')[0].body.map(render).filter(r => /^(try_files|sub_filter|set \$item_)/.test(r));
     assert.deepEqual(rules(8080), rules(8443));
@@ -199,9 +210,9 @@ describe('the sitemap lists the governance items', () => {
     test('one address per referendum and motion, the canonical one, newest first', () => {
         const urls = governanceSitemapUrls({
             siteUrl: OG_ORIGIN,
-            referenda: [{ refIndex: 41 }, { refIndex: 40 }, { refIndex: 0 }],
-            councilMotions: [{ motionIndex: 147, hash: HASH }, { motionIndex: 148, hash: HASH }],
-            technicalMotions: [{ motionIndex: 2, hash: HASH }],
+            referenda: () => [{ refIndex: 41 }, { refIndex: 40 }, { refIndex: 0 }],
+            councilMotions: () => [{ motionIndex: 147, hash: HASH }, { motionIndex: 148, hash: HASH }],
+            technicalMotions: () => [{ motionIndex: 2, hash: HASH }],
         });
         assert.deepEqual(urls.map(u => u.loc.slice(OG_ORIGIN.length)), ['/democracy/referendum/41', '/democracy/referendum/40', '/democracy/referendum/0',
             '/council/motion/148', '/council/motion/147', '/council/tc-motion/2']);
@@ -213,14 +224,21 @@ describe('the sitemap lists the governance items', () => {
         }
     });
     test('a row without a usable index is left out, and missing tables give nothing', () => {
-        assert.deepEqual(governanceSitemapUrls({ siteUrl: OG_ORIGIN, referenda: [{ refIndex: null }, { refIndex: -1 }, { refIndex: 1.5 }, {}, null], councilMotions: [{ motionIndex: null, hash: HASH }, { motionIndex: 'x' }] }), []);
-        assert.deepEqual(governanceSitemapUrls({ siteUrl: OG_ORIGIN }), []);
+        assert.deepEqual(governanceSitemapUrls({ siteUrl: OG_ORIGIN, referenda: () => [{ refIndex: null }, { refIndex: -1 }, { refIndex: 1.5 }, {}, null], councilMotions: () => [{ motionIndex: null, hash: HASH }, { motionIndex: 'x' }], technicalMotions: () => null }), []);
     });
     test('each list is capped, the newest kept', () => {
-        const urls = governanceSitemapUrls({ siteUrl: OG_ORIGIN, limit: 2, referenda: [1, 2, 3].map(refIndex => ({ refIndex })) });
+        const urls = governanceSitemapUrls({ siteUrl: OG_ORIGIN, limit: 2, referenda: () => [1, 2, 3].map(refIndex => ({ refIndex })), councilMotions: () => [], technicalMotions: () => [] });
         assert.deepEqual(urls.map(u => u.loc.split('/').pop()), ['3', '2']);
     });
-    test('server.js adds them, one failed table read at a time', () => {
+    test('a table that cannot be read leaves the others in', () => {
+        const broken = () => { throw new Error('no such table'); };
+        const read3 = (a, b, c) => governanceSitemapUrls({ siteUrl: OG_ORIGIN, referenda: a, councilMotions: b, technicalMotions: c }).map(u => u.loc.slice(OG_ORIGIN.length));
+        const r = () => [{ refIndex: 1 }], m = () => [{ motionIndex: 2 }];
+        assert.deepEqual(read3(broken, m, m), ['/council/motion/2', '/council/tc-motion/2']);
+        assert.deepEqual(read3(r, broken, m), ['/democracy/referendum/1', '/council/tc-motion/2']);
+        assert.deepEqual(read3(r, m, broken), ['/democracy/referendum/1', '/council/motion/2']);
+    });
+    test('server.js adds them', () => {
         const src = read('server.js');
         const body = src.slice(src.indexOf('function buildSitemapXml()'), src.indexOf('// --- Cache-Control helpers ---'));
         assert.match(body, /governanceSitemapUrls\(/);

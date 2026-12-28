@@ -3295,13 +3295,12 @@ function buildSitemapXml() {
         }
     } catch (e) { /* ignore */ }
 
-    // Referenda and motions. Each table on its own: one that is missing before the first sync must not hide the others.
-    const rowsOf = (readRows) => { try { return readRows(); } catch (e) { return []; } };
+    // Referenda and motions.
     urls.push(...governanceSitemapUrls({
         siteUrl: SITE_URL,
-        referenda: rowsOf(() => db.getDemocracyReferenda()),
-        councilMotions: rowsOf(() => db.getCollectiveMotionIndex('council')),
-        technicalMotions: rowsOf(() => db.getCollectiveMotionIndex('technicalCommittee')),
+        referenda: () => db.getDemocracyReferenda(),
+        councilMotions: () => db.getCollectiveMotionIndex('council'),
+        technicalMotions: () => db.getCollectiveMotionIndex('technicalCommittee'),
     }));
 
     // Top holders — public ranking pages.
