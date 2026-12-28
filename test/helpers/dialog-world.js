@@ -1,6 +1,7 @@
 // The dialogs that sign (Stake, Send, Unstake, Identity) for tests: the functions, the click wiring, the close wiring and the
 // start of routeTo are the real ones of script.js, run on index.html's own markup with the real tracker (lib/tx-submit.js);
 // only the chain and the wallet are fakes. real: resolveWalletSigner is the real one too, over a wallet that answers when told.
+// review: the account is a multisig and its review is the real one (lib/multisig-view.js), which reads the global document.
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { encodeAddress } from '@polkadot/util-crypto';
@@ -15,6 +16,9 @@ import { closeSigningModals, createRouteScope } from '../../lib/wallet-aware.js'
 import { trackSignedTx } from '../../lib/tx-submit.js';
 import { mountIdentityEditor } from '../../lib/identity-editor-view.js';
 import { questionWorld } from './sign-question-world.js';
+import { createMultisigUI } from '../../lib/multisig-view.js';
+import { multisigChain } from './multisig-review-dom.js';
+import { A } from './wallet-world.js';
 
 const SCRIPT = readRepo('script.js', new URL('../x', import.meta.url));
 export const ME = encodeAddress(new Uint8Array(32).fill(7), 88);
@@ -30,18 +34,29 @@ const FNS = ['openStakeModal', 'openSendModal', 'openUnstakeModal', 'openIdentit
 const LETS = 'let routeGeneration = 0, payoutRun = null, stakeSelected = new Map(), sendValidRecipient, sendLastFeePDEX = null, sendFeeEstimateFailed = false, sendFeeDebounce = null, unstakeFullUnbondIntent = false, unstakeMaxPlanck = null, withdrawControllerAddress = null;';
 
 const open = new Set();   // each window holds the whole page: a file with many tests closes them after each one
-export const closeWorlds = async () => { for (const w of open) { open.delete(w); await w.happyDOM.close(); } };
-export function world({ real = false } = {}) {
+const page = { document: globalThis.document, MutationObserver: globalThis.MutationObserver };
+export const closeWorlds = async () => { Object.assign(globalThis, page); for (const w of open) { open.delete(w); await w.happyDOM.close(); } };
+export function world({ real = false, review = false } = {}) {
     const win = new Window({ url: 'https://explorer.test/wallet/' + ME, settings }), doc = win.document;
     open.add(win);
     doc.body.innerHTML = BODY;
     const w = { win, doc, signers: [], signs: [], spans: null, recheck: null, trackers: [], mount: null, errors: [], multisig: null, reviews: [], letGo: 0,
         cards: [], withdrawn: [], requests: [], gap: null, callable: null, sends: [], revision: 1 };
-    const tx = { method: { toHex: () => '0x00' }, nonce: { toNumber: () => 1 }, 
+    const tx = { method: { toHex: () => (review ? '0x0400' : '0x00') }, nonce: { toNumber: () => 1 }, 
         signAsync: async (who, o) => { if (w.gap) await w.gap.promise; if (real) return o.signer.signPayload({}); const d = defer(); w.signs.push(d); return d.promise; } };
     const api = { registry: {}, on() {}, off() {}, rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => 5 } }) } },
         tx: { staking: { withdrawUnbonded: (n) => { w.withdrawn.push(n); return tx; }, chill: () => tx, unbond: () => tx }, identity: { clearIdentity: () => tx } },
         query: { staking: { slashingSpans: () => (w.spans ? w.spans.promise : Promise.resolve({ isSome: false })) } } };
+    if (review) {
+        const chain = multisigChain({ signAsync: tx.signAsync, nonce: tx.nonce });
+        Object.assign(globalThis, { document: doc, MutationObserver: win.MutationObserver });
+        Object.assign(api, { genesisHash: chain.api.genesisHash, runtimeVersion: chain.api.runtimeVersion, registry: chain.api.registry, consts: chain.api.consts,
+            query: { ...api.query, ...chain.api.query }, tx: Object.assign(chain.api.tx, api.tx) });
+        w.multisig = chain.multisig;
+        w.accounts = async () => [{ address: A, name: 'Alice', source: 'x' }];
+        w.ui = createMultisigUI({ store: { find: () => w.multisig }, storage: { getItem: () => null, setItem() {} }, api: () => api, accounts: () => w.accounts(), selected: () => w.multisig.address,
+            select() {}, submit: (o) => w.run.submitSignedTx(o), refresh() {}, fetchJson: async () => ({}), canAskWallets: () => !!w.askWallets, askWallets: (s) => w.askWallets(s) });
+    }
     w.question = questionWorld({ doc, notice: (m) => w.errors.push(m) });
     const release = Object.assign(() => {}, { stage() {} });
     const scope = {
@@ -54,7 +69,7 @@ export function world({ real = false } = {}) {
         stakeFormPlan: () => ({ plan: { primary: 'SC-1' } }), stakeCopy: () => 'Sign', stakeResultParams: () => ({}), buildStakeTx: () => tx, buildCheckedUnbondTx: () => tx, buildTransferTx: () => tx,
         signerRoles: () => ({ controllerDiffers: false }), isPositiveNumberInput: (s) => Number(s) > 0, refreshWithdrawableUnbonded: async () => {}, pdexToPlanck: (s) => s, stakingFormatPDEX: String,
         sendRecipientProblem: () => null, sendableBalance: () => 100, getExistentialDepositPDEX: () => 0,
-        multisigStore: { find: () => w.multisig }, multisigUI: { review: async (o) => { w.reviews.push(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
+        multisigStore: { find: () => w.multisig }, multisigUI: { review: async (o) => { w.reviews.push(o); if (w.ui) await w.ui.review(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
         walletSession: { signingCheck: () => () => true, revision: () => w.revision, source: () => 'x', lastSource: () => 'x' }, liveRuntimeError: () => null, assertCallableTransaction: async () => { if (w.callable) await w.callable.promise; },
         allInjected: () => ({ x: {} }), signingKeys: () => ['x'], walletSources: { enabledKeys: () => ['x'], read: () => { const d = defer(); w.signers.push(d); return d.promise; },
             signer: () => ({ signPayload: () => { const d = defer(); w.requests.push(d); return d.promise; } }) },
@@ -69,10 +84,10 @@ export function world({ real = false } = {}) {
     const fns = real ? [...FNS, 'resolveWalletSigner'] : FNS;
     const own = new Set([...fns, 'spaNavDepth', 'routeTo', ...LETS.match(/(?<=(let|,) )\w+/g)]);
     const env = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !own.has(k), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => undefined) });
-    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\n${closing}\nreturn { setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
+    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\n${closing}\nreturn { setPayoutRun: (r) => { payoutRun = r; }, setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
     const el = (id) => doc.getElementById(id), shown = (id) => !!el(id).style.display && el(id).style.display !== 'none';
-    return Object.assign(w, { api, run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
-        answer: async (i = w.signers.length - 1) => { w.signers[i].resolve(real ? { status: 'ok', accounts: [{ address: ME }] } : { account: { address: ME }, signer: {} }); await flush(); } });
+    return Object.assign(w, { api, tx, run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
+        answer: async (i = w.signers.length - 1) => { w.signers[i].resolve(real ? { status: 'ok', accounts: [{ address: review ? A : ME }] } : { account: { address: ME }, signer: {} }); await flush(); } });
 }
 
 export const type = (w, id, v) => { w.el(id).value = v; };
