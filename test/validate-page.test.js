@@ -56,7 +56,15 @@ describe('on for everyone (no parameter, nothing stored)', () => {
         }
     });
     test('the validator help articles are in the help centre with no parameter', async () => {
-        const r = await page({ path: 'help/validator-status', probe: ['#help-article', '#help-sidebar-nav a[href="/help/validator-setup"]'] });
+        const current = '#help-sidebar-nav a[aria-current="page"]';
+        const status = current + '[href="/help/validator-status"]';
+        const r = await page({ path: 'help/validator-status', probe: ['#help-article', '#help-sidebar-nav a[href="/help/validator-setup"]', current, status] });
+        assert.equal(r.probe[current].count, 1);
+        assert.equal(r.probe[status].count, 1);
+        for (const path of ['help', 'help/unknown-topic']) {
+            const other = await page({ path, probe: [current] });
+            assert.equal(other.probe[current].count, 0, path);
+        }
         assert.equal(r.page, 'help');
         assert.match(r.probe['#help-article'].text, /Validator status/);
         assert.equal(r.probe['#help-sidebar-nav a[href="/help/validator-setup"]'].count, 1);

@@ -3428,7 +3428,8 @@ function renderHelpArticle(slug) {
         <span>Next →</span><strong>${stakingEscapeHtml(next.title)}</strong></a>` : '<span></span>';
 
     article.innerHTML = `<nav class="help-breadcrumb">
-            <a href="/help" class="item-link">Help</a> / <span>${stakingEscapeHtml(topic.title)}</span>
+            <a href="/help" class="item-link">Help</a>
+            <span class="help-breadcrumb-title">/ ${stakingEscapeHtml(topic.title)}</span>
             ${closeControlHtml({ parent: 'help' })}
         </nav>
         <header class="help-article-header">
@@ -3452,12 +3453,15 @@ function renderHelpSidebar(activeSlug) {
         if (!topics.length) continue;
         html += `<div class="help-cat"><h4>${stakingEscapeHtml(cat.label)}</h4><ul>`;
         for (const t of topics) {
-            const cls = t.slug === activeSlug ? 'help-nav-link active' : 'help-nav-link';
-            html += `<li><a href="/help/${stakingEscapeHtml(t.slug)}" class="${cls}">${stakingEscapeHtml(t.title)}</a></li>`;
+            const current = t.slug === activeSlug ? ' aria-current="page"' : '';
+            html += `<li><a href="/help/${stakingEscapeHtml(t.slug)}" class="help-nav-link"${current}>${stakingEscapeHtml(t.title)}</a></li>`;
         }
         html += '</ul></div>';
     }
     nav.innerHTML = html;
+    // Reveal the current topic without scrolling the article or moving focus.
+    const link = nav.querySelector('[aria-current="page"]');
+    nav.scrollTop = link ? link.offsetTop - (nav.clientHeight - link.offsetHeight) / 2 : 0;
 }
 
 // Wire the in-page search input. Debounced so we don't re-render every keystroke
