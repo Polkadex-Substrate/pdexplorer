@@ -689,15 +689,39 @@ describe('a multisig review releases the panel hold however it ends', () => {
             deps: { submit, connected: () => OTHER, isSame: same, api: () => fakeTxApi({ locksAfter: [] }), hold: (on) => holds.push(on), refresh: () => { refreshed++; } } });
         return { holds, msg, refreshed: () => refreshed };
     };
+    // What the panel is told and in which order: the hold, the message, the report, the re-read.
+    const trace = async (end) => {
+        const seen = [], msg = msgEl();
+        await runLockAction('migrate-currency', { model: orphanModel, address: ME, msg,
+            deps: { submit: async (o) => { seen.length = 0; o.onMultisigEnd('closed', end); }, connected: () => OTHER, isSame: same, api: () => ({}),
+                hold: (on) => seen.push(`hold ${on}`), report: (e) => seen.push(e), refresh: () => seen.push('refresh') } });
+        return { seen, msg };
+    };
     test('submit passes onMultisigEnd', async () => {
         const r = await run(async (o) => { assert.equal(typeof o.onMultisigEnd, 'function'); });
         assert.deepEqual(r.holds, [true], 'still held while the review is open');
     });
-    test('the review closed without signing: released, nothing claimed', async () => {
+    test('the review closed without signing: released, one quiet line, the balances are not read again', async () => {
         const r = await run(async (o) => { o.onMultisigEnd('closed', { stage: 'closed', text: '' }); });
         assert.equal(r.holds[r.holds.length - 1], false);
-        assert.equal(r.msg.textContent, '');
+        assert.equal(r.msg.textContent, 'The multisig review closed without recording an approval. Try again when you are ready.');
+        assert.equal(r.msg.className, 'lock-actions-msg', 'not an error, not a success');
         assert.equal(r.refreshed(), 0);
+        const bare = await run(async (o) => { o.onMultisigEnd('closed'); });
+        assert.equal(bare.msg.textContent, r.msg.textContent, 'an end with no model says the same');
+    });
+    test('closed with the review\'s own text: the text alone, released first, reported, then the balances are read again once', async () => {
+        const text = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const { seen, msg } = await trace({ stage: 'closed', text, ranFailed: false });
+        assert.deepEqual(seen, ['hold false', { type: 'multisig-closed', text, ranFailed: false }, 'refresh']);
+        assert.equal(msg.textContent, text);
+        assert.equal(msg.className, 'lock-actions-msg', 'nobody knows yet: not an error');
+    });
+    test('closed after the call ran and failed: says this lock was not changed, as an error, and reads the balances again once', async () => {
+        const { seen, msg } = await trace({ stage: 'closed', text: '', ranFailed: true });
+        assert.deepEqual(seen, ['hold false', { type: 'multisig-closed', text: '', ranFailed: true }, 'refresh']);
+        assert.equal(msg.textContent, 'The multisig call ran and failed. This lock was not changed. Try again when you are ready.');
+        assert.equal(msg.className, 'lock-actions-msg error');
     });
     test('an approval recorded (not executed): released, and says it waits for the other signers', async () => {
         const r = await run(async (o) => { o.onMultisigEnd('approved', { stage: 'approved', text: 'Approval submitted; waiting for the other signers.' }); });

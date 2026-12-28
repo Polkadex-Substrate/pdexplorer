@@ -600,6 +600,10 @@ describe('a multisig stash: the existing multisig review, pending validator chan
     const msApi = (o = {}) => fakeApi({ stash: MS, bonded: MS, ledger: { controller: MS, stash: MS, active: 500n * PDEX, total: 500n * PDEX, unlocking: [] }, ...o });
     const msDeps = (api, o = {}) => ({ api, account: { status: 'connected', address: MS }, isMultisig: (a) => a === MS, findMultisig: (a) => (a === MS ? m : null),
         multisigReview: (opts) => { (o.reviews || []).push(opts); }, ...o.extra });
+    const hashOf = (call) => blake2AsHex(registry.createType('Call', call.toHex()).toU8a());
+    // One open entry of Multisig.Multisigs, approved by SB.
+    const pendingEntry = (call, since) => [{ args: [{ toString: () => MS }, { toHex: () => hashOf(call) }] },
+        { isSome: true, isNone: false, unwrap: () => ({ when: { height: num(since), index: num(2) }, approvals: [SB], depositor: SB, deposit: num(1) }) }];
     async function mountMs(api, o = {}) {
         const x = dom();
         const d = deps(msDeps(api, o));
@@ -660,7 +664,11 @@ describe('a multisig stash: the existing multisig review, pending validator chan
                 await click(el, '[data-manage-action="sign"]');
                 await act(review);
                 await settle();
-                assert.equal(el.querySelector('#validate-manage-sign-msg').textContent, text, name);
+                const own = text === NOT_CONFIRMED || text === PART_RAN;   // the review's own words: an amber line that is kept
+                const kept = el.querySelector('#validate-manage-kept');
+                assert.equal(kept ? kept.textContent : '', own ? text : '', name);
+                if (own) assert.ok(kept.classList.contains('is-warn') && kept.getAttribute('role') === 'status', name);
+                assert.equal(el.querySelector('#validate-manage-sign-msg').textContent, own ? '' : text, name);
                 assert.equal(el.querySelector('[data-manage-action="sign"]').disabled, false, name);
             } finally { await review.done(); }
         }
@@ -670,7 +678,7 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         await click(el, '[data-manage-action="chill"]');
         await click(el, '[data-manage-action="sign"]');
         await click(el, '[data-manage-action="sign"]');
-        const said = () => el.querySelector('#validate-manage-sign-msg').textContent;
+        const said = () => (el.querySelector('#validate-manage-kept') || { textContent: '' }).textContent + el.querySelector('#validate-manage-sign-msg').textContent;
         d.submits[1].onMultisigEnd('closed', { stage: 'closed', text: 'Not sure.', ranFailed: false });
         assert.equal(said(), 'Not sure.');
         d.submits[0].onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: false });
@@ -684,7 +692,7 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         const review = reviewDom();
         try {
             const { el } = await mountMs(msApi(), { extra: { submit: (o) => review.open(o) } });
-            const said = () => el.querySelector('#validate-manage-sign-msg').textContent;
+            const said = () => (el.querySelector('#validate-manage-kept') || { textContent: '' }).textContent + el.querySelector('#validate-manage-sign-msg').textContent;
             const NOT_CONFIRMED = /^Submission is not confirmed\./;
             await click(el, '[data-manage-action="chill"]');
             await click(el, '[data-manage-action="sign"]');
@@ -729,6 +737,448 @@ describe('a multisig stash: the existing multisig review, pending validator chan
         await click(el, '[data-manage-action="ms-approve"]');
         assert.equal(reviews.length, 1);
         assert.deepEqual([reviews[0].mode, reviews[0].callHash, reviews[0].callHex, reviews[0].multisig.address], ['approve', hash, chill.toHex(), MS]);
+    });
+
+    // Issue 295, C: what an earlier attempt still has to say, beside what the newest one says.
+    describe('the sign form keeps an earlier attempt\'s warning on a line of its own', () => {
+        const UNSURE = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const EARLIER = 'An earlier approval was recorded. Check pending validator changes before you sign again.';
+        const kept = (el) => { const k = el.querySelector('#validate-manage-kept'); return k ? k.textContent : ''; };
+        const signMsg = (el) => el.querySelector('#validate-manage-sign-msg').textContent;
+        const title = (el) => { const h = el.querySelector('#validate-manage-panel-title'); return h ? h.textContent.trim() : ''; };
+        const unsure = (o) => o.onMultisigEnd('closed', { stage: 'closed', text: UNSURE, ranFailed: false });
+        const approved = (o) => o.onMultisigEnd('approved', { stage: 'approved', text: 'Approval submitted; waiting for the other signers.' });
+        const signTwice = async (o = {}) => {
+            const x = await mountMs(msApi(), o);
+            await click(x.el, '[data-manage-action="chill"]');
+            await click(x.el, '[data-manage-action="sign"]');
+            await click(x.el, '[data-manage-action="sign"]');
+            return x;
+        };
+        test('the real review: the warning of attempt 1 comes after attempt 2 was started, then attempt 2 fails: both show, the warning first', async () => {
+            const review = reviewDom();
+            try {
+                const sent = [];
+                const { el } = await mountMs(msApi(), { extra: { submit: (o) => { sent.push(o); if (sent.length === 1) return review.open(o); } } });
+                await click(el, '[data-manage-action="chill"]');
+                await click(el, '[data-manage-action="sign"]');
+                await review.sign();
+                await review.close();
+                await click(el, '[data-manage-action="sign"]');
+                assert.equal(sent.length, 2);
+                await review.stage('unconfirmed');
+                sent[1].onError('The network fee changed.');
+                await settle();
+                assert.equal(kept(el), UNSURE);
+                assert.equal(signMsg(el), 'The network fee changed.');
+                const line = el.querySelector('#validate-manage-kept');
+                assert.equal(line.nextElementSibling && line.nextElementSibling.id, 'validate-manage-sign-msg');
+                assert.ok(line.classList.contains('is-warn') && line.querySelector('.bx-error'));
+            } finally { await review.done(); }
+        });
+        test('the next Sign takes both lines away; Back and Cancel take the warning away', async () => {
+            const { el, d } = await signTwice();
+            unsure(d.submits[0]);
+            d.submits[1].onError('Nope.');
+            await click(el, '[data-manage-action="sign"]');
+            assert.deepEqual([kept(el), signMsg(el)], ['', '']);
+            unsure(d.submits[2]);
+            assert.equal(kept(el), UNSURE);
+            await click(el, '[data-manage-action="cancel"]');
+            await click(el, '[data-manage-action="commission"]');
+            assert.equal(kept(el), '');
+            await type(el, '#validate-manage-commission', '7');
+            await click(el, '[data-manage-action="review"]');
+            await click(el, '[data-manage-action="sign"]');
+            unsure(d.submits[3]);
+            assert.equal(kept(el), UNSURE);
+            await click(el, '[data-manage-action="back"]');
+            assert.equal(kept(el), '');
+        });
+        test('a late approval of an earlier attempt on the same review: said in a neutral line, the form and the focus stay', async () => {
+            const { el, d, doc } = await signTwice();
+            const button = el.querySelector('[data-manage-action="sign"]');
+            button.focus();
+            approved(d.submits[0]);
+            approved(d.submits[0]);
+            await settle();
+            assert.equal(title(el), 'Stop validating');
+            assert.ok(doc.activeElement === button, 'focus stays');
+            assert.equal(kept(el), EARLIER);
+            const line = el.querySelector('#validate-manage-kept');
+            assert.ok(line.classList.contains('is-info') && line.querySelector('.bx-info-circle') && line.getAttribute('role') === 'status');
+            d.submits[1].onError('Nope.');
+            assert.deepEqual([kept(el), signMsg(el)], [EARLIER, 'Nope.']);
+        });
+        test('a kept warning stays in front of a late approval, whichever came first', async () => {
+            for (const order of [[unsure, approved], [approved, unsure]]) {
+                const { el, d } = await signTwice();
+                await click(el, '[data-manage-action="sign"]');
+                order[0](d.submits[0]);
+                order[1](d.submits[1]);
+                assert.equal(kept(el), `${UNSURE} ${EARLIER}`);
+                assert.ok(el.querySelector('#validate-manage-kept').classList.contains('is-warn'));
+            }
+        });
+        test('a late approval on the form of another change: the typed amount stays, the line follows into the review, and Cancel reads the pending changes again', async () => {
+            const api = msApi();
+            const { el, d, doc } = await mountMs(api);
+            await click(el, '[data-manage-action="chill"]');
+            await click(el, '[data-manage-action="sign"]');
+            await click(el, '[data-manage-action="cancel"]');
+            await click(el, '[data-manage-action="commission"]');
+            await type(el, '#validate-manage-commission', '1');
+            const field = el.querySelector('#validate-manage-commission');
+            field.focus();
+            api.st.pending = [pendingEntry(ex.staking.chill(), 900)];
+            approved(d.submits[0]);
+            await settle();
+            assert.equal(title(el), 'Change commission');
+            assert.equal(kept(el), EARLIER);
+            assert.ok(doc.activeElement === field, 'focus stays');
+            assert.equal(field.value, '1');
+            await click(el, '[data-manage-action="review"]');   // below the minimum: refused in the form
+            assert.equal(kept(el), EARLIER, 'a form error does not take it away');
+            assert.notEqual(el.querySelector('#validate-manage-msg').textContent, '');
+            await type(el, '#validate-manage-commission', '7');
+            await click(el, '[data-manage-action="review"]');
+            assert.equal(kept(el), EARLIER);
+            assert.ok(el.querySelector('.validate-manage-pending') == null);
+            await click(el, '[data-manage-action="back"]');
+            await click(el, '[data-manage-action="cancel"]');
+            assert.ok(el.querySelector('.validate-manage-pending'), 'the change is listed now');
+            assert.equal(doc.activeElement && doc.activeElement.getAttribute('data-manage-action'), 'commission', 'focus on the button that opened the form');
+            assert.equal(kept(el), '');
+        });
+        test('a late approval while the menu is open: the pending changes are read again, no line', async () => {
+            const api = msApi();
+            const { el, d } = await mountMs(api);
+            await click(el, '[data-manage-action="chill"]');
+            await click(el, '[data-manage-action="sign"]');
+            await click(el, '[data-manage-action="cancel"]');
+            api.st.pending = [pendingEntry(ex.staking.chill(), 900)];
+            approved(d.submits[0]);
+            await settle();
+            assert.ok(el.querySelector('.validate-manage-pending'));
+            assert.equal(title(el), '');
+            assert.equal(kept(el), '');
+        });
+        test('a late approval after the panel was left for another account writes nothing', async () => {
+            const { el, d } = await signTwice();
+            await mountValidatorManage(el, deps(), { stash: STASH, model: MODEL('active') });
+            await settle();
+            const html = el.innerHTML;
+            approved(d.submits[0]);
+            unsure(d.submits[1]);
+            await settle();
+            assert.equal(el.innerHTML, html);
+        });
+    });
+
+    // Issue 295, B: Review and approve in the pending list.
+    describe('Review and approve that closed: the change says how, the list is read again', () => {
+        const UNSURE = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const PART = 'The multisig call ran, but not all of it succeeded. Check the status card.';
+        const FAILED = 'The multisig call ran and failed. The stash was not changed. ';
+        const PLAIN = 'The multisig review closed without recording an approval. ';
+        const AGAIN = 'Review it again when you are ready.';
+        const T = { stage: 'closed', text: UNSURE, ranFailed: false }, F = { stage: 'closed', text: '', ranFailed: true }, P = { stage: 'closed', text: '', ranFailed: false };
+        const calls = () => [ex.staking.chill(), ex.staking.bondExtra(5n * PDEX), ex.staking.bondExtra(9n * PDEX)];
+        const LINE = '#validate-manage-pending-msg';
+        const lineOf = (el) => el.querySelector(LINE);
+        const said = (el) => { const l = lineOf(el); return l ? l.textContent : ''; };
+        const approveBtn = (el, hash) => el.querySelector(`[data-manage-action="ms-approve"][data-hash="${hash}"]`);
+        const liOf = (el, hash) => approveBtn(el, hash).closest('li');
+        async function world(n = 3, extra = {}) {
+            const list = calls().slice(0, n), entries = list.map((c, i) => pendingEntry(c, 900 + i)), hashes = list.map(hashOf);
+            const api = msApi({ pending: entries.slice() }), reviews = [];
+            const x = await mountMs(api, { reviews, extra: { recoverCall: async (_a, _p, h) => (list.find(c => hashOf(c) === h) || { toHex: () => '' }).toHex(), ...extra.deps }, mount: extra.mount });
+            let reads = 0;
+            const entriesFn = api.query.multisig.multisigs.entries;
+            api.query.multisig.multisigs.entries = async (...a) => { reads++; return entriesFn(...a); };
+            const press = async (i) => { const b = approveBtn(x.el, hashes[i]); b.focus(); b.click(); await settle(); };
+            return { ...x, api, reviews, hashes, entries, press, reads: () => reads };
+        }
+        const words = { T: [T, UNSURE, UNSURE, 'is-warn', 'bx-error', 'status'],
+            F: [F, FAILED + AGAIN, FAILED + 'The change is no longer pending. Start it again if you still want it.', 'is-error', 'bx-error-circle', 'alert'],
+            P: [P, PLAIN + AGAIN, PLAIN + 'The change is no longer pending.', 'is-info', 'bx-info-circle', 'status'] };
+        const look = (el, [, , , cls, glyph, role]) => {
+            const l = lineOf(el);
+            assert.ok(l.classList.contains(cls) && l.classList.contains('validate-setup-note') && l.querySelector('.' + glyph));
+            assert.equal(l.getAttribute('role'), role);
+            assert.equal(el.querySelectorAll(LINE).length, 1);
+        };
+        for (const [kind, w] of Object.entries(words)) {
+            test(`${kind}, still pending: in that change, above its button, after one new read; focus on the button`, async () => {
+                const x = await world();
+                await x.press(1);
+                x.reviews[0].onEnd('closed', w[0]);
+                await settle();
+                assert.equal(x.reads(), 1);
+                assert.equal(said(x.el), w[1]);
+                look(x.el, w);
+                assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+                assert.ok(lineOf(x.el).nextElementSibling === approveBtn(x.el, x.hashes[1]));
+                assert.ok(x.doc.activeElement === approveBtn(x.el, x.hashes[1]));
+            });
+            test(`${kind}, gone from the list: under the heading, before the warning; focus on the next change`, async () => {
+                const x = await world();
+                await x.press(1);
+                x.api.st.pending = [x.entries[0], x.entries[2]];
+                x.reviews[0].onEnd('closed', w[0]);
+                await settle();
+                assert.equal(said(x.el), kind === 'T' ? 'The change you reviewed is no longer pending. ' + UNSURE : w[2]);
+                look(x.el, w);
+                assert.equal(lineOf(x.el).previousElementSibling.id, 'validate-manage-pending-title');
+                assert.ok(x.doc.activeElement === approveBtn(x.el, x.hashes[2]));
+            });
+            test(`${kind}, nothing pending any more: the line alone where the section stood; focus on the first action`, async () => {
+                const x = await world(1);
+                await x.press(0);
+                x.api.st.pending = [];
+                x.reviews[0].onEnd('closed', w[0]);
+                await settle();
+                assert.equal(said(x.el), kind === 'T' ? 'The change you reviewed is no longer pending. ' + UNSURE : w[2]);
+                look(x.el, w);
+                assert.ok(x.el.querySelector('#validate-manage-pending-title') == null);
+                assert.equal(x.doc.activeElement && x.doc.activeElement.getAttribute('data-manage-action'), 'commission');
+            });
+            test(`${kind}, the list could not be read: the words without a claim about the list`, async () => {
+                const x = await world(1);
+                await x.press(0);
+                x.api.query.multisig.multisigs.entries = async () => { throw new Error('offline'); };
+                x.reviews[0].onEnd('closed', w[0]);
+                await settle();
+                assert.equal(said(x.el), w[1]);
+                assert.ok(x.el.querySelector('.validate-manage-actions'), 'the menu is there');
+            });
+        }
+        test('the real review: closed unsigned, not confirmed, ran in part, ran and failed', async () => {
+            const cases = [
+                [async (r) => { await r.close(); }, PLAIN + AGAIN, 'is-info'],
+                [async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, UNSURE, 'is-warn'],
+                [async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART, 'is-warn'],
+                [async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED + AGAIN, 'is-error']
+            ];
+            for (const [act, text, cls] of cases) {
+                const review = reviewDom();
+                try {
+                    const x = await world(3, { deps: { multisigReview: (o) => review.open({ onSuccess: o.onSuccess, onMultisigEnd: o.onEnd, action: o.inner }) } });
+                    await x.press(1);
+                    await act(review);
+                    await settle();
+                    assert.equal(said(x.el), text);
+                    assert.ok(lineOf(x.el).classList.contains(cls));
+                    assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+                } finally { await review.done(); }
+            }
+        });
+        test('the chain cannot be reached: the message stays beside Retry, and after Retry it is in its change again', async () => {
+            const x = await world(3, { mount: { start: 'commission' } });
+            await click(x.el, '[data-manage-action="cancel"]');
+            await x.press(1);
+            const bonded = x.api.query.staking.bonded;
+            x.api.query.staking.bonded = async () => { throw new Error('offline'); };
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            assert.match(x.el.textContent, /cannot reach the chain/);
+            assert.equal(said(x.el), UNSURE);
+            assert.equal(x.doc.activeElement && x.doc.activeElement.getAttribute('data-manage-action'), 'retry');
+            x.api.query.staking.bonded = bonded;
+            await click(x.el, '[data-manage-action="retry"]');
+            assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)), 'the menu, not the form the panel was first opened on');
+            assert.equal(said(x.el), UNSURE);
+        });
+        test('while the chain is being read the message is on screen already', async () => {
+            const x = await world();
+            await x.press(1);
+            let go;
+            x.api.query.multisig.multisigs.entries = () => new Promise(r => { go = () => r(x.entries); });
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            assert.match(x.el.textContent, /Reading the chain/);
+            assert.ok(x.el.textContent.includes(UNSURE));
+            go();
+            await settle();
+            assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+        });
+        test('a panel opened on a form (My stashes): the end comes back to the menu and its list, not to that form', async () => {
+            const x = await world(3, { mount: { start: 'commission' } });
+            await click(x.el, '[data-manage-action="cancel"]');
+            await x.press(1);
+            x.reviews[0].onEnd('closed', P);
+            await settle();
+            assert.equal(said(x.el), PLAIN + AGAIN);
+        });
+        test('the last change left: focus on the previous one; only other transactions left: on the heading', async () => {
+            const x = await world();
+            await x.press(2);
+            x.api.st.pending = x.entries.slice(0, 2);
+            x.reviews[0].onEnd('closed', P);
+            await settle();
+            assert.ok(x.doc.activeElement === approveBtn(x.el, x.hashes[1]));
+            const y = await world(1);
+            const foreign = pendingEntry(ex.system.remark('0x01'), 950);
+            y.api.st.pending = [y.entries[0], foreign];
+            await y.press(0);
+            y.reviews[0].onEnd('closed', P);
+            await settle();
+            y.api.st.pending = [foreign];
+            await y.press(0);
+            y.reviews[1].onEnd('closed', P);
+            await settle();
+            assert.equal(y.doc.activeElement && y.doc.activeElement.id, 'validate-manage-pending-title');
+            assert.equal(said(y.el), PLAIN + 'The change is no longer pending.');
+        });
+        test('a change whose call can no longer be read is counted with the others: no claim that it is not pending', async () => {
+            let known = true;
+            const chill = calls()[0];
+            const x = await world(1, { deps: { recoverCall: async () => (known ? chill.toHex() : '') } });
+            await x.press(0);
+            known = false;
+            x.reviews[0].onEnd('closed', F);
+            await settle();
+            assert.equal(said(x.el), FAILED + AGAIN);
+            assert.equal(lineOf(x.el).previousElementSibling.id, 'validate-manage-pending-title');
+        });
+        test('focus is not taken from a place the person moved to', async () => {
+            const x = await world();
+            const away = x.doc.createElement('button');
+            x.doc.body.appendChild(away);
+            await x.press(1);
+            away.focus();
+            x.reviews[0].onEnd('closed', P);
+            await settle();
+            assert.ok(x.doc.activeElement === away);
+        });
+        test('the next Review and approve, or a Manage form, takes it away', async () => {
+            const x = await world();
+            await x.press(1);
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            await x.press(0);
+            assert.equal(said(x.el), '');
+            x.reviews[1].onEnd('closed', P);
+            await settle();
+            await click(x.el, '[data-manage-action="payee"]');
+            await click(x.el, '[data-manage-action="cancel"]');
+            assert.equal(said(x.el), '');
+        });
+        test('an approval, or a call that ran, clears it and reads the list again', async () => {
+            for (const end of [(o) => o.onEnd('approved', { stage: 'approved', text: 'x' }), (o) => { o.onEnd('executed', { stage: 'executed' }); o.onSuccess(); }]) {
+                const x = await world();
+                await x.press(1);
+                await x.press(0);
+                x.reviews[0].onEnd('closed', P);   // the older one ends first
+                await settle();
+                assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+                const n = x.reads();
+                end(x.reviews[1]);
+                await settle();
+                assert.equal(said(x.el), '');
+                assert.equal(x.reads(), n + 1);
+            }
+        });
+        test('not confirmed, and later it did run: the warning goes', async () => {
+            const x = await world();
+            await x.press(1);
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            x.api.st.pending = [x.entries[0], x.entries[2]];
+            x.reviews[0].onSuccess();
+            await settle();
+            assert.equal(said(x.el), '');
+        });
+        test('two approvals after each other: a warning stays with its change through the newer one\'s plain end and approval', async () => {
+            for (const end of ['closed', 'approved']) {
+                const x = await world();
+                await x.press(0);
+                await x.press(1);
+                x.reviews[0].onEnd('closed', T);
+                await settle();
+                assert.ok(liOf(x.el, x.hashes[0]).contains(lineOf(x.el)));
+                x.reviews[1].onEnd(end, P);
+                await settle();
+                assert.equal(said(x.el), UNSURE, end);
+                assert.ok(liOf(x.el, x.hashes[0]).contains(lineOf(x.el)), end);
+            }
+        });
+        test('a plain end of an older approval does not replace what the newer one said, nor speak for a newer press on the same change', async () => {
+            const x = await world();
+            await x.press(0);
+            await x.press(1);
+            x.reviews[1].onEnd('closed', F);
+            await settle();
+            x.reviews[0].onEnd('closed', P);
+            await settle();
+            assert.equal(said(x.el), FAILED + AGAIN);
+            assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+            await x.press(0);
+            await x.press(0);
+            x.reviews[2].onEnd('closed', P);
+            await settle();
+            assert.equal(said(x.el), '');
+        });
+        test('two reads of the list, the older answer last: the newer list and the message at its change stay', async () => {
+            const x = await world();
+            const gates = [];
+            x.api.query.multisig.multisigs.entries = () => new Promise(r => gates.push(r));
+            await x.press(0);
+            await x.press(1);
+            x.reviews[0].onEnd('closed', P);
+            await settle();
+            x.reviews[1].onEnd('closed', T);
+            await settle();
+            assert.equal(gates.length, 2);
+            gates[1]([x.entries[0], x.entries[2]]);
+            await settle();
+            const right = 'The change you reviewed is no longer pending. ' + UNSURE;
+            assert.equal(said(x.el), right);
+            gates[0](x.entries);
+            await settle();
+            assert.equal(said(x.el), right);
+            assert.ok(approveBtn(x.el, x.hashes[1]) == null, 'the older list is not drawn over the newer one');
+        });
+        test('an end while a Manage form is open leaves the form alone; the return to the menu reads the list and says it', async () => {
+            const x = await world();
+            await x.press(1);
+            await click(x.el, '[data-manage-action="commission"]');
+            await type(x.el, '#validate-manage-commission', '7');
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            assert.equal(x.el.querySelector('#validate-manage-commission').value, '7');
+            assert.equal(x.reads(), 0);
+            await click(x.el, '[data-manage-action="cancel"]');
+            assert.equal(x.reads(), 1);
+            assert.ok(liOf(x.el, x.hashes[1]).contains(lineOf(x.el)));
+        });
+        test('the panel left for another account: nothing is written and nothing is read', async () => {
+            const x = await world();
+            await x.press(1);
+            await mountValidatorManage(x.el, deps(), { stash: STASH, model: MODEL('active') });
+            await settle();
+            const html = x.el.innerHTML;
+            for (const end of [T, F, P]) x.reviews[0].onEnd('closed', end);
+            x.reviews[0].onSuccess();
+            await settle();
+            assert.equal(x.el.innerHTML, html);
+            assert.equal(x.reads(), 0);
+        });
+        test('the account changes while the list is being read: the late answer writes nothing', async () => {
+            const x = await world();
+            await x.press(1);
+            let go;
+            x.api.query.multisig.multisigs.entries = () => new Promise(r => { go = () => r(x.entries); });
+            x.reviews[0].onEnd('closed', T);
+            await settle();
+            assert.ok(go, 'the list is being read');
+            await mountValidatorManage(x.el, deps(), { stash: STASH, model: MODEL('active') });
+            await settle();
+            const html = x.el.innerHTML;
+            go();
+            await settle();
+            assert.equal(x.el.innerHTML, html);
+        });
     });
 });
 
