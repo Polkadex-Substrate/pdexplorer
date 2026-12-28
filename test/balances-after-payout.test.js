@@ -1200,7 +1200,7 @@ describe('several actions in blocks, some of them replaced', () => {
         settled(w);
     };
     const withdrawn = async (where) => {
-        const w = await open({ 42: T42, 43: T43 });
+        const w = await open({ 42: T42, 43: T43, 45: T45 });
         const first = await stake(w);
         await first.in('0xb2');
         if (where === 'another account') away(w);
@@ -1254,6 +1254,50 @@ describe('several actions in blocks, some of them replaced', () => {
         await a.in('0xb1');
         cardsAre(w, T42, 'the block is not on the page');
         marked(w);
+        await a.replaced();
+        await floorIs43(w);
+    });
+    for (const told of ['before', 'after']) test(`a stake read late at its own block (the page heard of it ${told} a newer action), then that action replaced: settled, for the older copy too`, async () => {
+        const w = await open({ 41: NONE, 42: T42, 43: T43 });
+        const answer = readLate(w);
+        const s = await stake(w), a = await send(w);
+        await s.in('0xb1');
+        w.node.gate = null;
+        if (told === 'before') await w.fire(REFRESH_UI.showDelayMs);
+        await a.in('0xb2');
+        if (told === 'after') await w.fire(REFRESH_UI.showDelayMs);
+        await answer();
+        await a.replaced();
+        cardsAre(w, T42, 'the stake still in its block is not on the page');
+        settled(w);
+        await olderCopy(w);
+        cardsAre(w, T42, 'the server\'s older copy went over the stake\'s own read');
+        settled(w);
+    });
+    test('a withdrawn stake\'s block is no floor for another account\'s stake in a lower one', async () => {
+        const w = await open({ 42: T42, 43: T43 });
+        const s = await stake(w), other = await stake(w, OTHER);
+        await s.in('0xb2');
+        away(w);
+        await s.replaced();
+        await other.in('0xb1');
+        assert.equal(w.g.data().address, OTHER);
+        cardsAre(w, T42, 'the other account\'s own read is not on the page');
+        settled(w);
+    });
+    test('the same after a later read of the chain took over: the first one\'s block is still the floor for a server copy', async () => {
+        const w = await withdrawn('this account');
+        const second = await stake(w), a = await send(w), b = await send(w);
+        w.node.fail = new Error('no state');
+        await second.in('0xb1');
+        w.node.fail = null;
+        await a.in('0xb1');
+        w.node.fail = new Error('no state');
+        await b.in('0xb3');
+        w.node.fail = null;
+        w.node.head = 45; await b.replaced(); w.node.head = null;
+        cardsAre(w, T45, 'the best block was not read');
+        settled(w);
         await a.replaced();
         await floorIs43(w);
     });
