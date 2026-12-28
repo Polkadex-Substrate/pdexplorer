@@ -502,3 +502,25 @@ describe('the confirm button of a preimage', () => {
         } finally { t.mock.timers.reset(); await y.close(); }
     });
 });
+
+for (const first of ['failed', 'broadcast', 'inBlock']) test('identity stays held between sending and ' + first, async () => {
+    const win = new Window(), modal = win.document.createElement('div');
+    modal.className = 'modal';
+    modal.style.display = 'flex';
+    win.document.body.appendChild(modal);
+    let stage;
+    try {
+        await C.holdReviewed(modal, async (reading, sending) => {
+            await reading(() => true)();
+            stage = sending(() => {});
+            stage({ stage: 'signing' });
+        });
+        assert.equal(C.leaveDialog(modal), false, 'closed before the first status');
+        stage({ stage: first });
+        if (first === 'broadcast') {
+            assert.equal(C.leaveDialog(modal), false);
+            stage({ stage: 'inBlock' });
+        }
+        assert.equal(C.leaveDialog(modal), true);
+    } finally { stage?.({ stage: 'finalized' }); await win.happyDOM.close(); }
+});

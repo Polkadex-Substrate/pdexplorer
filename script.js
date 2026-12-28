@@ -10143,11 +10143,16 @@ function renderThread(thread, posts, root = document.getElementById('discussions
 // Locate an extension signer that can sign for the given address. Runs only on a click (Post,
 // Sign in with wallet, a label vote), so a session that recorded no wallet at all may ask each
 // installed wallet once, as signing does; the holder is remembered.
-async function getWalletSigner(address) {
+async function getWalletSigner(address, wanted = () => true) {
     const injected = allInjected();
     if (!injected) return null;
     const keys = signingKeys({ stored: walletSession.source(), remembered: walletSession.lastSource(), enabled: walletSources.enabledKeys(), present: Object.keys(injected), legacy: true });
-    const found = await findSigner(walletSources, { keys, address, isSame: isSameAddress, needs: 'signRaw' });
+    const sources = {
+        read: key => wanted() ? walletSources.read(key) : { status: 'empty', accounts: [] },
+        signer: key => wanted() ? walletSources.signer(key) : null
+    };
+    const found = await findSigner(sources, { keys, address, isSame: isSameAddress, needs: 'signRaw' });
+    if (!wanted()) return null;
     if (found.signer && !walletSession.lastSource()) walletSession.rememberSource(found.key);
     return found.signer;
 }
