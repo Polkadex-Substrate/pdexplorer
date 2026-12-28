@@ -1,12 +1,14 @@
 // The dialogs that sign (Stake, Send, Unstake, Identity) go with the page they were opened on, except while a request is with
 // the wallet or a transaction is on its way. The functions, the click wiring and the start of routeTo are the real ones of
 // script.js, run on index.html's own markup with the real tracker (lib/tx-submit.js); only the chain and the wallet are fakes.
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Subject } from 'rxjs';
 import { runPage, parse } from './helpers/head-page.js';
 import { chainFixture, addr } from './helpers/call-review-world.js';
-import { world, type, ACTIONS, identityDialog, flush, defer, ME } from './helpers/dialog-world.js';
+import { world, closeWorlds, type, ACTIONS, identityDialog, flush, defer, ME } from './helpers/dialog-world.js';
+
+afterEach(closeWorlds);
 import * as closeControl from '../lib/close-control.js';
 import { SIGNING_CAP_MS } from '../lib/tx-status.js';
 

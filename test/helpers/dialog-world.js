@@ -29,8 +29,11 @@ const FNS = ['openStakeModal', 'openSendModal', 'openUnstakeModal', 'openIdentit
     'showSendError', 'clearSendError', 'showIdentityError', 'hideIdentityError', 'showStakeError', 'clearStakeError', 'decodeUnstakeError'];
 const LETS = 'let routeGeneration = 0, payoutRun = null, stakeSelected = new Map(), sendValidRecipient, sendLastFeePDEX = null, sendFeeEstimateFailed = false, sendFeeDebounce = null, unstakeFullUnbondIntent = false, unstakeMaxPlanck = null, withdrawControllerAddress = null;';
 
+const open = new Set();   // each window holds the whole page: a file with many tests closes them after each one
+export const closeWorlds = async () => { for (const w of open) { open.delete(w); await w.happyDOM.close(); } };
 export function world({ real = false } = {}) {
     const win = new Window({ url: 'https://explorer.test/wallet/' + ME, settings }), doc = win.document;
+    open.add(win);
     doc.body.innerHTML = BODY;
     const w = { win, doc, signers: [], signs: [], spans: null, recheck: null, trackers: [], mount: null, errors: [], multisig: null, reviews: [], letGo: 0,
         cards: [], withdrawn: [], requests: [], gap: null, callable: null, sends: [], revision: 1 };

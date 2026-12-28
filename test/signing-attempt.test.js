@@ -2,10 +2,10 @@
 // Withdraw, and Identity with its panels. The code is script.js's own on index.html's markup, with the real close wiring,
 // the real question, the real tracker and the real signer path (test/helpers/dialog-world.js). Only the chain and the
 // wallet are fakes: signers are the wallet's unanswered account requests, requests its signature requests.
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chainFixture, addr } from './helpers/call-review-world.js';
-import { world, ACTIONS, identityDialog, flush, defer, ME } from './helpers/dialog-world.js';
+import { world, closeWorlds, ACTIONS, identityDialog, flush, defer, ME } from './helpers/dialog-world.js';
 import * as closeControl from '../lib/close-control.js';
 import { SIGNING_CAP_MS } from '../lib/tx-status.js';
 
@@ -20,6 +20,7 @@ const CHECK = 15000, WALLET = 60000;
 const timers = [], realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (f, ms, ...rest) => ([CHECK, WALLET, SIGNING_CAP_MS].includes(ms) ? (timers.push({ f, ms }), 0) : realTimeout(f, ms, ...rest));
 after(() => { globalThis.setTimeout = realTimeout; });
+afterEach(closeWorlds);
 const timeUp = async (ms) => {
     const due = timers.filter((t) => t.ms === ms);
     assert.ok(due.length, `nothing is limited to ${ms} ms`);
