@@ -11576,7 +11576,7 @@ function checkWalletForCouncil(modalType) {
 // and closed the modal, because a failed extrinsic is still included in a
 // block; inclusion and success are different facts. submitSignedTx watches
 // dispatchError and says which one happened.
-async function submitCouncilCandidacy() {
+async function submitCouncilCandidacy(event, wait) {
     const btn = document.getElementById('submit-candidacy-tx-btn');
     await submitSignedTx({
         // Audit F-056 (round 2), second half. `candidateCount` used to be read
@@ -11602,7 +11602,7 @@ async function submitCouncilCandidacy() {
             const count = Array.isArray(candidates) ? candidates.length : (candidates.length ?? 0);
             return api.tx[councilPalletName].submitCandidacy(count);
         },
-        label: 'Council candidacy',
+        label: 'Council candidacy', wait,
         action: { key: 'elections.candidacy' },
         button: btn,
         busyText: 'Signing...',
@@ -11612,10 +11612,10 @@ async function submitCouncilCandidacy() {
 }
 
 if (document.getElementById('submit-candidacy-tx-btn')) {
-    document.getElementById('submit-candidacy-tx-btn').addEventListener('click', submitCouncilCandidacy);
+    document.getElementById('submit-candidacy-tx-btn').addEventListener('click', holdingDialog(candidacyModal, submitCouncilCandidacy));
 }
 
-async function submitCouncilVote() {
+async function submitCouncilVote(event, wait) {
     const address = getStoredWallet();
     if (!address) return showTxNotice('Please connect your wallet first');
 
@@ -11640,7 +11640,7 @@ async function submitCouncilVote() {
     // must not report "included" as if it were success.
     await submitSignedTx({
         buildTx: (api) => api.tx[councilPalletName].vote(candidates, stakePlanck.toString()),
-        label: 'Council vote',
+        label: 'Council vote', wait,
         action: { key: 'elections.vote', params: { n: candidates.length, stake: stakeInput } },
         button: document.getElementById('submit-vote-tx-btn'),
         busyText: 'Signing...',
@@ -11650,7 +11650,7 @@ async function submitCouncilVote() {
 }
 
 if (document.getElementById('submit-vote-tx-btn')) {
-    document.getElementById('submit-vote-tx-btn').addEventListener('click', submitCouncilVote);
+    document.getElementById('submit-vote-tx-btn').addEventListener('click', holdingDialog(voteModal, submitCouncilVote));
 }
 
 // --- Shared signed-transaction helper ---

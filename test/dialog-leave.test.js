@@ -287,3 +287,32 @@ for (const [id, sign] of [
         assert.equal(w.shown(id), false, 'stayed after the wallet declined');
     });
 }
+
+for (const [id, sign] of [['council-candidacy-modal', 'submit-candidacy-tx-btn'], ['council-vote-modal', 'submit-vote-tx-btn']]) {
+    test(id + ' takes just one press during wallet lookup', async () => {
+        const w = world({ real: true });
+        w.el(id).style.display = 'flex';
+        w.el('vote-stake-input').value = '1';
+        w.el(sign).click(); w.el(sign).click(); await flush();
+        assert.equal(w.signers.length, 1);
+        w.el(id).style.display = 'none';
+        await w.answer();
+    });
+    test(id + ' stops on close and a late wallet cannot sign in a new opening', async () => {
+        const w = world({ real: true }), modal = w.el(id);
+        modal.style.display = 'flex';
+        w.el('vote-stake-input').value = '1';
+        modal.querySelector('.modal-close-btn').addEventListener('click', () => { modal.style.display = 'none'; });
+        w.el(sign).click(); await flush();
+        modal.querySelector('.modal-close-btn').click();
+        assert.equal(w.shown(id), false);
+        modal.style.display = 'flex';
+        w.el(sign).click(); await flush();
+        assert.equal(w.signers.length, 2);
+        await w.answer(0);
+        assert.equal(w.requests.length, 0);
+        await w.answer(1);
+        assert.equal(w.requests.length, 1);
+        w.requests[0].reject(new Error('Cancelled')); await flush();
+    });
+}

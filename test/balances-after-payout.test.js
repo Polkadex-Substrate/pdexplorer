@@ -461,6 +461,17 @@ describe('several actions in blocks, some of them replaced', () => {
     const S42 = at(800), S43 = at(700), S44 = at(600), S45 = at(550);
     const shows = (w, s, why) => assert.deepEqual(cards(w), want(s), why);
 
+    test('a best read after the only action is replaced survives a lagging server', async () => {
+        const w = await open({ 42: S42, 45: S45 });
+        const a = await send(w);
+        await a.in('0xb1');
+        w.node.head = 45;
+        await a.replaced();
+        shows(w, S45);
+        w.srv.head = 42; await olderCopy(w);
+        shows(w, S45);
+    });
+
     test('a replacement discards older actions covered by the server but leaves its newer copy', async () => {
         const w = await open({ 42: S42, 43: S43, 44: S44 });
         const a = await send(w), b = await send(w);
