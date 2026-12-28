@@ -489,7 +489,8 @@ test('node rejection and access failures do not report a wallet decline', () => 
         assert.equal(classifyThrownError(new Error(message)).stage, 'failed', message);
         assert.equal(buildTxModel({}, 'failed', [], message).tone, 'error', message);
     }
-    for (const message of ['User rejected the request.', 'Signature rejected by the user', 'Cancelled', 'Request declined']) {
+    for (const message of ['User rejected the request.', 'Signature rejected by the user', 'Cancelled', 'Request declined',
+        'Transaction review cancelled. Nothing was signed.', 'Offline signing cancelled. Nothing was sent.', 'Unsigned review cancelled.', 'Review cancelled.']) {
         assert.equal(classifyThrownError(new Error(message)).stage, 'cancelled', message);
         assert.equal(buildTxModel({}, 'failed', [], message).tone, 'neutral', message);
     }

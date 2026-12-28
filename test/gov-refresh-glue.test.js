@@ -22,6 +22,7 @@ import { createPostAction } from '../lib/post-action.js';
 import { createKnownResults } from '../lib/known-results.js';
 import { effectsFor } from '../lib/action-effects.js';
 import { caughtUp, pollDeadlineMs, samePayload } from '../lib/freshness.js';
+import { holdDialog } from '../lib/close-control.js';
 import { createGovRefresh } from '../lib/gov-post-action.js';
 import { createCouncilCandidacyUI } from '../lib/council-candidacy-view.js';
 import { freshPlan } from '../lib/collective-live.js';
@@ -98,6 +99,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
     };
     const noop = () => '';
     const ctx = {
+        holdDialog,
         console: { log() {}, info() {}, warn() {}, error: (...a) => { if (process.env.GLUE_DEBUG) process.stderr.write(a.map(String).join(' ') + '\n'); } }, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, Error, encodeURIComponent,
         window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } },
         setTimeout: (f, ms) => { const t = { f, ms, at: Date.now() + (Number(ms) || 0), live: true }; world.timers.push(t); return t; },
