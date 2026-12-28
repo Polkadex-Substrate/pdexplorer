@@ -3844,7 +3844,7 @@ function routeTo(target) {
     leavePayoutModal();
     if (!target) target = 'home';
     askToSign.close();   // an open question belongs to its page: a No
-    leavePageDialogs(document);   // Stake, Send, Unstake, Identity: with their page, unless something is being signed
+    leavePageDialogs(document);   // Stake, Send, Unstake, Identity, the multisig review: with their page, unless something is being signed
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
     if (legacyGov) { try { history.replaceState(history.state, '', '/' + legacyGov); } catch (e) { /* sandboxed */ } target = legacyGov; }

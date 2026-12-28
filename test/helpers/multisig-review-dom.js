@@ -17,14 +17,10 @@ const card = (events) => buildTxModel({ key: 'multisig.transaction', params: { k
 export const ranAndFailed = () => card([event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: true, asErr: otherError }])]);
 export const ranInPart = () => card([event('utility', 'ItemCompleted'), event('utility', 'ItemFailed', [otherError]), event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: false, isOk: true }])]);
 
-export function reviewDom() {
-    const saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver };
-    const win = new Window({ url: 'http://localhost/' });
-    win.document.body.innerHTML = '<div class="modal" id="multisig-review-modal"><div id="multisig-review-content"></div></div>';
-    globalThis.document = win.document;
-    globalThis.MutationObserver = win.MutationObserver;
+// The multisig of A, B and C, and what the review reads from the chain. over: fields of the transaction it signs.
+export function multisigChain(over = {}) {
     const multisig = normalizeMultisig({ signers: [A, B, C], threshold: 2, name: 'Team wallet' });
-    const tx = { method: { toHex: () => '0xabcd' }, paymentInfo: async () => ({ partialFee: { toString: () => '15000000000' } }) };
+    const tx = { method: { toHex: () => '0xabcd' }, paymentInfo: async () => ({ partialFee: { toString: () => '15000000000' } }), ...over };
     const api = {
         genesisHash: { toHex: () => '0x' + '00'.repeat(32) },
         runtimeVersion: { specVersion: { toString: () => '392' } },
@@ -33,6 +29,16 @@ export function reviewDom() {
         consts: { multisig: { maxSignatories: 100, depositBase: '1', depositFactor: '1' } },
         tx: Object.assign(() => ({ paymentInfo: async () => ({ weight: { refTime: 1000, proofSize: 100 } }) }), { multisig: { asMulti: () => tx, asMultiThreshold1: () => tx, approveAsMulti: () => tx } })
     };
+    return { multisig, api };
+}
+
+export function reviewDom() {
+    const saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver };
+    const win = new Window({ url: 'http://localhost/' });
+    win.document.body.innerHTML = '<div class="modal" id="multisig-review-modal"><div id="multisig-review-content"></div></div>';
+    globalThis.document = win.document;
+    globalThis.MutationObserver = win.MutationObserver;
+    const { multisig, api } = multisigChain();
     const signed = [];
     const ui = createMultisigUI({
         store: { find: () => multisig }, storage: { getItem: () => null, setItem() {} }, api: () => api,

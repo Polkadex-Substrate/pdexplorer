@@ -314,6 +314,17 @@ describe('the multisig review reports how it ended', () => {
         assert.deepEqual(first, ['closed']);
         assert.deepEqual(w.ends, []);
     });
+    test('an older submission that lands does not close the review that replaced it (#294)', async () => {
+        const w = world(), late = [];
+        await w.open({ onEnd: (outcome) => late.push(outcome) });
+        await w.sign();
+        const older = w.last();
+        await w.open();
+        older.onStage('inBlock', {});
+        await older.onSuccess();
+        await new Promise(r => setTimeout(r, 0));
+        assert.deepEqual([late, w.modal.style.display, w.ends.length], [['approved'], 'flex', 0]);
+    });
     test('a review that cannot start (no shared signer) still ends when closed', async () => {
         const w = world({ accounts: [] });
         await w.open();
