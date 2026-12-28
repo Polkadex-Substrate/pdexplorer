@@ -219,7 +219,7 @@ describe('finding 3: the success card says what was signed', () => {
         await w.fn('submitStakeTx')();
         await flush();
         assert.equal(name(decode(w.sent[0].tx)), 'staking.nominate');
-        assert.equal(result(w).body, 'Your validators were updated: 3 chosen.', 'SC-132');
+        assert.equal(result(w).body, '1 validator added. You now have 3.', 'NM-30s');
         w.close();
     });
     test('add and change validators: both', async () => {
@@ -228,8 +228,8 @@ describe('finding 3: the success card says what was signed', () => {
         await flush();
         assert.deepEqual(decode(w.sent[0].tx).args[0].map(name), ['staking.bondExtra', 'staking.nominate']);
         // WP2 review, item 4: SC-130 is the first stake only; adding PDEX with new validators is SC-131's
-        // first sentence and SC-132.
-        assert.equal(result(w).body, '5 PDEX added to your stake. Your validators were updated: 2 chosen.', 'SC-131 first sentence and SC-132');
+        // first sentence and NM-31.
+        assert.equal(result(w).body, '5 PDEX added to your stake. Your validators were updated: 1 kept, 1 removed, 1 added.', 'SC-131 first sentence and NM-31');
         w.close();
     });
 });

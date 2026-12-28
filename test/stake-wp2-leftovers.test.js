@@ -153,20 +153,20 @@ describe('b: the success card says what the plan signed, never "null"', () => {
         const r = successCopy('staking.bondNominate', { amount: null, n: null, eraText: null }, {});
         assert.ok(!/null|undefined/.test(r.body + (r.next || '')), r.body);
     });
-    test('first stake SC-130, validators only SC-132, add only SC-131, each with SC-134', () => {
+    test('first stake SC-130, more validators NM-30, add only SC-131, each with SC-134', () => {
         const first = body(planStakeCalls({ hasBond: false, amountPlanck: 150n * PDEX, targets: [V1, V2] }));
         assert.equal(first.body, '150 PDEX staked with 2 validators.');
         assert.equal(first.next, 'It starts earning from the next era (eras last 24 hours). Claim rewards with Pay Out on My Account.');
         const only = body(planStakeCalls({ hasBond: true, currentTargets: [V1], targets: [V1, V2, addr(23)] }));
-        assert.equal(only.body, 'Your validators were updated: 3 chosen.');
+        assert.equal(only.body, '2 validators added. You now have 3.');
         const add = body(planStakeCalls({ hasBond: true, amountPlanck: 5n * PDEX, currentTargets: [V1], targets: [V1] }));
         assert.equal(add.body, '5 PDEX added to your stake. Your validators are unchanged.');
     });
-    test('adding PDEX and replacing validators: SC-131\'s first sentence and SC-132, not the first-stake SC-130 (WP2 review, item 4)', () => {
+    test('adding PDEX and replacing validators: SC-131\'s first sentence and NM-31, not the first-stake SC-130 (WP2 review, item 4)', () => {
         const plan = planStakeCalls({ hasBond: true, amountPlanck: 5n * PDEX, currentTargets: [V1, V2], targets: [V1, addr(23)] });
         assert.deepEqual(plan.calls.map(c => c.kind), ['bondExtra', 'nominate']);
         const r = body(plan);
-        assert.equal(r.body, '5 PDEX added to your stake. Your validators were updated: 2 chosen.');
+        assert.equal(r.body, '5 PDEX added to your stake. Your validators were updated: 1 kept, 1 removed, 1 added.');
         assert.equal(r.next, 'It starts earning from the next era (eras last 24 hours). Claim rewards with Pay Out on My Account.');
     });
 });

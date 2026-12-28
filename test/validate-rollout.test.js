@@ -159,7 +159,7 @@ describe('the wallet Validator card: checked on resolve, styled with brand token
 describe('script.js wiring of the delegated signing', () => {
     test('the multisig review gets the validator guard; the manage and setup deps get the multisig lookups', () => {
         const s = src('script.js');
-        assert.match(s, /callGuard: \(api, call, m\) => validatorCallGuard\(api, call, m\.address\)/);
+        assert.match(s, /callGuard: \(api, call, m, pending\) => validatorCallGuard\(api, call, m\.address, pending\)/);
         assert.match(s, /findMultisig: \(a\) => multisigStore\.find\(a\)/);
         assert.match(s, /multisigReview: \(o\) => multisigUI\.review\(o\)/);
     });
