@@ -900,6 +900,22 @@ describe('(295) a multisig review that closed: the row says how, and reads the l
             assert.ok(held(pg.el));
             return { pg, first: early[0], job: pg.jobs[0] };
         };
+        for (const [name, end] of [
+            ['failure', o => o.onError('Old request failed.')],
+            ['approval', o => o.onMultisigEnd('approved', { text: 'Old approval.' })]
+        ]) {
+            test(`a late ${name} cannot clear a newer press on the same row`, async () => {
+                const { pg, first, job } = await twice(WD);
+                end(first);
+                await flush();
+                assert.ok(held(pg.el));
+                assert.ok(line(pg, READY) === null, 'a stale message reached the newer row');
+                pg.models.length = 0;
+                pg.models.push(CEO(42));
+                await job.inBlock(42);
+                assert.match(text(pg.row(READY)), /Released in block #42/);
+            });
+        }
         for (const [name, end] of [['a plain close', QUIET], ['ran and failed', RAN_FAILED]]) {
             test(`${name} of an earlier press on the same row: the newer press stays held, says its own words and settles its row`, async () => {
                 const { pg, first, job } = await twice(WD);

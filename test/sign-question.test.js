@@ -61,7 +61,7 @@ describe('the five questions', () => {
     });
     test('second a proposal: the deposit only when the page has a real one', () => {
         const q = (deposit) => need('secondQuestion')({ idx: 7, deposit, pdex });
-        const rest = ['You get it back when the proposal becomes a referendum. There is no fixed date.', 'A second cannot be withdrawn.'];
+        const rest = ['You get it back when the proposal becomes a referendum. There is no fixed date.', 'You lose it if the proposal is cancelled or blacklisted.', 'A second cannot be withdrawn.'];
         for (const [d, shown] of [[100, '100.0000'], ['1234.5', '1,234.5000'], [0.5, '0.5000']])
             assert.deepEqual(q(d), { title: 'Second public proposal #7?', confirmLabel: 'Second', lines: [`This reserves ${shown} PDEX from your account, the same deposit as the proposer.`, ...rest] });
         for (const d of [undefined, null, '', 0, '0', -5, NaN, Infinity, 'abc', '12abc', '0x10', '1,000', ' ', true, {}, [], 0.00001])

@@ -350,7 +350,7 @@ describe('T3: the Multisig wallets card, every search state (createMultisigUI().
 // ── T4: the pending panel and the review modal; the signing spy ──
 const num = (n) => ({ toString: () => String(n), toNumber: () => n });
 const CALL = '0x0400';
-function msWorld({ threshold = 2, pending = [], accounts = [{ address: A, name: 'Alice', source: 'talisman' }], askWallets = null } = {}) {
+function msWorld({ pageId = () => 0, threshold = 2, pending = [], accounts = [{ address: A, name: 'Alice', source: 'talisman' }], askWallets = null } = {}) {
     const { win, doc } = page('<div id="multisig-review-modal" class="modal" style="display:none"><div id="multisig-review-content"></div></div><div id="wallet-multisig-slot"></div>');
     const ms = normalizeMultisig({ signers: [A, B, C], threshold, name: 'Team wallet' });
     const calls = [];
@@ -369,16 +369,17 @@ function msWorld({ threshold = 2, pending = [], accounts = [{ address: A, name: 
         { multisig: { asMulti: txOf('asMulti'), asMultiThreshold1: txOf('asMultiThreshold1'), approveAsMulti: txOf('approveAsMulti'), cancelAsMulti: txOf('cancelAsMulti') } });
     const submits = [];
     const copied = [];
-    const ui = createMultisigUI({ store: { find: (a) => (a === ms.address ? ms : null), list: () => [ms] }, storage: { getItem: () => null, setItem() {} }, api: () => api,
+    let connected = api;
+    const ui = createMultisigUI({ store: { find: (a) => (a === ms.address ? ms : null), list: () => [ms] }, storage: { getItem: () => null, setItem() {} }, api: () => connected,
         accounts: async () => accounts, selected: () => ms.address, select() {}, submit: async (o) => { submits.push(o); }, refresh() {}, fetchJson: async () => ({}),
-        revision: () => 'r1', canAskWallets: () => !!askWallets, askWallets });
+        pageId, revision: () => 'r1', canAskWallets: () => !!askWallets, askWallets });
     const saved = { document: globalThis.document, MutationObserver: globalThis.MutationObserver, nav: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
     globalThis.document = doc;
     globalThis.MutationObserver = win.MutationObserver;
     Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (x) => { copied.push(x); } } }, configurable: true, writable: true });
     const restore = () => { globalThis.document = saved.document; globalThis.MutationObserver = saved.MutationObserver; if (saved.nav) Object.defineProperty(globalThis, 'navigator', saved.nav); };
     const modal = doc.getElementById('multisig-review-modal');
-    return { win, doc, ms, api, calls, submits, copied, ui, restore, modal, slot: doc.getElementById('wallet-multisig-slot'), q: (s) => doc.querySelector(s) };
+    return { win, doc, ms, api, reconnect: next => { connected = next; }, calls, submits, copied, ui, restore, modal, slot: doc.getElementById('wallet-multisig-slot'), q: (s) => doc.querySelector(s) };
 }
 // Recorded from the review before this change (pallet multisig, method, then every argument): the call must not move.
 const SIGNED_CALL = ['asMulti', 2, [B, C], null, { section: 'balances', method: 'transferKeepAlive', args: [], meta: { args: [] } }, { refTime: '1100', proofSize: '110' }];
@@ -1260,4 +1261,34 @@ describe('follow-ups: field error colour, 44 px secondaries, the dead proxy rule
             assert.equal(t(lead.querySelector('.ms-tag')), '2 of 3');
         } finally { a.restore(); }
     });
+});
+
+test('an approval recovered from an old page cannot open over a new one even if the list is still mounted', async () => {
+    let route = 0, release;
+    const w = msWorld({ pageId: () => route, pending: [{ hash: '0x' + 'ab'.repeat(32), approvals: [B] }] });
+    try {
+        w.api.rpc.chain.getBlockHash = () => new Promise(resolve => { release = resolve; });
+        await w.ui.mountPending(w.slot, w.ms);
+        await flush();
+        w.slot.querySelector('[data-approve]').click();
+        route++;
+        release('0x01');
+        await flush();
+        assert.equal(w.modal.style.display, 'none');
+        assert.equal(w.submits.length, 0);
+    } finally { w.restore(); }
+});
+
+test('an unchanged pending row can be reviewed through a reconnected node', async () => {
+    const w = msWorld({ pending: [{ hash: '0x' + 'ab'.repeat(32), approvals: [B] }] });
+    try {
+        await w.ui.mountPending(w.slot, w.ms); await flush();
+        let reads = 0;
+        w.reconnect({ ...w.api, rpc: { chain: { ...w.api.rpc.chain, getBlockHash: async () => { reads++; throw Error('pruned'); } } } });
+        w.slot.querySelector('[data-approve]').click();
+        await flush();
+        assert.equal(reads, 1);
+        assert.equal(w.modal.style.display, 'flex');
+        assert.equal(w.submits.length, 0);
+    } finally { w.modal.style.display = 'none'; await flush(); w.restore(); }
 });

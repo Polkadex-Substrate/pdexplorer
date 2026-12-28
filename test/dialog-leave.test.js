@@ -118,7 +118,6 @@ describe('waits before the wallet is asked', () => {
         const w = world();
         w.multisig = { address: ME };
         await ACTIONS.Send.open(w); w.press('submit-send-tx-btn');
-        w.leave();
         assert.equal(w.shown('send-modal'), true);
         await flush();
         assert.deepEqual([w.reviews.length, w.signers.length], [1, 0]);
@@ -241,3 +240,79 @@ describe('the whole page', () => {
         assert.deepEqual(p.dumps.map(open), [true, false, true, false, true], p.errors.join(' | '));
     });
 });
+
+test('Send holds while checking a multisig call but cannot open a review on another page', async () => {
+    const w = world();
+    w.multisig = { address: ME };
+    w.callable = defer();
+    await ACTIONS.Send.open(w);
+    w.press('submit-send-tx-btn');
+    await flush();
+    w.leave();
+    assert.equal(w.shown('send-modal'), true);
+    w.callable.resolve();
+    await flush();
+    assert.deepEqual([w.reviews.length, w.signers.length], [0, 0]);
+    assert.match(w.el('send-modal-error').textContent, /nothing was sent/i);
+    assert.equal(w.el('submit-send-tx-btn').hasAttribute('aria-busy'), false);
+    w.leave();
+    assert.equal(w.shown('send-modal'), false, 'the old Send dialog still holds the page');
+});
+
+for (const [id, sign] of [
+    ['council-candidacy-modal', 'submit-candidacy-tx-btn'],
+    ['council-withdraw-modal', 'council-withdraw-sign'],
+    ['council-vote-modal', 'submit-vote-tx-btn'],
+    ['treasury-spend-modal', 'treasury-spend-sign']
+]) {
+    test(id + ' closes on navigation when idle', () => {
+        const w = world();
+        w.el(id).style.display = 'flex';
+        w.leave();
+        assert.equal(w.shown(id), false);
+    });
+    test(id + ' stays through wallet selection and signing, then closes after leaving', async () => {
+        const w = world(), button = w.el(sign);
+        w.el(id).style.display = 'flex';
+        const done = w.run.submitSignedTx({ button, buildTx: () => w.tx, label: 'Review' });
+        await flush();
+        assert.equal(w.signers.length, 1);
+        w.leave(); await flush();
+        assert.equal(w.shown(id), true, 'left while choosing the wallet');
+        await w.answer(); await flush();
+        assert.equal(button.getAttribute('aria-busy'), 'true');
+        assert.equal(w.shown(id), true, 'left before signing ended');
+        w.signs[0].reject(new Error('Cancelled'));
+        await done; await flush();
+        assert.equal(w.shown(id), false, 'stayed after the wallet declined');
+    });
+}
+
+for (const [id, sign] of [['council-candidacy-modal', 'submit-candidacy-tx-btn'], ['council-vote-modal', 'submit-vote-tx-btn']]) {
+    test(id + ' takes just one press during wallet lookup', async () => {
+        const w = world({ real: true });
+        w.el(id).style.display = 'flex';
+        w.el('vote-stake-input').value = '1';
+        w.el(sign).click(); w.el(sign).click(); await flush();
+        assert.equal(w.signers.length, 1);
+        w.el(id).style.display = 'none';
+        await w.answer();
+    });
+    test(id + ' stops on close and a late wallet cannot sign in a new opening', async () => {
+        const w = world({ real: true }), modal = w.el(id);
+        modal.style.display = 'flex';
+        w.el('vote-stake-input').value = '1';
+        modal.querySelector('.modal-close-btn').addEventListener('click', () => { modal.style.display = 'none'; });
+        w.el(sign).click(); await flush();
+        modal.querySelector('.modal-close-btn').click();
+        assert.equal(w.shown(id), false);
+        modal.style.display = 'flex';
+        w.el(sign).click(); await flush();
+        assert.equal(w.signers.length, 2);
+        await w.answer(0);
+        assert.equal(w.requests.length, 0);
+        await w.answer(1);
+        assert.equal(w.requests.length, 1);
+        w.requests[0].reject(new Error('Cancelled')); await flush();
+    });
+}

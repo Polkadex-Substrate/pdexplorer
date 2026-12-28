@@ -506,3 +506,42 @@ describe('wiring', () => {
         assert.ok(!/localStorage\.removeItem\(DISCUSS_TOKEN_KEY\)/.test(code), 'a 401 on one account wipes the others');
     });
 });
+
+test('a silent wallet releases Post and keeps the draft, a late signature posts nothing', async t => {
+    let reply;
+    const p = page({ rejectSign: () => new Promise(resolve => { reply = resolve; }) });
+    await p.open(); await p.type('Still a draft');
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    await p.post();
+    assert.equal(p.signCalls.length, 1);
+    const button = p.q('#discuss-post-btn');
+    t.mock.timers.tick(179999); await flush();
+    assert.equal(button.getAttribute('aria-busy'), 'true');
+    t.mock.timers.tick(1); await flush();
+    assert.equal(button.hasAttribute('aria-busy'), false);
+    assert.equal(button.disabled, false);
+    assert.equal(p.q('#discuss-post-input').value, 'Still a draft');
+    assert.match(p.q('#discuss-post-error').textContent, /wallet.*try again/i);
+    reply({ signature: '0x01' }); await flush();
+    assert.equal(p.postCalls().length, 0);
+    assert.deepEqual(p.authCalls(), ['challenge']);
+});
+
+for (const change of [true, false]) test('late signer lookup cannot prompt after ' + (change ? 'an account switch' : 'the lookup limit'), async t => {
+    let found, signed = 0, active = A, result = '';
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const authRequest = auth.signInForDiscussion({ address: A, wallet: () => active, isSame: same,
+        fetchFn: async () => ({ ok: true, json: async () => ({ message: 'm' }) }),
+        getSigner: () => new Promise(resolve => { found = resolve; })
+    }).catch(e => { result = e.message; });
+    await flush();
+    if (change) active = B;
+    else {
+        t.mock.timers.tick(60000); await flush();
+        assert.match(result, /wallet.*try again/i);
+    }
+    found({ signRaw: async () => { signed++; return { signature: '0x01' }; } });
+    await authRequest;
+    assert.equal(signed, 0);
+    if (change) assert.match(result, /wallet changed/i);
+});

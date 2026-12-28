@@ -29,7 +29,7 @@ export const defer = () => { const d = {}; d.promise = new Promise((y, n) => { d
 const lift = (name) => (SCRIPT.includes(`async function ${name}(`) ? 'async ' : '') + bodyOf(SCRIPT, name);
 
 const FNS = ['openStakeModal', 'openSendModal', 'openUnstakeModal', 'openIdentityModal', 'submitStakeTx', 'submitSendTx', 'submitUnstakeTx',
-    'submitWithdrawUnbonded', 'submitSetIdentity', 'submitClearIdentity', 'submitSignedTx', 'leavePayoutModal', 'wireIdentityModalHandlers', 'wireWalletStakingModals', 'updateSendSignGate',
+    'submitCouncilCandidacy', 'submitCouncilVote', 'submitWithdrawUnbonded', 'submitSetIdentity', 'submitClearIdentity', 'submitSignedTx', 'leavePayoutModal', 'wireIdentityModalHandlers', 'wireWalletStakingModals', 'updateSendSignGate',
     'showSendError', 'clearSendError', 'showIdentityError', 'hideIdentityError', 'showStakeError', 'clearStakeError', 'decodeUnstakeError'];
 const LETS = 'let routeGeneration = 0, payoutRun = null, stakeSelected = new Map(), sendValidRecipient, sendLastFeePDEX = null, sendFeeEstimateFailed = false, sendFeeDebounce = null, unstakeFullUnbondIntent = false, unstakeMaxPlanck = null, withdrawControllerAddress = null;';
 
@@ -59,7 +59,11 @@ export function world({ real = false, review = false } = {}) {
     }
     w.question = questionWorld({ doc, notice: (m) => w.errors.push(m) });
     const release = Object.assign(() => {}, { stage() {} });
+    api.query.elections = { candidates: async () => [] };
+    api.tx.elections = { submitCandidacy: () => tx, vote: () => tx };
     const scope = {
+        candidacyModal: doc.getElementById('council-candidacy-modal'), voteModal: doc.getElementById('council-vote-modal'),
+        councilPalletName: 'elections', councilVoteSelected: new Map([[ME, true]]),
         ...closeControl, ...signWait, createConfirmDialog, findSigner, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
         currentWalletData: { address: ME, identity: 'Unknown', balance: {}, staking: { activeStaked: 100, totalStaked: 0, nominating: [] }, network: { minStake: 1 } },
         getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names,
@@ -69,7 +73,7 @@ export function world({ real = false, review = false } = {}) {
         stakeFormPlan: () => ({ plan: { primary: 'SC-1' } }), stakeCopy: () => 'Sign', stakeResultParams: () => ({}), buildStakeTx: () => tx, buildCheckedUnbondTx: () => tx, buildTransferTx: () => tx,
         signerRoles: () => ({ controllerDiffers: false }), isPositiveNumberInput: (s) => Number(s) > 0, refreshWithdrawableUnbonded: async () => {}, pdexToPlanck: (s) => s, stakingFormatPDEX: String,
         sendRecipientProblem: () => null, sendableBalance: () => 100, getExistentialDepositPDEX: () => 0,
-        multisigStore: { find: () => w.multisig }, multisigUI: { review: async (o) => { w.reviews.push(o); if (w.ui) await w.ui.review(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
+        multisigStore: { find: () => w.multisig }, multisigUI: { generation: () => w.ui?.generation?.(), review: async (o) => { w.reviews.push(o); if (w.ui) await w.ui.review(o); } }, capabilitySession: { signingCheck: () => () => true, error: () => null },
         walletSession: { signingCheck: () => () => true, revision: () => w.revision, source: () => 'x', lastSource: () => 'x' }, liveRuntimeError: () => null, assertCallableTransaction: async () => { if (w.callable) await w.callable.promise; },
         allInjected: () => ({ x: {} }), signingKeys: () => ['x'], walletSources: { enabledKeys: () => ['x'], read: () => { const d = defer(); w.signers.push(d); return d.promise; },
             signer: () => ({ signPayload: () => { const d = defer(); w.requests.push(d); return d.promise; } }) },
@@ -81,10 +85,15 @@ export function world({ real = false, review = false } = {}) {
     const route = bodyOf(SCRIPT, 'routeTo'), cut = route.indexOf('let mainTarget = target;');
     assert.ok(cut > 0, 'the start of routeTo changed');
     const at = SCRIPT.indexOf('wireCloseControls(document, {'), closing = SCRIPT.slice(at, SCRIPT.indexOf('\n});', at) + 4);
+    const council = ['submit-candidacy-tx-btn', 'submit-vote-tx-btn'].map(id => {
+        const begin = SCRIPT.indexOf("if (document.getElementById('" + id + "')) {");
+        assert.ok(begin > 0);
+        return SCRIPT.slice(begin, SCRIPT.indexOf('\n}', begin) + 2);
+    }).join('\n');
     const fns = real ? [...FNS, 'resolveWalletSigner'] : FNS;
     const own = new Set([...fns, 'spaNavDepth', 'routeTo', ...LETS.match(/(?<=(let|,) )\w+/g)]);
     const env = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !own.has(k), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => undefined) });
-    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers();\n${closing}\nreturn { setPayoutRun: (r) => { payoutRun = r; }, setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
+    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers(); ${council}\n${closing}\nreturn { setPayoutRun: (r) => { payoutRun = r; }, setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
     const el = (id) => doc.getElementById(id), shown = (id) => !!el(id).style.display && el(id).style.display !== 'none';
     return Object.assign(w, { api, tx, run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
         answer: async (i = w.signers.length - 1) => { w.signers[i].resolve(real ? { status: 'ok', accounts: [{ address: review ? A : ME }] } : { account: { address: ME }, signer: {} }); await flush(); } });

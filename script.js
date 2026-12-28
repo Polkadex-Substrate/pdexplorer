@@ -55,7 +55,7 @@ import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdingDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdDialog, holdingDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
 import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip, threadPanes } from './lib/discussion-links.js';
@@ -7336,7 +7336,7 @@ function multisigUIDeps() { return {
     accounts: getInjectedAccounts, selected: getStoredWallet, select: selectWallet,
     canAskWallets: canAskWalletsForSigners, askWallets: askWalletsForSigners,
     submit: submitSignedTx, fetchJson: fetchApiJson,
-    revision: () => walletSession.revision(), post: () => postAction, onPending: (address, count) => walletSections.waiting(address, count),
+    pageId: () => routeGeneration, revision: () => walletSession.revision(), post: () => postAction, onPending: (address, count) => walletSections.waiting(address, count),
     knownAccounts: () => walletSources.accounts(walletSources.enabledKeys()),   // the wallets connected this visit: none is asked
     // A multisig stash's validator change: the Sprint 3 and 4 rules again at the approval that runs it.
     callGuard: (api, call, m) => validatorCallGuard(api, call, m.address),
@@ -10143,11 +10143,16 @@ function renderThread(thread, posts, root = document.getElementById('discussions
 // Locate an extension signer that can sign for the given address. Runs only on a click (Post,
 // Sign in with wallet, a label vote), so a session that recorded no wallet at all may ask each
 // installed wallet once, as signing does; the holder is remembered.
-async function getWalletSigner(address) {
+async function getWalletSigner(address, wanted = () => true) {
     const injected = allInjected();
     if (!injected) return null;
     const keys = signingKeys({ stored: walletSession.source(), remembered: walletSession.lastSource(), enabled: walletSources.enabledKeys(), present: Object.keys(injected), legacy: true });
-    const found = await findSigner(walletSources, { keys, address, isSame: isSameAddress, needs: 'signRaw' });
+    const sources = {
+        read: key => wanted() ? walletSources.read(key) : { status: 'empty', accounts: [] },
+        signer: key => wanted() ? walletSources.signer(key) : null
+    };
+    const found = await findSigner(sources, { keys, address, isSame: isSameAddress, needs: 'signRaw' });
+    if (!wanted()) return null;
     if (found.signer && !walletSession.lastSource()) walletSession.rememberSource(found.key);
     return found.signer;
 }
@@ -11576,7 +11581,7 @@ function checkWalletForCouncil(modalType) {
 // and closed the modal, because a failed extrinsic is still included in a
 // block; inclusion and success are different facts. submitSignedTx watches
 // dispatchError and says which one happened.
-async function submitCouncilCandidacy() {
+async function submitCouncilCandidacy(event, wait) {
     const btn = document.getElementById('submit-candidacy-tx-btn');
     await submitSignedTx({
         // Audit F-056 (round 2), second half. `candidateCount` used to be read
@@ -11602,7 +11607,7 @@ async function submitCouncilCandidacy() {
             const count = Array.isArray(candidates) ? candidates.length : (candidates.length ?? 0);
             return api.tx[councilPalletName].submitCandidacy(count);
         },
-        label: 'Council candidacy',
+        label: 'Council candidacy', wait,
         action: { key: 'elections.candidacy' },
         button: btn,
         busyText: 'Signing...',
@@ -11612,10 +11617,10 @@ async function submitCouncilCandidacy() {
 }
 
 if (document.getElementById('submit-candidacy-tx-btn')) {
-    document.getElementById('submit-candidacy-tx-btn').addEventListener('click', submitCouncilCandidacy);
+    document.getElementById('submit-candidacy-tx-btn').addEventListener('click', holdingDialog(candidacyModal, submitCouncilCandidacy));
 }
 
-async function submitCouncilVote() {
+async function submitCouncilVote(event, wait) {
     const address = getStoredWallet();
     if (!address) return showTxNotice('Please connect your wallet first');
 
@@ -11640,7 +11645,7 @@ async function submitCouncilVote() {
     // must not report "included" as if it were success.
     await submitSignedTx({
         buildTx: (api) => api.tx[councilPalletName].vote(candidates, stakePlanck.toString()),
-        label: 'Council vote',
+        label: 'Council vote', wait,
         action: { key: 'elections.vote', params: { n: candidates.length, stake: stakeInput } },
         button: document.getElementById('submit-vote-tx-btn'),
         busyText: 'Signing...',
@@ -11650,7 +11655,7 @@ async function submitCouncilVote() {
 }
 
 if (document.getElementById('submit-vote-tx-btn')) {
-    document.getElementById('submit-vote-tx-btn').addEventListener('click', submitCouncilVote);
+    document.getElementById('submit-vote-tx-btn').addEventListener('click', holdingDialog(voteModal, submitCouncilVote));
 }
 
 // --- Shared signed-transaction helper ---
@@ -11734,6 +11739,7 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
         || 'The node connection changed. Please review the transaction again. Nothing was sent.');
     const multisig = multisigStore.find(expectedWallet);
     if (multisig && !multisigHandled) {
+        const page = routeGeneration, opened = multisigUI.generation?.();
         try {
             if (!globalApi) throw new Error('The blockchain connection is not ready yet.');
             const staleRuntime = liveRuntimeError(globalApi);
@@ -11743,6 +11749,8 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
             // Bounded here only: on the path below the tracker has its own limit.
             const tx = await withinTime((async () => { const t = await buildTx(globalApi); await assertCallableTransaction(globalApi, t, expectedWallet); return t; })(), PAYOUT_CHECK_MS);
             if (!stillValid()) throw new Error(WALLET_CHANGED_STALE);
+            if (page !== routeGeneration) return fail('The page changed. Nothing was sent.');
+            if (opened !== multisigUI.generation?.()) return fail('Another review opened. Nothing was sent.');
             if (wait && !wait.start()) return;
             if (onMultisigStart) onMultisigStart();
             return await multisigUI.review({ multisig, callHex: tx.method.toHex(), onSuccess, onEnd: onMultisigEnd, inner: action });
@@ -11751,7 +11759,12 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
     if (wait) wait.wallet();
     // Asked at the request itself, after the api's last chain reads: why the wallet must not get it any more, or null.
     const refusal = () => (over || (wait && !wait.wanted()) ? SIGN_CLOSED_TEXT : stillValid() ? null : invalidReason() || WALLET_CHANGED_STALE);
-    const w = await resolveWalletSigner(fail, signingAccount, wait ? wait.wanted : undefined, refusal);
+    // These dialogs can be left with Back before the tracker marks the button busy.
+    const governance = !wait && button?.closest?.('#council-vote-modal, #council-candidacy-modal, #council-withdraw-modal, #treasury-spend-modal');
+    const selecting = governance && holdDialog(governance);
+    let w;
+    try { w = await resolveWalletSigner(fail, signingAccount, wait ? wait.wanted : undefined, refusal); }
+    finally { if (selecting) selecting.end(); }
     if (!w) return;
     if (!stillValid()) return fail(WALLET_CHANGED_STALE);
     if (wait && !wait.start()) return;

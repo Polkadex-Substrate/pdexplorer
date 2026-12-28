@@ -525,8 +525,11 @@ describe('#70 follow-up 1: discussion sign-in (signRaw) takes the wallet-session
         assert.equal(m.storage.getItem('pdex_discuss_session'), null);
 
         m = mk();
-        let n = 0; const evicted = [];
-        await assert.rejects(signInForDiscussion(base({ auth: m.auth, valid: () => ++n < 2, onEvicted: (t) => evicted.push(...t) })), /wallet changed/i);
+        // Invalidate during verification, independently of the number of earlier session checks.
+        let valid = true; const evicted = [];
+        await assert.rejects(signInForDiscussion(base({ auth: m.auth, valid: () => valid,
+            fetchFn: async u => { if (u === '/api/auth/verify') valid = false; return fetchFn(u); },
+            onEvicted: (t) => evicted.push(...t) })), /wallet changed/i);
         assert.deepEqual(evicted, ['t']);
         assert.equal(m.storage.getItem('pdex_discuss_session'), null);
     });
