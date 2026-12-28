@@ -280,3 +280,50 @@ test('Polkadex inspector reads a paused call and focuses its existing editor wit
     await expect(page.locator('[data-scale-output]')).toHaveValue('');
     await fits(page);
 });
+
+test('batch errors focus the missing control and clear after correction', async ({ page }) => {
+    await page.locator('[data-scale-pallet]').selectOption('Utility');
+    await page.locator('[data-scale-method]').selectOption('batch_all');
+    await page.locator('[data-scale-add]').press('Enter');
+    await page.locator('[data-scale-path="args.calls[0].pallet"]').selectOption('System');
+    await page.locator('[data-scale-encode]').press('Enter');
+    const method = page.locator('[data-scale-path="args.calls[0].method"]');
+    await expect(method).toBeFocused();
+    await expect(method).toHaveAttribute('aria-invalid', 'true');
+    await method.selectOption('remark');
+    await expect(method).not.toHaveAttribute('aria-invalid', 'true');
+    await page.getByText('Import a call', { exact: true }).press('Enter');
+    const input = page.locator('[data-batch-input]');
+    await input.fill('0x01');
+    await page.locator('[data-batch-import]').press('Enter');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAccessibleDescription(/.+/);
+    await input.fill('0x000004cd');
+    await expect(page.locator('[data-batch-error]')).toBeEmpty();
+    await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await fits(page);
+    if (page.viewportSize().width === 1280) {
+        await page.setViewportSize({ width: 768, height: 1024 });
+        // Firefox can keep pre-resize rectangles inside collapsed details.
+        // Measure the controls at tablet width, then check the closed state too.
+        const disclosures = [
+            ['Decode raw data', '[data-raw-source]'],
+            ['Load a file', '[data-raw-file]'],
+            ['Draft and sharing', '[data-share-call]'],
+            ['Pure proxies', '[data-pure-index]'],
+            ['Import public definition', '[data-pure-json]']
+        ];
+        for (const [name, control] of disclosures) {
+            await page.getByText(name, { exact: true }).press('Enter');
+            await expect(page.locator(control)).toBeVisible();
+        }
+        await fits(page);
+        for (const [name, control] of disclosures.reverse()) {
+            await page.getByText(name, { exact: true }).press('Enter');
+            await expect(page.locator(control)).toBeHidden();
+        }
+        await expect(input).toHaveValue('0x000004cd');
+        await fits(page);
+    }
+});

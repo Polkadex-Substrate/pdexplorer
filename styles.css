@@ -201,9 +201,10 @@ h1, h2, h3 { font-weight: 600; }
 .call-review dt { color: var(--text-secondary); font-size: .85rem; }
 .call-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-review textarea { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; }
-.call-review-ack { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
+.call-review .call-review-ack { display: flex; align-items: center; min-height: 44px; margin: 16px 0; }
+.call-review .call-review-ack input { flex: 0 0 18px; }
 .call-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.call-review-actions button { min-height: 44px; white-space: normal; }
+.call-review-actions button { min-height: 44px; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .offline-panel details, .offline-panel [data-offline-download] { margin-top: 16px; }
 .offline-request { max-height: 14rem; overflow: auto; }
 .offline-qr { display: block; width: 100%; max-width: 28rem; image-rendering: pixelated; }
@@ -234,7 +235,15 @@ label.scale-field, .scale-field label, .scale-field > span { color: var(--text-s
 .scale-group { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; }
 .scale-group legend { max-width: 100%; padding: 0 6px; overflow-wrap: anywhere; font-size: .85rem; }
 .scale-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
-.scale-actions button, .scale-group button { min-height: 44px; white-space: normal; }
+.scale-actions button, .scale-group button { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.scale-fields .scale-group summary { min-height: 44px; box-sizing: border-box; cursor: pointer; }
+.scale-fields .scale-field select, .scale-fields .scale-field input { min-height: 44px; }
+@media (max-width: 640px) {
+    .call-review-actions button, .scale-workspace .scale-actions button, .scale-fields .scale-group button {
+        box-sizing: border-box; width: 100%; justify-content: center;
+    }
+    .scale-fields .scale-group button + button { margin-top: 8px; }
+}
 .scale-hint { color: var(--text-secondary); font-size: .85rem; overflow-wrap: anywhere; }
 .scale-error { margin: 0; color: var(--accent-red); font-size: .85rem; overflow-wrap: anywhere; }
 .scale-error[hidden] { display: none; }

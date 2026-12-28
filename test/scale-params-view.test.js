@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { readFileSync } from 'node:fs';
 import { loadFixture, registryFromMetadata } from './helpers/extrinsic-builders.js';
-import { scaleCalls, scaleDefault, encodeScaleCall } from '../lib/scale-params.js';
+import { SCALE_LIMITS, scaleCalls, scaleDefault, encodeScaleCall } from '../lib/scale-params.js';
 import { mountScaleFields } from '../lib/scale-params-view.js';
 const registry = registryFromMetadata(loadFixture('metadata-mainnet-394.json').metadata);
 function world(pallet, method) {
@@ -119,4 +119,107 @@ test('events from controls removed by a variant change cannot modify the replace
         assert.deepEqual(w.editor.value().dest, { variant: 'Index', value: '' });
         assert.equal(w.changes.length, changes);
     } finally { await w.close(); }
+});
+
+test('nested batch validation focuses the missing selector after a pallet is chosen', async () => {
+    const w = world('Utility', 'batch_all');
+    try {
+        w.root.querySelector('[data-scale-add]').click();
+        const validate = () => {
+            const result = encodeScaleCall(registry, { pallet: 'Utility', method: 'batch_all', args: w.editor.value() });
+            assert.equal(result.ok, false);
+            w.editor.showErrors(result.errors);
+        };
+        validate();
+        const pallet = w.control('args.calls[0].pallet'), method = w.control('args.calls[0].method');
+        assert.ok(w.win.document.activeElement === pallet);
+        w.set('args.calls[0].pallet', 'System');
+        validate();
+        assert.ok(w.win.document.activeElement === method, 'method should receive focus');
+        assert.equal(pallet.hasAttribute('aria-invalid'), false);
+        assert.equal(method.getAttribute('aria-invalid'), 'true');
+        assert.equal(method.getAttribute('aria-required'), 'true');
+        assert.ok(w.win.document.getElementById(method.getAttribute('aria-describedby')).textContent);
+        w.set('args.calls[0].method', 'remark');
+        assert.equal(method.hasAttribute('aria-invalid'), false);
+    } finally { await w.close(); }
+});
+
+test('batch import errors identify only the affected input and clear on edit', async () => {
+    const w = world('Utility', 'batch_all');
+    try {
+        const c = scaleCalls(registry).find(c => c.pallet === 'Utility' && c.method === 'batch_all');
+        const root = w.win.document.createElement('div');
+        w.root.append(root);
+        const editor = mountScaleFields(root, { registry, fields: c.fields, importCall: () => { throw new Error('Invalid call bytes.'); } });
+        root.querySelector('[data-scale-add]').click();
+        const set = (key, value) => {
+            const el = root.querySelector('[data-scale-path="args.calls[0].' + key + '"]');
+            el.value = value; el.dispatchEvent(new w.win.Event('change', { bubbles: true }));
+        };
+        set('pallet', 'Utility'); set('method', 'batch');
+        const inputs = [...root.querySelectorAll('[data-batch-input]')];
+        assert.equal(inputs.length, 2);
+        for (const input of inputs) {
+            const details = input.closest('details');
+            details.open = true;
+            input.value = '0x01'; details.querySelector('button').click();
+            assert.ok(w.win.document.activeElement === input);
+            assert.equal(input.getAttribute('aria-invalid'), 'true');
+            const error = w.win.document.getElementById(input.getAttribute('aria-describedby'));
+            assert.ok(error === details.querySelector('[data-batch-error]'));
+            assert.equal(error.textContent, 'Invalid call bytes.');
+            input.value = '0x00'; input.dispatchEvent(new w.win.Event('input', { bubbles: true }));
+            assert.equal(input.hasAttribute('aria-invalid'), false);
+            assert.equal(error.textContent, '');
+        }
+        assert.equal(editor.value().calls[0].args.calls.length, 0);
+        editor.destroy();
+    } finally { await w.close(); }
+});
+
+test('phone batch editor fits actions and provides tall selectors', async () => {
+    const w = world('Utility', 'batch_all');
+    try {
+        const style = w.win.document.createElement('style');
+        style.textContent = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+        w.win.document.head.append(style);
+        const add = w.root.querySelector('[data-scale-add]');
+        add.click();
+        assert.equal(w.win.getComputedStyle(add).width, '100%');
+        assert.equal(w.win.getComputedStyle(w.control('args.calls[0].method')).minHeight, '44px');
+    } finally { await w.close(); }
+});
+
+test('batch capacity warning clears after removal without marking the import invalid', async () => {
+    const win = new Window(), root = win.document.body;
+    const fields = scaleCalls(registry).find(c => c.pallet === 'Utility' && c.method === 'batch_all').fields;
+    const value = { calls: Array(SCALE_LIMITS.items).fill(null) };
+    const editor = mountScaleFields(root, { registry, fields, value, importCall: () => assert.fail('full batch') });
+    try {
+        const input = root.querySelector('[data-batch-input]'), error = root.querySelector('[data-batch-error]');
+        input.value = '0x000004ab';
+        root.querySelector('[data-batch-import]').click();
+        assert.match(error.textContent, /Remove a call/);
+        assert.equal(input.hasAttribute('aria-invalid'), false);
+        root.querySelector('[data-scale-remove]').click();
+        assert.equal(error.textContent, '');
+        assert.equal(input.value, '0x000004ab');
+    } finally { editor.destroy(); await win.happyDOM.close(); }
+});
+
+test('standalone vector actions identify Spanish without relabeling runtime data', async () => {
+    const win = new Window(), root = win.document.body;
+    root.lang = 'en';
+    win.localStorage.setItem('pdex_display_v1', '{"language":"es"}');
+    const fields = scaleCalls(registry).find(c => c.pallet === 'Utility' && c.method === 'batch_all').fields;
+    const editor = mountScaleFields(root, { registry, fields });
+    try {
+        const add = root.querySelector('[data-scale-add]');
+        assert.equal(add.textContent, 'Añadir elemento');
+        assert.equal(add.closest('[lang]').lang, 'es');
+        add.click();
+        assert.equal(root.querySelector('[data-scale-remove]').closest('[lang]').lang, 'es');
+        assert.equal(root.querySelector('select').closest('[lang]').lang, 'en');
+    } finally { editor.destroy(); await win.happyDOM.close(); }
 });
