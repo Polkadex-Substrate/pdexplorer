@@ -137,10 +137,11 @@ describe('crawler shells (tools/og/shells.mjs)', () => {
     after(() => rmSync(dist, { recursive: true, force: true }));
     const shell = (rel) => readFileSync(path.join(dist, rel), 'utf8');
 
-    test('one exact and one deep shell per section route, plus the home shell and the two indexable /validate pages (S12 review)', () => {
+    test('one exact and one deep shell per section route, plus the home shell, the two indexable /validate pages (S12 review) and the item shells (#314)', () => {
         const expected = ['index.html', ...OG_ROUTES.filter(r => r.path !== '/')
             .flatMap(r => [`${r.path.slice(1)}/index.html`, `${r.path.slice(1)}/${OG_DEEP_SHELL}`]),
-            'validate/node/index.html', 'validate/keys/index.html'];
+            'validate/node/index.html', 'validate/keys/index.html',
+            ...['block', 'validator', 'account', 'tx', 'democracy', 'council', 'none'].map(k => `_item/${k}.html`)];
         assert.deepEqual([...written].sort(), expected.sort());
     });
 
@@ -232,7 +233,8 @@ describe('crawler shells (tools/og/shells.mjs)', () => {
         const conf = stripComments(read('nginx.conf'), { line: '#', block: false });
         const tries = [...conf.matchAll(/try_files\s+([^;]*\/index\.html[^;]*);/g)].map(m => m[1].trim().split(/\s+/));
         assert.equal(tries.length, 2, 'expected the SPA try_files in both server blocks');
-        for (const t of tries) assert.deepEqual(t, ['$uri', '$uri/index.html', '$og_section_shell', '/index.html']);
+        for (const t of tries) assert.deepEqual(t, ['$uri', '$uri/index.html', '$og_item_shell', '$og_section_shell', '/index.html']);
+        // Below: every step but $og_item_shell, which test/item-shells.test.js covers (the card is the same either way).
         const map = conf.match(/map\s+\$uri\s+\$og_section_shell\s*\{([^}]*)\}/);
         assert.ok(map, 'map $uri $og_section_shell missing');
         const def = map[1].match(/default\s+(\S+);/)[1];
