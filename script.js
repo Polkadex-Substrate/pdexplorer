@@ -11716,7 +11716,7 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // onMultisigStart(): the multisig review opens now. onMultisigEnd(outcome, model): how it ended (lib/multisig-view.js).
 async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
-    if (wait && wait.only) { onError = wait.only(onError); onSuccess = wait.only(onSuccess); }   // a closed attempt of a dialog (#293) writes in no later opening
+    if (wait && wait.only) { onError = wait.only(onError); onSuccess = wait.only(onSuccess); }   // a closed attempt of a dialog (issue 293) writes in no later opening
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
     const stage = (s, m) => { if (s !== 'signing') over = true; if (onStage) { try { onStage(s, m || {}); } catch (e) { console.warn('[tx-status] onStage', e); } } };
     // Every fail() here is before anything was signed or sent: the model says so (wallet.notSigned).
