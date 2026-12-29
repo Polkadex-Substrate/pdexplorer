@@ -1,0 +1,188 @@
+{
+ "first": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "bond",
+     "args": {
+      "value": "150000000000000",
+      "payee": {
+       "kind": "staked"
+      }
+     }
+    },
+    {
+     "kind": "nominate",
+     "args": {
+      "targets": [
+       "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
+       "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
+      ]
+     }
+    }
+   ],
+   "lines": [
+    {
+     "id": "SC-80a",
+     "params": {
+      "amount": "150"
+     }
+    },
+    {
+     "id": "SC-80c",
+     "params": {
+      "n": 2
+     }
+    }
+   ],
+   "primary": "SC-50",
+   "problems": [],
+   "diff": {
+    "kept": [],
+    "removed": [],
+    "added": [
+     "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh",
+     "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
+    ]
+   }
+  },
+  "hex": "0x01020809000b0060b7986c8800090508002929292929292929292929292929292929292929292929292929292929292929002a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a"
+ },
+ "add": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "bondExtra",
+     "args": {
+      "value": "5000000000000"
+     }
+    }
+   ],
+   "lines": [
+    {
+     "id": "SC-80b",
+     "params": {
+      "amount": "5"
+     }
+    }
+   ],
+   "primary": "SC-50",
+   "problems": []
+  },
+  "hex": "0x09010b005039278c04"
+ },
+ "replace": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "nominate",
+     "args": {
+      "targets": [
+       "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA",
+       "esmjzg8xskbWnZiCyvkJrWSwrKaTFQH5QVYGifLzZ2U1v941a"
+      ]
+     }
+    }
+   ],
+   "lines": [
+    {
+     "id": "SC-80d",
+     "params": {
+      "n": 2
+     }
+    }
+   ],
+   "primary": "SC-51",
+   "problems": [],
+   "diff": {
+    "kept": [
+     "esmigL4eL3ZrbwHQGCTozh3zkJyYSwCV9MzSborBKmME4fydA"
+    ],
+    "removed": [
+     "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
+    ],
+    "added": [
+     "esmjzg8xskbWnZiCyvkJrWSwrKaTFQH5QVYGifLzZ2U1v941a"
+    ]
+   }
+  },
+  "hex": "0x090508002a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a002b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+ },
+ "addAndChoose": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "bondExtra",
+     "args": {
+      "value": "5000000000000"
+     }
+    },
+    {
+     "kind": "nominate",
+     "args": {
+      "targets": [
+       "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
+      ]
+     }
+    }
+   ],
+   "lines": [
+    {
+     "id": "SC-80b",
+     "params": {
+      "amount": "5"
+     }
+    },
+    {
+     "id": "SC-80c",
+     "params": {
+      "n": 1
+     }
+    }
+   ],
+   "primary": "SC-50",
+   "problems": [],
+   "diff": {
+    "kept": [],
+    "removed": [],
+    "added": [
+     "esmhMyzKnLYCRJrbYUBK8sf3eJNdeU7ttEScUxMN6WESDCiXh"
+    ]
+   }
+  },
+  "hex": "0x01020809010b005039278c04090504002929292929292929292929292929292929292929292929292929292929292929"
+ },
+ "fullUnstake": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "chill",
+     "args": {}
+    },
+    {
+     "kind": "unbond",
+     "args": {
+      "value": "200000000000000"
+     }
+    }
+   ],
+   "lines": [],
+   "primary": null,
+   "problems": []
+  },
+  "hex": "0x010208090609020b0080f420e6b5"
+ },
+ "partialUnstake": {
+  "plan": {
+   "calls": [
+    {
+     "kind": "unbond",
+     "args": {
+      "value": "3000000000000"
+     }
+    }
+   ]
+  },
+  "hex": "0x09020b0030ef7dba02"
+ }
+}
