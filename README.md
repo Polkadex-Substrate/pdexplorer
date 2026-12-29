@@ -545,8 +545,8 @@ ALLOWED_ORIGINS=https://explorer.polkadex.ee
 
 ## Repository layout
 
-Changing anything a person sees? Read [docs/design-standards.md](docs/design-standards.md) and
-[BRAND.md](BRAND.md) first.
+Changing anything a person sees? Read [docs/UX-RULES.md](docs/UX-RULES.md),
+[docs/design-standards.md](docs/design-standards.md) and [BRAND.md](BRAND.md) first.
 
 ```
 pdexplorer/
