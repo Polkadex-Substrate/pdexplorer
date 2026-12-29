@@ -100,3 +100,23 @@ test('the committed checklist covers the actual PAR-01 inventory', () => {
     const read = path => JSON.parse(readFileSync(new URL(path, root)));
     assert.deepEqual(validateAcceptance({ root, matrix: read('docs/mainnet-parity.json'), manifest: read('docs/parity-acceptance.json') }), []);
 });
+
+test('accepted Settings workflow remains implemented with reciprocal public browser coverage', () => {
+    const read = path => JSON.parse(readFileSync(new URL(path, root)));
+    const settings = read('docs/mainnet-parity.json').routes.find(row => row.module === 'settings');
+    const manifest = read('docs/parity-acceptance.json');
+    const feature = manifest.features.find(row => row.id === 'route:settings');
+    assert.equal(settings.status, 'implemented');
+    assert.equal(feature.status, 'implemented');
+    assert.equal(feature.coverage, 'public');
+    const workflow = manifest.workflows.find(row => row.id === 'settings');
+    assert.ok(feature.workflows.includes(workflow?.id));
+    assert.ok(workflow.features.includes(feature.id));
+    for (const path of ['test/explorer-settings.test.js', 'test/parity-language.test.js']) {
+        assert.ok(workflow.tests.includes(path), path);
+    }
+    for (const path of ['e2e/settings.spec.js', 'e2e/parity.spec.js']) {
+        assert.ok(workflow.browserTests.includes(path), path);
+    }
+    assert.equal(workflow.signing, false);
+});

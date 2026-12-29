@@ -297,13 +297,15 @@
     },
     {
       "id": "route:settings",
-      "status": "partial",
+      "status": "implemented",
       "issues": [
         156,
         158
       ],
-      "coverage": "pending",
-      "workflows": []
+      "coverage": "public",
+      "workflows": [
+        "settings"
+      ]
     },
     {
       "id": "route:signing",
@@ -1684,6 +1686,23 @@
         "unsupported",
         "no-broadcast"
       ]
+    },
+    {
+      "id": "settings",
+      "delivery": "public",
+      "features": [
+        "route:settings"
+      ],
+      "fixture": "test/fixtures/metadata-mainnet-394.json",
+      "tests": [
+        "test/explorer-settings.test.js",
+        "test/parity-language.test.js"
+      ],
+      "browserTests": [
+        "e2e/settings.spec.js",
+        "e2e/parity.spec.js"
+      ],
+      "signing": false
     },
     {
       "id": "utilities",
