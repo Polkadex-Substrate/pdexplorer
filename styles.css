@@ -6539,6 +6539,55 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 .cd-text { font-variant-numeric: tabular-nums; }
 .cd-block { display: block; }
 .unstake-chunks { margin: -8px 0 14px; }
+/* The ways out of the wait in the Unstake dialog: withdraw what is ready, or stake again (issue #338). */
+.unstake-ways { display: flex; flex-direction: column; }
+.unstake-ways > * { margin-bottom: 14px; min-height: 44px; justify-content: center; }
+.unstake-ways > [hidden] { display: none; }
+/* Stake again (issue #338): the parts of the Unstake dialog, each amount as a row, and the buttons always in view. */
+.restake-card { display: flex; flex-direction: column; }
+.restake-card > * { flex-shrink: 0; }
+#restake-modal [hidden] { display: none; }
+#restake-title { padding-right: 40px; }
+#restake-form > .stake-summary { margin-bottom: 18px; }
+#restake-form .stake-summary strong { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#restake-form .stake-hint:empty { display: none; }
+#restake-form .stake-amount-wrap input { min-height: 48px; box-sizing: border-box; width: 100%; }
+#restake-form .stake-max-btn { min-width: 48px; }
+#restake-modal .validate-text-btn { min-height: 44px; }
+#restake-ready-check { display: flex; min-height: 44px; margin-top: 8px; }
+#restake-ready-check input { flex-shrink: 0; }
+#restake-split { margin-top: 18px; }
+#restake-split .stake-label { margin: 0 0 8px; }
+.restake-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+/* More than four amounts scroll inside the list, which then takes the keyboard. */
+.restake-list[tabindex] { max-height: 14.5rem; overflow-y: auto; }
+.restake-list[tabindex]:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.restake-list li { display: flex; justify-content: space-between; gap: 4px 16px; padding: 10px 12px; font-size: 0.82rem; line-height: 1.4; }
+.restake-list li + li { border-top: 1px solid var(--border-color); }
+.restake-chunk { flex: 1 1 62%; display: flex; flex-direction: column; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.restake-result { flex: 0 1 38%; text-align: right; overflow-wrap: anywhere; color: var(--text-primary); }
+.restake-result.is-same { color: var(--text-secondary); }
+.restake-facts { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; line-height: 1.5; color: var(--text-secondary); }
+.restake-facts p { margin: 0; overflow-wrap: anywhere; }
+.restake-after { font-size: 0.9rem; line-height: 1.4; font-weight: 600; text-align: center; overflow-wrap: anywhere; color: var(--text-primary); }
+#restake-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+#restake-panel:empty, #restake-ask:empty, #restake-after:empty, .restake-actions .stake-fee:empty { display: none; }
+#restake-panel .ui-panel, #restake-ask .ui-panel { margin: 0; }
+#restake-status .list-container { padding: 0; margin: 0; border: 0; background: none; box-shadow: none; }
+#restake-status .validate-secondary { width: 100%; min-height: 44px; justify-content: center; }
+#restake-modal-error { margin: 12px 0 0; }
+.restake-actions { position: sticky; bottom: -28px; display: flex; flex-direction: column; gap: 8px; margin: 16px -28px -28px; padding: 12px 28px 20px; background: var(--bg-surface); border-top: 1px solid var(--border-color); }
+.restake-actions > * { margin: 0; }
+#restake-modal .restake-actions button:not(.validate-text-btn), #restake-pick-btn { width: 100%; min-height: 48px; justify-content: center; }
+#restake-pick-btn { margin-top: 16px; }
+/* A low window or very large text: the buttons follow the text instead of covering it. */
+@media (max-height: 35em) { .restake-actions { position: static; } }
+@media (max-width: 640px) {
+    .restake-actions { bottom: -20px; margin: 16px -16px -20px; padding: 12px 16px 16px; }
+    #restake-form .stake-summary > div, .restake-list li { flex-direction: column; gap: 2px; }
+    #restake-form .stake-summary strong, .restake-result { flex: none; text-align: left; }
+}
+.lock-also { align-self: center; min-height: 44px; }
 /* The live clock as a digital display (spec 2026-11-29 section 14): one recessed panel, two tabular Inter digits per
    group, colons between, a caption under each group; then one when-line. aria-hidden as a whole. Tokens only, no new
    hue, no text decoration. The bar exists in the full form only, as a block under the panel. Only opacity animates. */
