@@ -122,7 +122,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - No text under 12 px. Small text has a contrast of 4.5 or more.
 - Draw icons with `icon()`. An icon button has an `aria-label`.
 - Busy controls set `aria-busy`. Messages use `role="status"` or `role="alert"`.
-- CI checks every screen of the browser fixture with axe (`e2e/a11y.spec.js`). Known problems are counted in `e2e/a11y-known.json`; one more fails. While that file says `"recorded": false`, it only reports.
+- CI checks every screen of the browser fixture with axe (`e2e/a11y.spec.js`). Known problems are counted in `e2e/a11y-known.json`; one more fails. After a fix, lower the number.
 - Focus is always visible and survives a redraw (`saveFocus`, `restoreFocus` in `lib/table-parts.js`).
 
 ### Colour
