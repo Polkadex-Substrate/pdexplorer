@@ -1,1 +1,6 @@
-{ "recorded": false, "pages": {} }
+{
+    "recorded": true,
+    "pages": {
+        "?wallet-options 1280": { "label-content-name-mismatch": 1 }
+    }
+}
