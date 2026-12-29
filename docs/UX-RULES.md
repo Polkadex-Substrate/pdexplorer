@@ -37,6 +37,7 @@ These come first. Never trade them for a simpler screen.
 - The page says what it is, what state it is in and what to do next.
 - Use the words people use. Explain a chain term the first time, or avoid it.
 - One main action per view.
+- Ask and tell in the app's own dialogs, never with the browser's `confirm`, `alert` or `prompt`.
 - People can cancel, go back and recover. What they typed is not lost.
 - The same thing looks and behaves the same everywhere.
 - Prevent mistakes first, with limits, checks and honest defaults.
@@ -55,6 +56,7 @@ These come first. Never trade them for a simpler screen.
 WCAG 2.1 levels A and AA are the minimum.
 
 - Text contrast is at least 4.5 to 1. Large text, icons, input borders and focus rings reach at least 3 to 1.
+- No text under 12 px.
 - Colour is never the only signal. Add a word or an icon.
 - Everything works with a keyboard. Focus is visible, follows the reading order and returns after a dialog closes.
 - Every field has a visible label. Placeholder text is not a label.
@@ -71,7 +73,7 @@ WCAG 2.1 levels A and AA are the minimum.
 - The space inside a group is smaller than the space between groups.
 - Few type sizes. Show importance with weight and colour before size.
 - Numbers in a column line up (`font-variant-numeric: tabular-nums`).
-- Keep layers local with one small z-index scale.
+- Keep layers local with one small z-index scale. No z-index of 1000 or more.
 - Design every state: hover, focus, pressed, disabled, loading, empty, error, no wallet and wrong network.
 - Check with real text, very long names and very large numbers.
 
@@ -81,7 +83,7 @@ WCAG 2.1 levels A and AA are the minimum.
 - Choosing an asset, validator, amount or vote for the user without showing the choice, how it was made and how to change it. Never call one "best" or "recommended". Sorting by a stated measure is fine.
 - A default that costs the user more, adds risk or hides a cheaper way.
 - Promising returns, or showing a yield without how it is worked out and that it can change.
-- Following or profiling users. No new analytics or third party scripts without a decision by the project owner.
+- Following or profiling users. No new analytics, and no scripts, styles or fonts from another site, without a decision by the project owner.
 - AI features, names or labels in the product without a decision by the project owner.
 
 ## 9. Before you ask for a review
@@ -93,6 +95,8 @@ WCAG 2.1 levels A and AA are the minimum.
 - [ ] Money: the amount, fee, risk and waiting time are shown before signing.
 - [ ] One main action. No pressure. Nothing important hidden.
 - [ ] If a rule was not followed, the pull request says which one and why.
+
+`scripts/ux-check.mjs` stops the breaks that need no judgement, in the lines a pull request adds. For a fair exception write `ux-ok: <reason>` in a comment on the line or the line above. The check cannot tell whether a screen is clear, so a green check does not replace this list.
 
 For reviewers: a broken rule is a finding. Name the screen and the element, what goes wrong for the user, and the fix.
 
