@@ -449,7 +449,7 @@ describe('the wiring', () => {
         assert.match(SCRIPT, /holdingDialog\(document\.getElementById\('restake-modal'\), submitRestakeTx/);
         assert.match(SCRIPT, /closeOn\('restake-modal', 'close-restake-modal'\)/);
         assert.match(SCRIPT, /switchDialog\(document\.getElementById\('unstake-modal'\)[\s\S]{0,200}openRestakeModal/);
-        assert.match(SCRIPT, /openRestake: openRestakeModal/);
+        assert.match(SCRIPT, /openRestake: \(o\) => openRestakeModal\(o\)/);
         assert.equal(SCRIPT.split('submitSignedTx(').length > 1 && bodyOf(SCRIPT, 'submitRestakeTx').split('submitSignedTx(').length, 2);
     });
     test('the help article tells it, and where it is not available', () => {
