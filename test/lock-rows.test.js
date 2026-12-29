@@ -224,15 +224,19 @@ describe('(2) the CEO\'s account', () => {
         assert.ok(rowByName(looked, 'Staked').querySelector('.ui-action') == null, 'no Unstake on the account page');
         assert.equal(rowByName(looked, 'Staked').closest('[data-lock-group]').getAttribute('data-lock-group'), 'rest');
     });
-    test('Unstaking is in G2 with its date; the summary says what is next', () => {
+    // Moved on purpose (issue #338): the owner can stake it again, so on My Account the row is one he can act on. For
+    // everyone else it stays under "Nothing to do right now".
+    test('Unstaking: with its date, under what the owner can act on; for others in G2; the summary says what is next', () => {
         const d = render('wallet');
         const u = rowByName(d, 'Unstaking');
-        assert.equal(u.closest('[data-lock-group]').getAttribute('data-lock-group'), 'rest');
+        assert.equal(u.closest('[data-lock-group]').getAttribute('data-lock-group'), 'act');
+        const looked = render('account');
+        assert.equal(rowByName(looked, 'Unstaking').closest('[data-lock-group]').getAttribute('data-lock-group'), 'rest');
         assert.equal(text(u.querySelector('.lock-amount')), '280.0586 PDEX');
         // Moved for the live clock (spec 13.8): the chip word stays for a screen reader; the chip also holds the aria-hidden clock.
         assert.equal(spoken(u.querySelector('.ui-chip')), 'Until about 2026-12-16');
         assert.equal(text(u.querySelector('.lock-line')), 'You can withdraw it here in about 24 days (2026-12-16).');   // CD-10
-        assert.equal(text(d.querySelector('[data-lock-group="rest"] h3')), 'Nothing to do right now');
+        assert.equal(text(looked.querySelector('[data-lock-group="rest"] h3')), 'Nothing to do right now');
         assert.equal(text(d.querySelector('.lock-summary')), 'Nothing to collect yet Next: 280.0586 PDEX, about 2026-12-16.', 'fidelity review L4');
     });
     test('no row shows phrelect, Staking.Staking or a call name outside Details; Details still holds the id', () => {
@@ -242,6 +246,44 @@ describe('(2) the CEO\'s account', () => {
         assert.equal(text(council.querySelector('details summary')), 'Details for Council vote');
         assert.match(text(council.querySelector('details')), /On chain: lock phrelect/);
         assert.match(text(rowByName(d, 'Staked').querySelector('details')), /On chain: hold Staking\.Staking/);
+    });
+});
+
+describe('Stake again on My Account (issue #338)', () => {
+    const list = (over = {}, view = {}) => {
+        const staking = bonded(1700n * PDEX, [{ value: s(200n * PDEX), era: 119 }, { value: s(500n * PDEX), era: 140 }], over);
+        return dom(renderBalanceLocks(model({ reserved: s(1700n * PDEX), holds: [{ id: 'Staking.Staking', amount: s(1700n * PDEX) }], staking }),
+            { helpIcon: () => '', canSign: true, connected: ME, isSame: same, page: 'wallet', unstake: true, now: NOW, ...view }));
+    };
+    const groupOf = (li) => li.closest('[data-lock-group]').getAttribute('data-lock-group');
+    test('the Unstaking row has one button that opens it, also when nothing is staked and Unstake is off', () => {
+        for (const view of [{}, { unstake: false }]) {
+            const li = rowByName(list({}, view), 'Unstaking'), b = qa(li, 'button');
+            assert.equal(groupOf(li), 'act');
+            assert.deepEqual([b.length, text(b[0]), b[0].getAttribute('data-lock-open'), b[0].className], [1, 'Stake again', 'restake', 'ui-action']);
+            assert.ok(b[0].querySelector('.bx-revision'));
+        }
+    });
+    test('the Finished row keeps Withdraw as its one button, with the link under it', () => {
+        const li = rowByName(list(), 'Finished unstaking');
+        assert.deepEqual(qa(li, '.ui-action').map(text), ['Withdraw unstaked PDEX']);
+        const link = li.querySelector('.lock-also');
+        assert.deepEqual([text(link), link.getAttribute('data-lock-open'), link.getAttribute('data-lock-ready')], ['or stake it again', 'restake', '1']);
+        assert.equal(link.getAttribute('aria-describedby'), li.querySelector('h4').id);
+    });
+    test('a separate controller: who signs is said instead, and the row is not one to act on', () => {
+        const d = list({ controller: OTHER }), li = rowByName(d, 'Unstaking');
+        assert.equal(groupOf(li), 'rest');
+        assert.equal(qa(li, 'button').length, 0);
+        assert.match(text(li.querySelector('.lock-connect')), /^Staking for this account is signed by its controller account .+\. Connect that account to stake again\.$/);
+        assert.equal(d.querySelector('[data-lock-open="restake"]'), null);
+    });
+    test('nobody else gets it: another person\'s page, no wallet, another wallet', () => {
+        for (const view of [{ page: 'account' }, { canSign: false, connected: null }, { canSign: false, connected: OTHER }]) {
+            const d = list({}, view);
+            assert.equal(d.querySelector('[data-lock-open="restake"]'), null, JSON.stringify(view));
+            assert.equal(groupOf(rowByName(d, 'Unstaking')), 'rest');
+        }
     });
 });
 

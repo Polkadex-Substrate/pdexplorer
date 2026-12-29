@@ -14,7 +14,8 @@ export default defineConfig({
             try {
                 const doc = new win.DOMParser().parseFromString(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), 'text/html');
                 const modal = doc.getElementById('identity-modal').outerHTML;
-                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template></body>');
+                const restake = doc.getElementById('restake-modal')?.outerHTML || '';
+                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template><template id="restake-fixture">' + restake + '</template></body>');
             } finally { await win.happyDOM.close(); }
         }
     }],

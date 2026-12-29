@@ -296,3 +296,34 @@ if(location.search==='?staking-tools'){
     const api={rpc:{chain:{getFinalizedHead:async()=>100,getHeader:async()=>({number:100})}}};
     mountStakingTools(document.querySelector('main'),{getContext:()=>({api}),watch:()=>()=>{}});
 }
+
+// The Stake again dialog on an in-memory chain. The hash picks the state (#none, #validator, ...); without one: three amounts, a part typed.
+if(location.search==='?restake'){
+    const {createRestakeDialog}=await import('../lib/restake-view.js');
+    const {escapeHtml}=await import('../lib/html-escape.js');
+    const host=document.querySelector('main');
+    host.append(document.getElementById('restake-fixture').content.cloneNode(true));
+    const root=document.getElementById('restake-modal'),scene=location.hash.slice(1),me='es-fixture-account',P=10n**12n,day=86400000;
+    const n=v=>({toNumber:()=>Number(v),toString:()=>String(v)}),opt=v=>({isSome:v!=null,unwrap:()=>v});
+    const bare=['none','confirm','done','minimum'].includes(scene);
+    const chunks=scene==='one'?[[500n*P,527]]:scene==='many'?Array.from({length:12},(_,i)=>[BigInt(i+1)*1234567n*P+1n,516+i]):[[200n*P,500],[200n*P,512],[300n*P,527]];
+    const read=v=>async()=>{if(scene==='failed')throw new Error('fixture');if(scene==='loading')await new Promise(()=>{});return v;};
+    const api={consts:{staking:{sessionsPerEra:n(6),bondingDuration:n(28)},babe:{epochDuration:n(1200),expectedBlockTime:n(12000)},balances:{existentialDeposit:n(P)}},
+        query:{system:{number:read(n(900))},staking:{bonded:read(opt(scene==='controller'?'es-other-account':me)),
+            ledger:read(opt({stash:me,active:n(bare?0n:1000n*P),unlocking:chunks.map(([value,era])=>({value:n(value),era:n(era)}))})),
+            currentEra:read(opt(n(500))),activeEra:read(opt({index:n(500),start:opt(n(Date.now()))})),nominators:read(opt(bare?null:{targets:Array(8).fill(me)})),
+            validators:{size:read(n(scene==='validator'?40:0))},minNominatorBond:read(n(100n*P))}},
+        tx:{staking:{rebond:()=>({method:{},paymentInfo:async()=>({partialFee:2100000000n})})}}};
+    const dialog=createRestakeDialog({root,api:()=>api,data:()=>({address:me,staking:{}}),connected:()=>me,same:(a,b)=>a===b,esc:escapeHtml,short:a=>a.slice(0,8),
+        duration:ms=>Math.round(ms/day)+' days',tracked:()=>null,revision:()=>1,multisig:()=>false,chooseValidators(){},touch(){}});
+    dialog.open({ready:scene==='ready'});
+    await new Promise(done=>setTimeout(done,100));
+    const field=document.getElementById('restake-amount-input'),type=v=>{field.value=v;field.dispatchEvent(new Event('input',{bubbles:true}));};
+    if(!['failed','loading','validator','controller'].includes(scene))type(scene==='over'?'900':scene==='ready'?'700':scene==='many'?'9000000':'350');
+    if(['confirm','done'].includes(scene))document.getElementById('restake-bare-btn').click();
+    if(scene==='done'||scene==='declined'){
+        const go=await dialog.check({wanted:()=>true});
+        if(scene==='done')go.onSuccess();else go.onError('Cancelled. You declined the signature in your wallet, so nothing was sent.',{stage:'cancelled'});
+        dialog.settled();
+    }
+}
