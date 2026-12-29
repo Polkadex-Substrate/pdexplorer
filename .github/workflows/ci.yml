@@ -36,6 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history: the UX check compares a pull request with its base.
+          fetch-depth: 0
 
       # Must match the Dockerfiles (22.11).
       #
@@ -60,6 +63,10 @@ jobs:
       # `ci`, not `install`: it installs exactly the lockfile (F-102) and fails
       # if package.json and package-lock.json have drifted apart.
       - run: npm ci
+
+      # New lines may not clearly break docs/UX-RULES.md. Seconds, so it goes first.
+      - name: UX check
+        run: npm run check:ux
 
       - name: Unit and contract tests
         run: npm test

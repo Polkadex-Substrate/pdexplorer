@@ -12,6 +12,7 @@
     "start": "node --experimental-sqlite server.js",
     "server": "node --experimental-sqlite server.js",
     "test": "node --experimental-sqlite --test \"test/*.test.js\"",
+    "check:ux": "node scripts/ux-check.mjs",
     "check:parity": "node tools/check-parity-acceptance.mjs",
     "test:parity:build": "vite build --config e2e/vite.config.js",
     "test:parity:browser": "playwright test"

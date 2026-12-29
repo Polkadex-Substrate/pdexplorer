@@ -8,6 +8,7 @@ Rules for every screen of the Polkadex explorer, taken from our design reviews.
 
 - Read it before you change anything a person sees. Go through section 6 before review.
 - [UX-RULES.md](UX-RULES.md) holds the rules shared by every Polkadex product. Read it too. Where the two differ, this file wins.
+- `npm run check:ux` stops clear breaks in new lines, and CI runs it. A fair exception gives its reason: `/* ux-ok: <reason> */`.
 - [BRAND.md](../BRAND.md) holds colours, type, radii and voice. This file says how to build with them and repeats no values.
 - [AGENTS.md](../AGENTS.md) sets the risk level (MONEY, NORMAL, LIGHT), which decides tests and review. These rules apply at every level.
 - The reviewer checks the change against this file. A broken rule is a finding. If a rule does not fit, say so in the PR.
@@ -163,7 +164,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 ## 6. Checklist before review
 
 - [ ] Risk level and a one line reason are in the PR.
-- [ ] Checked against section 9 of [UX-RULES.md](UX-RULES.md).
+- [ ] Checked against section 9 of [UX-RULES.md](UX-RULES.md), and `npm run check:ux` passes.
 - [ ] Looked at 1280, 768, 375 and 320 px in a real browser.
 - [ ] Tried long names, big numbers, and the empty, loading, error and no wallet states.
 - [ ] One `h1`; one pink action, visible without scrolling.
