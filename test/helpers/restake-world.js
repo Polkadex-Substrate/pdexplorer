@@ -38,7 +38,7 @@ export function fakeApi(chain, calls = []) {
         consts: { staking: { sessionsPerEra: num(6), bondingDuration: num(chain.bondingDuration) }, babe: { epochDuration: num(1200), expectedBlockTime: num(12000) },
             balances: { existentialDeposit: num(chain.ed) } },
         query: {
-            system: { number: read('number', () => num(chain.block)) },
+            system: { number: read('number', () => num(chain.block)), account: async () => ({ data: { free: num(50n * PDEX), reserved: num(0), frozen: num(0), feeFrozen: num(0), miscFrozen: num(0) } }) },
             staking: {
                 bonded: read('bonded', (a) => opt(a === chain.stash && chain.controller ? { toString: () => chain.controller } : null)),
                 ledger: read('ledger', (a) => opt(chain.active == null || a !== (chain.controller || chain.account) ? null

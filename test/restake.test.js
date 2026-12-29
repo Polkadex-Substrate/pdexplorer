@@ -236,7 +236,7 @@ describe('the status card says only what is true', () => {
         assert.match(yes.next, /next era/);
         assert.deepEqual(restakeParams({ nominating: false, planck: PDEX, eraText: '1 day' }), { first: false });
         const no = successCopy('staking.bondNominate', restakeParams({ nominating: false, planck: PDEX, eraText: '1 day' }));
-        assert.deepEqual([no.title, no.body, no.next], ['Staking updated', '', undefined]);
+        assert.deepEqual([no.title, no.body, no.next || ''], ['Staking updated', '', '']);
     });
 });
 

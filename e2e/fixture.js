@@ -309,7 +309,7 @@ if(location.search==='?restake'){
     const chunks=scene==='one'?[[500n*P,527]]:scene==='many'?Array.from({length:12},(_,i)=>[BigInt(i+1)*1234567n*P+1n,516+i]):[[200n*P,500],[200n*P,512],[300n*P,527]];
     const read=v=>async()=>{if(scene==='failed')throw new Error('fixture');if(scene==='loading')await new Promise(()=>{});return v;};
     const api={consts:{staking:{sessionsPerEra:n(6),bondingDuration:n(28)},babe:{epochDuration:n(1200),expectedBlockTime:n(12000)},balances:{existentialDeposit:n(P)}},
-        query:{system:{number:read(n(900))},staking:{bonded:read(opt(scene==='controller'?'es-other-account':me)),
+        query:{system:{number:read(n(900)),account:async()=>({data:{free:n(50n*P),reserved:n(0),frozen:n(0)}})},staking:{bonded:read(opt(scene==='controller'?'es-other-account':me)),
             ledger:read(opt({stash:me,active:n(bare?0n:1000n*P),unlocking:chunks.map(([value,era])=>({value:n(value),era:n(era)}))})),
             currentEra:read(opt(n(500))),activeEra:read(opt({index:n(500),start:opt(n(Date.now()))})),nominators:read(opt(bare?null:{targets:Array(8).fill(me)})),
             validators:{size:read(n(scene==='validator'?40:0))},minNominatorBond:read(n(100n*P))}},
