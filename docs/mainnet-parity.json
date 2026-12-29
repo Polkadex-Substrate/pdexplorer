@@ -466,9 +466,9 @@
     },
     {
       "module": "settings",
-      "status": "partial",
+      "status": "implemented",
       "runtime": "Wallet/network settings and verified runtime metadata",
-      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. English and Spanish cover shared call controls. Real wallet and device checks remain. Wallets retain secrets per #158.",
+      "evidence": "Utilities offers account display settings, verified metadata export, explicit extension updates and isolated read overrides. English and Spanish cover shared call controls. Project owner confirmed real Nova/SubWallet and supported desktop wallet checks, reconnection, Back, long payloads, mobile accessibility, localization and display preferences (#156, #165, #166). Wallets retain secrets per #158.",
       "issues": [
         156,
         158
