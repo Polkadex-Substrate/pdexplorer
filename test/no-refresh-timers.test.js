@@ -108,6 +108,7 @@ export const ALLOW = [
     { file: 'lib/input-actions.js', has: /hintTimer = win\.setTimeout/, why: 'ui: a paste hint fades' },
     { file: 'lib/sign-wait.js', has: /reject\(late\(\)\)/, why: 'timeout: the chain read or the wallet asked before a signature request may never answer (money path)' },
     { file: 'lib/stake-picker-view.js', has: /setTimer = \(f, ms\) => setTimeout\(f, ms\)/, why: 'debounce: the validator search count line, written once 400 ms after typing (S12, design 2026-11-27, 2.7)' },
+    { file: 'lib/restake-view.js', has: /setTimer = \(f, ms\) => setTimeout\(f, ms\)/, why: 'poll: Stake again waits for the block of the account\'s own earlier action, looks once per block while its dialog is open, and signs nothing meanwhile (issue 338)' },
     { file: 'lib/stake-fee.js', has: /timer = setTimeout\(async \(\) => \{\n\s+if \(!current\(\)\) return refresh\(\);/, why: 'debounce: the Stake card asks for the network fee 400 ms after the plan settles, before signing, never after an action' },
     { file: 'lib/stake-fee.js', has: /btn\.textContent = stakeCopy\('SC-116'\)/, why: 'ui: "Copied" on Copy address fades' },
     { file: 'lib/input-actions.js', has: /requestAnimationFrame/, why: 'ui: next-frame fallback' },
