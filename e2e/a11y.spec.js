@@ -20,7 +20,7 @@ test('the accessibility check finds a problem that is really there', async ({ pa
     await page.goto('/e2e/fixture.html');
     await page.evaluate(() => {
         const bad = document.createElement('div');
-        bad.innerHTML = '<button></button><input type="text"><p style="color: rgb(60, 60, 60); background: rgb(50, 50, 50)">Hard to read</p>';
+        bad.innerHTML = '<button></button><input type="text"><p style="opacity: 0.2">Hard to read</p>';
         document.querySelector('main').append(bad);
     });
     const { violations } = await check(page);
