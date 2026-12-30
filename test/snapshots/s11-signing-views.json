@@ -644,13 +644,13 @@
       3
     ],
     "hex": "0x090303000000",
-    "label": "Withdraw unbonded",
+    "label": "Withdraw unstaked PDEX",
     "action": {
       "key": "staking.withdraw"
     },
     "button": "submit-withdraw-tx-btn",
     "busyText": "Signing…",
-    "idleText": "Withdraw unbonded funds",
+    "idleText": "Withdraw unstaked PDEX",
     "signingAccount": null,
     "expectedWallet": null
   },

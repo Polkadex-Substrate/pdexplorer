@@ -85,7 +85,7 @@ const HASHED = {
     'lib/wallet-sources.js': 'acd78b8329196e20d68c8aaba195710e64623300ce807fc7882caf63f23d9a47',
     'lib/signer-tracking.js': '6d6c5e503e08e756b038c0c9ff7c801d9c5e807574b6ccb964194b98e652fb5a',
     'lib/wallet-session.js': '6f805a992174af5e983a58c22eed83ef474b9e1a37076d210245d024298b8aff',
-    'lib/tx-status.js': 'ffe622a5bc6543cd357063539e71c1e0dd63b7bdf83bfa45f7cd43aef537fdf9'
+    'lib/tx-status.js': 'f544064115c2aff40906053b57b3d2a291e4528a87211de96b9bab90c1a62968'   // re-baselined 2026-12-30 (one name for the withdrawal)
 };
 describe('WP3 freeze (b): the pure logic modules are unchanged', () => {
     for (const [file, want] of Object.entries(HASHED)) {
