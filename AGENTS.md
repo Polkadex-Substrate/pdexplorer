@@ -126,7 +126,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/nominator-apy.js`, `lib/era-exposure.js`, `lib/staking-maintenance.js`,
   `lib/staking-maintenance-view.js`, `lib/stashes.js`, `lib/stashes-actions.js`,
   `lib/stashes-chain.js`, `lib/stashes-view.js`, `lib/unstake-popup.js`,
-  `lib/restake.js`, `lib/restake-view.js`,
+  `lib/restake.js`, `lib/restake-view.js`, `lib/open-result.js`,
   `lib/countdown-text.js`, `lib/session-keys.js`, `lib/validate-gate.js`,
   `lib/validator-setup.js`, `lib/validator-setup-chain.js`,
   `lib/validator-setup-view.js`, `lib/validator-setup-steps.js`,
