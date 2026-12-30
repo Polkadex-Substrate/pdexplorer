@@ -167,6 +167,17 @@ describe('the links of a reorged block', () => {
 });
 
 describe('an account page lists each event once', () => {
+    // The way from a Stake again with no known result leads here (issue 338). staking.rebond reports staking.Bonded.
+    test('a Stake again is listed for its signer, alone and in a batch, and is no transfer', () => {
+        freshDb();
+        const events = [
+            ev(70, 1, OWNER_A, 'staking.Bonded', { stash: OWNER_A, amount: '5' }), ev(70, 1, OWNER_A, 'system.ExtrinsicSuccess', {}),
+            ev(71, 2, OWNER_A, 'staking.Bonded', { stash: OWNER_A, amount: '6' }), ev(71, 2, OWNER_A, 'utility.ItemCompleted', {}), ev(71, 2, OWNER_A, 'utility.BatchCompleted', {})];
+        db.insertEvents(attachAccounts(events, RULES));
+        const bonded = (who) => db.getEventsByAddress(who, 50).filter(r => r.section === 'staking' && r.method === 'Bonded').map(r => r.block);
+        assert.deepEqual([bonded(OWNER_A), bonded(OTHER)], [[71, 70], []]);
+        assert.deepEqual(db.getTransactionsByAddress(OWNER_A, 50, OWNER_A), []);
+    });
     test('an event the account signed and is named in comes back once, and counts once', () => {
         freshDb();
         const [e] = attachAccounts([ev(60, 1, OWNER_A, 'multisig.NewMultisig', { approving: OWNER_A, multisig: MULTISIG, callHash: HASH })], RULES);

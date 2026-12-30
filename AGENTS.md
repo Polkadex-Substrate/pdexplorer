@@ -83,7 +83,8 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/message-signing.js`, `lib/offline-signing.js`, `lib/offline-signing-view.js`,
   `lib/offline-signing-wait.js`, `lib/unsigned-call.js`, `lib/wallet-safety.js`, `lib/recipient-network.js`,
   `lib/private-contacts.js`, `lib/close-control.js`, `lib/item-pager-view.js`,
-  `lib/chain-pages.js`, `lib/sign-question.js`, `lib/confirm-dialog.js`.
+  `lib/chain-pages.js`, `lib/sign-question.js`, `lib/sign-question-money.js`,
+  `lib/confirm-dialog.js`.
 - **Fee, limit and runtime checks before signing:** `lib/fee-preflight.js`,
   `lib/utility-batches.js`, `lib/live-runtime.js`, `lib/runtime-capabilities.js`,
   `lib/runtime-dispatch.js`, `lib/metadata-hash.js`, `lib/tx-extensions.js`,

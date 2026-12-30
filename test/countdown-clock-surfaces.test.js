@@ -89,7 +89,7 @@ function popup(chunks, { start = NOW - DAY + 100 * S, current = 120 } = {}) {
     const w = new Window({ url: 'https://explorer.test/wallet' });
     const v = unstakePopupView({ controller: ME, chunks, currentEra: current, activeEra: current, activeEraStart: start, eraMs: DAY }, { now: NOW, fig, bondingDuration: 28 });
     w.document.body.innerHTML = `<div id="unstake-modal"><p id="unstake-chunks">${v.clockHtml}${v.listHtml}</p><div id="unstake-withdrawable-row" style="display:none"></div>`
-        + '<button type="button" id="submit-withdraw-tx-btn" style="display:none">Withdraw unbonded funds</button></div>';
+        + '<button type="button" id="submit-withdraw-tx-btn" style="display:none">Withdraw unstaked PDEX</button></div>';
     let t = NOW, f = null;
     const tick = createCountdownTick({ doc: w.document, now: () => t, visible: () => true, watch: () => null, reduced: () => false, onReduced: () => {}, animate: () => {}, setEvery: (g) => { f = g; return 1; }, clearEvery: () => {} });
     tick.touch();

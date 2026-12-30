@@ -351,7 +351,7 @@ if(location.search==='?restake'){
     }
     if(['confirm','done','multisig-confirm'].includes(scene))document.getElementById('restake-bare-btn').click();
     if(scene==='unknown'){
-        (await dialog.check({wanted:()=>true})).onStage('stalled');
+        const go=await dialog.check({wanted:()=>true});go.beforeBroadcast({});go.onStage('stalled');
         dialog.settled();
         await dialog.open();
     }
@@ -360,4 +360,17 @@ if(location.search==='?restake'){
         if(scene==='done')go.onSuccess();else go.onError('Cancelled. You declined the signature in your wallet, so nothing was sent.',{stage:'cancelled'});
         dialog.settled();
     }
+}
+
+// The questions before signing (lib/sign-question.js), with a fee that arrives after the question is drawn. #<question>, and
+// -reading, -unread or -multisig for the other states of the fee line. Nothing is signed.
+if(location.search==='?sign-questions'){
+    const q=await import('../lib/sign-question.js'),P=10n**12n,[name,state]=location.hash.slice(1).split('-');
+    const who='es-fixture-account',judgements=[],api={query:{identity:{identityOf:async()=>({deposit:200n*P/10n,judgements}),subsOf:async()=>[5n*P,['a']]},proxy:{proxies:async()=>[[{}],23n*P]}},consts:{proxy:{proxyDepositBase:20n*P,proxyDepositFactor:3n*P}}};
+    const all={clear:q.clearIdentityQuestion({address:who}),vote:q.motionVoteQuestion({body:'council',idx:12,aye:true,multisig:state==='multisig'}),
+        close:q.motionCloseQuestion({body:'council',idx:12}),passed:q.motionCloseQuestion({body:'council',idx:12,outcome:'passed'}),failed:q.motionCloseQuestion({body:'council',idx:12,outcome:'failed'}),
+        second:q.secondQuestion({idx:7,deposit:100,pdex:n=>n.toFixed(4)}),proxy:q.removeProxyQuestion({address:'esAbc...xyz',type:'Staking',delay:0,owner:who})};
+    const ask=q.createSignQuestion({doc:document,page:()=>0,wallet:()=>0,notice(){},api:()=>api,multisig:()=>state==='multisig',
+        estimate:async()=>state==='reading'?new Promise(()=>{}):state==='unread'?{status:'unknown'}:{status:'ok',fee:2100000000n}});
+    ask(all[name]||all.clear,{payer:who,fee:()=>({})});
 }

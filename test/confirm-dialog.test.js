@@ -28,6 +28,17 @@ const open = (doc, msg = 'Close without sending?') => {
 const btn = (dlg, label) => dlg.querySelectorAll('button').find(b => b.attrs['data-confirm'] === label);
 
 describe('the in-app confirm dialog', () => {
+    test('a line that is known after the answer is written nowhere', async () => {
+        const doc = fakeDoc();
+        let known; const later = new Promise((r) => { known = r; });
+        const { p, dlg } = open(doc, [{ text: 'Reading', later }]);
+        const line = dlg.querySelectorAll('p')[0];
+        assert.equal(line.textContent, 'Reading');
+        btn(dlg, 'cancel').click();
+        assert.equal(await p, false);
+        known('Too late'); await later; await null;
+        assert.equal(line.textContent, 'Reading');
+    });
     test('is an accessible alertdialog carrying the message', () => {
         const doc = fakeDoc(); const { dlg } = open(doc, 'Hello there');
         assert.ok(dlg);
