@@ -104,7 +104,7 @@ describe('every text box on main declares its kind or why it has none', () => {
         const kindOf = (id) => (textTags.find(t => t.id === id) || {}).kind;
         const expect = {
             'search-input': 'search', 'staking-address-input': 'address', 'send-to-input': 'address', 'send-amount-input': 'amount',
-            'stake-amount-input': 'amount', 'unstake-amount-input': 'amount', 'treasury-spend-beneficiary': 'address',
+            'stake-amount-input': 'amount', 'unstake-amount-input': 'amount', 'restake-amount-input': 'amount', 'treasury-spend-beneficiary': 'address',
             'treasury-spend-amount': 'amount', 'treasury-spend-valid-from': 'integer', 'identity-email': 'text',
             'help-search': 'search', 'inline-search-input': 'search', 'cs-at': 'ref', 'rpc-params': 'code', 'ut-addr': 'address',
             'ut-hash-in': 'text', 'ut-vf-sig': 'hex', 'discuss-post-input': 'text', 'proxy-add-delegate': 'address',
@@ -134,14 +134,14 @@ describe('every text box on main declares its kind or why it has none', () => {
 });
 
 describe('rendered index.html: every editable text box is declared', () => {
-    test('happy-dom sees all 27 fields including the five identity controls, each with a kind or a reason', async (t) => {
+    test('happy-dom sees all 28 fields including the five identity controls, each with a kind or a reason', async (t) => {
         const window = new Window({ url: 'https://explorer.test/', settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
         t.after(() => window.happyDOM.close());
         const html = readRepo('index.html', import.meta.url);
         window.document.body.innerHTML = html.slice(html.indexOf('<body') + html.slice(html.indexOf('<body')).indexOf('>') + 1, html.lastIndexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '');
         const fields = Array.from(window.document.querySelectorAll('input, textarea'))
             .filter(el => isTextLike(el.tagName, el.getAttribute('type') || '') && !el.hasAttribute('readonly'));
-        assert.equal(fields.length, 27);   // the /search field is static markup now
+        assert.equal(fields.length, 28);   // the /search field is static markup now
         const bad = fields.filter(el => !(INPUT_KINDS.includes(el.getAttribute('data-input-kind')) || (el.getAttribute('data-no-input-actions') || '').trim()));
         assert.deepEqual(bad.map(el => el.id), []);
     });

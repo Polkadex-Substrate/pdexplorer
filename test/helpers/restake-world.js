@@ -26,14 +26,15 @@ export const chainOf = (over = {}) => ({ block: 900, active: 1000n * PDEX, chunk
     controller: ME, account: ME, stash: ME, minNominatorBond: 100n * PDEX, ed: PDEX, bondingDuration: 28, fail: null, wait: null, ...over });
 
 // The api over a chain object that a test may change between two reads. chain.fail: the storage item whose read fails.
-export function fakeApi(chain, calls = []) {
+// fees: gets the call and the arguments of every transaction whose fee was asked for.
+export function fakeApi(chain, calls = [], fees = []) {
     const read = (name, f) => async (...a) => {
         calls.push(name);
         if (chain.wait) await chain.wait.promise;
         if (chain.fail === name) throw new Error('no answer');
         return f(...a);
     };
-    const tx = (method) => (...args) => ({ call: method, args: args.map(String), method: { toHex: () => method }, paymentInfo: async () => ({ partialFee: 2_100_000_000n }) });
+    const tx = (method) => (...args) => ({ call: method, args: args.map(String), method: { toHex: () => method }, paymentInfo: async () => { fees.push([method, ...args.map(String)]); return { partialFee: 2_100_000_000n }; } });
     return {
         consts: { staking: { sessionsPerEra: num(6), bondingDuration: num(chain.bondingDuration) }, babe: { epochDuration: num(1200), expectedBlockTime: num(12000) },
             balances: { existentialDeposit: num(chain.ed) } },
@@ -63,21 +64,23 @@ export const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '
 
 const open = new Set();
 export const closeWorlds = async () => { for (const w of open) { open.delete(w); await w.happyDOM.close(); } };
-export async function dialogWorld({ chain = {}, connected = ME, account = ME, multisig = false, onContinue = null, data = {} } = {}) {
+export async function dialogWorld({ chain = {}, connected = ME, account = ME, multisig = false, onContinue, data = {} } = {}) {
     const win = new Window({ url: 'https://explorer.test/wallet/' + account, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } }), doc = win.document;
     open.add(win);
     doc.body.innerHTML = BODY;
-    const w = { win, doc, chain: chainOf({ account, ...chain }), calls: [], jobs: [], notices: [], questions: [], answer: true, connected, revision: 1, tracked: null, staked: 0, timers: [], cards: [] };
-    w.api = fakeApi(w.chain, w.calls);
+    const w = { win, doc, chain: chainOf({ account, ...chain }), calls: [], jobs: [], notices: [], questions: [], answer: true, connected, revision: 1, tracked: null, staked: 0, timers: [], cards: [], fees: [], now: NOW };
+    w.unknown = restake.createUnknownResults?.({ now: () => w.now });
+    w.api = fakeApi(w.chain, w.calls, w.fees);
     w.data = { address: account, staking: { ledgerRead: 'ok', ...data } };
     const scope = {
         document: doc, console, ...closeControl, ...signWait, ...restake, stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 6),
         formatDuration: (ms) => `${Math.round(ms / DAY)} days`, isSameAddress: (a, b) => a === b, getStoredWallet: () => w.connected,
         get currentWalletData() { return w.data; }, get globalApi() { return w.api; }, stakeRefresh: { tracked: () => w.tracked, opened: () => { w.settling = true; } },
         walletSession: { revision: () => w.revision }, multisigStore: { find: () => (multisig ? { address: account } : null) }, countdownTick: { touch() {} },
-        openStakeModal: () => { w.staked++; w.hiddenAtStake = w.root.style.display === 'none'; }, showTxNotice: (m) => w.notices.push(m), navigator: { clipboard: { writeText: async () => {} } },
-        // The dialog's real parts, with this test's clock and no debounce.
-        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => NOW, feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue === null ? {} : { onContinue: onContinue || null }), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
+        restakeUnknown: w.unknown,
+        openStakeModal: (o) => { w.staked++; w.again = (o && o.again) || null; w.hiddenAtStake = w.root.style.display === 'none'; }, showTxNotice: (m) => w.notices.push(m), navigator: { clipboard: { writeText: async () => {} } },
+        // The dialog's real parts, with this test's clock and no debounce. onContinue is script.js's own unless a test gives one.
+        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => w.now, feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue === undefined ? {} : { onContinue: onContinue || null }), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
         // The end of submitSignedTx as a dialog sees it: the wallet is asked, then the tracker has the button.
         submitSignedTx: async (o) => {
             const job = { o, tx: null, button: o.button };
@@ -85,6 +88,7 @@ export async function dialogWorld({ chain = {}, connected = ME, account = ME, mu
             o.wait.wallet();
             if (w.signer) await w.signer.promise;
             if (!o.wait.start()) { job.stopped = true; return; }
+            if (multisig) { job.tx = o.buildTx(w.api); return; }   // the review has it: no tracker, and nothing marks this button busy
             const only = { onError: o.wait.only(o.onError), onSuccess: o.wait.only(o.onSuccess) };
             o.button.disabled = true; o.button.setAttribute('aria-busy', 'true');
             o.onStage('signing', {});

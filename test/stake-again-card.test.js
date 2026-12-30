@@ -36,7 +36,7 @@ const T = (id, p) => restake.restakeCopy(id, p);
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setTimeout(r, 1)); };
 const LIFT = ['openStakeModal', 'loadStakeChoice', 'stakeCardView', 'submitStakeTx', 'fillStakeMax', 'submitSignedTx', 'showStakeError', 'clearStakeError',
     'stakeMaxNominations', 'renderStakeSelected', 'renderStakeValidatorList', 'stakePickerView', 'addStakeValidator', 'getStakeableBalance', 'batchTx',
-    'formatDuration', 'restakeDialogView', 'openRestakeModal'];
+    'formatDuration', 'restakeDialogView', 'openRestakeModal', 'submitRestakeTx'];
 const lift = (name) => (SCRIPT.includes(`async function ${name}(`) ? 'async ' : '') + bodyOf(SCRIPT, name) + '\n';
 
 let real;
@@ -60,7 +60,7 @@ const snapshotOf = (list) => loadPickerData(async (url) => (url.endsWith('valida
 const NETWORK = { minStake: 100, eraDurationMs: 86_400_000, unbondingMs: 28 * 86_400_000 };
 
 // Unstaked in full: 200 finished, 200 and 300 still unstaking, no validators.
-async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snapshot = null } = {}) {
+async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snapshot = null, multisig = false } = {}) {
     const profile = makeProfile({ extensions: [fakeExtension('polkadot-js', [{ address: ME, name: 'One' }])] });
     profile.local.setItem('pdex_wallet_address', ME); profile.local.setItem('pdex_wallet_source', 'polkadot-js');
     profile.local.setItem(stakePlan.STAKE_VIEW_KEY, view);
@@ -69,7 +69,8 @@ async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snap
     doc.body.insertAdjacentHTML('beforeend', cut('stake-modal') + cut('restake-modal'));
     tab.ctx.window.localStorage = profile.local;
     const snap = snapshot || await snapshotOf(listOf());
-    const w = { tab, doc, chain: chainOf({ account: ME, stash: ME, controller: ME, active: 0n, targets: null, ...chain }), sent: [], tracks: [], fees: [], calls: [], connected: ME, bump: false, tracked: null, session: undefined };
+    const w = { tab, doc, chain: chainOf({ account: ME, stash: ME, controller: ME, active: 0n, targets: null, ...chain }), sent: [], tracks: [], fees: [], calls: [], connected: ME, bump: false, tracked: null, session: undefined, reviews: [], now: Date.now() };
+    w.unknown = restake.createUnknownResults?.({ now: () => w.now });
     const fake = fakeApi(w.chain, w.calls);
     w.api = { ...fake, tx: real.tx, registry: real.registry, consts: { ...fake.consts, staking: { ...real.consts.staking, ...fake.consts.staking } } };
     w.data = { address: ME, balance: { free: 51, transferable: 50 }, network: NETWORK, ...data,
@@ -82,12 +83,16 @@ async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snap
         stakeRefresh: { tracked: () => w.tracked, opened() {} }, countdownTick: { touch() {} },
         validatorsCache: null, validatorsCacheAt: 0, VALIDATORS_CACHE_TTL: 60_000, stakeQuotaWarned: false,
         loadValidatorsForPicker: async () => w.nextSnap || snap, readStakePayee: async () => ({ kind: 'staked', account: '' }), refreshWalletDashboardFor() {},
-        globalApi: w.api, liveRuntimeError: () => null, multisigStore: { find: () => null }, multisigUI: { review: async () => {} }, showTxStatus: () => ({ stage: 'failed' }),
+        globalApi: w.api, liveRuntimeError: () => null, multisigStore: { find: (a) => (multisig && a === ME ? { address: ME, threshold: 2, signatories: [V(31), V(32)] } : null) }, multisigUI: { review: async (o) => { w.reviews.push(o); } },
+        restakeUnknown: w.unknown, showTxStatus: () => ({ stage: 'failed' }),
         postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) },
         trackSignedTx: (o) => { w.tracks.push(o); return { start() {}, buildFailed() {}, send: async (tx, who) => { w.sent.push({ hex: tx.method.toHex(), who, action: o.action }); } }; }
     });
     vm.runInContext(LIFT.map(lift).join(''), tab.ctx);
     w.el = (id) => doc.getElementById(id);
+    // As script.js wires the dialog's sign button.
+    const hold = holdingDialog(w.el('restake-modal'), (e, h) => tab.fn('submitRestakeTx')(e, h), () => tab.fn('restakeDialogView')().settled());
+    w.el('submit-restake-tx-btn').addEventListener('click', hold);
     w.card = w.el('stake-modal'); w.dialog = w.el('restake-modal');
     w.shown = (el) => { for (let e = el; e; e = e.parentElement) if (e.hidden || (e.style && e.style.display === 'none')) return false; return !!el; };
     w.primary = () => w.el('submit-stake-tx-btn');
@@ -183,6 +188,32 @@ describe('from the dialog to the card and back', () => {
         await x.click('restake-continue-btn'); await x.press();
         signed(x, 650n * PDEX, picks);
     });
+    test('the title says Stake again here, and Stake PDEX on a normal opening', async () => {
+        const w = await (await page()).over();
+        assert.equal(text(w.el('stake-title-text')), 'Stake again');
+        w.card.style.display = 'none';
+        await w.stake();
+        assert.equal(text(w.el('stake-title-text')), 'Stake PDEX');
+    });
+    test('the card signs for the wallet and the session it was checked for', async () => {
+        const w = await (await page()).over(), got = [];
+        w.tab.ctx.submitSignedTx = async (o) => { got.push(o); };
+        await w.press();
+        const session = vm.runInContext('walletSession.revision()', w.tab.ctx);
+        assert.ok(session != null);
+        assert.deepEqual([got.length, got[0].expectedWallet, got[0].expectedRevision], [1, ME, session]);
+        w.card.style.display = 'none';
+        await w.stake(); await w.press();
+        assert.deepEqual([got.length, got[1].expectedWallet, got[1].expectedRevision], [2, undefined, undefined], 'a normal Stake as before');
+    });
+    test('an account that only controls another stash is refused here too', async () => {
+        const w = await page();
+        const read = await restake.readRestake(w.api, ME);
+        await w.stake({ again: { planck: 350n * PDEX, address: ME, read: { ...read, stash: V(30), controllerOnly: true } } });
+        assert.deepEqual([w.can(), w.reason()], [false, stakePlan.planProblemMessage({ problems: ['not-controller'] })]);
+        await w.press();
+        assert.equal(w.sent.length, 0);
+    });
     test('opened the normal way afterwards, nothing is carried over', async () => {
         const w = await (await page()).over();
         w.card.style.display = 'none';
@@ -224,12 +255,14 @@ describe('from the dialog to the card and back', () => {
 });
 
 describe('what changed between opening and signing', () => {
+    const FIGURES = 'Your staking figures changed since this opened. Go back to the amount and check it. Nothing was sent.';
+    const VALIDATORS = 'Your validators changed since this opened. Go back to the amount and check it. Nothing was sent.';
     const cases = {
-        'the stake changed': [(w) => { w.chain.active = 1n * PDEX; }, () => T('RS-90')],
-        'one amount is gone': [(w) => { w.chain.chunks.pop(); }, () => T('RS-90')],
-        'part of it finished': [(w) => { w.chain.era = 512; }, () => T('RS-91')],
-        'validators appeared': [(w) => { w.chain.targets = [V(9)]; }, () => T('RS-92')],
-        'it started validating': [(w) => { w.chain.validating = 40; }, () => T('RS-93')]
+        'the stake changed': [(w) => { w.chain.active = 1n * PDEX; }, () => FIGURES],
+        'one amount is gone': [(w) => { w.chain.chunks.pop(); }, () => FIGURES],
+        'part of it finished': [(w) => { w.chain.era = 512; }, () => 'Part of this PDEX finished unstaking since this opened. Go back to the amount and check it. Nothing was sent.'],
+        'validators appeared': [(w) => { w.chain.targets = [V(9)]; }, () => VALIDATORS],
+        'it started validating': [(w) => { w.chain.validating = 40; }, () => 'This account started validating since this opened. Nothing was sent.']
     };
     for (const [name, [change, says]] of Object.entries(cases)) test(`${name}: nothing is signed, it says so, and the way on is back to the amount`, async () => {
         const w = await (await page()).over();
@@ -277,7 +310,7 @@ describe('what changed between opening and signing', () => {
         const w = await (await page()).over();
         w.tab.ctx.currentWalletData = { ...w.data, staking: { ...w.data.staking, nominating: [{ address: V(9), name: 'Validator 9' }] } };
         await w.press();
-        assert.deepEqual([w.sent.length, w.can(), w.reason()], [0, false, T('RS-92')]);
+        assert.deepEqual([w.sent.length, w.can(), w.reason()], [0, false, VALIDATORS]);
     });
     test('a pick of the rule that closed to new stake is replaced on screen first, as in the card today', async () => {
         const w = await (await page()).over();
@@ -313,6 +346,27 @@ describe('results', () => {
             assert.equal(w.sent.length, 1);
         }
     });
+    test('and not from a new hand over either, until the result is known', async () => {
+        const WAIT = 'An earlier Stake again from this browser has no known result yet. Wait for its status before sending another.';
+        const { w, o } = await sentOnce();
+        const read = await restake.readRestake(w.api, ME), hand = async () => { await w.stake({ again: { planck: 350n * PDEX, address: ME, read } }); };
+        o.onStage('broadcast', {}); o.onStage('stalled', {}); await flush();
+        await hand();
+        assert.deepEqual([w.can(), w.reason()], [false, WAIT]);
+        await w.press();
+        assert.equal(w.sent.length, 1);
+        await w.restake();
+        assert.ok(text(w.dialog).includes(WAIT), 'one memory for both dialogs');
+        o.onStage('failed', { key: 'staking.NoUnlockChunk' });
+        await hand();
+        assert.equal(w.can(), true);
+    });
+    test('a card that was already open when the result was lost signs nothing', async () => {
+        const w = await (await page()).over();
+        w.unknown.mark(ME, await restake.readRestake(w.api, ME));
+        await w.press();
+        assert.deepEqual([w.sent.length, w.can()], [0, false]);
+    });
     test('success closes the card', async () => {
         const { w, o } = await sentOnce();
         o.onStage('inBlock', {}); o.onSuccess(); await flush();
@@ -320,5 +374,64 @@ describe('results', () => {
     });
     test('the help article says the validators can be chosen in the same flow', () => {
         assert.match(JSON.stringify(HELP_TOPICS), /choose them in the same flow/);
+    });
+});
+
+// The real multisig branch of submitSignedTx: the review is where the transaction is signed, so what it gets is what counts.
+describe('a multisig account', () => {
+    const proposed = async (o = {}) => {
+        const w = await page({ multisig: true, ...o });
+        await w.restake(); await w.type('350');
+        if (w.shown(w.el('restake-bare-btn'))) await w.click('restake-bare-btn');
+        await w.click('submit-restake-tx-btn');
+        assert.deepEqual([w.reviews.length, w.sent.length, w.tracks.length], [1, 0, 0]);
+        return { w, review: w.reviews[0] };
+    };
+    const nominating = { chain: { targets: [V(1)], active: 100n * PDEX } };
+    test('the review gets the exact bytes of the bare rebond, with and without validators', async () => {
+        for (const o of [{}, nominating]) {
+            const { review } = await proposed(o);
+            assert.equal(review.callHex, restake.buildRestakeTx(real, restake.restakePlan(350n * PDEX)).method.toHex());
+            assert.equal(review.callHex, real.tx.staking.rebond('350000000000000').method.toHex());
+            assert.deepEqual([review.multisig.address, review.inner.key, review.inner.label], [ME, 'staking.bondNominate', 'Stake again']);
+        }
+    });
+    test('approved: the dialog is gone, and a later one is not held back', async () => {
+        const { w, review } = await proposed();
+        review.onEnd('approved', { text: 'Approval submitted; waiting for the other signers.' }); await flush();
+        assert.equal(w.shown(w.dialog), false);
+        await w.restake();
+        assert.equal(w.shown(w.el('restake-form')), true);
+    });
+    test('closed with nothing sent, or run and failed as a whole: the dialog and its amount stay, and it can be proposed again', async () => {
+        for (const ranFailed of [false, true]) {
+            const { w, review } = await proposed();
+            review.onEnd('closed', { text: '', ranFailed }); await flush();
+            assert.deepEqual([w.shown(w.dialog), w.el('restake-amount-input').value, w.shown(w.el('submit-restake-tx-btn')), w.el('submit-restake-tx-btn').disabled], [true, '350', true, false]);
+            await w.click('submit-restake-tx-btn');
+            assert.equal(w.reviews.length, 2);
+        }
+    });
+    test('closed with a text: nobody knows, so it is gone and a new one waits', async () => {
+        const { w, review } = await proposed();
+        review.onEnd('closed', { text: 'Not confirmed.' }); await flush();
+        assert.equal(w.shown(w.dialog), false);
+        await w.restake();
+        assert.deepEqual([w.shown(w.el('restake-form')), text(w.el('restake-status'))], [false, T('RS-94')]);
+    });
+    test('executed: without validators it says that nothing is earned yet, with validators it closes', async () => {
+        for (const [o, open] of [[{}, true], [nominating, false]]) {
+            const { w, review } = await proposed(o);
+            review.onEnd('executed', { text: '' }); review.onSuccess(); await flush();
+            assert.equal(w.shown(w.dialog), open);
+            if (open) assert.ok(text(w.dialog).includes(T('RS-73', { amount: 350 })));
+        }
+    });
+    test('the Stake card refuses the hand over: nothing can be signed or proposed', async () => {
+        const w = await page({ multisig: true });
+        await w.stake({ again: { planck: 350n * PDEX, address: ME, read: await restake.readRestake(w.api, ME) } });
+        assert.deepEqual([w.can(), w.reason()], [false, 'A multisig chooses validators in its own proposal, after this one has run.']);
+        await w.press();
+        assert.deepEqual([w.reviews.length, w.sent.length], [0, 0]);
     });
 });

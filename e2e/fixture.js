@@ -305,7 +305,7 @@ if(location.search==='?restake'){
     host.append(document.getElementById('restake-fixture').content.cloneNode(true));
     const root=document.getElementById('restake-modal'),scene=location.hash.slice(1),me='es-fixture-account',P=10n**12n,day=86400000;
     const n=v=>({toNumber:()=>Number(v),toString:()=>String(v)}),opt=v=>({isSome:v!=null,unwrap:()=>v});
-    const bare=['none','confirm','done','minimum'].includes(scene)||scene.startsWith('card');
+    const bare=['none','confirm','done','minimum','multisig','multisig-confirm'].includes(scene)||scene.startsWith('card');
     const chunks=scene==='one'?[[500n*P,527]]:scene==='many'?Array.from({length:12},(_,i)=>[BigInt(i+1)*1234567n*P+1n,516+i]):[[200n*P,500],[200n*P,512],[300n*P,527]];
     const read=v=>async()=>{if(scene==='failed')throw new Error('fixture');if(scene==='loading')await new Promise(()=>{});return v;};
     const api={consts:{staking:{sessionsPerEra:n(6),bondingDuration:n(28)},babe:{epochDuration:n(1200),expectedBlockTime:n(12000)},balances:{existentialDeposit:n(P)}},
@@ -315,7 +315,7 @@ if(location.search==='?restake'){
             validators:{size:read(n(scene==='validator'?40:0))},minNominatorBond:read(n(100n*P))}},
         tx:{staking:{rebond:()=>({method:{},paymentInfo:async()=>({partialFee:2100000000n})})}}};
     const dialog=createRestakeDialog({root,api:()=>api,data:()=>({address:me,staking:{}}),connected:()=>me,same:(a,b)=>a===b,esc:escapeHtml,short:a=>a.slice(0,8),
-        duration:ms=>Math.round(ms/day)+' days',tracked:()=>null,revision:()=>1,multisig:()=>false,chooseValidators(){},touch(){},onContinue:again=>{dialog.close();openCard(again);}});
+        duration:ms=>Math.round(ms/day)+' days',tracked:()=>null,revision:()=>1,multisig:()=>scene.startsWith('multisig'),chooseValidators(){},touch(){},onContinue:again=>{dialog.close();openCard(again);}});
     // The Stake card on the carried amount, with eight validators of its own choice (scenes card, card-advanced, card-changed).
     let openCard=()=>{};
     if(scene.startsWith('card')){
@@ -338,6 +338,7 @@ if(location.search==='?restake'){
             card.setSnapshot({validators,meta:{full:true,activeEra:500,maxNominations:16,exposurePageSize:256}},token);
         };
     }
+    (await import('../lib/input-actions.js')).startInputActionsObserver(document);
     dialog.open({ready:scene==='ready'});
     await new Promise(done=>setTimeout(done,100));
     const field=document.getElementById('restake-amount-input'),type=v=>{field.value=v;field.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -348,7 +349,12 @@ if(location.search==='?restake'){
         api.query.staking.currentEra=read(opt(n(512)));
         await window.__restakeCard.recheck(async()=>null);
     }
-    if(['confirm','done'].includes(scene))document.getElementById('restake-bare-btn').click();
+    if(['confirm','done','multisig-confirm'].includes(scene))document.getElementById('restake-bare-btn').click();
+    if(scene==='unknown'){
+        (await dialog.check({wanted:()=>true})).onStage('stalled');
+        dialog.settled();
+        await dialog.open();
+    }
     if(scene==='done'||scene==='declined'){
         const go=await dialog.check({wanted:()=>true});
         if(scene==='done')go.onSuccess();else go.onError('Cancelled. You declined the signature in your wallet, so nothing was sent.',{stage:'cancelled'});

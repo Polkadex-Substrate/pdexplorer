@@ -11,6 +11,7 @@ import { CHECK_LATE_TEXT, ACCOUNT_CHANGED_TEXT } from '../lib/sign-wait.js';
 import { switchDialog } from '../lib/close-control.js';
 import { PAGE_DIALOG_IDS } from '../lib/close-control.js';
 import { SIGNING_MODAL_IDS } from '../lib/wallet-aware.js';
+import { startInputActionsObserver } from '../lib/input-actions.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { PDEX, ME, CONTROLLER, STASH, V1, V2, V3, CHUNKS, dialogWorld, closeWorlds, defer, flush, text } from './helpers/restake-world.js';
 
@@ -112,6 +113,7 @@ describe('not nominating', () => {
     const none = { chain: { targets: null, active: 0n } };
     test('it says why, and staking again without validators is asked first', async () => {
         const w = await ready(none);
+        assert.ok(text(w.root).includes('No validators are chosen for this account. Staked PDEX earns nothing until you choose validators.'));
         assert.ok(text(w.root).includes(T('RS-31')));
         assert.ok(!text(w.root).includes(T('RS-17')), 'no word of rewards');
         assert.equal(w.shown(SIGN), false);
@@ -138,6 +140,21 @@ describe('not nominating', () => {
         await w.click(PICK);
         assert.deepEqual([w.staked, w.hiddenAtStake, w.questions.length], [1, true, 0]);
     });
+    test('a press before the question about no validators was answered signs nothing', async () => {
+        const w = await ready(none), reads = w.calls.length;
+        assert.equal(w.shown(SIGN), false);
+        w.el(SIGN).disabled = false; await w.sign();
+        assert.deepEqual([w.jobs.length, w.calls.length], [0, reads]);
+        await w.click(BARE); await w.click(BACK);
+        w.el(SIGN).disabled = false; await w.sign();
+        assert.equal(w.jobs.length, 0, 'also after Back');
+    });
+    test('the page\'s own Continue to validators: the dialog closes and the Stake card gets the amount', async () => {
+        const w = await ready(none);
+        await w.click('restake-continue-btn');
+        assert.deepEqual([isOpen(w), w.staked, w.hiddenAtStake, w.jobs.length], [false, 1, true, 0]);
+        assert.deepEqual([w.again.address, w.again.planck, w.again.read.stash], [ME, 350n * PDEX, ME]);
+    });
     test('its block was replaced: the dialog no longer says that it is staked', async () => {
         const w = await ready(none);
         await w.click(BARE); await w.sign(); await w.jobs[0].inBlock();
@@ -147,6 +164,7 @@ describe('not nominating', () => {
     test('a controller without a stash of its own: no validators from here, also not afterwards', async () => {
         const w = await ready({ account: CONTROLLER, connected: CONTROLLER, chain: { controller: CONTROLLER, stash: STASH, targets: null } });
         assert.ok(text(w.root).includes(T('RS-43')));
+        assert.equal(w.shown('restake-continue-btn'), false);
         await w.click(BARE); await w.sign(); await w.jobs[0].inBlock();
         assert.deepEqual([w.shown(PICK), text(w.root).includes(T('RS-73', { amount: 350 }))], [false, true]);
         const n = await ready({ account: CONTROLLER, connected: CONTROLLER, chain: { controller: CONTROLLER, stash: STASH } });
@@ -166,6 +184,37 @@ describe('not nominating', () => {
         assert.deepEqual([got[0].address, got[0].planck, got[0].read.stash, w.jobs.length], [ME, 100n * PDEX, ME, 0]);
         const off = await ready({ ...none, onContinue: false });
         assert.equal(off.shown(go), false, 'without the hook the button is not there');
+    });
+});
+
+describe('a multisig account', () => {
+    const LATER = 'A multisig chooses validators in its own proposal, after this one has run.';
+    const RUNS = 'This runs when the last signer approves. The network then takes the newest unstake first, up to this amount.';
+    const none = { multisig: true, chain: { targets: null, active: 0n } };
+    test('no Continue to validators, one line in its place, and the bare transaction stays', async () => {
+        const w = await ready(none);
+        assert.equal(w.shown('restake-continue-btn'), false);
+        assert.equal(w.say('restake-continue'), LATER);
+        assert.equal(w.shown('restake-continue'), true);
+        await w.click(BARE);
+        assert.equal(w.shown('restake-continue'), false);
+        await w.sign();
+        assert.deepEqual([w.jobs[0].tx.call, w.jobs[0].tx.args, w.staked], ['staking.rebond', ['350000000000000'], 0]);
+    });
+    test('below the minimum for validators it does not speak of them', async () => {
+        const w = await ready(none, '60');
+        assert.deepEqual([w.shown('restake-min-hint'), w.shown('restake-min-fix'), w.shown(BARE)], [false, false, true]);
+    });
+    test('above signing it says when it runs, in every state, and only for a multisig', async () => {
+        const w = await ready(none);
+        assert.deepEqual([w.shown('restake-multisig'), w.say('restake-multisig')], [true, RUNS]);
+        await w.click(BARE);
+        assert.equal(w.shown('restake-multisig'), true);
+        assert.ok(w.el('restake-multisig').compareDocumentPosition(w.el(SIGN)) & 4, 'before the button');
+        const n = await ready({ multisig: true }, '');
+        assert.deepEqual([n.shown('restake-multisig'), n.say('restake-multisig'), n.say('restake-continue')], [true, RUNS, '']);
+        const one = await ready();
+        assert.deepEqual([one.shown('restake-multisig'), text(one.root).includes(RUNS)], [false, false]);
     });
 });
 
@@ -381,6 +430,88 @@ describe('the result', () => {
         await w.jobs[0].o.onMultisigEnd('approved', {});
         assert.equal(isOpen(w), false);
     });
+    test('the fee was asked for the transaction that is signed, also after the amount changed', async () => {
+        const w = await ready({}, '10');
+        await flush();
+        w.type('350'); await flush();
+        await w.sign(); w.jobs[0].sent();
+        assert.deepEqual(w.fees.at(-1), [w.jobs[0].tx.call, ...w.jobs[0].tx.args]);
+        assert.deepEqual(w.fees.at(-1), ['staking.rebond', '350000000000000']);
+    });
+});
+
+describe('a result nobody knows: no second transaction', () => {
+    const lost = async (stage = 'stalled') => { const w = await ready(); await w.sign(); w.jobs[0].sent(); await w.jobs[0].stage(stage); w.chain.block++; return w; };
+    const refused = (w) => { assert.deepEqual([w.say('restake-status'), w.shown('restake-form'), w.shown('restake-actions'), canSign(w)], [WAIT, false, false, false]); };
+    const free = async (w) => { await w.open(); w.type('10'); await flush(); assert.equal(canSign(w), true); };
+    const WAIT = 'An earlier Stake again from this browser has no known result yet. Wait for its status before sending another.';
+    for (const stage of ['waiting', 'unconfirmed', 'processed', 'unverified', 'stalled', 'resent']) test(`opened again after ${stage}: it says why, and signs nothing`, async () => {
+        const w = await lost(stage);
+        await w.open();
+        refused(w);
+        w.el(SIGN).disabled = false; await w.sign();
+        assert.equal(w.jobs.length, 1);
+    });
+    test('the connection was lost while sending, also when the dialog is gone by then', async () => {
+        for (const gone of [false, true]) {
+            const w = await ready();
+            await w.sign(); w.jobs[0].sent();
+            if (gone) w.root.style.display = 'none';
+            await w.jobs[0].fail({ stage: 'failed', key: 'net.ConnectionLost', text: 'It may still have gone through.' });
+            await w.open();
+            refused(w);
+        }
+    });
+    test('a multisig submission nobody confirmed counts too; a recorded or closed one does not', async () => {
+        const w = await ready({ multisig: true });
+        await w.sign();
+        await w.jobs[0].o.onMultisigEnd('closed', { text: 'Not confirmed.' });
+        assert.equal(isOpen(w), false);
+        await w.open();
+        refused(w);
+        for (const end of ['approved', 'executed', 'closed']) {
+            const x = await ready({ multisig: true });
+            await x.sign(); await x.jobs[0].o.onMultisigEnd(end, { text: '' });
+            await free(x);
+        }
+    });
+    test('over once a newer read has another ledger, by itself', async () => {
+        const w = await lost();
+        await w.open();
+        await w.poll();
+        refused(w);
+        w.chain.chunks.pop(); w.chain.active += 300n * PDEX;
+        await w.poll();
+        assert.equal(w.shown('restake-form'), true);
+        await free(w);
+    });
+    test('another ledger in a read that is not newer than the signed one proves nothing', async () => {
+        const w = await lost();
+        w.chain.block -= 1; w.chain.active += PDEX;
+        await w.open();
+        refused(w);
+    });
+    test('over once the tracker settles: in a block, final or failed; not when its block is replaced', async () => {
+        for (const stage of ['inBlock', 'finalized', 'confirmed', 'failed']) { const w = await lost('resent'); await w.jobs[0].stage(stage); await free(w); }
+        const w = await lost('resent');
+        await w.jobs[0].stage('inBlock'); await w.jobs[0].stage('resent');
+        await w.open();
+        refused(w);
+    });
+    test('over 30 minutes later: it is signed for 32 blocks, so it cannot be included any more', async () => {
+        const w = await lost();
+        w.now += 30 * 60_000 - 1;
+        await w.open();
+        refused(w);
+        w.now += 1;
+        await w.poll();
+        assert.equal(w.shown('restake-form'), true);
+    });
+    test('it is kept for the account it was signed for, not for another one', async () => {
+        const w = await lost();
+        w.data = { ...w.data, address: V3 }; w.connected = V3; Object.assign(w.chain, { stash: V3, controller: V3 });
+        await free(w);
+    });
 });
 
 describe('Unstake opens it, never one dialog over another', () => {
@@ -433,6 +564,21 @@ describe('the wiring', () => {
         assert.ok(PAGE_DIALOG_IDS.includes('restake-modal'));
         assert.ok(SIGNING_MODAL_IDS.includes('restake-modal'));
         assert.equal(INDEX_HTML.split('id="restake-modal"').length, 2);
+    });
+    test('Paste and Clear sit in the amount field as in the Unstake field, beside Max and not over it', async () => {
+        const w = await opened();
+        startInputActionsObserver(w.doc);
+        const parts = (id) => { const f = w.el(id), wrap = f.parentElement, next = wrap.nextElementSibling;
+            return [wrap.className, f.getAttribute('data-ia'), [...wrap.querySelectorAll('button')].map(b => `${b.className} ${b.hidden}`), next.className]; };
+        assert.deepEqual(parts('restake-amount-input'), parts('unstake-amount-input'));
+        assert.match(parts('restake-amount-input')[3], /stake-max-btn/);
+        const clear = w.el('restake-amount-input').parentElement.querySelector('.ia-clear');
+        w.type('350');
+        assert.equal(clear.hidden, false);
+        clear.click(); await flush();
+        assert.deepEqual([w.el('restake-amount-input').value, w.el(SIGN).disabled, clear.hidden, w.say('restake-amount-hint')], ['', true, true, T('RS-60')]);
+        // The field scrolls under the foot that stays in view: its buttons (z-index 1) must not show through it.
+        assert.match(readRepo('styles.css', import.meta.url), /\n\.restake-actions \{[^}]*z-index: 2;/);
     });
     test('the words in index.html are the ones of the copy list, and the field has its label', async () => {
         const w = await dialogWorld();
