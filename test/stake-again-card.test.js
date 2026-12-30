@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { encodeAddress, decodeAddress } from '@polkadot/util-crypto';
 import { ApiPromise } from '@polkadot/api';
 import { makeProfile, openTab, fakeExtension, A as ME } from './helpers/wallet-world.js';
-import { bodyOf } from './helpers/source.js';
+import { bodyOf, readRepo } from './helpers/source.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import { fakeApi, chainOf, PDEX, defer, text } from './helpers/restake-world.js';
@@ -86,7 +86,7 @@ async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snap
         globalApi: w.api, liveRuntimeError: () => null, multisigStore: { find: (a) => (multisig && a === ME ? { address: ME, threshold: 2, signatories: [V(31), V(32)] } : null) }, multisigUI: { review: async (o) => { w.reviews.push(o); } },
         restakeUnknown: w.unknown, showTxStatus: () => ({ stage: 'failed' }),
         postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) },
-        trackSignedTx: (o) => { w.tracks.push(o); return { start() {}, buildFailed() {}, send: async (tx, who) => { w.sent.push({ hex: tx.method.toHex(), who, action: o.action }); } }; }
+        trackSignedTx: (o) => { w.tracks.push(o); return { start() {}, buildFailed() {}, send: async (tx, who, signer, opts) => { o.beforeBroadcast = opts.beforeBroadcast; w.sent.push({ hex: tx.method.toHex(), who, action: o.action }); } }; }
     });
     vm.runInContext(LIFT.map(lift).join(''), tab.ctx);
     w.el = (id) => doc.getElementById(id);
@@ -347,19 +347,27 @@ describe('results', () => {
         }
     });
     test('and not from a new hand over either, until the result is known', async () => {
-        const WAIT = 'An earlier Stake again from this browser has no known result yet. Wait for its status before sending another.';
+        const WAIT = /^An earlier Stake again has no known result yet\. Look for it under Recent transactions on My Account\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
         const { w, o } = await sentOnce();
         const read = await restake.readRestake(w.api, ME), hand = async () => { await w.stake({ again: { planck: 350n * PDEX, address: ME, read } }); };
         o.onStage('broadcast', {}); o.onStage('stalled', {}); await flush();
         await hand();
-        assert.deepEqual([w.can(), w.reason()], [false, WAIT]);
+        assert.equal(w.can(), false); assert.match(w.reason(), WAIT);
+        assert.equal(text(w.el('stake-again').querySelector('[data-stake-action="again-look"]')), 'Show recent transactions');
         await w.press();
         assert.equal(w.sent.length, 1);
         await w.restake();
-        assert.ok(text(w.dialog).includes(WAIT), 'one memory for both dialogs');
+        assert.match(text(w.el('restake-status')).replace(/ ?Show recent transactions$/, ''), WAIT, 'one memory for both dialogs');
         o.onStage('failed', { key: 'staking.NoUnlockChunk' });
         await hand();
         assert.equal(w.can(), true);
+    });
+    test('from the hand over on the dialog cannot send either', async () => {
+        const { w, o } = await sentOnce();
+        assert.equal(typeof o.beforeBroadcast, 'function', 'nothing marks the hand over');
+        o.beforeBroadcast({});
+        await w.restake();
+        assert.equal(w.shown(w.el('restake-form')), false);
     });
     test('a card that was already open when the result was lost signs nothing', async () => {
         const w = await (await page()).over();
@@ -396,12 +404,22 @@ describe('a multisig account', () => {
             assert.deepEqual([review.multisig.address, review.inner.key, review.inner.label], [ME, 'staking.bondNominate', 'Stake again']);
         }
     });
-    test('approved: the dialog is gone, and a later one is not held back', async () => {
+    test('the card says what a multisig does instead, without a proposal that is not in sight', async () => {
+        const w = await page({ multisig: true });
+        await w.stake({ again: { planck: 350n * PDEX, address: ME, read: await restake.readRestake(w.api, ME) } });
+        assert.equal(w.can(), false);
+        assert.equal(w.reason(), 'A multisig cannot do both in one proposal. Stake again without validators first, then choose validators in a second proposal after the first has run.');
+    });
+    test('a hand over is refused for a multisig at the press too', () => {
+        assert.match(readRepo('lib/restake-view.js', import.meta.url), /restake-continue-btn' && onContinue && !multisig\(\) && c\.ok/);
+    });
+    test('approved: the dialog is gone, and a second proposal is held back', async () => {
         const { w, review } = await proposed();
         review.onEnd('approved', { text: 'Approval submitted; waiting for the other signers.' }); await flush();
         assert.equal(w.shown(w.dialog), false);
         await w.restake();
-        assert.equal(w.shown(w.el('restake-form')), true);
+        assert.equal(w.shown(w.el('restake-form')), false);
+        assert.match(text(w.el('restake-status')), /^A Stake again proposal of this multisig is recorded and can still run\./);
     });
     test('closed with nothing sent, or run and failed as a whole: the dialog and its amount stay, and it can be proposed again', async () => {
         for (const ranFailed of [false, true]) {
@@ -417,7 +435,8 @@ describe('a multisig account', () => {
         review.onEnd('closed', { text: 'Not confirmed.' }); await flush();
         assert.equal(w.shown(w.dialog), false);
         await w.restake();
-        assert.deepEqual([w.shown(w.el('restake-form')), text(w.el('restake-status'))], [false, T('RS-94')]);
+        assert.equal(w.shown(w.el('restake-form')), false);
+        assert.ok(text(w.el('restake-status')).startsWith(T('RS-95c')));
     });
     test('executed: without validators it says that nothing is earned yet, with validators it closes', async () => {
         for (const [o, open] of [[{}, true], [nominating, false]]) {
@@ -430,7 +449,7 @@ describe('a multisig account', () => {
     test('the Stake card refuses the hand over: nothing can be signed or proposed', async () => {
         const w = await page({ multisig: true });
         await w.stake({ again: { planck: 350n * PDEX, address: ME, read: await restake.readRestake(w.api, ME) } });
-        assert.deepEqual([w.can(), w.reason()], [false, 'A multisig chooses validators in its own proposal, after this one has run.']);
+        assert.deepEqual([w.can(), w.reason()], [false, T('RS-56c')]);
         await w.press();
         assert.deepEqual([w.reviews.length, w.sent.length], [0, 0]);
     });

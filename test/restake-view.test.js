@@ -5,7 +5,7 @@ import { test, describe, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { INDEX_HTML } from './helpers/head-page.js';
 import { readRepo, bodyOf } from './helpers/source.js';
-import { RESTAKE_COPY, restakeCopy } from '../lib/restake.js';
+import { RESTAKE_COPY, restakeCopy, createUnknownResults } from '../lib/restake.js';
 import { stakeCopy, STAKE_NOT_LOADED, LEDGER_UNSETTLED } from '../lib/stake-plan.js';
 import { CHECK_LATE_TEXT, ACCOUNT_CHANGED_TEXT } from '../lib/sign-wait.js';
 import { switchDialog } from '../lib/close-control.js';
@@ -442,9 +442,11 @@ describe('the result', () => {
 
 describe('a result nobody knows: no second transaction', () => {
     const lost = async (stage = 'stalled') => { const w = await ready(); await w.sign(); w.jobs[0].sent(); await w.jobs[0].stage(stage); w.chain.block++; return w; };
-    const refused = (w) => { assert.deepEqual([w.say('restake-status'), w.shown('restake-form'), w.shown('restake-actions'), canSign(w)], [WAIT, false, false, false]); };
+    const refused = (w, WAIT = SINGLE()) => { assert.match(w.say('restake-status').replace(/ ?Show (recent|pending) transactions$/, ''), WAIT); assert.deepEqual([w.shown('restake-form'), w.shown('restake-actions'), canSign(w)], [false, false, false]); };
     const free = async (w) => { await w.open(); w.type('10'); await flush(); assert.equal(canSign(w), true); };
-    const WAIT = 'An earlier Stake again from this browser has no known result yet. Wait for its status before sending another.';
+    const MANY = /^(An earlier Stake again proposal has no known result yet|A Stake again proposal of this multisig is recorded and can still run)\. Look for it under Pending multisig transactions on My Account\. You can (send|propose) another one after \d\d:\d\d, or as soon as (the result is known|this one has run)\.$/;
+    const SINGLE = () => WAIT;
+    const WAIT = /^An earlier Stake again has no known result yet\. Look for it under Recent transactions on My Account\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
     for (const stage of ['waiting', 'unconfirmed', 'processed', 'unverified', 'stalled', 'resent']) test(`opened again after ${stage}: it says why, and signs nothing`, async () => {
         const w = await lost(stage);
         await w.open();
@@ -462,32 +464,38 @@ describe('a result nobody knows: no second transaction', () => {
             refused(w);
         }
     });
-    test('a multisig submission nobody confirmed counts too; a recorded or closed one does not', async () => {
+    test('a multisig submission nobody confirmed counts too, and a recorded one; one that ran or was closed with nothing sent does not', async () => {
         const w = await ready({ multisig: true });
         await w.sign();
         await w.jobs[0].o.onMultisigEnd('closed', { text: 'Not confirmed.' });
         assert.equal(isOpen(w), false);
         await w.open();
-        refused(w);
-        for (const end of ['approved', 'executed', 'closed']) {
+        refused(w, MANY);
+        const y = await ready({ multisig: true });
+        await y.sign(); await y.jobs[0].o.onMultisigEnd('approved', { text: '' }); await y.open();
+        refused(y, MANY);
+        for (const end of ['executed', 'closed']) {
             const x = await ready({ multisig: true });
             await x.sign(); await x.jobs[0].o.onMultisigEnd(end, { text: '' });
             await free(x);
         }
     });
-    test('over once a newer read has another ledger, by itself', async () => {
+    test('over once a newer read shows what this rebond does to the amounts, by itself', async () => {
         const w = await lost();
         await w.open();
         await w.poll();
         refused(w);
         w.chain.chunks.pop(); w.chain.active += 300n * PDEX;
         await w.poll();
+        refused(w);
+        w.chain.chunks.at(-1).value -= 50n * PDEX; w.chain.active += 50n * PDEX;   // 350 in all
+        await w.poll();
         assert.equal(w.shown('restake-form'), true);
         await free(w);
     });
     test('another ledger in a read that is not newer than the signed one proves nothing', async () => {
         const w = await lost();
-        w.chain.block -= 1; w.chain.active += PDEX;
+        w.chain.block -= 1; w.chain.active += PDEX; w.chain.chunks.pop();
         await w.open();
         refused(w);
     });
@@ -497,6 +505,41 @@ describe('a result nobody knows: no second transaction', () => {
         await w.jobs[0].stage('inBlock'); await w.jobs[0].stage('resent');
         await w.open();
         refused(w);
+    });
+    test('a payout, a withdrawal or another unstake in the ledger proves nothing', async () => {
+        for (const change of [(c) => { c.active += PDEX; }, (c) => { c.chunks.shift(); }, (c) => { c.chunks.pop(); }, (c) => { c.active += 300n * PDEX; c.chunks.push({ value: PDEX, era: 9999 }); }]) {
+            const w = await lost(); change(w.chain);
+            await w.open(); refused(w);
+        }
+    });
+    test('a connection error before the transaction was handed over holds nothing back, and is said', async () => {
+        const w = await ready(); await w.sign();
+        await w.jobs[0].fail({ stage: 'failed', key: 'net.ConnectionLost', text: 'No connection.' });
+        assert.equal(isOpen(w), true);
+        await free(w);
+        const x = await ready(); await x.sign(); await x.jobs[0].stage('stalled');
+        await free(x);
+    });
+    test('from the hand over on nothing else is sent, before any status came back; the open dialog stays as it is', async () => {
+        const w = await ready(); await w.sign();
+        w.jobs[0].o.beforeBroadcast({});
+        assert.equal(w.shown('restake-form'), true);
+        await w.open();
+        refused(w);
+    });
+    test('two attempts at once: the second hand over throws, so nothing is sent', async () => {
+        assert.equal(typeof createUnknownResults().begin, 'function');
+        const mem = createUnknownResults(), one = mem.begin('x', null, 1n), two = mem.begin('x', null, 1n);
+        one.handed(); assert.throws(() => two.handed(), /no known result/);
+        two.stage('failed', 'wallet.notSigned');
+        assert.equal(mem.pending('x'), true, 'the end of an attempt that sent nothing frees no other');
+        one.stage('inBlock'); assert.equal(mem.pending('x'), false);
+    });
+    test('the button closes the dialog and leads to the list', async () => {
+        const w = await lost(); await w.open();
+        w.el('restake-status').querySelector('button[data-restake-look]').click();
+        assert.equal(isOpen(w), false);
+        assert.deepEqual(w.looked, ['recent']);
     });
     test('over 30 minutes later: it is signed for 32 blocks, so it cannot be included any more', async () => {
         const w = await lost();

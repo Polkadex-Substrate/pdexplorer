@@ -1108,3 +1108,10 @@ describe('wiring', () => {
         assert.match(readRepo('public/llms.txt', import.meta.url), /\/api\/treasury\/spends/);
     });
 });
+
+test('both questions ask for the fee of the call that is signed, for the account that signs', () => {
+    const source = readFileSync(new URL('../lib/treasury-payout-view.js', import.meta.url), 'utf8');
+    assert.match(source, /askToSign\(question, \{ button, payer: address, fee: \(api\) => chain\.build\(api, action, index\) \}\)/);
+    assert.match(source, /return chain\.build\(api, action, index\);/);
+    assert.match(source, /You pay the network fee\. It is not refunded\./);
+});

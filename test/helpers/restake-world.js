@@ -68,7 +68,7 @@ export async function dialogWorld({ chain = {}, connected = ME, account = ME, mu
     const win = new Window({ url: 'https://explorer.test/wallet/' + account, settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } }), doc = win.document;
     open.add(win);
     doc.body.innerHTML = BODY;
-    const w = { win, doc, chain: chainOf({ account, ...chain }), calls: [], jobs: [], notices: [], questions: [], answer: true, connected, revision: 1, tracked: null, staked: 0, timers: [], cards: [], fees: [], now: NOW };
+    const w = { win, doc, chain: chainOf({ account, ...chain }), calls: [], jobs: [], looked: [], notices: [], questions: [], answer: true, connected, revision: 1, tracked: null, staked: 0, timers: [], cards: [], fees: [], now: NOW };
     w.unknown = restake.createUnknownResults?.({ now: () => w.now });
     w.api = fakeApi(w.chain, w.calls, w.fees);
     w.data = { address: account, staking: { ledgerRead: 'ok', ...data } };
@@ -80,7 +80,7 @@ export async function dialogWorld({ chain = {}, connected = ME, account = ME, mu
         restakeUnknown: w.unknown,
         openStakeModal: (o) => { w.staked++; w.again = (o && o.again) || null; w.hiddenAtStake = w.root.style.display === 'none'; }, showTxNotice: (m) => w.notices.push(m), navigator: { clipboard: { writeText: async () => {} } },
         // The dialog's real parts, with this test's clock and no debounce. onContinue is script.js's own unless a test gives one.
-        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => w.now, feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue === undefined ? {} : { onContinue: onContinue || null }), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
+        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => w.now, onLook: (which) => w.looked.push(which), feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue === undefined ? {} : { onContinue: onContinue || null }), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
         // The end of submitSignedTx as a dialog sees it: the wallet is asked, then the tracker has the button.
         submitSignedTx: async (o) => {
             const job = { o, tx: null, button: o.button };

@@ -254,7 +254,7 @@ describe('the words', () => {
     test('every text of the design that this part shows, plain hyphens only and no dashes', () => {
         for (const id of ['B10', 'RS-01', 'RS-02', 'RS-03', 'RS-10', 'RS-11', 'RS-11n', 'RS-12', 'RS-13', 'RS-14', 'RS-14a', 'RS-14b', 'RS-14c', 'RS-15', 'RS-16', 'RS-16b', 'RS-17', 'RS-18', 'RS-18b', 'RS-21', 'RS-22', 'RS-23', 'RS-24',
             'RS-30', 'RS-31', 'RS-32', 'RS-35', 'RS-36', 'RS-37', 'RS-40', 'RS-41', 'RS-42', 'RS-43', 'RS-50', 'RS-51', 'RS-52', 'RS-53', 'RS-54', 'RS-60', 'RS-61', 'RS-62', 'RS-63', 'RS-64', 'RS-70', 'RS-71', 'RS-72', 'RS-73', 'RS-74',
-            'RS-80', 'RS-81', 'RS-90', 'RS-91', 'RS-92', 'RS-93', 'RS-94', 'RS-56', 'RS-57', 'RS-90c', 'RS-91c', 'RS-92c']) assert.ok(RESTAKE_COPY[id], id);
+            'RS-80', 'RS-81', 'RS-90', 'RS-91', 'RS-92', 'RS-93', 'RS-94', 'RS-94b', 'RS-95', 'RS-95b', 'RS-95c', 'RS-97', 'RS-97b', 'RS-56', 'RS-56c', 'RS-57', 'RS-90c', 'RS-91c', 'RS-92c']) assert.ok(RESTAKE_COPY[id], id);
         assert.ok(flat.length > 50);
         for (const [id, t] of flat) assert.doesNotMatch(t, /[\u2012-\u2015]| - /, id);
     });
