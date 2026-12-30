@@ -818,7 +818,7 @@ function adoptChainApi(api) {
     // during the pre-handshake window has to be re-driven here, or it stays
     // permanently blank on a slow connection with no way to recover short of a
     // reload. refreshWithdrawableUnbonded is the one that matters — it decides
-    // whether the "Withdraw unbonded" row appears at all (F-057).
+    // whether the "Withdraw unstaked PDEX" row appears at all (F-057).
     try {
         if (typeof refreshWithdrawableUnbonded === 'function'
             && currentWalletData && currentWalletData.address) {
@@ -9021,7 +9021,7 @@ async function refreshWithdrawableUnbonded(address) {
     valEl.textContent = fig(view.withdrawable) + ' PDEX';
     row.style.display = '';
     btn.style.display = '';
-    btn.textContent = 'Withdraw unbonded funds';
+    btn.textContent = 'Withdraw unstaked PDEX';
 }
 
 // Stake again while unbonding (issue #338): the dialog is lib/restake-view.js, the rules lib/restake.js.
@@ -9089,11 +9089,11 @@ async function submitWithdrawUnbonded(event, hold = null) {
     await submitSignedTx({
         wait: hold,
         buildTx: (api) => api.tx.staking.withdrawUnbonded(spans),
-        label: 'Withdraw unbonded',
+        label: 'Withdraw unstaked PDEX',
         action: { key: 'staking.withdraw' },
         button: document.getElementById('submit-withdraw-tx-btn'),
         busyText: 'Signing…',
-        idleText: 'Withdraw unbonded funds',
+        idleText: 'Withdraw unstaked PDEX',
         onError: fail,
         onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
     });
