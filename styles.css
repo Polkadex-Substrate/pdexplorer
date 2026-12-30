@@ -4763,6 +4763,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .confirm-dialog-lines p:last-child { margin-bottom: 0; }
 .confirm-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .confirm-dialog-actions button { min-height: 44px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.confirm-dialog-link { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; color: var(--text-primary); text-decoration: underline; font-size: 0.9rem; }
 .confirm-dialog-actions .confirm-dialog-danger { background: var(--brand-gradient); border-color: transparent; color: var(--text-primary); font-weight: 600; }
 
 /* Balance breakdown panel (lib/balance-locks-view.js): wallet dashboard and account page. */
@@ -6250,7 +6251,7 @@ a.validate-secondary { text-decoration: none; }
     .stake-modal-body.is-advanced .stake-scroll > .stake-advanced { grid-column: 2; grid-row: 2 / -1; }
     /* The foot is one row: the fee, the review link, the button. A message above it or a reason under it has a row of its own. */
     .stake-modal-body.is-advanced .stake-foot { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 24px; }
-    .stake-modal-body.is-advanced .stake-foot > :is(#stake-modal-error, #stake-foot-summary) { flex: 1 0 100%; box-sizing: border-box; }
+    .stake-modal-body.is-advanced .stake-foot > :is(#stake-open-note:not(:empty), #stake-modal-error, #stake-foot-summary) { flex: 1 0 100%; box-sizing: border-box; }
     .stake-modal-body.is-advanced .stake-fee { order: 1; flex: 1 1 0; text-align: left; }
     .stake-modal-body.is-advanced .stake-review-link { order: 2; }
     .stake-modal-body.is-advanced :is(#stake-foot-action, #submit-stake-tx-btn) { order: 3; }
@@ -7013,3 +7014,9 @@ span.stat-state { display: flex; }
     .search-links { flex-direction: column; }
     #search-results-container a.item-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
+
+/* An earlier transaction with no known result, above the error line of Send, Stake and Unstake (lib/open-result-view.js). */
+.open-note:not(:empty) { margin: 12px 0; }
+.open-note .ui-panel { margin: 0; overflow-wrap: anywhere; }
+.open-note .ui-panel + .ui-panel { margin-top: 8px; }
+.open-note-link { display: inline-block; padding: 4px 0; color: var(--text-primary); text-decoration: underline; }

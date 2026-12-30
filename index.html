@@ -836,6 +836,7 @@
                         <details id="stake-optional" class="validate-disclosure stake-optional" data-stake-intent="validators" hidden><summary data-sc="NM-17">Also add PDEX or change where rewards go</summary></details>
                     </div>
                     <div class="stake-foot">
+                        <div id="stake-open-note" class="open-note" role="status"></div>
                         <div id="stake-modal-error" class="staking-error" role="alert" style="display: none;"></div>
                         <p id="stake-foot-summary" class="stake-foot-summary" data-stake-intent="validators" data-sc="NM-19" hidden></p>
                         <button type="button" id="stake-review-link" class="validate-text-btn stake-review-link" data-stake-action="review" data-sc="SC-57" hidden>Review what you will sign</button>
@@ -905,6 +906,7 @@
                         <span>Keep my account alive — fail the transfer if it would drop my balance below the existential deposit. Uncheck only if you intend to empty this account.</span>
                     </label>
 
+                    <div id="send-open-note" class="open-note" role="status"></div>
                     <div id="send-modal-error" class="staking-error" style="display: none; margin-top: 16px;"></div>
                     <button id="submit-send-tx-btn" class="validate-primary">Sign and send</button>
                 </div>
@@ -945,6 +947,7 @@
                     </div>
 
                     <div id="unstake-modal-warning" class="validate-msg" role="status" hidden></div>
+                    <div id="unstake-open-note" class="open-note" role="status"></div>
                     <div id="unstake-modal-error" class="staking-error" style="display: none; margin-top: 12px;"></div>
                     <button id="submit-unstake-tx-btn" class="validate-primary">Sign and unstake</button>
                 </div>

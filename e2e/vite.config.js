@@ -16,7 +16,7 @@ export default defineConfig({
                 const modal = doc.getElementById('identity-modal').outerHTML;
                 const restake = doc.getElementById('restake-modal')?.outerHTML || '';
                 const stakeCard = doc.getElementById('stake-modal')?.outerHTML || '';
-                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template><template id="restake-fixture">' + restake + '</template><template id="stake-card-fixture">' + stakeCard + '</template></body>');
+                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template><template id="restake-fixture">' + restake + '</template><template id="stake-card-fixture">' + stakeCard + '</template>' + ['send', 'unstake'].map((id) => '<template id="' + id + '-fixture">' + doc.getElementById(id + '-modal').outerHTML + '</template>').join('') + '</body>');
             } finally { await win.happyDOM.close(); }
         }
     }],

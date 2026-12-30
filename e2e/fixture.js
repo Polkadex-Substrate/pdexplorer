@@ -374,3 +374,28 @@ if(location.search==='?sign-questions'){
         estimate:async()=>state==='reading'?new Promise(()=>{}):state==='unread'?{status:'unknown'}:{status:'ok',fee:2100000000n}});
     ask(all[name]||all.clear,{payer:who,fee:()=>({})});
 }
+
+// A dialog while an earlier transaction has no known result (lib/open-result-view.js), on an in-memory chain. The hash picks the
+// scene: send-refused, send-question, send-gone, unstake-refused, stake-refused.
+if(location.search==='?open-result'){
+    const {createOpenResults}=await import('../lib/open-result.js');
+    const {createOpenNotes}=await import('../lib/open-result-view.js');
+    const {holdingDialog}=await import('../lib/close-control.js');
+    const scene=location.hash.slice(1),kind=scene.split('-')[0],me='esFixtureAccount',to='esoFixtureRecipientAAAAAAAAAAAAAAAAAAAAAAAAAAwXyZ';
+    document.querySelector('main').append(document.getElementById((kind==='stake'?'stake-card':kind)+'-fixture').content.cloneNode(true));
+    const n=v=>({toString:()=>String(v)}),chain={height:8412050,nonce:7};
+    const results=createOpenResults({height:()=>chain.height,read:async()=>chain});
+    const notes=createOpenNotes({doc:document,results,revision:()=>1,node:()=>1});
+    const what=kind==='send'?{action:'Transfer',amount:'25',to}:{action:'Unstake',amount:'50'},group=kind==='send'?'send':'ledger';
+    await results.attempt({group,address:me,what}).wrap({}).beforeBroadcast({nonce:n(7),hash:'0x'+'ab'.repeat(32),era:{isMortalEra:true,asMortalEra:{period:n(32),phase:n(13),birth:()=>n(8412045),death:()=>n(8412077)}}});
+    const modal=document.getElementById(kind+'-modal'),button='submit-'+kind+'-tx-btn',slot=kind+'-open-note',other=scene==='send-question';
+    modal.style.display='flex';
+    if(kind==='send'){document.getElementById('send-to-input').value=other?'esqAnotherRecipientBBBBBBBBBBBBBBBBBBBBBBBBBBqRsT':to;document.getElementById('send-amount-input').value=other?'3':'25';}
+    if(kind==='unstake')document.getElementById('unstake-amount-input').value='10';
+    if(scene==='send-gone')chain.height=8412077;
+    document.getElementById(button).disabled=false;
+    document.getElementById(button).addEventListener('click',holdingDialog(modal,async(event,hold)=>{
+        window.__once=await notes.press({group,address:me,what:other?{...what,amount:'3',to:'esq'}:kind==='stake'?{action:'Stake',amount:'10'}:what,hold,slot,button});
+    }));
+    document.getElementById(button).click();
+}
