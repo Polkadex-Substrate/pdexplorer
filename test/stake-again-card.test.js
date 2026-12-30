@@ -347,20 +347,31 @@ describe('results', () => {
         }
     });
     test('and not from a new hand over either, until the result is known', async () => {
-        const WAIT = /^An earlier Stake again has no known result yet\. Look for it under Recent transactions on My Account\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
+        const WAIT = /^An earlier Stake again has no known result yet\. If it went through, the Unstaking amount on My Account has gone down\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
         const { w, o } = await sentOnce();
         const read = await restake.readRestake(w.api, ME), hand = async () => { await w.stake({ again: { planck: 350n * PDEX, address: ME, read } }); };
         o.onStage('broadcast', {}); o.onStage('stalled', {}); await flush();
         await hand();
         assert.equal(w.can(), false); assert.match(w.reason(), WAIT);
-        assert.equal(text(w.el('stake-again').querySelector('[data-stake-action="again-look"]')), 'Show recent transactions');
+        assert.equal(text(w.el('stake-again').querySelector('[data-stake-action="again-look"]')), 'Show my account\'s events');
         await w.press();
         assert.equal(w.sent.length, 1);
         await w.restake();
-        assert.match(text(w.el('restake-status')).replace(/ ?Show recent transactions$/, ''), WAIT, 'one memory for both dialogs');
+        assert.match(text(w.el('restake-status')).replace(/ ?Show my account's events$/, ''), WAIT, 'one memory for both dialogs');
         o.onStage('failed', { key: 'staking.NoUnlockChunk' });
         await hand();
         assert.equal(w.can(), true);
+    });
+    test('its own one, just sent, is not an earlier one; once its result is lost it is', async () => {
+        const { w, o } = await sentOnce();
+        o.beforeBroadcast({}); o.onStage('broadcast', {}); await flush();
+        const again = () => w.tab.fn('stakeCardView')().refreshed(w.data);
+        again(); await flush();
+        assert.doesNotMatch(w.reason(), /no known result/);
+        assert.equal(w.el('stake-again').querySelector('[data-stake-action="again-look"]'), null);
+        o.onStage('stalled', {}); await flush();
+        w.card.style.display = 'flex'; again(); await flush();
+        assert.match(w.reason(), /no known result/);
     });
     test('from the hand over on the dialog cannot send either', async () => {
         const { w, o } = await sentOnce();

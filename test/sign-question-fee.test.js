@@ -84,22 +84,24 @@ describe('the deposits', () => {
         assert.equal(await line(none, [0n, []]), null);
         assert.equal(await line(some({ deposit: P, judgements: [[0, { isFeePaid: true }]] }), [0n, []]), null, 'a paid judgement comes back too: no figure');
     });
-    test('remove proxy: the reserve before minus the reserve after, only when the stored deposit is the expected one', () => {
-        const c = { consts: { proxy: { proxyDepositBase: 20n * P, proxyDepositFactor: 3n * P } } };
-        const r = (n, stored) => money.proxyReturned(c, { proxies: Array(n).fill({}), deposit: stored });
-        assert.equal(r(1, String(23n * P)), 23n * P);
-        assert.equal(r(3, String(29n * P)), 3n * P);
-        for (const bad of [r(3, String(28n * P)), r(0, '0'), r(1, undefined), r(1, '1.5'), money.proxyReturned(null, { proxies: [{}], deposit: '1' }), money.proxyReturned({ consts: {} }, { proxies: [{}], deposit: '1' }), money.proxyReturned(c, null)]) assert.equal(bad, null);
-        const lines = (returned) => q.removeProxyQuestion({ address: 'a', type: 'Staking', delay: 0, returned }).lines[1];
-        assert.equal(lines(3n * P), '3 PDEX of your proxy deposit is returned in the same transaction.');
-        assert.equal(lines(null), 'The deposit for this proxy is returned.');
+    test('remove proxy: read from the chain when the question opens; a figure only when the stored deposit is the expected one', async () => {
+        const LINE = 'The deposit for this proxy is returned.', asked = [];
+        const chain = (n, stored, consts = { proxy: { proxyDepositBase: 20n * P, proxyDepositFactor: 3n * P } }) => ({ consts,
+            query: { proxy: { proxies: async (who) => { asked.push(who); return [Array(n).fill({}), stored]; } } } });
+        const line = q.removeProxyQuestion({ address: 'a', type: 'Staking', delay: 0, owner: 'me' }).lines[1];
+        assert.equal(line.text, LINE);
+        assert.equal(await line.read(chain(1, 23n * P)), '23 PDEX of your proxy deposit is returned in the same transaction.');
+        assert.equal(await line.read(chain(3, 29n * P)), '3 PDEX of your proxy deposit is returned in the same transaction.');
+        assert.deepEqual(asked, ['me', 'me']);
+        for (const bad of [chain(3, 28n * P), chain(0, 0n), chain(1, undefined), chain(1, '1.5'), chain(1, 23n * P, {})]) assert.equal(await line.read(bad), null);
+        assert.equal(q.removeProxyQuestion({ address: 'a', type: 'Staking', delay: 0 }).lines[1], LINE);
     });
 });
 
 describe('how a motion closes', () => {
     const m = (ayes, nays, end = 100) => ({ ayes: 'abcdefg'.slice(0, ayes).split(''), nays: 'hijklmn'.slice(0, nays).split(''), threshold: 4, end });
-    const seats = (prime) => 'abhijkl'.split('').map((address) => ({ address, isPrime: address === prime }));
-    const o = (motion, { prime = null, currentBlock = 50, members = seats(prime) } = {}) => money.motionOutcome({ motion, members, currentBlock });
+    const SEATS = 'abhijkl'.split('');   // the live reads: the seats and the prime member are addresses
+    const o = (motion, { prime = null, currentBlock = 50, members = SEATS, same } = {}) => money.motionOutcome({ motion, members, prime, same, currentBlock });
     test('decided by the votes, whatever the block', () => {
         assert.equal(o(m(4, 0)), 'passed');
         assert.equal(o(m(0, 4)), 'failed');
@@ -114,10 +116,14 @@ describe('how a motion closes', () => {
         assert.equal(o({ ...m(4, 0), threshold: 5 }, { currentBlock: 100 }), null, 'a majority short of the threshold depends on the runtime');
     });
     test('prime unknown, no seats, or no votes read: not sure', () => {
-        assert.equal(o(m(2, 1), { members: [{ address: 'a' }, { address: 'b' }, ...'hijkl'], currentBlock: 100 }), null);
+        assert.equal(money.motionOutcome({ motion: m(2, 1), members: SEATS, currentBlock: 100 }), null);
+        assert.equal(money.motionOutcome({ motion: m(4, 0), members: SEATS, currentBlock: 100 }), 'passed', 'decided by the votes alone');
         assert.equal(o(m(4, 0), { members: [] }), null);
         assert.equal(o({ threshold: 4 }), null);
         assert.equal(o(null), null);
+    });
+    test('the prime member is the same account in another address form', () => {
+        assert.equal(o(m(2, 1), { prime: 'A', same: (x, y) => x.toLowerCase() === y.toLowerCase(), currentBlock: 100 }), 'passed');
     });
     test('the words', () => {
         const l = (x) => q.motionCloseQuestion({ body: 'council', idx: 1, ...x }).lines;

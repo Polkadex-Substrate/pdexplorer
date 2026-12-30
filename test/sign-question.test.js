@@ -551,14 +551,46 @@ describe('the call that is estimated is the call that is signed', () => {
     after(() => real && real.disconnect());
     for (const name of Object.keys(ACTIONS)) test(`${name}: the same bytes and the same payer`, async () => {
         const w = await asked(name);
-        const { o } = w.asks[0];
-        assert.equal(typeof o.fee, 'function', 'no fee is asked for');
-        assert.equal(o.payer, A);
-        await w.yes();
-        const signed = await w.submits[0].buildTx(real), estimated = await o.fee(real);
-        assert.equal(estimated.method.toHex(), signed.method.toHex());
-        assert.equal(w.submits[0].expectedWallet, A);
-        await w.over(); w.tab.close();
+        try {   // a failure ends its own case only: the page is closed in any case
+            const { o } = w.asks[0];
+            assert.equal(typeof o.fee, 'function', 'no fee is asked for');
+            assert.equal(o.payer, A);
+            await w.yes();
+            const signed = await w.submits[0].buildTx(real), estimated = await o.fee(real);
+            assert.equal(estimated.method.toHex(), signed.method.toHex());
+            assert.equal(w.submits[0].expectedWallet, A);
+        } finally { await w.over(); w.tab.close(); }
+    });
+});
+
+describe('what the close question says for sure comes from the live chain read only', () => {
+    beforeEach(() => { mock.timers.enable({ apis: ['setTimeout'] }); });
+    afterEach(() => { mock.timers.reset(); while (openTabs.length) { try { openTabs.pop().close(); } catch (e) { /* closed */ } } });
+    const words = async (live, motion = {}) => {
+        const w = world(), old = w.council;
+        w.council = { ...old, members: [{ address: A, isPrime: true }, { address: B, isPrime: false }, { address: C, isPrime: false }], currentBlock: 200,
+            motions: [{ ...old.motions[0], threshold: 2, end: 100, ayes: [], nays: [], ...motion }] };
+        w.live = live;
+        await w.motions(); await w.press('.motion-close-btn');
+        const lines = w.asks[0].question.lines;
+        await w.no();
+        return lines.slice(1).join(' ');
+    };
+    const feed = (vote, over = {}) => ({ pallet: 'council', hashes: [HASH], stubs: {}, members: [A, B, C], prime: null, votings: { [HASH]: { index: 4, threshold: 2, end: 100, ayes: [], nays: [], ...vote } }, ...over });
+    const BOTH = /^If it passed, .* If it did not pass/;
+    test('the snapshot of the server never decides, nor a feed that has not read this motion or the seats', async () => {
+        for (const motion of [{ ayes: [A, B] }, { nays: [A, B] }, { ayes: [A] }, {}]) assert.match(await words(null, motion), BOTH);
+        assert.match(await words(feed({}, { votings: {} }), { ayes: [A, B] }), BOTH);
+        assert.match(await words(feed({ ayes: [A, B] }, { members: undefined })), BOTH);
+    });
+    test('the live votes decide, over an older snapshot', async () => {
+        assert.match(await words(feed({ ayes: [A, B] }), { nays: [A, B] }), /^It passed\./);
+        assert.match(await words(feed({ nays: [A, B] }), { ayes: [A, B] }), /^It did not pass\./);
+    });
+    test('after the end the live prime member counts, not the one of the snapshot; not read yet: not sure', async () => {
+        assert.match(await words(feed({ ayes: [B] }, { prime: B })), /^It passed\./);
+        assert.match(await words(feed({ ayes: [A] }, { prime: B })), /^It did not pass\./);
+        assert.match(await words(feed({ ayes: [A] }, { prime: undefined })), BOTH);
     });
 });
 

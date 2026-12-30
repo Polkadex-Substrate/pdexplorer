@@ -366,10 +366,10 @@ if(location.search==='?restake'){
 // -reading, -unread or -multisig for the other states of the fee line. Nothing is signed.
 if(location.search==='?sign-questions'){
     const q=await import('../lib/sign-question.js'),P=10n**12n,[name,state]=location.hash.slice(1).split('-');
-    const who='es-fixture-account',judgements=[],api={query:{identity:{identityOf:async()=>({deposit:200n*P/10n,judgements}),subsOf:async()=>[5n*P,['a']]}}};
+    const who='es-fixture-account',judgements=[],api={query:{identity:{identityOf:async()=>({deposit:200n*P/10n,judgements}),subsOf:async()=>[5n*P,['a']]},proxy:{proxies:async()=>[[{}],23n*P]}},consts:{proxy:{proxyDepositBase:20n*P,proxyDepositFactor:3n*P}}};
     const all={clear:q.clearIdentityQuestion({address:who}),vote:q.motionVoteQuestion({body:'council',idx:12,aye:true,multisig:state==='multisig'}),
         close:q.motionCloseQuestion({body:'council',idx:12}),passed:q.motionCloseQuestion({body:'council',idx:12,outcome:'passed'}),failed:q.motionCloseQuestion({body:'council',idx:12,outcome:'failed'}),
-        second:q.secondQuestion({idx:7,deposit:100,pdex:n=>n.toFixed(4)}),proxy:q.removeProxyQuestion({address:'esAbc...xyz',type:'Staking',delay:0,returned:20n*P})};
+        second:q.secondQuestion({idx:7,deposit:100,pdex:n=>n.toFixed(4)}),proxy:q.removeProxyQuestion({address:'esAbc...xyz',type:'Staking',delay:0,owner:who})};
     const ask=q.createSignQuestion({doc:document,page:()=>0,wallet:()=>0,notice(){},api:()=>api,multisig:()=>state==='multisig',
         estimate:async()=>state==='reading'?new Promise(()=>{}):state==='unread'?{status:'unknown'}:{status:'ok',fee:2100000000n}});
     ask(all[name]||all.clear,{payer:who,fee:()=>({})});

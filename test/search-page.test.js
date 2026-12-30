@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { runPage, parse } from './helpers/head-page.js';
 import { readRepo } from './helpers/source.js';
-import { createSearchPage, capQuery, searchTarget, classifyQuery, networkState } from '../lib/search-page.js';
+import { createSearchPage, capQuery, searchTarget, classifyQuery, networkState, scanState } from '../lib/search-page.js';
 import { escapeHtml } from '../lib/html-escape.js';
 
 const ADDR = 'esoEt6uZ9vs23yW8aqTACLf1tViGpSLZKnhPXt5Nq7vQwHGew';
@@ -34,6 +34,10 @@ describe('the query and the answer', () => {
         assert.equal(networkState(200, {}), 'failed');
         assert.equal(networkState(200, { type: 'block', data: {} }), 'block');
     });
+    test('a transaction without its hash is no result', () => {
+        assert.equal(scanState(200, { found: true, block: 5, txHash: null }).is, 'failed');
+        assert.equal(scanState(200, { found: true, block: 5, txHash: '0x' + 'ab'.repeat(32) }).is, 'tx');
+    });
 });
 
 // The module over the real markup of index.html, with the lists and the network answers in the test's hands.
@@ -43,13 +47,15 @@ function rig({ url = 'search', loaded = true, blocks = [], transactions = [], ev
     const win = new Window({ url: 'http://localhost/' + url });
     const doc = win.document;
     doc.body.innerHTML = '<input id="search-input">' + html.slice(at, html.indexOf('<!-- Account Details Page -->', at));
-    const t = { win, doc, generation: 0, went: [], loads: [], data: { blocks, transactions, events, loaded }, asked: [], tables: {} };
+    const t = { win, doc, generation: 0, went: [], loads: [], data: { blocks, transactions, events, loaded }, asked: [], tables: {}, signals: [], leaving: [] };
     t.page = createSearchPage({
         doc, win, esc: escapeHtml, waitMs, routeGeneration: () => t.generation, navigate: (to, o) => t.went.push([to, o]),
         load: load || (async (force) => { t.loads.push(force); }), lists: () => t.data, makeTable: (o) => { t.tables[o.container.id] = o; }, addressLink: (a) => escapeHtml(a),
-        isAddress: (v) => v === ADDR, toAddress: (v) => v, fetch: (path) => { t.asked.push(path); return (fetch || (async () => ({ ok: false, status: 404 })))(path); }
+        isAddress: (v) => v === ADDR, toAddress: (v) => v, onLeave: (f) => t.leaving.push(f), fetch: (path, o) => { t.asked.push(path); t.signals.push(o && o.signal); return (fetch || (async () => ({ ok: false, status: 404 })))(path); }
     });
-    t.open = async (to) => { if (to !== undefined) win.history.pushState(null, '', '/' + to); t.generation++; t.page.visit(); await tick(5); };
+    t.leave = () => { t.generation++; for (const f of t.leaving.splice(0)) f(); };   // as routeTo does
+    t.open = async (to) => { if (to !== undefined) win.history.pushState(null, '', '/' + to); t.leave(); t.page.visit(); await tick(5); };
+    t.stopped = () => t.signals.map(s => !!s && s.aborted);
     t.$ = (s) => doc.querySelector(s);
     t.box = () => t.$('#search-results-container').textContent.replace(/\s+/g, ' ').trim();
     t.again = async () => { t.$('#deep-search-btn').click(); await tick(10); };
@@ -323,6 +329,49 @@ describe('a transaction hash', () => {
             await t.again();
             assert.equal(t.asked.length, 4);
         }
+    });
+    test('a refusal says the server\'s own words about the wait', async () => {
+        for (const text of ['Too many requests. Wait a few seconds, then try again.', 'Too many requests. Wait a minute, then try again.']) {
+            const t = rig({ url: 'search?q=' + HASH, fetch: node(NONE, [429, { error: text, code: 'RATE_LIMITED' }]) });
+            await t.open();
+            assert.ok(t.box().includes(text), t.box());
+            assert.doesNotMatch(t.box(), /in a minute/);
+        }
+        const markup = rig({ url: 'search?q=5', fetch: node([429, { error: '<img src=x>' }]) });
+        await markup.open();
+        assert.equal(markup.$('#search-results-container img'), null);
+        const plain = rig({ url: 'search?q=5', fetch: async () => ({ ok: false, status: 429, json: async () => { throw new Error('no JSON'); } }) });
+        await plain.open();
+        assert.match(plain.box(), /Too many searches\. Try again in a minute\./);
+    });
+    test('a number no block can have is "No block", without a request', async () => {
+        const top = rig({ url: 'search?q=4294967295' });
+        await top.open();
+        assert.deepEqual(top.asked, ['/api/search/4294967295']);
+        for (const loaded of [true, false]) for (const n of ['4294967296', '9'.repeat(20)]) {
+            const t = rig({ url: 'search?q=' + n, loaded });
+            await t.open();
+            assert.match(t.box(), new RegExp(`No block ${n} on the network\\.`));
+            assert.deepEqual(t.asked, []);
+        }
+    });
+    test('the requests stop when the page is left, for a new query, and when the other part has the answer', async () => {
+        const never = () => new Promise(() => {});
+        const left = rig({ url: 'search?q=' + HASH, fetch: never });
+        await left.open();
+        assert.deepEqual(left.stopped(), [false, false]);
+        left.leave();
+        assert.deepEqual(left.stopped(), [true, true]);
+        const next = rig({ url: 'search?q=' + HASH, fetch: never });
+        await next.open(); await next.open('search?q=5');
+        assert.deepEqual(next.stopped(), [true, true, false]);
+        const won = rig({ url: 'search?q=' + HASH, fetch: (path) => path.startsWith('/api/search/') ? node([200, { type: 'block', data: { number: 9 } }])(path) : never() });
+        await won.open();
+        assert.deepEqual([won.went.length, won.stopped()[1]], [1, true]);
+        const slow = rig({ url: 'search?q=5', fetch: never, waitMs: 20 });
+        await slow.open(); await tick(40);
+        assert.match(slow.box(), /did not answer/);
+        assert.deepEqual(slow.stopped(), [true]);
     });
     test('a late answer opens nothing', async () => {
         let finish;

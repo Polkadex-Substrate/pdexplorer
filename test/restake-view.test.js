@@ -442,11 +442,11 @@ describe('the result', () => {
 
 describe('a result nobody knows: no second transaction', () => {
     const lost = async (stage = 'stalled') => { const w = await ready(); await w.sign(); w.jobs[0].sent(); await w.jobs[0].stage(stage); w.chain.block++; return w; };
-    const refused = (w, WAIT = SINGLE()) => { assert.match(w.say('restake-status').replace(/ ?Show (recent|pending) transactions$/, ''), WAIT); assert.deepEqual([w.shown('restake-form'), w.shown('restake-actions'), canSign(w)], [false, false, false]); };
+    const refused = (w, WAIT = SINGLE()) => { assert.match(w.say('restake-status').replace(/ ?Show (my account's events|pending transactions)$/, ''), WAIT); assert.deepEqual([w.shown('restake-form'), w.shown('restake-actions'), canSign(w)], [false, false, false]); };
     const free = async (w) => { await w.open(); w.type('10'); await flush(); assert.equal(canSign(w), true); };
     const MANY = /^(An earlier Stake again proposal has no known result yet|A Stake again proposal of this multisig is recorded and can still run)\. Look for it under Pending multisig transactions on My Account\. You can (send|propose) another one after \d\d:\d\d, or as soon as (the result is known|this one has run)\.$/;
     const SINGLE = () => WAIT;
-    const WAIT = /^An earlier Stake again has no known result yet\. Look for it under Recent transactions on My Account\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
+    const WAIT = /^An earlier Stake again has no known result yet\. If it went through, the Unstaking amount on My Account has gone down\. You can send another one after \d\d:\d\d, or as soon as the result is known\.$/;
     for (const stage of ['waiting', 'unconfirmed', 'processed', 'unverified', 'stalled', 'resent']) test(`opened again after ${stage}: it says why, and signs nothing`, async () => {
         const w = await lost(stage);
         await w.open();
@@ -527,6 +527,18 @@ describe('a result nobody knows: no second transaction', () => {
         await w.open();
         refused(w);
     });
+    test('its own one, just sent, is not an earlier one: the form stays until the result is lost', async () => {
+        const w = await ready(); await w.sign();
+        w.jobs[0].o.beforeBroadcast({}); w.jobs[0].sent();
+        w.run.restakeDialogView().settled();   // submitSignedTx returned, before any block
+        await w.poll();
+        assert.deepEqual([w.shown('restake-form'), w.say('restake-status')], [true, '']);
+        const l = await ready(); await l.sign(); l.jobs[0].o.beforeBroadcast({}); l.jobs[0].sent();
+        await l.jobs[0].stage('stalled');
+        assert.equal(isOpen(l), false);
+        l.root.style.display = 'flex'; l.run.restakeDialogView().settled();   // the same opening, shown again
+        refused(l);
+    });
     test('two attempts at once: the second hand over throws, so nothing is sent', async () => {
         assert.equal(typeof createUnknownResults().begin, 'function');
         const mem = createUnknownResults(), one = mem.begin('x', null, 1n), two = mem.begin('x', null, 1n);
@@ -539,7 +551,7 @@ describe('a result nobody knows: no second transaction', () => {
         const w = await lost(); await w.open();
         w.el('restake-status').querySelector('button[data-restake-look]').click();
         assert.equal(isOpen(w), false);
-        assert.deepEqual(w.looked, ['recent']);
+        assert.deepEqual(w.looked, ['events']);
     });
     test('over 30 minutes later: it is signed for 32 blocks, so it cannot be included any more', async () => {
         const w = await lost();
