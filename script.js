@@ -9036,7 +9036,7 @@ async function refreshWithdrawableUnbonded(address) {
 let restakeDialog = null;
 // Transactions with no known result (lib/open-result.js): what the dialogs say of them, and the check before another one is signed.
 const pageHead = createPageHead(), seenHead = (n) => pageHead.seen(n);
-const openResults = createOpenResults({ same: isSameAddress, height: () => pageHead.height(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
+const openResults = createOpenResults({ same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
 const openNotes = createOpenNotes({ doc: document, results: openResults, same: isSameAddress, revision: () => walletSession.revision(), node: () => globalApi, page: () => routeGeneration, refresh: readStakeAgain });
 const openPress = (o) => openNotes.press(o), openNote = (o) => openNotes.opened(o), closeOpenQuestion = () => openNotes.close();
 // The stake of the account read from the chain again, also into an open Unstake dialog. Max meant the old amount.
@@ -12349,8 +12349,7 @@ async function secondPublicProposal(idx, seconds, deposit, hold = null) {
     const gone = () => proposalGone({ proposals: (democracyView.data() || {}).publicProposals, idx, page: govDetailPage.over('prop:' + idx) });
     const build = (api) => buildSecondTx(api, idx, seconds);
     if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, payer: expectedWallet, fee: build, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
-    const amount = Number(deposit) > 0 ? stakingFormatPDEX(Number(deposit)) : 'some';
-    const once = expectedWallet ? await openPress({ group: 'second:' + idx, address: expectedWallet, what: { action: 'Second', amount }, hold, say: showTxNotice }) : undefined;
+    const once = expectedWallet ? await openPress({ group: 'second:' + idx, address: expectedWallet, what: { action: 'Second', n: idx }, hold, say: showTxNotice }) : undefined;
     if (once === null) return;
     return submitSignedTx({ buildTx: build, once, expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
         action: { key: 'democracy.second', params: { n: idx } }, onStage: fanStage(democracyView.stage('prop:' + idx, 'second'), govDetailPage.stage('prop:' + idx, 'second')) });

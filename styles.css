@@ -7019,4 +7019,4 @@ span.stat-state { display: flex; }
 .open-note:not(:empty) { margin: 12px 0; }
 .open-note .ui-panel { margin: 0; overflow-wrap: anywhere; }
 .open-note .ui-panel + .ui-panel { margin-top: 8px; }
-.open-note-link { display: inline-block; padding: 4px 0; color: var(--text-primary); text-decoration: underline; }
+.open-note-link { display: flex; align-items: center; min-height: 44px; width: fit-content; color: var(--text-primary); text-decoration: underline; }
