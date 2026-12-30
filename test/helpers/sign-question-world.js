@@ -18,7 +18,7 @@ export function questionWorld({ doc = new Window().document, page = () => 0, wal
         lines: () => (box() ? Array.from(box().querySelectorAll('p'), (p) => p.textContent) : []),
         yes: () => { const b = button('confirm'); if (b) b.click(); return !!b; },
         no: () => { const b = button('cancel'); if (b) b.click(); return !!b; },
-        names: { ...signLib, askToSign: ask, confirm: (m) => { asked.push(m); return false; } } };
+        names: { ...signLib, askToSign: ask, closeOpenQuestion() {}, openPress: async () => undefined, confirm: (m) => { asked.push(m); return false; } } };
 }
 
 // The same, answered by a press of its main button right after it opened.

@@ -74,7 +74,7 @@ export async function dialogWorld({ chain = {}, connected = ME, account = ME, mu
     w.data = { address: account, staking: { ledgerRead: 'ok', ...data } };
     const scope = {
         document: doc, console, ...closeControl, ...signWait, ...restake, stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 6),
-        formatDuration: (ms) => `${Math.round(ms / DAY)} days`, isSameAddress: (a, b) => a === b, getStoredWallet: () => w.connected,
+        formatDuration: (ms) => `${Math.round(ms / DAY)} days`, isSameAddress: (a, b) => a === b, openNote() {}, openPress: async () => undefined, closeOpenQuestion() {}, openNotes: { settle: async () => '' }, getStoredWallet: () => w.connected,
         get currentWalletData() { return w.data; }, get globalApi() { return w.api; }, stakeRefresh: { tracked: () => w.tracked, opened: () => { w.settling = true; } },
         walletSession: { revision: () => w.revision }, multisigStore: { find: () => (multisig ? { address: account } : null) }, countdownTick: { touch() {} },
         restakeUnknown: w.unknown,

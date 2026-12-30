@@ -84,7 +84,7 @@ async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snap
         validatorsCache: null, validatorsCacheAt: 0, VALIDATORS_CACHE_TTL: 60_000, stakeQuotaWarned: false,
         loadValidatorsForPicker: async () => w.nextSnap || snap, readStakePayee: async () => ({ kind: 'staked', account: '' }), refreshWalletDashboardFor() {},
         globalApi: w.api, liveRuntimeError: () => null, multisigStore: { find: (a) => (multisig && a === ME ? { address: ME, threshold: 2, signatories: [V(31), V(32)] } : null) }, multisigUI: { review: async (o) => { w.reviews.push(o); } },
-        restakeUnknown: w.unknown, showTxStatus: () => ({ stage: 'failed' }),
+        openNote() {}, openPress: async () => undefined, closeOpenQuestion() {}, openNotes: { settle: async () => '' }, restakeUnknown: w.unknown, showTxStatus: () => ({ stage: 'failed' }),
         postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) },
         trackSignedTx: (o) => { w.tracks.push(o); return { start() {}, buildFailed() {}, send: async (tx, who, signer, opts) => { o.beforeBroadcast = opts.beforeBroadcast; w.sent.push({ hex: tx.method.toHex(), who, action: o.action }); } }; }
     });

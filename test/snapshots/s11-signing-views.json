@@ -671,6 +671,7 @@
       "send-amount-preview",
       "send-recv-preview",
       "send-keep-alive",
+      "send-open-note",
       "send-modal-error",
       "submit-send-tx-btn"
     ],

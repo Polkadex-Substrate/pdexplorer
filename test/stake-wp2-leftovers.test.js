@@ -188,7 +188,7 @@ describe('c: a stake that could not be read is not 0', () => {
         const ctx = {
             console, Promise, Object, JSON, Array, Map, Set, String, Number, Math, Date, encodeURIComponent, setTimeout, clearTimeout,
             window: win, document: doc, navigator: { clipboard: { writeText: async () => {} } }, ...stakePlan, ...stakeRefreshModule,   // WP4: the stake parts of the dashboard
-            getStoredWallet: () => ME, isSameAddress: (x, y) => x === y, currentWalletData: null, walletAprData: null, walletFetchGen: 0, walletRecentStore: null, VALIDATE_ON: false,
+            openNote() {}, openPress: async () => undefined, closeOpenQuestion() {}, openNotes: { settle: async () => '' }, getStoredWallet: () => ME, isSameAddress: (x, y) => x === y, currentWalletData: null, walletAprData: null, walletFetchGen: 0, walletRecentStore: null, VALIDATE_ON: false,
             stakingFormatPDEX: (v) => Number(v || 0).toFixed(4), stakingFormatNumber: (n) => String(n), stakingShortAddress: (x) => String(x).slice(0, 6) + '...', stakingEscapeHtml: escapeHtml,
             getStakeableBalance: () => 0, hasInjectedWalletNow: () => true, readWalletValidator: () => Promise.resolve(null),
             payoutRefresh: { tileHtml: () => '', buttonHtml: () => '', paint() {} }, stakeRefresh: { overlay: (d) => d }, multisigUI: { mountAccounts() {}, mountPending() {} }, multisigStore: { find: () => null, list: () => [] }, postAction: {}, knownResults: {},

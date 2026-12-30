@@ -367,6 +367,7 @@ describe('finding 5: /api/wallet reports a failed ledger read and the controller
             computeRealizedApr: () => null, CHAIN_INDEX_INTERVAL_MS: 12_000, STAKING_REWARDS_INTERVAL_MS: 60_000, THIRTY_SECONDS: 30_000,
             process: { env: {} }, DEV_API_TIMEOUT_MS: 30_000
         };
+        Object.assign(ctx, { openNote() {}, openPress: async () => undefined, closeOpenQuestion() {} });
         vm.createContext(ctx);
         const optLine = (start) => { const i = SERVER.indexOf(start); return i === -1 ? '' : SERVER.slice(i, SERVER.indexOf('\n', i)); };
         const optBody = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };

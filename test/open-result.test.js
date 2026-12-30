@@ -13,7 +13,7 @@ import { installPolkadotFixes } from '../lib/tx-extensions.js';
 import { signAndSendOptions, trackSignedTx } from '../lib/tx-submit.js';
 import { buildTxModel } from '../lib/tx-status.js';
 import { createUnknownResults, restakeCopy, unknownText, UNKNOWN_MS as RESTAKE_MS } from '../lib/restake.js';
-import { createOpenResults, createOpenList, openCopy, readFinal, OR_COPY, UNKNOWN_MS, LIMIT_MS } from '../lib/open-result.js';
+import { createOpenResults, createPageHead, createOpenList, openCopy, readFinal, OR_COPY, UNKNOWN_MS, LIMIT_MS } from '../lib/open-result.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import { readRepo } from './helpers/source.js';
@@ -287,6 +287,49 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
     test('a refusal of the network after the hand over ends it', async () => {
         const w = world(), s = await submit(w, { link: async () => { throw new Error('1010: Invalid Transaction: Inability to pay some fees'); } }); await s.done;
         assert.equal(s.held(), 0);
+    });
+    // What one node says about its own pool proves nothing about the pools of the others: the last block decides.
+    for (const type of ['Dropped', 'Invalid', 'Usurped', 'FinalityTimeout']) {
+        test(`${type}: the card says failed, the entry stays until its last block and says what is true beside that card`, async () => {
+            const w = world(), s = await submit(w); await s.done;
+            await s.emit(READY); await s.emit({ type, [`is${type}`]: true });
+            assert.deepEqual([s.stages.at(-1), s.held()], ['failed', 1]);
+            const [r] = await w.open.state(ME, 'send', PAY);
+            assert.equal(r.press, 'refuse');
+            const text = w.open.text(r.entry, r);
+            assert.match(text, /reported that it failed\. Another node can still add it to a block\./);
+            assert.doesNotMatch(text, /no known result|not known yet/);
+            assert.match(text, /paying twice/);
+            w.final = { height: r.entry.block, nonce: r.entry.nonce };
+            assert.equal((await w.open.state(ME, 'send', PAY))[0].state, 'gone');
+            assert.equal(s.held(), 0);
+        });
+    }
+    test('an answer nobody can read after the hand over keeps it; a node that refused the bytes at its door ends it', async () => {
+        for (const [text, held] of [['1013: Transaction Already Imported', 1], ['1012: Transaction is temporarily banned', 1], ['1010: Invalid Transaction: Transaction has a bad signature', 0]]) {
+            const w = world(), s = await submit(w, { link: async () => { throw new Error(text); } }); await s.done;
+            assert.equal(s.held(), held, text);
+        }
+    });
+    test('the same rule for Stake again: Dropped keeps its entry, with words that fit the card', () => {
+        const mem = createUnknownResults({ now: () => T0 }), go = mem.begin(ME, null, 5n * 10n ** 12n);
+        go.handed(signed()); go.stage('broadcast'); go.stage('failed', 'pool.Dropped');
+        const lost = mem.info(ME);
+        assert.ok(lost);
+        assert.match(unknownText(lost), /Stake again of 5 PDEX.*reported that it failed\. Another node can still add it/);
+        assert.doesNotMatch(unknownText(lost), /no known result/);
+    });
+    test('a second proposal is not told that amounts were read again', async () => {
+        const w = world(); await w.hand('second:4', { action: 'Second', amount: '100' });
+        w.final = { height: 1005, nonce: 8 };
+        const [r] = await w.open.state(ME, 'second:4');
+        assert.match(w.open.text(r.entry, r), /no longer waiting\. Look at the seconds of this proposal/);
+    });
+    test('the height of the page: none when its newest block is old', () => {
+        let now = T0; const head = createPageHead({ now: () => now });
+        assert.equal(head.height(), null);
+        head.seen(900); assert.equal(head.height(), 900);
+        now += 61_000; assert.equal(head.height(), null);
     });
     test('a wallet change right after the hand over: nothing is sent and the entry is gone', async () => {
         const w = world(); let held = null;
