@@ -771,6 +771,7 @@
                         <p class="stake-intro" data-stake-view="advanced" data-stake-intent="validators" data-sc="NM-03" hidden>Add validators, remove some, or both. The review shows what stays, what goes and what is new before you sign.</p>
                         <div id="stake-adv-notes" class="stake-adv-notes" data-stake-view="advanced" hidden></div>
                         <div id="stake-tracked" class="stake-tracked"></div>
+                        <div id="stake-again" class="stake-again" hidden></div>
 
                         <div class="stake-row">
                             <div class="stake-amount-block">
@@ -932,7 +933,10 @@
                     </div>
                     <!-- The chunks still unbonding, as countdowns (lib/unstake-popup.js): display only, never the button. -->
                     <p id="unstake-chunks" class="unstake-chunks ui-caption" hidden></p>
-                    <button type="button" id="submit-withdraw-tx-btn" class="wallet-action-btn" style="display:none;margin-bottom:14px;">Withdraw unbonded funds</button>
+                    <div class="unstake-ways">
+                        <button type="button" id="submit-withdraw-tx-btn" class="wallet-action-btn" style="display:none;">Withdraw unbonded funds</button>
+                        <button type="button" id="unstake-restake-btn" class="validate-secondary" hidden><i class='bx bx-revision' aria-hidden="true"></i>Stake again</button>
+                    </div>
 
                     <label class="stake-label" for="unstake-amount-input">Amount to unstake (PDEX)</label>
                     <div class="stake-amount-wrap">
@@ -943,6 +947,54 @@
                     <div id="unstake-modal-warning" class="validate-msg" role="status" hidden></div>
                     <div id="unstake-modal-error" class="staking-error" style="display: none; margin-top: 12px;"></div>
                     <button id="submit-unstake-tx-btn" class="validate-primary">Sign and unstake</button>
+                </div>
+            </div>
+
+            <!-- Stake again (issue #338): PDEX that is unstaking goes back into the stake. Drawn by lib/restake-view.js, the words are
+                 lib/restake.js. One sign button; the others only change what is shown. -->
+            <div id="restake-modal" class="modal ui-modal" style="display: none;" aria-labelledby="restake-title">
+                <div class="glass ui-modal-card is-narrow restake-card">
+                    <button type="button" id="close-restake-modal" class="modal-close-btn" data-modal-close aria-label="Close"><i class='bx bx-x'></i></button>
+                    <h3 id="restake-title" tabindex="-1">Stake again <a href="/help/unstaking" class="help-inline-icon" title="Learn about staking again" aria-label="Help: stake again"><i class='bx bx-help-circle'></i></a></h3>
+                    <p class="ui-section-caption">Put PDEX that is unstaking back into your stake.</p>
+                    <div id="restake-status"></div>
+                    <div id="restake-form" hidden>
+                        <div id="restake-panel"></div>
+                        <div class="stake-summary">
+                            <div><span>Staked now</span><strong id="restake-active"></strong></div>
+                            <div><span>Unstaking</span><strong id="restake-unstaking"></strong></div>
+                            <div id="restake-ready-row" hidden><span>Ready to withdraw</span><strong id="restake-ready"></strong></div>
+                        </div>
+                        <label class="stake-label" for="restake-amount-input">Amount to stake again (PDEX)</label>
+                        <div class="stake-amount-wrap">
+                            <input type="text" inputmode="decimal" id="restake-amount-input" data-input-kind="amount" placeholder="0.0" autocomplete="off" aria-describedby="restake-amount-hint">
+                            <button type="button" id="restake-max-btn" class="stake-max-btn">Max</button>
+                        </div>
+                        <p id="restake-amount-hint" class="stake-hint" aria-live="polite"></p>
+                        <button type="button" id="restake-amount-fix" class="validate-text-btn" hidden></button>
+                        <label id="restake-ready-check" class="ui-check" hidden><input type="checkbox" id="restake-ready-input" aria-describedby="restake-ready-note"><span id="restake-ready-label"></span></label>
+                        <p id="restake-ready-note" class="stake-hint" hidden></p>
+                        <section id="restake-split" aria-labelledby="restake-split-title" hidden>
+                            <h4 id="restake-split-title" class="stake-label">What happens to each amount</h4>
+                            <ul id="restake-split-list" class="restake-list" aria-labelledby="restake-split-title"></ul>
+                            <p id="restake-split-note" class="stake-hint"></p>
+                        </section>
+                        <div id="restake-facts" class="restake-facts"></div>
+                    </div>
+                    <div id="restake-modal-error" class="staking-error" style="display: none;"></div>
+                    <div id="restake-actions" class="restake-actions" hidden>
+                        <p id="restake-after" class="restake-after"></p>
+                        <div id="restake-ask"></div>
+                        <p id="restake-min-hint" class="stake-hint" aria-live="polite" hidden></p>
+                        <button type="button" id="restake-min-fix" class="validate-text-btn" hidden></button>
+                        <p id="restake-multisig" class="stake-hint" hidden></p>
+                        <div id="restake-fee" class="stake-fee" aria-live="polite"></div>
+                        <button type="button" id="submit-restake-tx-btn" class="validate-primary" hidden>Sign and stake again</button>
+                        <div id="restake-continue" hidden></div>
+                        <button type="button" id="restake-bare-btn" class="validate-secondary" hidden>Stake again without validators</button>
+                        <button type="button" id="restake-back-btn" class="validate-secondary" hidden>Back</button>
+                    </div>
+                    <div id="restake-pick" hidden></div>
                 </div>
             </div>
 

@@ -55,7 +55,7 @@ import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
 import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
-import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdDialog, holdingDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
+import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdDialog, holdingDialog, switchDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { canEdit as canEditPost, renderPostList, renderEarlierDiscussion, wireEditing } from './lib/discussion-edit.js';
 import { readLinkedPostId, renderCopyLinkButton, wirePermalinks, focusLinkedPost, threadTitleText, threadTitleAttr, threadStatusChip, threadPanes } from './lib/discussion-links.js';
@@ -139,6 +139,8 @@ import { mountBalanceLocks } from './lib/balance-locks-view.js';
 import { balanceTable } from './lib/account-balance-table.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
 import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
+import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
+import { createRestakeDialog } from './lib/restake-view.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
 import { SPEND_RULE_TEXT } from './lib/treasury-spend.js';
@@ -8198,7 +8200,7 @@ function renderWalletDashboard(data, rewardsPayload, { live = true } = {}) {
         // while the page is open, swap the action bar out for the callout.
         scheduleWalletSigningRechecks(data);
     }
-    mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', touch: () => countdownTick.touch(),
+    mountBalanceLocks(document.getElementById('wallet-locks-slot'), data.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'wallet', openRestake: (o) => openRestakeModal(o), touch: () => countdownTick.touch(),
         unstake: () => { const u = document.getElementById('wallet-act-unstake'); return !!(isOwnWallet && u && !u.disabled); }, openUnstake: openUnstakeModal });
     mountWalletNominations(data.address, isOwnWallet);
     renderWalletAdvancedSection(data.address || data.account, isOwnWallet);
@@ -8548,7 +8550,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
+    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, again: (keep && keep.again) || null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
     await loadStakeChoice(token);
@@ -8580,7 +8582,7 @@ function stakeCardView() {
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
-        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), unknown: () => restakeUnknown, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
         multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
@@ -8652,8 +8654,8 @@ async function submitStakeTx(event, hold = null) {
         action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
-        idleText: stakeCopy(plan.primary),
-        onError: (m, end) => { showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
+        idleText: stakeCopy(plan.primary), expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
+        onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
 }
@@ -8983,6 +8985,8 @@ async function refreshWithdrawableUnbonded(address) {
     if (row) row.style.display = 'none';
     if (btn) btn.style.display = 'none';
     if (list) { list.hidden = true; list.innerHTML = ''; }
+    const again = document.getElementById('unstake-restake-btn');
+    if (again) again.hidden = true;
     if (!row || !valEl || !btn || !globalApi) return;
 
     // One read at open (lib/unstake-popup.js): Bonded, the ledger, CurrentEra
@@ -8999,6 +9003,7 @@ async function refreshWithdrawableUnbonded(address) {
     const read = await readUnstakeChunks(globalApi, address);
     if (!read) return;
     withdrawControllerAddress = read.controller;
+    if (again) again.hidden = !read.chunks.length;   // any chunk can be staked again (issue 338)
     // BigInt split, not Number(planck)/1e12: the very bug F-043/F-067 fixed.
     const fig = (planck) => { const v = BigInt(planck); return stakingFormatPDEX(Number(v / 1000000000000n) + Number(v % 1000000000000n) / 1e12); };
     const bd = globalApi.consts && globalApi.consts.staking && globalApi.consts.staking.bondingDuration;
@@ -9010,6 +9015,30 @@ async function refreshWithdrawableUnbonded(address) {
     row.style.display = '';
     btn.style.display = '';
     btn.textContent = 'Withdraw unbonded funds';
+}
+
+// Stake again while unbonding (issue #338): the dialog is lib/restake-view.js, the rules lib/restake.js.
+let restakeDialog = null;
+const restakeUnknown = createUnknownResults({ same: isSameAddress });   // sent, and nobody knows the result: one memory for the dialog and the Stake card
+function restakeDialogView() {
+    if (!restakeDialog) restakeDialog = createRestakeDialog({ root: document.getElementById('restake-modal'), api: () => globalApi, data: () => currentWalletData, connected: getStoredWallet,
+        same: isSameAddress, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration, tracked: (a) => stakeRefresh.tracked(a), revision: () => walletSession.revision(),
+        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
+    return restakeDialog;
+}
+function openRestakeModal(opts) {
+    if (!currentWalletData) return showTxNotice('Wallet data is not loaded yet.');
+    restakeDialogView().open(opts);
+    stakeRefresh.opened(currentWalletData.address);   // an unsettled bond: one fresh chain read
+}
+async function submitRestakeTx(event, hold = null) {
+    const go = await restakeDialogView().check(hold);   // the chain read again and compared; null: nothing is signed, the dialog says why
+    if (!go) return;
+    await submitSignedTx({
+        wait: hold, buildTx: (api) => buildRestakeTx(api, go.plan), label: RESTAKE_COPY['RS-01'], action: { key: 'staking.bondNominate', params: go.params },
+        button: document.getElementById('submit-restake-tx-btn'), busyText: 'Signing…', idleText: go.idleText, expectedWallet: go.address, expectedRevision: go.revision,
+        onStage: go.onStage, onError: go.onError, onSuccess: go.onSuccess, onMultisigEnd: go.onMultisigEnd
+    });
 }
 
 async function submitWithdrawUnbonded(event, hold = null) {
@@ -9760,6 +9789,7 @@ async function submitSendTx(event, hold = null) {
     closeOn('stake-modal', 'close-stake-modal');
     closeOn('payout-modal', 'close-payout-modal');
     closeOn('unstake-modal', 'close-unstake-modal');
+    closeOn('restake-modal', 'close-restake-modal');
     closeOn('send-modal', 'close-send-modal');
     closeOn('multisig-review-modal', 'close-multisig-review');
 
@@ -9801,6 +9831,9 @@ async function submitSendTx(event, hold = null) {
     // F-057: the second half of unbonding.
     const withdrawBtn = document.getElementById('submit-withdraw-tx-btn');
     if (withdrawBtn) withdrawBtn.addEventListener('click', holdingDialog(document.getElementById('unstake-modal'), submitWithdrawUnbonded));
+    const restakeSubmit = document.getElementById('submit-restake-tx-btn'), restakeOpen = document.getElementById('unstake-restake-btn'), askLeave = createConfirmDialog(document);
+    if (restakeSubmit) restakeSubmit.addEventListener('click', holdingDialog(document.getElementById('restake-modal'), submitRestakeTx, () => restakeDialogView().settled()));
+    if (restakeOpen) restakeOpen.addEventListener('click', () => switchDialog(document.getElementById('unstake-modal'), { confirmFn: askLeave, then: () => openRestakeModal() }));
 
     const payoutSubmit = document.getElementById('submit-payout-tx-btn');
     if (payoutSubmit) payoutSubmit.addEventListener('click', submitPayoutTx);

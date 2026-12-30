@@ -576,6 +576,19 @@ describe('(review 1) a submission in the wallet holds every action until it ends
             assert.equal(open.length, 2, 'the actions work again');
         });
     }
+    test('each opener opens its own dialog, and none while an action runs (issue #338)', async () => {
+        const pg = await page({ models: [CEO(), CEO(), CEO_AFTER()] });
+        const seen = [];
+        pg.opts.openUnstake = (o) => seen.push(['unstake', o]);
+        pg.opts.openRestake = (o) => seen.push(['restake', o]);
+        const press = (sel) => pg.el.querySelector(sel).click();
+        press('[data-lock-open="restake"]');
+        press('[data-lock-open="unstake"]');
+        assert.deepEqual(seen, [['restake', { ready: false }], ['unstake', undefined]]);
+        await pg.press(RM);
+        press('[data-lock-open="restake"]');
+        assert.equal(seen.length, 2, 'held like the other actions');
+    });
     test('it is included: held until the inclusion re-read caught up, released exactly once, then the actions work again', async () => {
         const pg = await page({ models: [CEO(), CEO(), CEO_AFTER()] });
         let opened = 0;

@@ -296,3 +296,68 @@ if(location.search==='?staking-tools'){
     const api={rpc:{chain:{getFinalizedHead:async()=>100,getHeader:async()=>({number:100})}}};
     mountStakingTools(document.querySelector('main'),{getContext:()=>({api}),watch:()=>()=>{}});
 }
+
+// The Stake again dialog on an in-memory chain. The hash picks the state (#none, #validator, ...); without one: three amounts, a part typed.
+if(location.search==='?restake'){
+    const {createRestakeDialog}=await import('../lib/restake-view.js');
+    const {escapeHtml}=await import('../lib/html-escape.js');
+    const host=document.querySelector('main');
+    host.append(document.getElementById('restake-fixture').content.cloneNode(true));
+    const root=document.getElementById('restake-modal'),scene=location.hash.slice(1),me='es-fixture-account',P=10n**12n,day=86400000;
+    const n=v=>({toNumber:()=>Number(v),toString:()=>String(v)}),opt=v=>({isSome:v!=null,unwrap:()=>v});
+    const bare=['none','confirm','done','minimum','multisig','multisig-confirm'].includes(scene)||scene.startsWith('card');
+    const chunks=scene==='one'?[[500n*P,527]]:scene==='many'?Array.from({length:12},(_,i)=>[BigInt(i+1)*1234567n*P+1n,516+i]):[[200n*P,500],[200n*P,512],[300n*P,527]];
+    const read=v=>async()=>{if(scene==='failed')throw new Error('fixture');if(scene==='loading')await new Promise(()=>{});return v;};
+    const api={consts:{staking:{sessionsPerEra:n(6),bondingDuration:n(28)},babe:{epochDuration:n(1200),expectedBlockTime:n(12000)},balances:{existentialDeposit:n(P)}},
+        query:{system:{number:read(n(900)),account:async()=>({data:{free:n(50n*P),reserved:n(0),frozen:n(0)}})},staking:{bonded:read(opt(scene==='controller'?'es-other-account':me)),
+            ledger:read(opt({stash:me,active:n(bare?0n:1000n*P),unlocking:chunks.map(([value,era])=>({value:n(value),era:n(era)}))})),
+            currentEra:read(opt(n(500))),activeEra:read(opt({index:n(500),start:opt(n(Date.now()))})),nominators:read(opt(bare?null:{targets:Array(8).fill(me)})),
+            validators:{size:read(n(scene==='validator'?40:0))},minNominatorBond:read(n(100n*P))}},
+        tx:{staking:{rebond:()=>({method:{},paymentInfo:async()=>({partialFee:2100000000n})})}}};
+    const dialog=createRestakeDialog({root,api:()=>api,data:()=>({address:me,staking:{}}),connected:()=>me,same:(a,b)=>a===b,esc:escapeHtml,short:a=>a.slice(0,8),
+        duration:ms=>Math.round(ms/day)+' days',tracked:()=>null,revision:()=>1,multisig:()=>scene.startsWith('multisig'),chooseValidators(){},touch(){},onContinue:again=>{dialog.close();openCard(again);}});
+    // The Stake card on the carried amount, with eight validators of its own choice (scenes card, card-advanced, card-changed).
+    let openCard=()=>{};
+    if(scene.startsWith('card')){
+        const {createStakeCard}=await import('../lib/stake-card-view.js');
+        host.append(document.getElementById('stake-card-fixture').content.cloneNode(true));
+        let chosen=[],card;
+        const names=['Northern Lights','Harbour','Stakehouse Validator One','Meridian','Orchard','Lantern','Fjord','Summit'];
+        const validators=names.map((name,i)=>({address:'es-validator-'+(i+1),name,active:true,commission:5,blocked:false,selfStake:1000,totalStake:50000,exposurePages:1,exposureNominators:20,backers:20,
+            identity:{hasIdentity:false,verified:false,parent:null},slashEras:[],commissionHistory:{raisedRecently:false,pendingRaise:false},perf:{28:{status:'ok',apr:20-i/2,erasUsed:28,electedEras:28,missedEras:0,reliability:100}}}));
+        const staking={totalStaked:700,activeStaked:0,nominating:[],ledgerRead:'ok',controller:me};
+        api.tx.staking.nominate=()=>({});api.tx.utility={batchAll:()=>({method:{},paymentInfo:async()=>({partialFee:3900000000n})})};
+        card=createStakeCard({root:document.getElementById('stake-modal'),storage:{getItem:()=>JSON.stringify(scene==='card-advanced'?'advanced':'simple'),setItem(){}},esc:escapeHtml,short:a=>a.slice(0,8),duration:ms=>Math.round(ms/day)+' days',
+            same:(a,b)=>a===b,connected:()=>me,quota:()=>16,api:()=>api,selection:{get:()=>chosen,set:v=>{chosen=v;}},revision:()=>1,backToAmount:o=>dialog.open(o)});
+        window.__restakeCard=card;
+        openCard=again=>{
+            document.getElementById('stake-modal').style.display='flex';
+            const token=card.open({data:{address:me,balance:{free:51,transferable:50},staking,network:{minStake:100,eraDurationMs:day,unbondingMs:28*day}},again});
+            if(scene==='card-advanced'){document.getElementById('stake-view-switch').click();}
+            card.setPayee({kind:'staked'},token);
+            card.setSnapshot({validators,meta:{full:true,activeEra:500,maxNominations:16,exposurePageSize:256}},token);
+        };
+    }
+    (await import('../lib/input-actions.js')).startInputActionsObserver(document);
+    dialog.open({ready:scene==='ready'});
+    await new Promise(done=>setTimeout(done,100));
+    const field=document.getElementById('restake-amount-input'),type=v=>{field.value=v;field.dispatchEvent(new Event('input',{bubbles:true}));};
+    if(!['failed','loading','validator','controller'].includes(scene))type(scene==='over'?'900':scene==='ready'?'700':scene==='many'?'9000000':scene==='minimum'?'60':'350');
+    if(scene.startsWith('card'))document.getElementById('restake-continue-btn').click();
+    if(scene==='card-changed'){
+        await new Promise(done=>setTimeout(done,50));
+        api.query.staking.currentEra=read(opt(n(512)));
+        await window.__restakeCard.recheck(async()=>null);
+    }
+    if(['confirm','done','multisig-confirm'].includes(scene))document.getElementById('restake-bare-btn').click();
+    if(scene==='unknown'){
+        (await dialog.check({wanted:()=>true})).onStage('stalled');
+        dialog.settled();
+        await dialog.open();
+    }
+    if(scene==='done'||scene==='declined'){
+        const go=await dialog.check({wanted:()=>true});
+        if(scene==='done')go.onSuccess();else go.onError('Cancelled. You declined the signature in your wallet, so nothing was sent.',{stage:'cancelled'});
+        dialog.settled();
+    }
+}
