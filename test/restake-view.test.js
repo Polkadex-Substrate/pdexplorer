@@ -164,7 +164,7 @@ describe('not nominating', () => {
         await w.click(go);
         assert.equal(got.length, 1);
         assert.deepEqual([got[0].address, got[0].planck, got[0].read.stash, w.jobs.length], [ME, 100n * PDEX, ME, 0]);
-        const off = await ready(none);
+        const off = await ready({ ...none, onContinue: false });
         assert.equal(off.shown(go), false, 'without the hook the button is not there');
     });
 });

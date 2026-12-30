@@ -8550,7 +8550,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
-    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, intent, add, tracked: stakeRefresh.tracked(data.address) });
+    const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, again: (keep && keep.again) || null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
     await loadStakeChoice(token);
@@ -8582,7 +8582,7 @@ function stakeCardView() {
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
-        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
         multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
@@ -8654,8 +8654,8 @@ async function submitStakeTx(event, hold = null) {
         action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
-        idleText: stakeCopy(plan.primary),
-        onError: (m, end) => { showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
+        idleText: stakeCopy(plan.primary), expectedWallet: held.wallet, expectedRevision: held.revision, onMultisigEnd: held.multisig,   // set only when staking again (issue 338)
+        onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
 }
@@ -9022,7 +9022,7 @@ let restakeDialog = null;
 function restakeDialogView() {
     if (!restakeDialog) restakeDialog = createRestakeDialog({ root: document.getElementById('restake-modal'), api: () => globalApi, data: () => currentWalletData, connected: getStoredWallet,
         same: isSameAddress, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration, tracked: (a) => stakeRefresh.tracked(a), revision: () => walletSession.revision(),
-        multisig: () => !!multisigStore.find(getStoredWallet()), chooseValidators: () => openStakeModal(), touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
+        multisig: () => !!multisigStore.find(getStoredWallet()), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
     return restakeDialog;
 }
 function openRestakeModal(opts) {

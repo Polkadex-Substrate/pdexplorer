@@ -69,15 +69,15 @@ async function page({ chain = {}, data = {}, staking = {}, view = 'simple', snap
     doc.body.insertAdjacentHTML('beforeend', cut('stake-modal') + cut('restake-modal'));
     tab.ctx.window.localStorage = profile.local;
     const snap = snapshot || await snapshotOf(listOf());
-    const w = { tab, doc, chain: chainOf({ account: ME, stash: ME, controller: ME, active: 0n, targets: null, ...chain }), sent: [], tracks: [], fees: [], calls: [], connected: ME, revision: 1, tracked: null, session: undefined };
+    const w = { tab, doc, chain: chainOf({ account: ME, stash: ME, controller: ME, active: 0n, targets: null, ...chain }), sent: [], tracks: [], fees: [], calls: [], connected: ME, bump: false, tracked: null, session: undefined };
     const fake = fakeApi(w.chain, w.calls);
     w.api = { ...fake, tx: real.tx, registry: real.registry, consts: { ...fake.consts, staking: { ...real.consts.staking, ...fake.consts.staking } } };
     w.data = { address: ME, balance: { free: 51, transferable: 50 }, network: NETWORK, ...data,
         staking: { totalStaked: 700, activeStaked: 0, activeStakedPlanck: '0', nominating: [], ledgerRead: 'ok', controller: ME, ...staking } };
     Object.assign(tab.ctx, stakePlan, stakeCardView, restake, {
         FEE_MARGIN, pdexToPlanck, maxNominationsFrom, createStakePicker, payeeOf, Math, Number, parseFloat, BigInt, switchDialog,
-        createStakeCard: (o) => stakeCardView.createStakeCard({ ...o, connected: () => w.connected, revision: () => w.revision, feeDelayMs: 0, estimate: async (node, x) => { w.fees.push(x.build(node).method.toHex()); return 2_100_000_000n; }, ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
-        createRestakeDialog: (o) => createRestakeDialog({ ...o, connected: () => w.connected, feeDelayMs: 0, setTimer() {}, clearTimer() {}, estimate: async () => 1n }),
+        createStakeCard: (o) => stakeCardView.createStakeCard({ ...o, connected: () => w.connected, revision: () => (w.bump ? -1 : o.revision()), feeDelayMs: 0, estimate: async (node, x) => { w.fees.push(x.build(node).method.toHex()); return { status: 'ok', fee: 2_100_000_000n }; }, ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
+        createRestakeDialog: (o) => createRestakeDialog({ ...o, connected: () => w.connected, feeDelayMs: 0, setTimer() {}, clearTimer() {}, estimate: async () => ({ status: 'ok', fee: 1n }) }),
         stakingFormatPDEX: String, stakingFormatNumber: String, showTxNotice() {}, currentWalletData: w.data, stakeSelected: new Map(), stakeValidators: [], stakePicker: null, stakeCard: null, restakeDialog: null,
         stakeRefresh: { tracked: () => w.tracked, opened() {} }, countdownTick: { touch() {} },
         validatorsCache: null, validatorsCacheAt: 0, VALIDATORS_CACHE_TTL: 60_000, stakeQuotaWarned: false,
@@ -154,13 +154,13 @@ describe('from the dialog to the card and back', () => {
     });
     test('the press signs batchAll([rebond, nominate]) once, and the fee was asked for that batch', async () => {
         const w = await (await page()).over();
+        assert.match(text(w.el('stake-fee')), /0\.0021 PDEX/);
         await w.press();
         signed(w, 350n * PDEX, picks);
         assert.equal(w.fees.at(-1), w.sent[0].hex);
-        assert.match(text(w.el('stake-fee')), /0\.0021 PDEX/);
         assert.equal(w.sent[0].action.key, 'staking.bondNominate');
         const p = w.sent[0].action.params;
-        assert.deepEqual([p.amount, p.n, p.first, p.eraText], ['350', 8, false, '1 day']);
+        assert.deepEqual([p.amount, p.n, p.first, p.eraText], ['350', 8, false, '24 hours']);
     });
     test('Advanced: no amount and no rewards choice; the validators chosen there are the ones signed', async () => {
         const w = await (await page({ view: 'advanced' })).over();
@@ -244,7 +244,7 @@ describe('what changed between opening and signing', () => {
         assert.equal(w.el('restake-ready-input').checked, false, 'finished PDEX is never taken without being asked for');
     });
     test('the wallet, its session or the node changes while the chain is read, or the card is closed: nothing is signed', async () => {
-        const cases = [[(w) => { w.connected = V(30); }, null], [(w) => { w.revision++; }, ACCOUNT_CHANGED_TEXT], [(w) => { w.tab.ctx.globalApi = { ...w.api }; }, CHECK_LATE_TEXT],
+        const cases = [[(w) => { w.connected = V(30); }, null], [(w) => { w.bump = true; }, ACCOUNT_CHANGED_TEXT], [(w) => { w.tab.ctx.globalApi = { ...w.api }; }, CHECK_LATE_TEXT],
             [(w) => { w.card.style.display = 'none'; }, null], [(w) => w.stake(), null]];
         for (const [change, says] of cases) {
             const w = await (await page()).over();

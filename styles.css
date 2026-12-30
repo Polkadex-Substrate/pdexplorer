@@ -2816,6 +2816,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .stake-fee { font-size: 0.82rem; color: var(--text-secondary); text-align: center; }
 .stake-fee .ui-panel.is-line { padding: 0; text-align: left; }
 .stake-fee .validate-text-btn { padding: 0 4px; }
+.stake-row[hidden] { display: none !important; }
+.stake-again { margin-bottom: 16px; }
+.stake-again[hidden] { display: none; }
+.stake-again .validate-text-btn { min-height: 44px; }
 .stake-row {
     display: grid;
     grid-template-columns: 1fr 1fr;

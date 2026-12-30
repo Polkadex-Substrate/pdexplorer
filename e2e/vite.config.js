@@ -15,7 +15,8 @@ export default defineConfig({
                 const doc = new win.DOMParser().parseFromString(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), 'text/html');
                 const modal = doc.getElementById('identity-modal').outerHTML;
                 const restake = doc.getElementById('restake-modal')?.outerHTML || '';
-                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template><template id="restake-fixture">' + restake + '</template></body>');
+                const stakeCard = doc.getElementById('stake-modal')?.outerHTML || '';
+                return html.replace('</body>', () => '<template id="identity-fixture">' + modal + '</template><template id="restake-fixture">' + restake + '</template><template id="stake-card-fixture">' + stakeCard + '</template></body>');
             } finally { await win.happyDOM.close(); }
         }
     }],

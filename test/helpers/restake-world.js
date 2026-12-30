@@ -77,7 +77,7 @@ export async function dialogWorld({ chain = {}, connected = ME, account = ME, mu
         walletSession: { revision: () => w.revision }, multisigStore: { find: () => (multisig ? { address: account } : null) }, countdownTick: { touch() {} },
         openStakeModal: () => { w.staked++; w.hiddenAtStake = w.root.style.display === 'none'; }, showTxNotice: (m) => w.notices.push(m), navigator: { clipboard: { writeText: async () => {} } },
         // The dialog's real parts, with this test's clock and no debounce.
-        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => NOW, feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue ? { onContinue } : {}), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
+        createRestakeDialog: (o) => createRestakeDialog({ ...o, now: () => NOW, feeDelayMs: 0, setTimer: (f, ms) => w.timers.push({ f, ms }), clearTimer() {}, ...(onContinue === null ? {} : { onContinue: onContinue || null }), ...(w.checkMs ? { checkMs: w.checkMs } : {}) }),
         // The end of submitSignedTx as a dialog sees it: the wallet is asked, then the tracker has the button.
         submitSignedTx: async (o) => {
             const job = { o, tx: null, button: o.button };
