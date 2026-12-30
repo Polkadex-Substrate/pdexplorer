@@ -51,7 +51,7 @@ describe('the card', () => {
     test('the server says it is not a hash: told by the code, not the wording', () => assert.equal(at('serverBad').title, 'Not a transaction hash'));
     test('not in the block', () => {
         const c = at('miss');
-        assert.deepEqual([c.title, c.body, c.button, c.link, c.status], ['Not in block #100', 'This hash is not in block #100 or the two blocks either side. The link may be old.', 'Search recent blocks', 'Deep network search', '']);
+        assert.deepEqual([c.title, c.body, c.button, c.link, c.status], ['Not in block #100', 'This hash is not in block #100 or the two blocks either side. The link may be old.', 'Search recent blocks', 'Search for this hash', '']);
     });
     test('searching: Searching…, disabled, busy', () => {
         const c = at('hang', 1);
@@ -59,7 +59,7 @@ describe('the card', () => {
     });
     test('a miss says how far it looked and what to try; the button is ready again with the focus', () => {
         const c = at('miss', 1);
-        assert.deepEqual([c.status, c.button, c.disabled, c.busy], ['Not in the last 200 blocks. Try Deep network search.', 'Search recent blocks', false, 'false']);
+        assert.deepEqual([c.status, c.button, c.disabled, c.busy], ['Not in the last 200 blocks. Search for this hash also checks block hashes and loaded transfers.', 'Search recent blocks', false, 'false']);
         assert.equal(P.miss.dumps[2], 'BUTTON.ui-action');
     });
     test('found: the page moves to the right block', () => assert.equal(P.found.final.path, `/tx/98/${H}`));

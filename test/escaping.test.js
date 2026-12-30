@@ -134,10 +134,10 @@ describe('F-180 — the deep-search paint path (round 2)', () => {
     }
 
     test('every interpolation in the deep-search result is escaped', () => {
-        // link() escapes its own argument twice over (checked on the next line); the author branch is that link or a fixed word.
-        assert.match(deepSearchBlock(), /const link = \(address\) => `<a href="\/account\/\$\{E\(encodeURIComponent\(address\)\)\}" class="item-link mono">\$\{E\(address\)\}<\/a>`;/);
+        // Only the account card is left: a block answer opens the block page instead of drawing its own card.
+        assert.match(deepSearchBlock(), /href="\/account\/\$\{E\(encodeURIComponent\(address\)\)\}"/);
         const raw = interpolations(deepSearchBlock())
-            .filter(e => !/^E\(|stakingEscapeHtml|escapeHtml/.test(e) && e !== "author === 'System' ? 'System' : link(author)" && e !== 'link(author)');
+            .filter(e => !/^E\(|stakingEscapeHtml|escapeHtml/.test(e));
         assert.deepEqual(raw, [],
             `deep search interpolates unescaped chain data: ${raw.join(' | ')}`);
     });

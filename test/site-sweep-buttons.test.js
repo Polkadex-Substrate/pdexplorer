@@ -58,7 +58,7 @@ const ROWS = [
     [14, 'cs', '#cs-copy-val', 'validate-secondary', 'bx-copy', 'Copy value', [], (el) => assert.equal(el.getAttribute('title'), 'Copy the decoded value to the clipboard')],
     [15, 'dec', '#dec-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
     [16, 'tx', '#tx-recover-btn', 'ui-action', 'bx-search', 'Search for it'],
-    [17, 'txold', `#tx-details-container a[href="/search?q=${OLD_TX}"]`, 'validate-secondary', 'bx-globe', 'Deep network search', [], (el) => assert.equal(el.tagName, 'A')],
+    [17, 'txold', `#tx-details-container a[href="/search?q=${OLD_TX}"]`, 'validate-secondary', 'bx-search', 'Search for this hash', [], (el) => assert.equal(el.tagName, 'A')],
     [18, 'rew', '#staking-dl-csv', 'validate-secondary', 'bx-download', 'CSV'],
     [19, 'rew', '#staking-dl-json', 'validate-secondary', 'bx-download', 'JSON'],
     [20, 'rew', '#staking-dl-tax', 'validate-secondary', 'bx-receipt', 'Tax (year…)', [], (el) => assert.equal(el.getAttribute('title'), 'Annual rewards summary with PDEX→USD price at era close')],

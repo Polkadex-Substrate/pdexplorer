@@ -3087,7 +3087,7 @@ const ROUTE_SEO = {
     'donate':             { title: 'Support the Explorer — Polkadex Mainnet Explorer',
                             description: 'Help fund infrastructure for the Polkadex Mainnet Explorer. Donate with PDEX, BTC, ETH, USDT, USDC, or any major crypto asset. Every contribution keeps the explorer ad-free and tracker-free.' },
     'search':             { title: 'Search Results — Polkadex Mainnet Explorer',
-                            description: 'Search the Polkadex Mainnet for blocks, extrinsic hashes, transaction hashes, account addresses, and validator identities — local index plus deep network fallback.',
+                            description: 'Search the Polkadex Mainnet by block number, block hash, transaction hash or account address.',
                             noindex: true },
     'account-details':    { title: 'Account Details — Polkadex Mainnet Explorer',
                             description: 'Polkadex account details: balance breakdown (total, free, frozen), display name, on-chain identity, community labels, plus every transaction and event the address has signed or received.' },
@@ -5841,7 +5841,7 @@ function renderTxNotFoundCard(block, hash, opts) {
                     <button type="button" id="tx-recover-btn" class="ui-action" data-busy-read>
                         ${primaryButtonHtml}
                     </button>
-                    ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-globe')}Deep network search</a>`}
+                    ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-search')}Search for this hash</a>`}
                 </div>
                 <div id="tx-recover-status" class="ui-lede" role="status" style="margin-top: 16px;"></div>
             </div>
@@ -5873,7 +5873,7 @@ function renderTxNotFoundCard(block, hash, opts) {
                 navigateTo('tx/' + data.block + '/' + data.txHash);
                 return;
             }
-            said = `Not in the last ${(Number(data.scanned) || 200).toLocaleString('en-US')} blocks. Try Deep network search.`;
+            said = `Not in the last ${(Number(data.scanned) || 200).toLocaleString('en-US')} blocks. Search for this hash also checks block hashes and loaded transfers.`;
         } catch (err) {
             said = err.status === 429 ? err.message : 'Search failed. Try again.';
         }

@@ -6984,9 +6984,21 @@ span.stat-state { display: flex; }
     .topbar .connect-wallet-btn .connect-wallet-sub { display: none !important; }
 }
 
+/* Below 1200 px every top bar control is a 44 px target; the header stays 72 px. The sidebar becomes a menu at 900 px. */
+@media (max-width: 1199px) {
+    .topbar :is(.mobile-toggle, .mobile-top-bar .logo, .donate-btn, .connect-wallet-btn, .disconnect-wallet-btn) { min-width: 44px; min-height: 44px; box-sizing: border-box; }
+    .topbar .ia-actions .ia-btn { width: 44px; height: 44px; }
+    .topbar .ia-wrap > input[data-ia="both"] { padding-right: 98px !important; }
+    .topbar .ia-wrap > input[data-ia="compact"], .topbar .ia-wrap > input[data-ia="clear"] { padding-right: 52px !important; }
+}
+@media (max-width: 900px) {
+    .topbar :is(.mobile-toggle, .mobile-top-bar .logo, .donate-btn) { display: inline-flex; align-items: center; justify-content: center; }
+}
+
 /* Search (/search): one field and one button, the results under them. */
 .search-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; max-width: 720px; padding: 24px 24px 0; }
 #search-results-container { padding: 24px; overflow-wrap: anywhere; }
+#search-results-container > a.validate-primary { margin-block: 12px 4px; }
 .search-page :is(.validate-primary, .validate-secondary) { min-height: 44px; box-sizing: border-box; justify-content: center; }
 /* A message and the sentence under it read as one block. */
 #search-results-container:has(.ui-state) { text-align: center; }
