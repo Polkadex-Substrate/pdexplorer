@@ -53,7 +53,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
-import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton } from './lib/sign-question.js';
+import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton, motionOutcome, proxyReturned } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdDialog, holdingDialog, switchDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
@@ -2950,7 +2950,7 @@ wireCloseControls(document, {
     confirmFn: createConfirmDialog(document), notice: showTxNotice
 });
 // The question before a vote, a close, a second, a proxy removal or a cleared identity is signed (lib/sign-question.js).
-const askToSign = createSignQuestion({ doc: document, page: () => routeGeneration, wallet: () => walletSession.revision(), notice: showTxNotice });
+const askToSign = createSignQuestion({ doc: document, page: () => routeGeneration, wallet: () => walletSession.revision(), notice: showTxNotice, api: () => globalApi, multisig: (a) => !!multisigStore.find(a) });
 
 const chainPages = createChainPages({ takePlace: (lists) => itemPager.takePlace(lists), mount: (...item) => itemPager.mount(...item) });
 // Previous and Next on the page of an item opened from a list (lib/item-pager-view.js).
@@ -8582,7 +8582,7 @@ function stakeCardView() {
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
-        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), unknown: () => restakeUnknown, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), onLook: (which) => showOwnTransactions(which), unknown: () => restakeUnknown, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
         multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
@@ -8654,7 +8654,7 @@ async function submitStakeTx(event, hold = null) {
         action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
-        idleText: stakeCopy(plan.primary), expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
+        idleText: stakeCopy(plan.primary), beforeBroadcast: held.handed, expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
         onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
@@ -9023,8 +9023,18 @@ const restakeUnknown = createUnknownResults({ same: isSameAddress });   // sent,
 function restakeDialogView() {
     if (!restakeDialog) restakeDialog = createRestakeDialog({ root: document.getElementById('restake-modal'), api: () => globalApi, data: () => currentWalletData, connected: getStoredWallet,
         same: isSameAddress, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration, tracked: (a) => stakeRefresh.tracked(a), revision: () => walletSession.revision(),
-        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
+        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, onLook: (which) => showOwnTransactions(which), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
     return restakeDialog;
+}
+// From a Stake again with no known result to where it can be looked up: 'recent' (Recent transactions) or 'pending' (the
+// multisig's own list). Both dialogs open over My Account; elsewhere the page is opened at that tab.
+function showOwnTransactions(which) {
+    const h = document.querySelector(which === 'pending' ? '.multisig-pending-head h3' : '#wsec-recent-tx .list-header h2');
+    if (!h) return navigateTo(`/wallet/${getStoredWallet()}${which === 'pending' ? '' : '?tab=activity'}`);
+    walletSections.tabs.reveal(h);
+    h.setAttribute('tabindex', '-1');
+    h.focus();
+    h.scrollIntoView({ block: 'start' });
 }
 function openRestakeModal(opts) {
     if (!currentWalletData) return showTxNotice('Wallet data is not loaded yet.');
@@ -9037,7 +9047,7 @@ async function submitRestakeTx(event, hold = null) {
     await submitSignedTx({
         wait: hold, buildTx: (api) => buildRestakeTx(api, go.plan), label: RESTAKE_COPY['RS-01'], action: { key: 'staking.bondNominate', params: go.params },
         button: document.getElementById('submit-restake-tx-btn'), busyText: 'Signing…', idleText: go.idleText, expectedWallet: go.address, expectedRevision: go.revision,
-        onStage: go.onStage, onError: go.onError, onSuccess: go.onSuccess, onMultisigEnd: go.onMultisigEnd
+        beforeBroadcast: go.beforeBroadcast, onStage: go.onStage, onError: go.onError, onSuccess: go.onSuccess, onMultisigEnd: go.onMultisigEnd
     });
 }
 
@@ -9350,11 +9360,12 @@ async function submitClearIdentity(event, hold = null) {
     const expectedRevision = walletSession.revision();   // with data.address, before the question
     // A wallet change closes the dialog too, so the reason is also shown outside it.
     const error = (m) => { showIdentityError(m); if (document.getElementById('identity-modal')?.style.display === 'none') showTxNotice(m); };
-    if (!(await askToSign(clearIdentityQuestion(), { hold, button: '#clear-identity-tx-btn', error }))) return;
+    const build = (api) => api.tx.identity.clearIdentity();   // the question's fee is for the call that is signed
+    if (!(await askToSign(clearIdentityQuestion({ address: data.address }), { hold, button: '#clear-identity-tx-btn', error, payer: data.address, fee: build }))) return;
     if (hold && !hold.wanted()) return;
     await submitSignedTx({
         wait: hold,
-        buildTx: (api) => api.tx.identity.clearIdentity(),
+        buildTx: build,
         label: 'Clear identity',
         expectedWallet: data.address,   // the wallet may change while the question is open
         expectedRevision,
@@ -11179,11 +11190,11 @@ async function councilMotionVote(hash, index, approve, collectiveKey = 'council'
                      `(Refusing rather than guessing: an unset index would encode as 0 and cast your vote on motion #0.)`);
     }
     const expectedRevision = walletSession.revision();   // with stored, before the question
-    if (!(await askToSign(motionVoteQuestion({ body: view.label.toLowerCase(), idx, aye: approve }), { hold, button: `.motion-${approve ? 'aye' : 'nay'}-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
-    const pallet = data.collectivePallet;
+    const pallet = data.collectivePallet, build = (api) => api.tx[pallet].vote(hash, idx, approve);
+    if (!(await askToSign(motionVoteQuestion({ body: view.label.toLowerCase(), idx, aye: approve, multisig: !!multisigStore.find(stored) }), { hold, payer: stored, fee: build, button: `.motion-${approve ? 'aye' : 'nay'}-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     return submitSignedTx({
         buildTx: (api) => {
-            const tx = api.tx[pallet].vote(hash, idx, approve);
+            const tx = build(api);
             // Log what we actually encode. When a submission fails at the node
             // (e.g. a validate_transaction panic) this is the only way to tell
             // "the explorer built a bad call" apart from "this node rejected a
@@ -11242,11 +11253,13 @@ async function councilMotionClose(hash, index, collectiveKey = 'council', hold =
         return showTxNotice('This motion has no on-chain vote index available, so it cannot be closed safely.\n\nReload the page and try again.');
     }
     const expectedRevision = walletSession.revision();   // with stored, before the question
-    if (!(await askToSign(motionCloseQuestion({ body: view.label.toLowerCase(), idx }), { hold, button: `.motion-close-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     const pallet = data.collectivePallet;
     const weightBound = { refTime: motion.weightRefTime || '10000000000', proofSize: motion.weightProofSize || '500000' };
+    const build = (api) => api.tx[pallet].close(hash, idx, weightBound, motion.lengthBound || 0);
+    const outcome = motionOutcome({ motion, members: overlayLiveMembers(data.members, liveMotions(view.key), isSameAddress), currentBlock: data.currentBlock });
+    if (!(await askToSign(motionCloseQuestion({ body: view.label.toLowerCase(), idx, outcome, multisig: !!multisigStore.find(stored) }), { hold, payer: stored, fee: build, button: `.motion-close-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     return submitSignedTx({
-        buildTx: (api) => api.tx[pallet].close(hash, idx, weightBound, motion.lengthBound || 0),
+        buildTx: build,
         expectedWallet: stored, expectedRevision,
         label: `${view.label} motion #${idx} close`,
         action: { key: 'council.close', params: { idx, method: motion.method, body: view.label.toLowerCase() } },
@@ -12300,8 +12313,9 @@ async function secondPublicProposal(idx, seconds, deposit, hold = null) {
     if (!/^\d+$/.test(String(idx))) return showTxNotice('Invalid proposal index.');   // F-118: Number('') is 0
     const expectedWallet = getStoredWallet(), expectedRevision = walletSession.revision();   // before the question
     const gone = () => proposalGone({ proposals: (democracyView.data() || {}).publicProposals, idx, page: govDetailPage.over('prop:' + idx) });
-    if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
-    return submitSignedTx({ buildTx: api => buildSecondTx(api, idx, seconds), expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
+    const build = (api) => buildSecondTx(api, idx, seconds);
+    if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, payer: expectedWallet, fee: build, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
+    return submitSignedTx({ buildTx: build, expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
         action: { key: 'democracy.second', params: { n: idx } }, onStage: fanStage(democracyView.stage('prop:' + idx, 'second'), govDetailPage.stage('prop:' + idx, 'second')) });
 }
 
@@ -12422,10 +12436,11 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
                 // Chain-read, not typed: re-encode to the chain prefix and never block the removal.
                 let delegate = btn.getAttribute('data-delegate');
                 try { delegate = chainDelegate(delegate, ss58PrefixOf(globalApi)); } catch (_) { /* keep the chain's own string */ }
+                const build = (api) => api.tx.proxy.removeProxy(delegate, proxyType, delay);
                 const row = proxyButton(btn), drawn = () => document.getElementById('wallet-proxy-list');   // the list may be drawn again meanwhile
-                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay }), { button: row, gone: () => proxyGone(drawn(), row) }))) return;
+                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay, returned: proxyReturned(globalApi, data) }), { payer: address, fee: build, button: row, gone: () => proxyGone(drawn(), row) }))) return;
                 submitSignedTx({
-                    buildTx: api => api.tx.proxy.removeProxy(delegate, proxyType, delay),
+                    buildTx: build,
                     label: `Remove ${proxyType} proxy`,
                     action: { key: 'proxy.remove', params: { delegate, type: proxyType, delay } },
                     button: drawn()?.querySelector(row) || btn,
