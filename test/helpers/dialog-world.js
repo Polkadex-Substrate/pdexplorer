@@ -66,7 +66,7 @@ export function world({ real = false, review = false } = {}) {
         councilPalletName: 'elections', councilVoteSelected: new Map([[ME, true]]),
         ...closeControl, ...signWait, createConfirmDialog, findSigner, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
         currentWalletData: { address: ME, identity: 'Unknown', balance: {}, staking: { activeStaked: 100, totalStaked: 0, nominating: [] }, network: { minStake: 1 } },
-        getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names,
+        getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names, closeOpenQuestion: () => { if (w.closeOpenQuestion) w.closeOpenQuestion(); },
         openPress: (o) => (w.openPress ? w.openPress(o) : undefined), openNote: (o) => { if (w.openNote) w.openNote(o); },   // earlier transactions with no known result (lib/open-result-view.js)
         democracyView: { stop() {} }, govDetailPage: { stop() {} }, IDENTITY_FIELD_KEYS: ['display'],
         stakeCard: { press: (d) => ({ data: d }), planOptions: () => ({}), render() {}, letGo() { w.letGo++; }, recheck: async () => { if (w.recheck) await w.recheck.promise; return release; } },

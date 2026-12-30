@@ -2,13 +2,15 @@
 // (lib/open-result-view.js, and the wiring of Send, Stake, Unstake and Second in script.js). No network, nothing is sent.
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createOpenResults } from '../lib/open-result.js';
+import * as openResultLib from '../lib/open-result.js';
+import { createUnknownResults } from '../lib/restake.js';
 import { createOpenNotes } from '../lib/open-result-view.js';
 import { createConfirmDialog } from '../lib/confirm-dialog.js';
 import { world, closeWorlds, flush, defer, ME } from './helpers/dialog-world.js';
 import { bodyOf, readRepo } from './helpers/source.js';
 import { INDEX_HTML } from './helpers/head-page.js';
 
+const { createOpenResults } = openResultLib;
 const SCRIPT = readRepo('script.js', import.meta.url);
 const HASH = '0x' + 'ab'.repeat(32), TO = 'esRecipientAddressAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', OTHER = 'esOtherAddressBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 const num = (n) => ({ toString: () => String(n) });
@@ -18,7 +20,7 @@ afterEach(async () => { for (const w of worlds.splice(0)) for (const x of w.trac
 
 // The real dialogs and the real submit functions, on a chain the test moves.
 function setup() {
-    const w = world(), c = { height: 1000, nonce: 7, reads: 0, gate: null, refreshed: 0, refreshOk: true, found: { found: false }, page: 1, node: {} };
+    const w = world(), c = { height: 1000, nonce: 7, reads: 0, gate: null, refreshed: 0, refreshOk: true, found: { found: false, fromBlock: 1100, toBlock: 901 }, page: 1, node: {} };
     worlds.push(w);
     const read = async () => { c.reads++; if (c.gate) await c.gate.promise; if (c.fail) throw new Error('x'); return { height: c.height, nonce: c.nonce }; };
     const open = createOpenResults({ height: () => c.height, read, lookup: async () => c.found });
@@ -39,7 +41,7 @@ describe('Send', () => {
     test('the same payment while it is open: refused, nothing signed, the input stays, the link is the search for its hash', async () => {
         const t = setup(); await t.hand('send', pay()); await t.send(TO, '25.0');
         assert.equal(t.w.signers.length, 0);
-        assert.match(t.note('send-open-note'), /To avoid paying twice.*until block 1,024.*Nothing was signed now\./s);
+        assert.match(t.note('send-open-note'), /To avoid paying twice.*ends at block 1,024.*Nothing was signed now\./s);
         const a = t.w.el('send-open-note').querySelector('a');
         assert.deepEqual([a.getAttribute('href'), a.getAttribute('target'), a.textContent], ['/search?q=' + HASH, '_blank', 'Open the earlier transfer']);
         assert.equal(t.w.el('send-to-input').value, TO);
@@ -71,9 +73,25 @@ describe('Send', () => {
     });
     test('in a block: the question names the block, and the link is its page', async () => {
         const t = setup(); await t.hand('send', pay()); t.c.nonce = 8; t.c.found = { found: true, block: 1003 }; await t.send();
-        assert.match(t.box().textContent, /Send the same transfer again\?.*is in block 1,003/s);
+        assert.match(t.box().textContent, /Send the same transfer again\?.*is in block 1,003\. Its page shows whether it succeeded\./s);
         assert.ok(t.box().querySelector(`a[href="/tx/1003/${HASH}"]`));
         assert.equal(t.w.signers.length, 0);
+    });
+    test('in a block: the note informs, it does not warn; a proven transfer is not read again at a press', async () => {
+        const t = setup(); await t.hand('send', pay()); t.c.nonce = 8; t.c.found = { found: true, block: 1003 }; t.w.run.openSendModal(); await flush();
+        const panel = t.w.el('send-open-note').querySelector('.ui-panel');
+        assert.ok(panel.classList.contains('is-info') && !panel.classList.contains('is-warn')); assert.ok(panel.querySelector('.bx-info-circle'));
+        assert.equal(t.c.reads, 1); await t.send(OTHER, '3');
+        assert.deepEqual([t.c.reads, t.w.signers.length], [1, 1]);
+    });
+    test('the search got no answer: a question, not "did not go through"', async () => {
+        const t = setup(); await t.hand('send', pay()); t.c.height = 1024; t.c.found = null; await t.send();
+        assert.match(t.box().textContent, /search for it got no answer.*Send it a second time/s); assert.equal(t.w.signers.length, 0);
+    });
+    test('the links say that they open a new tab, and are 44 px high', async () => {
+        const t = setup(); await t.hand('send', pay()); await t.send(OTHER, '3');
+        for (const a of [t.w.el('send-open-note').querySelector('a'), t.box().querySelector('a')]) assert.equal(a.getAttribute('aria-label'), 'Open the earlier transfer (opens in a new tab)');
+        assert.match(readRepo('styles.css', import.meta.url), /\n\.open-note-link \{ display: flex; align-items: center; min-height: 44px;/);
     });
     test('during the check: a second press, a close, Back, a wallet or a node change: nothing is signed', async () => {
         const cases = {
@@ -106,7 +124,7 @@ describe('Stake, Unstake, Second', () => {
     const unstake = async (t, amount = '50') => { t.w.run.openUnstakeModal(); t.w.el('unstake-amount-input').value = amount; t.w.press('submit-unstake-tx-btn'); await flush(); };
     test('an open Unstake refuses another one, with the way to the account\'s events in a new tab', async () => {
         const t = setup(); await t.hand('ledger', { action: 'Unstake', amount: '50' }); await unstake(t, '10');
-        assert.match(t.note('unstake-open-note'), /An earlier Unstake of 50 PDEX.*Nothing was signed now/s);
+        assert.match(t.note('unstake-open-note'), /An earlier unstake of 50 PDEX.*Nothing was signed now/s);
         const a = t.w.el('unstake-open-note').querySelector('a');
         assert.deepEqual([a.getAttribute('href'), a.getAttribute('target')], [`/account/${ME}?tab=events`, '_blank']);
         assert.equal(t.w.signers.length, 0);
@@ -122,15 +140,23 @@ describe('Stake, Unstake, Second', () => {
     test('the stake could not be read again: the note does not say that it was', async () => {
         const t = setup(); t.c.refreshOk = false; await t.hand('ledger', { action: 'Unstake', amount: '50' }); t.w.run.openUnstakeModal(); await flush();
         t.c.nonce = 8; t.w.el('unstake-amount-input').value = '10'; t.w.press('submit-unstake-tx-btn'); await flush();
-        assert.match(t.note('unstake-open-note'), /could not be read again\. Reload the page/);
+        assert.match(t.note('unstake-open-note'), /could not be read again\. Reload the page\. Nothing can be signed until then\.$/);
         assert.equal(t.w.signers.length, 0);
+        // It keeps refusing, also what was on its way to the wallet, until the amounts were read.
+        const reads = t.c.reads; t.w.press('submit-unstake-tx-btn'); await flush();
+        assert.deepEqual([t.w.signers.length, t.c.refreshed, t.c.reads], [0, 2, reads], 'the amounts are tried again, the proof is not');
+        await assert.rejects(t.hand('ledger', { action: 'Stake', amount: '1' }), /Reload the page/);
+        assert.match(await t.notes.settle(ME), /Reload the page/); assert.equal(t.open.list('ledger').entries().length, 1);
+        t.c.refreshOk = true; t.w.press('submit-unstake-tx-btn'); await flush();
+        assert.match(t.note('unstake-open-note'), /read from the chain again/); assert.equal(t.w.signers.length, 0);
+        t.w.press('submit-unstake-tx-btn'); await flush(); assert.equal(t.w.signers.length, 1);
     });
     test('Stake again, before it reads the chain: what the final chain has answered holds it back no longer, and is said once', async () => {
         const t = setup(); assert.deepEqual([await t.notes.settle(ME), t.c.reads], ['', 0]);
         await t.hand('ledger', { action: 'Unstake', amount: '50' });
         assert.equal(await t.notes.settle(ME), ''); assert.equal(t.open.list('ledger').entries().length, 1);
         t.c.height = 1024;
-        assert.match(await t.notes.settle(ME), /Your Unstake of 50 PDEX.*can no longer go through/);
+        assert.match(await t.notes.settle(ME), /Your unstake of 50 PDEX.*can no longer go through/);
         assert.equal(t.open.list('ledger').entries().length, 0);
         const view = readRepo('lib/restake-view.js', import.meta.url), card = readRepo('lib/stake-card-view.js', import.meta.url);
         assert.ok(view.indexOf('await settle(s.address)') > 0 && view.indexOf('await settle(s.address)') < view.indexOf('withinTime(readRestake(node, s.address), checkMs);\n            if'));
@@ -138,13 +164,56 @@ describe('Stake, Unstake, Second', () => {
         assert.match(SCRIPT, /settle: \(a\) => openNotes\.settle\(a\)/);
     });
     test('Second: the refusal goes where its errors go', async () => {
-        const t = setup(), said = []; await t.hand('second:4', { action: 'Second', amount: '100' });
-        const once = await t.notes.press({ group: 'second:4', address: ME, what: { action: 'Second', amount: '100' }, say: (m) => said.push(m) });
-        assert.equal(once, null); assert.match(said[0], /An earlier Second of 100 PDEX/);
+        const t = setup(), said = []; await t.hand('second:4', { action: 'Second', n: 4 });
+        const once = await t.notes.press({ group: 'second:4', address: ME, what: { action: 'Second', n: 4 }, say: (m) => said.push(m) });
+        assert.equal(once, null); assert.match(said[0], /You seconded proposal 4 at/);
     });
 });
 
+// A function of script.js alone: every name it uses is a stand-in, except those given. What it assigns stays in the scope.
+function only(fn, given) {
+    const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), apply: () => any });
+    const scope = new Proxy({ ...given }, { has: (_, k) => typeof k === 'string', get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis && k !== 'document' ? globalThis[k] : any) });
+    return new Function('scope', `with (scope) { return (${SCRIPT.includes('async function ' + fn + '(') ? 'async ' : ''}${bodyOf(SCRIPT, fn)}); }`)(scope);
+}
+// The memory, the notes and their wiring as script.js makes them, on a node whose best block is past the final one.
+function wired() {
+    const at = SCRIPT.indexOf('const pageHead = createPageHead()'), code = SCRIPT.slice(at, SCRIPT.indexOf('function restakeDialogView()', at)), num2 = (n) => ({ toString: () => String(n) });
+    assert.ok(at > 0);
+    const chain = { final: [1001, 7], best: [1040, 9] }, account = (of) => ({ system: { account: async () => ({ nonce: num2(chain[of][1]) }) } });
+    const globalApi = { query: account('best'), at: async (h) => ({ query: account(h || 'best') }), rpc: { chain: { getFinalizedHead: async () => 'final', getHeader: async (h) => ({ number: num2(chain[h || 'best'][0]) }) } } };
+    const names = { ...openResultLib, createOpenNotes, createUnknownResults, globalApi, routeGeneration: 1, isSameAddress: (a, b) => a === b, fetchApiJson: async () => ({ found: false }), walletSession: { revision: () => 1 }, stakeRefresh: { again: async () => false }, document: { getElementById: () => null } };
+    return Object.assign(new Function(...Object.keys(names), code + '; return { seenHead, openResults, openNotes, openPress, restakeUnknown };')(...Object.values(names)), { chain });
+}
+
 describe('the wiring', () => {
+    test('Unstake of everything and Second pass the attempt on, and stop on null', async () => {
+        for (const [fn, args, given, what] of [
+            ['submitUnstakeTx', [], { currentWalletData: { address: ME }, getStoredWallet: () => ME, isSameAddress: () => true, signerRoles: () => ({ controllerDiffers: false }), isPositiveNumberInput: () => true, unstakeFullUnbondIntent: true, unstakeMaxPlanck: '500', planckToPdexString: () => '5', console: { log() {} } }, { action: 'Unstake', amount: '5' }],
+            ['secondPublicProposal', [4, 1, null], { getStoredWallet: () => ME, askToSign: async () => true }, { action: 'Second', n: 4 }]]) {
+            for (const once of [{ mine: true }, null]) {
+                const sent = [], asked = [];
+                await only(fn, { ...given, openPress: async (o) => { asked.push(o); return once; }, submitSignedTx: async (o) => { sent.push(o); } })(...args);
+                assert.deepEqual([asked.length, asked[0].what], [1, what], fn);
+                assert.deepEqual(sent.map(o => o.once), once ? [once] : [], fn);
+            }
+        }
+    });
+    test('Stake again, Stake and Unstake have one memory; the height is that of the page, the proof that of the final chain', async () => {
+        const s = wired(); s.seenHead(1000);
+        const once = await s.openPress({ group: 'ledger', address: ME, what: { action: 'Unstake', amount: '50' } });
+        await once.wrap({}).beforeBroadcast(signed);
+        assert.equal(once.entry.block, 1024);
+        assert.equal(s.restakeUnknown.pending(ME), true);
+        assert.deepEqual([await s.openNotes.settle(ME), s.restakeUnknown.pending(ME)], ['', true], 'only the best block is past it');
+        s.chain.final = [1024, 7];
+        assert.match(await s.openNotes.settle(ME), /can no longer go through/); assert.equal(s.restakeUnknown.pending(ME), false);
+    });
+    test('another page and another wallet close an open question', async () => {
+        const t = setup(); let closed = 0; t.w.closeOpenQuestion = () => { closed++; };
+        t.w.leave(); assert.equal(closed, 1, 'routeTo');
+        only('onWalletChanged', { closeOpenQuestion: () => { closed++; } })(); assert.equal(closed, 2, 'onWalletChanged');
+    });
     const CALLS = [['submitSendTx', "group: 'send'"], ['submitStakeTx', "group: 'ledger'"], ['submitUnstakeTx', "group: 'ledger'"], ['secondPublicProposal', "group: 'second:' + idx"]];
     test('each covered action asks, stops on null and passes the attempt on; Stake again never makes one', () => {
         for (const [fn, group] of CALLS) {

@@ -32,12 +32,14 @@ const immortal = () => reg.createType('ExtrinsicEra', '0x00');
 const signed = ({ nonce = 7, hash = HASH, at = 1000, period = 32, ...rest } = {}) =>
     ({ isSigned: true, nonce: reg.createType('Compact<Index>', nonce), hash: reg.createType('Hash', hash), era: era(at, period), ...rest });
 
+// What the server says when it searched the newest 200 blocks and did not find the hash (server.js).
+const NOT_FOUND = { found: false, scanned: 200, fromBlock: 1040, toBlock: 841 };
 // The page: a clock, the newest block, the final chain. All of it is moved by the test.
 function world(over = {}) {
-    const w = { now: T0, height: 1003, final: { height: 1001, nonce: 7 }, found: { found: false }, reads: [], lookups: [] };
+    const w = { now: T0, height: 1003, final: { height: 1001, nonce: 7 }, found: NOT_FOUND, old: false, reads: [], lookups: [] };
     w.read = async (a) => { w.reads.push(a); return typeof w.final === 'function' ? w.final(a) : w.final; };
     w.lookup = async (h) => { w.lookups.push(h); return typeof w.found === 'function' ? w.found(h) : w.found; };
-    w.open = createOpenResults({ same, now: () => w.now, height: () => w.height, read: w.read, lookup: w.lookup, ...over });
+    w.open = createOpenResults({ same, now: () => w.now, height: () => w.height, old: () => w.old, read: w.read, lookup: w.lookup, ...over });
     // One attempt handed over: from now on nobody knows its result.
     w.hand = async (group, what, { address = ME, bytes = signed(), over: answered } = {}) => {
         const once = w.open.attempt({ group, address, what, over: answered }), hooks = once.wrap({});
@@ -48,6 +50,7 @@ function world(over = {}) {
 }
 const PAY = { action: 'Transfer', amount: '25', to: X };
 const UNSTAKE = { action: 'Unstake', amount: '50' };
+const SECOND = { action: 'Second', n: 4 };
 const STAKE = { action: 'Stake', amount: '10' };
 const states = (list) => list.map(r => r.state);
 
@@ -113,7 +116,7 @@ describe('N, the hash and the last block come from the signed bytes', () => {
         assert.equal((await entryOf(signed({ at: 1000 }), 5)).block, null, 'the height is before the first block of any such era');
         assert.equal((await entryOf(signed(), 1003)).block, 1032, 'control');
     });
-    test('a newest block that lags behind the signed one never gives a last block that is too early', async () => {
+    test('era of 32 blocks, signed at once: a newest block that lags up to 16 blocks behind never gives a last block that is too early', async () => {
         const s = signed({ at: 1000 });   // born at 1000, last block before 1032
         for (let h = 984; h <= 1031; h++) assert.ok((await entryOf(s, h)).block >= 1032, `height ${h}`);
         for (let h = 1000; h <= 1015; h++) assert.equal((await entryOf(s, h)).block, 1032, `height ${h}`);
@@ -131,16 +134,24 @@ describe('N, the hash and the last block come from the signed bytes', () => {
 });
 
 describe('what the final chain proves', () => {
-    test('n above N: used, the entry of the ledger ends', async () => {
+    test('n above N: used; the entry of the ledger stays and refuses until the amounts were read again', async () => {
         const w = world(); await w.hand('ledger', UNSTAKE);
         w.final = { height: 1010, nonce: 8 };
         const [r] = await w.open.state(ME, 'ledger');
-        assert.deepEqual([r.state, r.checked, r.press], ['used', true, null]);
-        assert.deepEqual(w.open.list('ledger').entries(), []);
+        assert.deepEqual([r.state, r.checked, r.press], ['used', true, 'refuse']);
+        const old = 'An earlier unstake of 50 PDEX is settled, but the amounts here are old and could not be read again. Reload the page. Nothing can be signed until then.';
+        await assert.rejects(w.hand('ledger', STAKE), { message: old, preflight: true });
+        const shared = createUnknownResults({ same, now: () => w.now, list: w.open.list('ledger') });
+        assert.equal(unknownText(shared.info(ME)), old, 'Stake again says the same');
+        assert.throws(() => shared.begin(ME, null, 1n).handed(signed()), { message: old });
+        w.now += 100 * UNKNOWN_MS; w.final = null;
+        assert.deepEqual((await w.open.state(ME, 'ledger')).map(x => [x.state, x.checked, x.press]), [['used', true, 'refuse']], 'no clock, and it needs no second proof');
+        assert.equal(w.reads.length, 1);
+        w.open.finish([r]);
         assert.deepEqual(await w.open.state(ME, 'ledger'), [], 'said once');
         assert.deepEqual(w.lookups, [], 'the search by hash is for transfers');
     });
-    test('n is N: open before the last block, gone at it, for every n up to N', async () => {
+    test('open before the last block for every n up to N; gone at it only when n is N, a lower one proves nothing', async () => {
         for (const nonce of [5, 7]) {
             const w = world(); await w.hand('ledger', UNSTAKE);
             w.final = { height: 1031, nonce };
@@ -148,8 +159,8 @@ describe('what the final chain proves', () => {
             assert.deepEqual([r.state, r.checked, r.block, r.left, r.press], ['open', true, 1032, 1, 'refuse']);
             w.final = { height: 1032, nonce };
             const [g] = await w.open.state(ME, 'ledger');
-            assert.deepEqual([g.state, g.checked, g.press], ['gone', true, null]);
-            assert.deepEqual(w.open.list('ledger').entries(), []);
+            assert.deepEqual([g.state, g.checked, g.press], nonce === 7 ? ['gone', true, null] : ['used', true, 'refuse']);
+            assert.equal(w.open.list('ledger').entries().length, nonce === 7 ? 0 : 1);
         }
     });
     test('a failed read, an empty one and a late one: open, and the check is said to have failed', async (t) => {
@@ -210,7 +221,7 @@ describe('what the final chain proves', () => {
         }
         const w = world(); await w.hand('ledger', STAKE, { bytes: signed({ nonce: 0 }) });
         w.final = { height: 1032, nonce: 0 };
-        assert.deepEqual(states(await w.open.state(ME, 'ledger')), ['gone'], 'a staked account cannot be removed');
+        assert.deepEqual(states(await w.open.state(ME, 'ledger')), ['used'], 'nonce 0 proves nothing in any group');
     });
     test('no entry, no read; only the entries of this account', async () => {
         const w = world();
@@ -220,19 +231,53 @@ describe('what the final chain proves', () => {
         assert.deepEqual(await w.open.state(ME, 'send'), []);
         assert.equal((await w.open.state(encodeAddress(decodeAddress(OTHER), 42), 'send')).length, 1);
     });
-    test('the clock ends only an entry without a last block', async () => {
+    test('the clock ends only an entry without a nonce; one with a nonce and no last block stays until its final nonce has passed', async () => {
         const w = world();
         await w.hand('ledger', UNSTAKE);
         await w.hand('send', PAY, { bytes: { ...signed(), era: immortal() } });
         assert.equal(UNKNOWN_MS, 30 * 60_000);
         assert.equal(RESTAKE_MS, UNKNOWN_MS);
+        await w.hand('second:1', SECOND, { bytes: {} });   // nothing of its bytes could be read
         w.now += UNKNOWN_MS - 1;
-        assert.equal(w.open.list('send').entries().length, 1);
+        assert.equal(w.open.list('second:1').entries().length, 1);
         w.now += 1;
-        assert.equal(w.open.list('send').entries().length, 0);
+        assert.equal(w.open.list('second:1').entries().length, 0);
         w.now += 100 * UNKNOWN_MS;
         assert.deepEqual(states(await w.open.state(ME, 'ledger')), ['open']);
         await assert.rejects(w.hand('ledger', STAKE), { preflight: true });
+        const [r] = await w.open.state(ME, 'send', PAY);
+        assert.deepEqual([r.state, r.press], ['open', 'refuse']);
+        assert.match(w.open.text(r.entry, r), /could not read when this ends.*waits until the chain shows the result.*A reload of the page ends the wait/s);
+        w.final = { height: 1010, nonce: 8 };
+        assert.deepEqual(states(await w.open.state(ME, 'send')), ['used']);
+    });
+    test('Stake again without a last block: its words name no time, for none is kept', async () => {
+        const w = world(), mem = createUnknownResults({ same, now: () => w.now, list: w.open.list('ledger') });
+        mem.begin(ME, null, 5n * 10n ** 12n).handed({ ...signed(), era: immortal() });
+        w.now += 2 * UNKNOWN_MS;
+        assert.match(unknownText(mem.info(ME)), /^An earlier Stake again of 5 PDEX, sent at 14:25, has no known result yet\..*could not read when this ends/s);
+    });
+    test('a proven transfer: no chain read any more, and it ends 30 minutes after it was proven', async () => {
+        for (const found of [NOT_FOUND, { found: true, block: 1005 }]) {
+            const w = world(); await w.hand('send', PAY); w.final = { height: 1010, nonce: 8 }; w.found = found;
+            w.now += 5 * UNKNOWN_MS;
+            await w.open.state(ME, 'send', PAY);
+            assert.equal(w.reads.length, 1);
+            w.now += UNKNOWN_MS - 1; const asked = w.lookups.length;
+            assert.deepEqual((await w.open.state(ME, 'send', { ...PAY, amount: '3' })).map(r => r.press), [null]);
+            assert.deepEqual([w.reads.length, w.lookups.length], [1, asked], 'another payment waits for nothing');
+            assert.deepEqual((await w.open.state(ME, 'send', PAY)).map(r => r.press), ['ask']);
+            assert.equal(w.reads.length, 1);
+            w.now += 1;
+            assert.deepEqual(await w.open.state(ME, 'send', PAY), []);
+            await w.hand('send', PAY);
+        }
+    });
+    test('out of its block again: the time it was sent stays the time it was sent', async () => {
+        const w = world(), h = await w.hand('send', PAY);
+        h.onStage('inBlock', {}); w.now += 7 * 60_000; h.onStage('resent', {});
+        const [r] = await w.open.state(ME, 'send');
+        assert.deepEqual([r.entry.at, w.open.text(r.entry, r).includes('at 14:25')], [T0, true]);
     });
     test('without a last block the nonce can still show that it is used, and nothing shows that it is gone', async () => {
         const w = world(); await w.hand('ledger', UNSTAKE, { bytes: { ...signed(), era: immortal() } });
@@ -245,6 +290,80 @@ describe('what the final chain proves', () => {
         const w = world(), h = await w.hand('ledger', UNSTAKE);
         w.final = async () => { h.onStage('inBlock', {}); return { height: 1032, nonce: 7 }; };
         assert.deepEqual(await w.open.state(ME, 'ledger'), []);
+    });
+});
+
+// Pseudo random, the same numbers in every run.
+function dice(seed) { let a = seed; const f = (n) => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; }; return f; }
+
+describe('"did not go through" (OR-15) is never said of a transaction that did', () => {
+    // A chain of made up accounts: the transaction lands or not, a transfer may empty its account, which is then removed; a top up
+    // starts it again at nonce 0. What state() says is held against what happened there.
+    test('4,000 histories of a transfer: gone only when it is in no block, for any nonce, height, removal and search', async () => {
+        const d = dice(7), seen = { gone: 0, gone0: 0, lied: [] };
+        for (let i = 0; i < 4000; i++) {
+            const N = d(4) === 0 ? d(3) : d(8), w = world(), h = await w.hand('send', PAY, { bytes: signed({ nonce: N }) }), D = h.entry.block;
+            const landed = d(2) ? 1003 + d(D - 1003) : null, height = 1003 + d(80), final = landed != null && landed <= height;
+            const emptied = landed != null && d(2) === 0, others = d(10);
+            const nonce = final ? (emptied ? others : N + 1 + others) : N - (d(6) === 0 ? Math.min(N, 1) : 0);
+            const top = height + d(4), bottom = d(3) ? top - 199 : top - d(40), inRange = landed != null && landed <= top && landed >= bottom;
+            const said = [() => Promise.reject(new Error('503')), null, {}, { found: false }][d(12)];
+            w.final = { height, nonce }; w.found = said !== undefined ? said : inRange ? { found: true, block: landed } : { found: false, fromBlock: top, toBlock: bottom };
+            const [r] = await w.open.state(ME, 'send', PAY);
+            if (r.state === 'gone') { seen.gone++; if (landed != null || nonce !== N || N === 0 || height < D || said !== undefined) seen.lied.push(JSON.stringify({ N, nonce, landed, height, D })); }
+            else assert.equal(r.press, w.open.list('send').entries().includes(r.entry) && r.state === 'open' ? 'refuse' : 'ask');
+        }
+        assert.deepEqual(seen.lied, []);
+        assert.ok(seen.gone > 200, `${seen.gone} said gone`);
+    });
+    test('every group, nonce and height: gone needs the last block, the same nonce, and one above 0', async () => {
+        for (const [group, what] of [['send', PAY], ['ledger', UNSTAKE], ['second:4', SECOND]]) for (const N of [0, 1, 57]) for (const n of [0, 1, 56, 57, 58]) for (const height of [1031, 1032, 1033]) {
+            const w = world(); await w.hand(group, what, { bytes: signed({ nonce: N }) }); w.final = { height, nonce: n };
+            const [r] = await w.open.state(ME, group);
+            assert.equal(r.state, n > N ? 'used' : height < 1032 ? 'open' : n === N && N > 0 ? 'gone' : 'used', `${group} ${N} ${n} ${height}`);
+        }
+    });
+    test('the review probe: nonce 57 emptied the account, a top up and one more transaction give nonce 1', async () => {
+        const w = world(); await w.hand('send', PAY, { bytes: signed({ nonce: 57 }) }); w.final = { height: 1032, nonce: 1 };
+        const [r] = await w.open.state(ME, 'send', PAY);
+        assert.deepEqual([r.state, r.press], ['used', 'ask']);
+        assert.match(w.open.text(r.entry, r), /is over: it went through, or it can no longer go through\. This page did not find it/);
+    });
+    test('a search that failed, or did not reach back to the hand over, is no proof: a question that says so', async () => {
+        for (const [found, words] of [[() => Promise.reject(new Error('503')), /search for it got no answer/], [null, /search for it got no answer/], [{ found: false, fromBlock: 1300, toBlock: 1101 }, /did not find it in the newest blocks/], [{ found: false, fromBlock: 1020, toBlock: 821 }, /did not find it/]]) {
+            const w = world(); await w.hand('send', PAY); w.final = { height: 1032, nonce: 7 }; w.found = found;
+            const [r] = await w.open.state(ME, 'send', PAY);
+            assert.deepEqual([r.state, r.press], ['used', 'ask']);
+            assert.match(w.open.question(r.entry, r).body, words);
+        }
+    });
+});
+
+describe('the last block of an entry', () => {
+    // from: the height of the page when the attempt began; at: at the hand over.
+    async function lastOf({ s, period, from, at, old = false }) {
+        const w = world(); w.height = from;
+        const once = w.open.attempt({ group: 'send', address: ME, what: PAY }); w.height = at; w.old = old;
+        await once.wrap({}).beforeBroadcast(signed({ at: s, period }));
+        return once.entry.block;
+    }
+    test('never before the true one: any period, any age of the bytes, a page up to 8 blocks behind, or 16 when they are signed at once', async () => {
+        const d = dice(11);
+        for (let i = 0; i < 6000; i++) {
+            const period = 4 << d(9), s = 100_000 + d(9000), age = d(3) ? d(6) : d(period), behind = d(9), final = d(6);
+            const from = s + final - d(9), at = Math.max(from, s + age - behind), truth = Number(era(s, period).asMortalEra.death(s));
+            const got = await lastOf({ s, period, from, at, old: d(2) === 0 });
+            assert.ok(got >= truth, JSON.stringify({ s, period, from, at, got, truth }));
+        }
+        for (let lag = 0; lag <= 16; lag++) for (let s = 2000; s < 2064; s++) assert.ok(await lastOf({ s, period: 32, from: s - lag, at: s - lag }) >= s + 32, `${s} ${lag}`);
+    });
+    test('exact for the 32 blocks of this chain while the page is fresh and the wallet takes up to 18 blocks', async () => {
+        for (let s = 2000; s < 2032; s++) for (let age = 0; age <= 18; age++) for (const lag of [0, 1, 2]) for (const final of [0, 3, 5]) assert.equal(await lastOf({ s, period: 32, from: s + final - lag, at: Math.max(s + final, s + age) - lag }), s + 32, `${s} ${age} ${lag} ${final}`);
+    });
+    test('a period below 32, or a newest block older than two block times: one period later', async () => {
+        assert.equal(await lastOf({ s: 1000, period: 32, from: 1003, at: 1003, old: true }), 1064);
+        assert.ok(await lastOf({ s: 1000, period: 8, from: 995, at: 995 }) >= 1008, 'the review probe');
+        assert.ok(await lastOf({ s: 1000, period: 8, from: 1000, at: 1000 }) >= 1016);
     });
 });
 
@@ -297,7 +416,7 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
             const [r] = await w.open.state(ME, 'send', PAY);
             assert.equal(r.press, 'refuse');
             const text = w.open.text(r.entry, r);
-            assert.match(text, /reported that it failed\. Another node can still add it to a block\./);
+            assert.match(text, /^The status card says your transfer of 25 PDEX to .*, failed\. That is the answer of one node\. Other nodes may still hold it, so it can still go through\./);
             assert.doesNotMatch(text, /no known result|not known yet/);
             assert.match(text, /paying twice/);
             w.final = { height: r.entry.block, nonce: r.entry.nonce };
@@ -316,19 +435,24 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
         go.handed(signed()); go.stage('broadcast'); go.stage('failed', 'pool.Dropped');
         const lost = mem.info(ME);
         assert.ok(lost);
-        assert.match(unknownText(lost), /Stake again of 5 PDEX.*reported that it failed\. Another node can still add it/);
+        assert.match(unknownText(lost), /^The status card says your Stake again of 5 PDEX.*failed\. That is the answer of one node\./);
         assert.doesNotMatch(unknownText(lost), /no known result/);
     });
     test('a second proposal is not told that amounts were read again', async () => {
-        const w = world(); await w.hand('second:4', { action: 'Second', amount: '100' });
+        const w = world(); await w.hand('second:4', SECOND);
+        const [o] = await w.open.state(ME, 'second:4');
+        assert.ok(w.open.text(o.entry, o).startsWith('You seconded proposal 4 at 14:25 and the result is not known yet. It can still go through. '));
+        await assert.rejects(w.hand('second:4', SECOND), { message: 'Another second from this account was handed to the network a moment ago. This one was not sent. Your signature was not used.' });
         w.final = { height: 1005, nonce: 8 };
         const [r] = await w.open.state(ME, 'second:4');
-        assert.match(w.open.text(r.entry, r), /no longer waiting\. Look at the seconds of this proposal/);
+        assert.equal(w.open.text(r.entry, r), 'Your earlier second of this proposal is settled. Check whether your account is already in its list of seconds before you second it again.');
+        assert.deepEqual(w.open.list('second:4').entries(), [], 'no amounts to read, so it ends');
     });
     test('the height of the page: none when its newest block is old', () => {
         let now = T0; const head = createPageHead({ now: () => now });
         assert.equal(head.height(), null);
-        head.seen(900); assert.equal(head.height(), 900);
+        head.seen(900); assert.equal(head.height(), 900); assert.equal(head.old(), false);
+        now += 24_001; assert.deepEqual([head.height(), head.old()], [900, true], 'older than two block times'); now -= 24_001;
         now += 61_000; assert.equal(head.height(), null);
     });
     test('a wallet change right after the hand over: nothing is sent and the entry is gone', async () => {
@@ -427,14 +551,14 @@ describe('two attempts of one account and group are never both handed over', () 
     });
     test('the refused one gets OR-60 with the name of the other', async () => {
         const w = world(); await w.hand('ledger', UNSTAKE);
-        await assert.rejects(w.hand('ledger', STAKE), { message: openCopy('OR-60', { action: 'Unstake' }), preflight: true });
-        assert.match(openCopy('OR-60', { action: 'Unstake' }), /^Another Unstake from this account .* This one was not sent\.$/);
+        await assert.rejects(w.hand('ledger', STAKE), { message: openCopy('OR-60', { noun: 'unstake' }), preflight: true });
+        assert.match(openCopy('OR-60', { noun: 'unstake' }), /^Another unstake from this account .* This one was not sent\. Your signature was not used\.$/);
     });
     test('another account, another group and another proposal are never held back', async () => {
         const w = world();
         await w.hand('ledger', UNSTAKE); await w.hand('ledger', UNSTAKE, { address: OTHER });
-        await w.hand('send', PAY); await w.hand('second:1', { action: 'Second', amount: '100' }); await w.hand('second:2', { action: 'Second', amount: '100' });
-        await assert.rejects(w.hand('second:1', { action: 'Second', amount: '100' }), { preflight: true });
+        await w.hand('send', PAY); await w.hand('second:1', SECOND); await w.hand('second:2', SECOND);
+        await assert.rejects(w.hand('second:1', SECOND), { preflight: true });
         await assert.rejects(w.hand('ledger', UNSTAKE, { address: encodeAddress(decodeAddress(ME), 42) }), { preflight: true });
     });
 });
@@ -464,7 +588,7 @@ describe('Send: the same payment, and a question that was answered', () => {
     });
     test('landed or used: the same payment is a question, another one goes, and the answer ends the entry', async () => {
         for (const found of [{ found: false }, { found: true, block: 1005 }]) {
-            const w = world(), one = await w.hand('send', PAY); w.final = { height: 1010, nonce: 8 }; w.found = found;
+            const w = world(), one = await w.hand('send', PAY); w.final = { height: 1010, nonce: 8 }; w.found = found.found ? found : NOT_FOUND;
             assert.deepEqual(await press(w, PAY), ['ask']);
             assert.deepEqual(await press(w, { ...PAY, amount: '3' }), [null]);
             await assert.rejects(w.hand('send', PAY), { preflight: true });
@@ -476,7 +600,7 @@ describe('Send: the same payment, and a question that was answered', () => {
     });
     test('an attempt without the words its texts need is refused before anything is signed', () => {
         const w = world();
-        for (const [group, what] of [['send', { action: 'Transfer', amount: '1' }], ['ledger', { action: 'Stake' }], ['ledger', { amount: '1' }], ['ledger', undefined]]) assert.throws(() => w.open.attempt({ group, address: ME, what }), /attempt/);
+        for (const [group, what] of [['send', { action: 'Transfer', amount: '1' }], ['ledger', { action: 'Stake' }], ['second:4', { action: 'Second' }], ['ledger', { amount: '1' }], ['ledger', undefined]]) assert.throws(() => w.open.attempt({ group, address: ME, what }), /attempt/);
         assert.throws(() => w.open.attempt({ group: 'ledger', address: '', what: STAKE }), /attempt/);
     });
 });
@@ -485,7 +609,7 @@ describe('one memory with Stake again', () => {
     const shared = (w) => createUnknownResults({ same, now: () => w.now, list: w.open.list('ledger') });
     test('Unstake holds Stake again back with its own words', async () => {
         const w = world(), mem = shared(w); await w.hand('ledger', UNSTAKE);
-        const words = 'An earlier Unstake of 50 PDEX, sent at 14:25, has no known result yet. It can still go through.';
+        const words = 'An earlier unstake of 50 PDEX, sent at 14:25, has no known result yet. It can still go through.';
         const x = mem.info(ME);
         assert.equal(x.kind, 'sent');
         assert.equal(unknownText(x), words);
@@ -495,7 +619,7 @@ describe('one memory with Stake again', () => {
     test('Stake again holds Unstake back in the words it has today, and ends by its last block', async () => {
         const w = world(), mem = shared(w), s = mem.begin(ME, null, 1n); s.handed(signed());
         assert.deepEqual([s.entry.nonce, s.entry.hash, s.entry.block], [7, HASH, 1032]);
-        await assert.rejects(w.hand('ledger', UNSTAKE), { message: openCopy('OR-60', { action: 'Stake again' }), preflight: true });
+        await assert.rejects(w.hand('ledger', UNSTAKE), { message: openCopy('OR-60', { noun: 'Stake again' }), preflight: true });
         const [r] = await w.open.state(ME, 'ledger');
         assert.equal(r.press, 'refuse');
         assert.ok(w.open.text(r.entry, r).startsWith(restakeCopy('RS-94') + ' '));
@@ -505,10 +629,15 @@ describe('one memory with Stake again', () => {
         w.final = { height: 1032, nonce: 7 };
         const [g] = await w.open.state(ME, 'ledger');
         assert.equal(g.state, 'gone');
-        assert.equal(w.open.text(g.entry, g), openCopy('OR-15', { action: 'Stake again', amount: '0.000000000001', time: '14:25' }));
-        assert.equal(w.open.text(g.entry, { state: 'used' }), openCopy('OR-14', { action: 'Stake again', amount: '0.000000000001' }));
+        assert.equal(w.open.text(g.entry, g), 'Your Stake again of 0.000000000001 PDEX, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.');
+        assert.equal(w.open.text(g.entry, { state: 'used', sure: true }), 'An earlier Stake again of 0.000000000001 PDEX is settled: it went through, or another transaction took its place. The amounts here were read from the chain again. Check them before you sign.');
         assert.equal(mem.pending(ME), false);
         await w.hand('ledger', UNSTAKE);
+    });
+    test('an amount that is not known is left out, never "some PDEX"', () => {
+        const w = world(), mem = shared(w); mem.mark(ME, null);
+        assert.equal(w.open.text(w.open.list('ledger').entries()[0], { state: 'gone' }), 'Your Stake again, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.');
+        for (const file of ['script.js', 'lib/restake.js']) assert.doesNotMatch(readRepo(file, import.meta.url), /: 'some'/);
     });
     test('without a list it is the memory of today: a clock and no last block', () => {
         let now = T0; const mem = createUnknownResults({ same, now: () => now }), s = mem.begin(ME, null, 1n); s.handed(signed());
@@ -538,34 +667,40 @@ describe('the words', () => {
         const w = world(), text = w.open.text;
         await w.hand('ledger', UNSTAKE); w.final = { height: 1007, nonce: 7 };
         const [r] = await w.open.state(ME, 'ledger');
-        const base = 'An earlier Unstake of 50 PDEX, sent at 14:25, has no known result yet. It can still go through.';
-        assert.equal(text(r.entry, r), `${base} It can go through until block 1,032, about 5 minutes from now. Press the button again then and this page checks the chain.`);
+        const base = 'An earlier unstake of 50 PDEX, sent at 14:25, has no known result yet. It can still go through.';
+        assert.equal(text(r.entry, r), `${base} This ends at block 1,032, in about 5 minutes. Press the button again then.`);
         assert.equal(text(r.entry, { ...r, pressed: true }), `${text(r.entry, r)} Nothing was signed now.`);
         w.final = { height: 1031, nonce: 7 };
         const [soon] = await w.open.state(ME, 'ledger');
-        assert.match(text(soon.entry, soon), /about 1 minute from now/);
+        assert.match(text(soon.entry, soon), /in about 1 minute\./);
         w.final = null;
         const [bad] = await w.open.state(ME, 'ledger');
         assert.ok(text(bad.entry, bad).startsWith(base));
+        assert.doesNotMatch(text(bad.entry, bad), /Press the button again/, 'one of the two, not both');
         assert.match(text(bad.entry, bad), /The check did not get an answer from the chain\. Try again in a moment\.$/);
     });
     test('gone, used and landed; a proposal; an entry without a last block names none', async () => {
         const w = world(), t = (x, state, more = {}) => w.open.text(x, { state, checked: true, ...more });
         const u = (await w.hand('ledger', UNSTAKE)).entry, p = (await w.hand('send', PAY, { bytes: { ...signed(), era: immortal() } })).entry;
         const to = `${X.slice(0, 6)}...${X.slice(-4)}`;
-        assert.equal(t(u, 'gone'), 'Your Unstake of 50 PDEX, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.');
-        assert.equal(t(u, 'used'), 'An earlier Unstake of 50 PDEX is no longer waiting. The amounts here were read from the chain again. Check them before you sign.');
-        assert.equal(t(p, 'open'), `You sent 25 PDEX to ${to} at 14:25 and the result is not known yet. To avoid paying twice, the same transfer cannot be sent again while it can still go through.`);
-        assert.equal(t(p, 'landed', { block: 8412077 }), `Your transfer of 25 PDEX to ${to}, sent at 14:25, is in block 8,412,077.`);
-        assert.equal(t(p, 'used'), `Your transfer of 25 PDEX to ${to}, sent at 14:25, is no longer waiting. This page did not find it in the newest blocks. Look at it before you send again.`);
+        assert.equal(t(u, 'gone'), 'Your unstake of 50 PDEX, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.');
+        assert.equal(t(u, 'used', { sure: true }), 'An earlier unstake of 50 PDEX is settled: it went through, or another transaction took its place. The amounts here were read from the chain again. Check them before you sign.');
+        assert.equal(t(u, 'used'), 'An earlier unstake of 50 PDEX is over: it went through, or it can no longer go through. The amounts here were read from the chain again. Check them before you sign.');
+        assert.equal(t(p, 'open'), `You sent 25 PDEX to ${to} at 14:25 and the result is not known yet. To avoid paying twice, it cannot be sent again yet. ${openCopy('OR-12b')}`);
+        assert.equal(t(p, 'landed', { block: 8412077 }), `Your transfer of 25 PDEX to ${to}, sent at 14:25, is in block 8,412,077. Its page shows whether it succeeded.`);
+        const its = `Your transfer of 25 PDEX to ${to}, sent at 14:25, is`, over = 'over: it went through, or it can no longer go through.', look = 'Check your account before you send again.';
+        assert.equal(t(p, 'used', { sure: true, searched: true }), `${its} settled: it went through, or another transaction took its place. This page did not find it in the newest blocks. ${look}`);
+        assert.equal(t(p, 'used', { searched: true }), `${its} ${over} This page did not find it in the newest blocks. ${look}`);
+        for (const sure of [true, false]) assert.equal(t(p, 'used', { sure, searched: false }), `${its} ${over} The search for it got no answer. ${look}`);
+        assert.equal(t(p, 'gone'), `Your transfer of 25 PDEX to ${to}, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.`);
         w.open.attempt({ group: 'ledger', address: OTHER, what: STAKE }).wrap({}).onMultisigEnd('approved', {});
-        assert.equal(t(w.open.list('ledger').entries().at(-1), 'open'), 'Your approval for Stake of 10 PDEX is recorded. Nothing has moved yet. It runs when enough signers approve.');
+        assert.equal(t(w.open.list('ledger').entries().at(-1), 'open'), 'Your approval for the stake of 10 PDEX is recorded. Nothing has moved yet. It runs when enough signers approve.');
     });
     test('the question of an open transfer and of one that is no longer waiting', async () => {
         const w = world(), x = (await w.hand('send', PAY)).entry, to = `${X.slice(0, 6)}...${X.slice(-4)}`;
         assert.deepEqual(w.open.question(x, { state: 'open' }), { title: 'Send this one as well?', back: 'Go back', go: 'Send this one as well',
             body: `An earlier transfer of 25 PDEX to ${to}, sent at 14:25, has no known result yet. It can still go through. If you continue, both can be paid.` });
-        assert.deepEqual(w.open.question(x, { state: 'landed', block: 1005 }), { title: 'Send the same transfer again?', back: 'Go back', go: 'Send it again', body: w.open.text(x, { state: 'landed', block: 1005 }) });
+        assert.deepEqual(w.open.question(x, { state: 'landed', block: 1005 }), { title: 'Send the same transfer again?', back: 'Go back', go: 'Send it a second time', body: w.open.text(x, { state: 'landed', block: 1005 }) });
     });
 });
 

@@ -74,10 +74,10 @@ describe('script.js: heads as the node reports them', () => {
     const SCRIPT = readRepo('script.js', import.meta.url);
     // blocks: { hash: [transfer ids] }. head(n, hash) reports a head; answer(hash) lets the node answer for its block.
     function world(contents, { blocks = [], transactions = [] } = {}) {
-        const waiting = {}, drawn = [];
+        const waiting = {}, drawn = [], heights = [];
         let onHead;
         const ctx = vm.createContext({
-            ...M, console, Promise, Number, Array, Object, Map, Set, String,
+            ...M, seenHead: (n) => heights.push(n), console, Promise, Number, Array, Object, Map, Set, String,
             readEventsAt: async () => [1, 2], readBlockTimestamp: () => 1700000000000, extrinsicOutcomes: (_, n) => Array(n).fill('success'),
             getLiveExtrinsicAmountSummary: (ex) => ({ amount: ex.amount || '1 PDEX', to: 'B', method: 'balances.transfer', numericAmount: 1 }),
             sortTransactions() {}, renderBlocks() { drawn.push('blocks'); }, renderTransactions() {}, renderFullTransactions() {}, renderFullBlocks() {}, liveBadge: () => '',
@@ -89,11 +89,15 @@ describe('script.js: heads as the node reports them', () => {
         ctx.go({ rpc: { chain: { subscribeNewHeads: (f) => { onHead = f; }, getBlock: (hash) => new Promise(resolve => { waiting[hash] = () => resolve({ block: { header: { hash: H(hash) }, extrinsics: contents[hash].map(id => ({ hash: H(id), isSigned: true, signer: 'A' })) } }); }) } } });
         const settle = () => new Promise(r => setTimeout(r, 5));
         return {
-            head: (n, hash) => onHead({ number: { toNumber: () => n }, hash: H(hash) }),
+            heights, head: (n, hash) => onHead({ number: { toNumber: () => n }, hash: H(hash) }),
             answer: async (hash) => { waiting[hash](); await settle(); },
             get rows() { const s = JSON.parse(ctx.state()); return { home: ids(s.blocks), full: ids(s.fullBlocks), txs: s.transactions.map(t => `${t.hash}@${t.block}${t.blockHash || ''}`) }; }
         };
     }
+    test('every new head is told to the height of the page (the last block of a signed transaction is read from it)', () => {
+        const w = world({ a: [], b: [] }); w.head(7, 'a'); w.head(8, 'b');
+        assert.deepEqual(w.heights, [7, 8]);
+    });
     test('two heads at one height: one row on both lists, and only the transfers of the one that stands', async () => {
         const w = world({ a: ['t1', 't2'], b: ['t2', 't3'] });
         w.head(7, 'a'); await w.answer('a');

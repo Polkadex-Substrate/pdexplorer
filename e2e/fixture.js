@@ -384,7 +384,7 @@ if(location.search==='?open-result'){
     const scene=location.hash.slice(1),kind=scene.split('-')[0],me='esFixtureAccount',to='esoFixtureRecipientAAAAAAAAAAAAAAAAAAAAAAAAAAwXyZ';
     document.querySelector('main').append(document.getElementById((kind==='stake'?'stake-card':kind)+'-fixture').content.cloneNode(true));
     const n=v=>({toString:()=>String(v)}),chain={height:8412050,nonce:7};
-    const results=createOpenResults({height:()=>chain.height,read:async()=>chain});
+    const results=createOpenResults({height:()=>chain.height,read:async()=>chain,lookup:async()=>({found:false,fromBlock:chain.height+3,toBlock:chain.height-196})});
     const notes=createOpenNotes({doc:document,results,revision:()=>1,node:()=>1});
     const what=kind==='send'?{action:'Transfer',amount:'25',to}:{action:'Unstake',amount:'50'},group=kind==='send'?'send':'ledger';
     await results.attempt({group,address:me,what}).wrap({}).beforeBroadcast({nonce:n(7),hash:'0x'+'ab'.repeat(32),era:{isMortalEra:true,asMortalEra:{period:n(32),phase:n(13),birth:()=>n(8412045),death:()=>n(8412077)}}});
