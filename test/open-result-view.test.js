@@ -27,7 +27,9 @@ function setup() {
     const notes = createOpenNotes({ doc: w.doc, results: open, revision: () => w.revision, node: () => c.node, page: () => c.page, refresh: async () => { c.refreshed++; return c.refreshOk; } });
     w.openPress = (o) => { w.asked = o; return notes.press(o); }; w.openNote = (o) => notes.opened(o);
     const hand = async (group, what) => { const once = open.attempt({ group, address: ME, what }), x = once.wrap({}); await x.beforeBroadcast(signed); return { entry: once.entry, ...x }; };
-    const send = async (to = TO, amount = '25') => { w.run.openSendModal(); w.el('send-to-input').value = to; w.el('send-amount-input').value = amount; w.press('submit-send-tx-btn'); await flush(); };
+    // The dialog puts the cursor in the recipient field shortly after it opens (a timer): a person presses after that, so the test does too.
+    const ready = async () => { for (let i = 0; i < 500 && w.doc.activeElement !== w.el('send-to-input'); i++) await new Promise(r => setTimeout(r, 10)); assert.equal(w.doc.activeElement.id, 'send-to-input', 'the dialog is ready'); };
+    const send = async (to = TO, amount = '25') => { w.doc.activeElement?.blur?.(); w.run.openSendModal(); await ready(); w.el('send-to-input').value = to; w.el('send-amount-input').value = amount; w.press('submit-send-tx-btn'); await flush(); };
     return { w, c, open, notes, hand, send, note: (id) => w.el(id).textContent, box: () => w.doc.querySelector('.confirm-dialog'),
         click: async (which) => { w.doc.querySelector(`.confirm-dialog [data-confirm="${which}"]`).click(); await flush(); } };
 }
