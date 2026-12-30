@@ -139,7 +139,7 @@ import { mountBalanceLocks } from './lib/balance-locks-view.js';
 import { balanceTable } from './lib/account-balance-table.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
 import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
-import { RESTAKE_COPY, buildRestakeTx } from './lib/restake.js';
+import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
 import { createRestakeDialog } from './lib/restake-view.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
@@ -8582,7 +8582,7 @@ function stakeCardView() {
     let storage = null;
     try { storage = window.localStorage; } catch (e) { storage = null; }
     stakeCard = createStakeCard({ root: document.getElementById('stake-modal'), storage, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration,
-        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
+        same: isSameAddress, connected: getStoredWallet, feeFloorPlanck: FEE_MARGIN, revision: () => walletSession.revision(), backToAmount: (o) => openRestakeModal(o), unknown: () => restakeUnknown, quota: stakeMaxNominations, fillMax: fillStakeMax, reload: () => loadStakeChoice(), api: () => globalApi,
         multisig: () => !!multisigStore.find(getStoredWallet()), copyText: (text) => navigator.clipboard.writeText(text),   // the fee line (lib/stake-fee.js)
         selection: { get: () => Array.from(stakeSelected.values()), set: (rows) => { stakeSelected = new Map(rows.map(r => [r.address, { address: r.address, name: r.name }])); renderStakeSelected(); } },
         onView: (view, focusSearch) => {
@@ -8654,7 +8654,7 @@ async function submitStakeTx(event, hold = null) {
         action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
-        idleText: stakeCopy(plan.primary), expectedWallet: held.wallet, expectedRevision: held.revision, onMultisigEnd: held.multisig,   // set only when staking again (issue 338)
+        idleText: stakeCopy(plan.primary), expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
         onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
@@ -9019,10 +9019,11 @@ async function refreshWithdrawableUnbonded(address) {
 
 // Stake again while unbonding (issue #338): the dialog is lib/restake-view.js, the rules lib/restake.js.
 let restakeDialog = null;
+const restakeUnknown = createUnknownResults({ same: isSameAddress });   // sent, and nobody knows the result: one memory for the dialog and the Stake card
 function restakeDialogView() {
     if (!restakeDialog) restakeDialog = createRestakeDialog({ root: document.getElementById('restake-modal'), api: () => globalApi, data: () => currentWalletData, connected: getStoredWallet,
         same: isSameAddress, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration, tracked: (a) => stakeRefresh.tracked(a), revision: () => walletSession.revision(),
-        multisig: () => !!multisigStore.find(getStoredWallet()), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
+        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
     return restakeDialog;
 }
 function openRestakeModal(opts) {

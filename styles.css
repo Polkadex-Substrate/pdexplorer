@@ -6580,8 +6580,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 #restake-status .list-container { padding: 0; margin: 0; border: 0; background: none; box-shadow: none; }
 #restake-status .validate-secondary { width: 100%; min-height: 44px; justify-content: center; }
 #restake-modal-error { margin: 12px 0 0; }
-.restake-actions { position: sticky; bottom: -28px; display: flex; flex-direction: column; gap: 8px; margin: 16px -28px -28px; padding: 12px 28px 20px; background: var(--bg-surface); border-top: 1px solid var(--border-color); }
+.restake-actions { position: sticky; z-index: 2; bottom: -28px; display: flex; flex-direction: column; gap: 8px; margin: 16px -28px -28px; padding: 12px 28px 20px; background: var(--bg-surface); border-top: 1px solid var(--border-color); }
 .restake-actions > * { margin: 0; }
+#restake-multisig, #restake-continue .stake-hint { margin: 0; text-align: center; }
 #restake-modal .restake-actions button:not(.validate-text-btn), #restake-pick-btn { width: 100%; min-height: 48px; justify-content: center; }
 #restake-pick-btn { margin-top: 16px; }
 /* A low window or very large text: the buttons follow the text instead of covering it. */
