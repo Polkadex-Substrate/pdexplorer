@@ -4626,6 +4626,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .gd-vote-aye { color: var(--success); }
 .gd-vote-nay { color: var(--error); }
 .gd-discussion { scroll-margin-top: 80px; }
+#account-details-container .account-tabs { scroll-margin-top: 80px; }   /* a link to the events lands below the top bar */
 @media (max-width: 640px) {
     .gd-body { padding: 4px 14px 18px; }
     .gd-title { font-size: 1.1rem; }

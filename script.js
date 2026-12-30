@@ -53,7 +53,7 @@ import { HELP_CATEGORIES, HELP_TOPICS } from './lib/help-topics.js';
 import { visibleHelpTopics } from './lib/help-topics.js';
 import { renderBrandPage } from './lib/brand-page.js';
 import { createConfirmDialog } from './lib/confirm-dialog.js';
-import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton, motionOutcome, proxyReturned } from './lib/sign-question.js';
+import { createSignQuestion, clearIdentityQuestion, motionVoteQuestion, motionCloseQuestion, secondQuestion, removeProxyQuestion, motionGone, proposalGone, proxyGone, proxyButton, motionOutcome } from './lib/sign-question.js';
 import { RESET_DIALOG, resetBody, paintResetNote, isResetKey } from './lib/saved-data-reset.js';
 import { closeControlHtml, closeToParent, wireCloseControls, leavePageDialogs, holdDialog, holdingDialog, switchDialog, allowSign, onDialogKeydown, createFocusReturn, clearDrafts } from './lib/close-control.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
@@ -2849,7 +2849,7 @@ const searchPage = createSearchPage({
     doc: document, win: window, navigate: navigateTo, routeGeneration: () => routeGeneration, esc: stakingEscapeHtml,
     load: (force) => Promise.all([fetchTransactions(force), fetchBlocks(force), fetchEvents(force)]).then(read => read.every(Boolean)),
     lists: () => ({ blocks: fullBlocks, transactions, events: fullEvents, loaded: txFetched && blocksFetched && eventsFetched }),
-    makeTable, addressLink: shortAddressLink, isAddress: isSearchableAddress, toAddress: toPolkadexAddress, fetch: (url) => fetch(url)
+    makeTable, addressLink: shortAddressLink, isAddress: isSearchableAddress, toAddress: toPolkadexAddress, fetch: (url, o) => fetch(url, o), onLeave: (f) => pageScope.add(f)
 });
 
 // True only for something the user meant as an ACCOUNT, so search can redirect
@@ -5658,6 +5658,13 @@ async function fetchAccountDetails(address, place = accountPlace(address)) {
             kept.bar = mountAccountLoadOlder(document.getElementById(`account-tab-${list}`), { address: data.account, list, noun, table,
                 rows: kept.rows, next: kept.next, total: data.index?.totals?.[list], fetchJson: fetchApiJson,
                 onAppend: (rows, next) => Object.assign(kept, { rows, next }), isCurrent: () => generation === routeGeneration });
+        }
+        if (/[?&]tab=events(&|$)/.test(window.location.search)) {   // a link to the events of this account
+            window.switchAccountTab('events');
+            const tab = accountDetailsContainer.querySelector('[data-account-tab="events"]');
+            tab.focus({ preventScroll: true });
+            const show = () => { if (generation === routeGeneration) tab.closest('.account-tabs').scrollIntoView({ block: 'start' }); };
+            requestAnimationFrame(() => requestAnimationFrame(show));   // after the router's own scroll to the top
         }
     } catch (e) {
         if (generation !== routeGeneration) return;
@@ -9026,15 +9033,11 @@ function restakeDialogView() {
         multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, onLook: (which) => showOwnTransactions(which), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
     return restakeDialog;
 }
-// From a Stake again with no known result to where it can be looked up: 'recent' (Recent transactions) or 'pending' (the
-// multisig's own list). Both dialogs open over My Account; elsewhere the page is opened at that tab.
+// From a Stake again with no known result to where it can be looked up: 'pending' (the multisig's own list) or 'events' (what the
+// connected account signed: a Stake again is a staking Bonded there, also in a batch; Recent transactions holds transfers only).
 function showOwnTransactions(which) {
-    const h = document.querySelector(which === 'pending' ? '.multisig-pending-head h3' : '#wsec-recent-tx .list-header h2');
-    if (!h) return navigateTo(`/wallet/${getStoredWallet()}${which === 'pending' ? '' : '?tab=activity'}`);
-    walletSections.tabs.reveal(h);
-    h.setAttribute('tabindex', '-1');
-    h.focus();
-    h.scrollIntoView({ block: 'start' });
+    const own = getStoredWallet();
+    navigateTo(!own ? '/wallet' : which === 'pending' ? `/wallet/${own}?tab=multisig` : `/account/${own}?tab=events`);
 }
 function openRestakeModal(opts) {
     if (!currentWalletData) return showTxNotice('Wallet data is not loaded yet.');
@@ -11256,7 +11259,8 @@ async function councilMotionClose(hash, index, collectiveKey = 'council', hold =
     const pallet = data.collectivePallet;
     const weightBound = { refTime: motion.weightRefTime || '10000000000', proofSize: motion.weightProofSize || '500000' };
     const build = (api) => api.tx[pallet].close(hash, idx, weightBound, motion.lengthBound || 0);
-    const outcome = motionOutcome({ motion, members: overlayLiveMembers(data.members, liveMotions(view.key), isSameAddress), currentBlock: data.currentBlock });
+    const live = liveMotions(view.key);   // stated only from the live votes, seats and prime member: the server's snapshot can be old
+    const outcome = live && live.votings && live.votings[hash] ? motionOutcome({ motion, members: live.members, prime: live.prime, same: isSameAddress, currentBlock: data.currentBlock }) : null;
     if (!(await askToSign(motionCloseQuestion({ body: view.label.toLowerCase(), idx, outcome, multisig: !!multisigStore.find(stored) }), { hold, payer: stored, fee: build, button: `.motion-close-btn[data-hash="${hash}"]`, gone: () => motionOver(view, hash, idx, stored) }))) return;
     return submitSignedTx({
         buildTx: build,
@@ -12438,7 +12442,7 @@ async function renderProxyList(address, isOwnWallet, ctx = {}) {
                 try { delegate = chainDelegate(delegate, ss58PrefixOf(globalApi)); } catch (_) { /* keep the chain's own string */ }
                 const build = (api) => api.tx.proxy.removeProxy(delegate, proxyType, delay);
                 const row = proxyButton(btn), drawn = () => document.getElementById('wallet-proxy-list');   // the list may be drawn again meanwhile
-                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay, returned: proxyReturned(globalApi, data) }), { payer: address, fee: build, button: row, gone: () => proxyGone(drawn(), row) }))) return;
+                if (!(await askToSign(removeProxyQuestion({ address: stakingShortAddress(delegate), type: proxyType, delay, owner: address }), { payer: address, fee: build, button: row, gone: () => proxyGone(drawn(), row) }))) return;
                 submitSignedTx({
                     buildTx: build,
                     label: `Remove ${proxyType} proxy`,
