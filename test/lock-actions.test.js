@@ -479,6 +479,7 @@ describe('runLockAction: the click path (submitSignedTx, then the chain check)',
         assert.deepEqual(await end([{ type: 'Dropped' }, null, null]), ['failed', true, false]);
         assert.deepEqual(await end([{ type: 'Usurped' }, null, null]), ['failed', false, true]);
         assert.deepEqual(await end(['failed', null, { preflight: true, message: 'Nothing was sent.' }]), ['refused', false, true]);
+        assert.deepEqual(await end(['failed', null, new Error('Cancelled')]), ['refused', false, false], 'declined in the wallet: neutral');
     });
     test('a refused spec never reaches submit', async () => {
         const msg = msgEl(); let submitted = 0;

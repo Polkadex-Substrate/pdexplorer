@@ -210,6 +210,7 @@ describe('phones and help', () => {
 // error icon and the red for every other one, whatever stood there before.
 describe('the line in the dialogs that sign', () => {
     const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Usurped'], SEEN);
+    const declined = buildTxModel({ key: 'balances.transfer' }, 'failed', null, new Error('Cancelled'), {});   // the person said no in the wallet: neutral, never red (docs/design-standards.md)
     const icon = (el) => { const i = el.querySelectorAll('i'); return i.length === 1 && i[0].getAttribute('aria-hidden') === 'true' && i[0].className; };
     const look = (el) => [el.textContent, el.getAttribute('data-state'), icon(el)];
     const NOTE = ['note', 'bx bx-info-circle ui-hint-icon'], RED = [null, 'bx bx-error-circle ui-hint-icon'], ERROR = ['error', RED[1]];
@@ -218,7 +219,7 @@ describe('the line in the dialogs that sign', () => {
     test('showTxLineError: the look follows each message, in any order, and text is never markup', () => {
         assert.equal(typeof line, 'function', 'lib/sign-wait.js has no showTxLineError');
         const el = node('<div class="staking-error" style="display: none"></div>');
-        for (const [m, want] of [[open, NOTE], [real, RED], [open, NOTE], [undefined, RED], [true, NOTE], [false, RED]]) {
+        for (const [m, want] of [[open, NOTE], [real, RED], [open, NOTE], [undefined, RED], [true, NOTE], [false, RED], [declined, NOTE], [real, RED]]) {
             line(el, 'x <b>1</b>', m);
             assert.deepEqual([...look(el), el.style.display, el.getAttribute('role')], ['x <b>1</b>', ...want, 'block', null]);
         }
@@ -245,6 +246,7 @@ describe('the line in the dialogs that sign', () => {
                 const red = /Unstake|Withdraw/.test(name) ? ERROR : RED;
                 asked[0].onError(open.text, open); assert.deepEqual(look(w.el(id)), [open.text, ...NOTE]);
                 asked[0].onError(real.text, real); assert.deepEqual(look(w.el(id)), [real.text, ...red]);
+                asked[0].onError(declined.text, declined); assert.deepEqual(look(w.el(id)), [declined.text, ...NOTE], 'declined in the wallet');
                 asked[0].onError(open.text, open); w.press(ACTIONS[name].button); await flush(); if (w.question.yes()) await flush();
                 assert.notEqual(w.el(id).textContent, open.text);
             } finally { await closeWorlds(); }
@@ -257,6 +259,7 @@ describe('the line in the dialogs that sign', () => {
                 assert.equal(asked[0].action.params.full, true);
                 asked[0].onError(open.text, open); assert.deepEqual(look(w.el('unstake-modal-error')), [open.text, ...NOTE]);
                 asked[0].onError(real.text, real); assert.deepEqual(look(w.el('unstake-modal-error')), [real.text, ...ERROR]);
+                asked[0].onError(declined.text, declined); assert.deepEqual(look(w.el('unstake-modal-error')), [declined.text, ...NOTE], 'declined in the wallet');
             } finally { await closeWorlds(); }
         });
         test('a Send check after an open end is red, not a note', async () => {
