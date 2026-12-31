@@ -215,6 +215,25 @@ test('a failure in a block with no other one of the same number is a failure at 
     store.update(id,{stage:'failed',execution:'failed',block:124,final:false});
     assert.equal(store.list()[0].stage,'failed');
 });
+test('a row that was held back is not settled by a later word that does not know that the block is final',()=>{
+    for(const word of [{stage:'failed'},{stage:'failed',execution:null},{stage:'failed',final:false},{stage:'failed',execution:null,final:false}]) {
+        const {store,first,second,row}=rivals();
+        store.update(second,{stage:'failed',execution:'failed',block:124,final:false});
+        store.update(second,word);
+        assert.deepEqual([row(first).stage,row(second).stage,row(second).execution],['submitted','included','failed'],JSON.stringify(word));
+        store.update(second,{stage:'failed',final:true});
+        assert.deepEqual([row(first).stage,row(second).stage],['replaced','failed']);
+    }
+});
+test('a declined or failed one with the same number stays as it is when another one finalizes',()=>{
+    const {store,first,second,row}=rivals();
+    store.update(second,{stage:'failed',execution:null});   // the replacement was declined, or the node refused it
+    const before=row(second);
+    assert.deepEqual([before.stage,before.nonce],['failed',row(first).nonce]);
+    store.update(first,{stage:'finalized',execution:'success',block:125});
+    assert.equal(row(first).stage,'finalized');
+    assert.deepEqual(row(second),before);
+});
 test('the page was closed between the block and its finality: Check status settles both, and not before it is final',async()=>{
     const {raw,store,first,second}=rivals();
     store.update(second,{stage:'failed',execution:'failed',block:123,final:false});

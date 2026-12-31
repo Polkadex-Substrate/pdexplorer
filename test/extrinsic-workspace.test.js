@@ -628,6 +628,20 @@ for(const [name,fail] of [['declined in the wallet',x=>{x.fail=new Error('Cancel
             assert.ok(['submitted','uncertain'].includes(older.stage),older.stage);
         } finally {await x.close();}
     });
+test('a replacement whose failure came with a final block settles the older one, also when only the node says so (dispatchError)',async()=>{
+    const x=setup();
+    try {
+        const {newer,older}=await replacing(x,()=>{
+            const {api}=x.w, original=api.tx, dispatchError=api.registry.createType('DispatchError','CannotLookup');
+            api.tx=Object.assign(call=>Object.assign(original(call),{send:async got=>{
+                got({status:api.registry.createType('ExtrinsicStatus',{Finalized:'0x'+'11'.repeat(32)}),events:[],dispatchError,txHash:{toHex:()=>'0x'+'22'.repeat(32)}});
+                return ()=>{};
+            }}),original);
+        });
+        assert.deepEqual([newer.stage,newer.execution],['failed','failed']);
+        assert.equal(older.stage,'replaced');
+    } finally {await x.close();}
+});
 test('a replacement that failed in a block that is not final: the older one is not settled yet',async()=>{
     const x=setup();
     try {
