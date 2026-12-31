@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
@@ -189,20 +189,72 @@ test('a real mock submission appears with its hash and survives a remount withou
         assert.equal(x.w.submitted.length,1);
     } finally {await x.close();}
 });
-test('a transaction one node dropped can still go through: its activity is uncertain, offers a check and no retry',async()=>{
+for(const [type,words] of [['Dropped',/One node dropped/],[{Usurped:'0x'+'11'.repeat(32)},/One node replaced/]]) test('a transaction one node gave up can still go through ('+String(words)+'): its activity is uncertain, offers a check and no retry',async()=>{
     const x=setup();
     try {
         const status=type=>x.w.api.registry.createType('ExtrinsicStatus',type);
-        x.w.api.rpc.author.submitAndWatchExtrinsic=ext=>{x.w.submitted.push(ext.toHex());return of(status('Ready'),status('Dropped'));};
+        x.w.api.rpc.author.submitAndWatchExtrinsic=ext=>{x.w.submitted.push(ext.toHex());return of(status('Ready'),status(type));};
         x.encode(); x.q('[data-review-call]').click();
         await x.wait('[data-review-confirm]');
         x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
-        for(let i=0;i<80 && !/One node dropped/.test(x.q('#submit').textContent);i++) await tick();
-        assert.match(x.q('#submit').textContent,/Not confirmed · .*One node dropped/);
+        for(let i=0;i<80 && !words.test(x.q('#submit').textContent);i++) await tick();
+        assert.match(x.q('#submit').textContent,new RegExp('Not confirmed · .*'+words.source));
         assert.match(x.q('[data-activity-list]').textContent,/Uncertain/);
         assert.doesNotMatch(x.q('[data-activity-list]').textContent,/Failed/);
         assert.ok(x.q('[data-activity-refresh]'));
         assert.equal(x.q('[data-activity-retry]'),null);
+    } finally {await x.close();}
+});
+test('the node refused it because one with the same number is pending: the words that stay have the heading',async()=>{
+    const x=setup();
+    try {
+        x.w.api.rpc.author.submitAndWatchExtrinsic=ext=>{x.w.submitted.push(ext.toHex());return throwError(()=>new Error('1014: Priority is too low: (1 vs 1)'));};
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && !/Uncertain/.test(x.q('[data-activity-list]').textContent);i++) await tick();
+        for(let i=0;i<80 && !/Not confirmed\. /.test(x.q('#submit').textContent);i++) await tick();
+        assert.match(x.q('#submit').textContent,/Not confirmed\. The node did not take this transaction/);
+        assert.equal(x.w.submitted.length,1);
+    } finally {await x.close();}
+});
+test('one node gave it up before the sending returned: the words that stay keep the link to look it up',async()=>{
+    const x=setup();
+    try {
+        const {api}=x.w, original=api.tx, status=t=>api.registry.createType('ExtrinsicStatus',t), txHash={toHex:()=>'0x'+'22'.repeat(32)};
+        const text=()=>x.q('#submit').textContent, until=async ok=>{for(let i=0;i<200 && !ok();i++)await tick();assert.ok(ok(),text());};
+        let shown='';
+        api.tx=Object.assign(call=>Object.assign(original(call),{send:async got=>{
+            const read=api.rpc.chain.getHeader; let block=false;
+            api.rpc.chain.getHeader=async()=>{const h=await read();setTimeout(()=>{block=true;},0);return h;};
+            got({status:status('Ready'),events:[],txHash}); await until(()=>block);   // the block it was sent at is known
+            got({status:status('Dropped'),events:[],txHash}); await until(()=>/Not confirmed · /.test(text()));
+            shown=text();
+            return ()=>{};
+        }}),original);
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        await until(()=>/Not confirmed\. /.test(text()));
+        assert.match(shown,/Look up the transaction/);
+        const line=[...x.q('#submit').querySelectorAll('[role="status"]')].find(e=>/^Not confirmed\. /.test(e.textContent)), links=[...line.querySelectorAll('a')];
+        assert.deepEqual(links.map(a=>[a.textContent,a.getAttribute('href')]),[['Look up the transaction','/tx/256/0x'+'22'.repeat(32)]]);
+    } finally {await x.close();}
+});
+test('a failure in a block is recorded as one',async()=>{
+    const x=setup();
+    try {
+        const {api}=x.w, original=api.tx, row=()=>JSON.parse(x.win.localStorage.getItem('pdex.activity.v1')||'[{}]')[0];
+        const dispatchError=api.registry.createType('DispatchError','CannotLookup');
+        api.tx=Object.assign(call=>Object.assign(original(call),{send:async got=>{
+            got({status:api.registry.createType('ExtrinsicStatus',{InBlock:'0x'+'11'.repeat(32)}),events:[],dispatchError,txHash:{toHex:()=>'0x'+'22'.repeat(32)}});
+            return ()=>{};
+        }}),original);
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && row().stage!=='failed';i++) await tick();
+        assert.deepEqual([row().stage,row().execution],['failed','failed'],x.q('#submit').textContent);
     } finally {await x.close();}
 });
 test('an end before anything was sent is never recorded as uncertain, also for a moment',async()=>{
@@ -547,4 +599,47 @@ test('the offline review states its end block, its time and that the tab must st
             x.q('[data-review-cancel]').click();await tick();
         }finally{await x.close();}
     }
+});
+
+// A replacement in the workspace: only a block says anything about the older one.
+const replacing=async(x,answer)=>{
+    const {w}=x, rows=()=>JSON.parse(x.win.localStorage.getItem('pdex.activity.v1')||'[]');
+    const until=async(ok,what)=>{for(let i=0;i<200 && !ok();i++)await tick();assert.ok(ok(),what+': '+x.q('#submit').textContent);};
+    const go=async()=>{x.q('[data-review-call]').click();await x.wait('[data-review-confirm]');x.q('.call-review input[type=checkbox]').click();x.q('[data-review-confirm]').click();};
+    x.encode();await go();await until(()=>w.submitted.length===1&&rows()[0].stage==='submitted','the older one was sent');
+    const older=rows()[0], sent=w.api.registry.createType('Extrinsic',w.submitted[0]);
+    w.api.rpc.author.pendingExtrinsics=async()=>[{isSigned:true,signer:w.pair.address,nonce:older.nonce,tip:older.tip,hash:older.txHash,method:sent.method}];
+    await x.wait('[data-activity-replace]');await tick();
+    x.q('[data-activity-list] input').value='100';x.q('[data-activity-replace]').click();
+    assert.equal(x.q('[data-review-call]').textContent,'Review replacement',x.q('[data-activity-message]').textContent);
+    answer?.();await go();
+    const newer=()=>rows().find(r=>r.replaces===older.id);
+    await until(()=>newer()&&['failed','included'].includes(newer().stage),'the newer one ended');
+    return {newer:newer(),older:rows().find(r=>r.id===older.id)};
+};
+for(const [name,fail] of [['declined in the wallet',x=>{x.fail=new Error('Cancelled');}],
+    ['refused before the sending',x=>{x.fail=new Error('Some words of a wallet');}],
+    ['refused by the node',x=>{x.w.api.rpc.author.submitAndWatchExtrinsic=ext=>{x.w.submitted.push(ext.toHex());return throwError(()=>new Error('1010: Invalid Transaction: Transaction has a bad signature'));};}]])
+    test('a replacement '+name+' says nothing about the older one, which can still go through',async()=>{
+        const x=setup();
+        try {
+            const {newer,older}=await replacing(x,()=>fail(x));
+            assert.deepEqual([newer.stage,newer.execution],['failed',null]);
+            assert.ok(['submitted','uncertain'].includes(older.stage),older.stage);
+        } finally {await x.close();}
+    });
+test('a replacement that failed in a block that is not final: the older one is not settled yet',async()=>{
+    const x=setup();
+    try {
+        const {newer,older}=await replacing(x,()=>{
+            const {api}=x.w, original=api.tx, dispatchError=api.registry.createType('DispatchError','CannotLookup');
+            api.tx=Object.assign(call=>Object.assign(original(call),{send:async got=>{
+                got({status:api.registry.createType('ExtrinsicStatus',{InBlock:'0x'+'11'.repeat(32)}),events:[],dispatchError,txHash:{toHex:()=>'0x'+'22'.repeat(32)}});
+                return ()=>{};
+            }}),original);
+        });
+        assert.deepEqual([newer.stage,newer.execution],['included','failed']);
+        assert.equal(older.stage,'submitted');
+        assert.ok(x.q('[data-activity-refresh]'));
+    } finally {await x.close();}
 });

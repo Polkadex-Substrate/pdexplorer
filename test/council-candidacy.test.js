@@ -203,7 +203,7 @@ test('wallet changes while constructing the call prevent sending; failures requi
 });
 
 test('an end that can still go through is a note in the withdrawal dialog, the next error is red again', async () => {
-    const w = uiWorld(), line = w.get('council-withdraw-error'), open = buildTxModel({}, { type: 'Dropped' }, null, null), real = buildTxModel({}, { type: 'Usurped' }, null, null);
+    const w = uiWorld(), line = w.get('council-withdraw-error'), open = buildTxModel({}, { type: 'Dropped' }, null, null), real = buildTxModel({}, 'failed', null, new Error('1010: Invalid Transaction: Inability to pay some fees'));
     line.setAttribute('role', 'alert');
     for (const [m, state, role] of [[open, 'note', 'status'], [real, null, 'alert'], [open, 'note', 'status']]) {
         await w.ui.open();

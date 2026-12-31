@@ -770,3 +770,10 @@ describe('the module (spec 5.15)', () => {
         assert.ok(!/[\u2013\u2014]/.test(SRC), 'an en or em dash in lib/validator-payout.js');
     });
 });
+
+test('the note of a stop: rewards that cannot be paid are an error, also when the stop was neutral', () => {
+    const v = { phase: 'stopped', message: 'Cancelled.', neutral: true, paid: 0 };
+    assert.equal(need('validatorPayoutNote')({ ...v, gone: [] }, { name: 'Alice' }).state, 'note');
+    const n = need('validatorPayoutNote')({ ...v, gone: [{ era: 1 }] }, { name: 'Alice' });
+    assert.deepEqual([n.state, n.disable, n.text === v.message], ['error', true, false]);
+});

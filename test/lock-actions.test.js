@@ -477,7 +477,8 @@ describe('runLockAction: the click path (submitSignedTx, then the chain check)',
             return [type, open, /error/.test(msg.className)];
         };
         assert.deepEqual(await end([{ type: 'Dropped' }, null, null]), ['failed', true, false]);
-        assert.deepEqual(await end([{ type: 'Usurped' }, null, null]), ['failed', false, true]);
+        assert.deepEqual(await end([{ type: 'Usurped' }, null, null]), ['failed', true, false], 'replaced in the pool of one node: only one of the two can land');
+        assert.deepEqual(await end(['failed', null, new Error('1010: Invalid Transaction: Inability to pay some fees')]), ['failed', false, true]);
         assert.deepEqual(await end(['failed', null, { preflight: true, message: 'Nothing was sent.' }]), ['refused', false, true]);
         assert.deepEqual(await end(['failed', null, new Error('Cancelled')]), ['refused', false, false], 'declined in the wallet: neutral');
     });

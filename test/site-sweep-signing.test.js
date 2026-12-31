@@ -32,6 +32,7 @@ import { createSpendMotionUI } from '../lib/treasury-spend-view.js';
 import { buildSpendMotion, decodeSpendMotion } from '../lib/treasury-spend.js';
 import * as uiParts from '../lib/ui-parts.js';
 import * as payoutSplit from '../lib/payout-split.js';
+import { notConfirmed } from '../lib/tx-status.js';
 
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
 const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
@@ -239,7 +240,7 @@ const PAYOUT_PER_CALL = { refTime: 132_386_000_000n, proofSize: 997_088n };
 const payoutChain = () => ({ setPayoutModalMode: () => {}, globalApi: { registry: api.registry, consts: api.consts, query: { staking: { claimedRewards: async () => [] } } },
     payoutWeigher: () => ({ build: (list) => ({ n: list.length, encodedLength: 64 * list.length }),
         weigh: async (t) => ({ refTime: PAYOUT_PER_CALL.refTime * BigInt(t.n) + 5_000_000n * BigInt(t.n + 1), proofSize: PAYOUT_PER_CALL.proofSize * BigInt(t.n) }) }),
-    walletSession: { signingCheck: () => () => true }, ...payoutSplit, ...signWait });
+    walletSession: { signingCheck: () => () => true }, ...payoutSplit, ...signWait, notConfirmed });
 const PAYOUT_PRELUDE = 'const PAYOUT_BATCH_MAX = 30;\nlet payoutRun = null;\n';
 
 describe('Pay out (SIGNING VIEW): P1, I31', () => {

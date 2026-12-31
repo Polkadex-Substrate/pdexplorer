@@ -5174,7 +5174,7 @@ a.ui-action { text-decoration: none; }
 
 /* Hint and message states (row I31, lib/ui-parts.js setHint): colour by data-state, never from script. */
 .staking-error[data-state="ok"], .staking-error[data-state="error"], .stake-hint[data-state="ok"], .stake-hint[data-state="error"] { color: var(--text-primary); }
-.staking-error[data-state="note"], .stake-hint[data-state="note"], .ui-field-error[data-state="note"] { color: var(--text-secondary); }
+.staking-error[data-state="note"], .stake-hint[data-state="note"], .ui-field-error[data-state="note"], .validate-msg[data-state="note"] { color: var(--text-secondary); }
 .ui-field-error[data-state="note"] .bx { color: inherit; }
 .staking-error > .ui-hint-icon { margin-right: 6px; font-size: 16px; vertical-align: -3px; }
 [data-state] > .ui-hint-icon { margin-right: 6px; font-size: 16px; vertical-align: -3px; }

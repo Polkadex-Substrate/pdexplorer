@@ -13,6 +13,7 @@ import { PAGE_DIALOG_IDS } from '../lib/close-control.js';
 import { SIGNING_MODAL_IDS } from '../lib/wallet-aware.js';
 import { startInputActionsObserver } from '../lib/input-actions.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
+import { closedWhileSending, declined, openEnds, refusedByNode } from './helpers/multisig-review-dom.js';
 import { PDEX, ME, CONTROLLER, STASH, V1, V2, V3, CHUNKS, dialogWorld, closeWorlds, defer, flush, text } from './helpers/restake-world.js';
 
 const SCRIPT = readRepo('script.js', import.meta.url);
@@ -478,6 +479,14 @@ describe('a result nobody knows: no second transaction', () => {
             const x = await ready({ multisig: true });
             await x.sign(); await x.jobs[0].o.onMultisigEnd(end, { text: '' });
             await free(x);
+        }
+    });
+    test('a review closed while sending, and the watch ended without an answer: held back; refused by the node or declined: free', async () => {
+        for (const m of [...openEnds(), refusedByNode(), declined()]) {
+            const end = await closedWhileSending(m), w = await ready({ multisig: true });
+            await w.sign();
+            await w.jobs[0].o.onMultisigEnd(...end);
+            if (m.tone === 'neutral' && m.stage === 'failed') { assert.equal(isOpen(w), false, m.key); await w.open(); refused(w, MANY); } else await free(w);
         }
     });
     test('over once a newer read shows what this rebond does to the amounts, by itself', async () => {

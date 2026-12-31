@@ -123,12 +123,12 @@ test('unsigned validation cannot bypass an active migration',async()=>{
     await assert.rejects(async()=>{const run=await submitUnsignedCall(args);run.destroy();},/migration/i);
     assert.equal(state.sent.length,0);assert.equal(state.reviews.length,0);
 });
-for (const [type, open] of [['Dropped', true], ['Invalid', true], ['Usurped', false]]) test(`unsigned ${type}: ${open ? 'one node gave it up, so it is not confirmed and not failed' : 'stays failed'}, and the watch ends`, async () => {
+for (const type of ['Dropped', 'Invalid', 'Usurped']) test(`unsigned ${type}: one node gave it up, so it is not confirmed and not failed, and the watch ends`, async () => {
     const {state, args} = setup();
     await submitUnsignedCall(args);
     state.callback({status:{type}, events:[]});
     const {stage, body} = state.shown.at(-1);
-    assert.deepEqual([stage, body], open ? ['waiting', 'Not confirmed. One node gave it up, another may still hold it. Check before you send it again.'] : ['failed', 'Unsigned transaction failed.']);
+    assert.deepEqual([stage, body], ['waiting', 'Not confirmed. One node gave it up, another may still hold it. Check before you send it again.']);
     assert.equal(state.releases, 1);
     const n = state.shown.length;
     state.callback({status:{type:'Finalized'}, events:[]});

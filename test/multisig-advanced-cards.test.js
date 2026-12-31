@@ -911,7 +911,7 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
         assert.equal(w.log.submits.length, 0);
     });
     test('Add proxy: an end that can still go through is a note with the info icon, the next error is red again, and a new press clears it', async () => {
-        const w = world(route()), end = (type) => buildTxModel({ key: 'proxy.add' }, { type }, null, null), open = end('Dropped'), real = end('Usurped');
+        const w = world(route()), end = (type) => buildTxModel({ key: 'proxy.add' }, { type }, null, null), open = end('Dropped'), real = buildTxModel({ key: 'proxy.add' }, 'failed', null, new Error('1010: Invalid Transaction: Inability to pay some fees'));
         await w.ctx.renderWalletAdvancedSection(A, true);
         await flush();
         const line = w.q('#proxy-add-error'), press = (v) => { w.q('#proxy-add-delegate').value = v; w.q('#proxy-add-submit').click(); };

@@ -197,6 +197,6 @@ describe('the four messages', () => {
     test('keys and stages are as before, and so are the other texts', () => {
         assert.deepEqual([now['pool.Nonce'].key, now['pool.Validation'].key], ['pool.Nonce', 'pool.Validation']);
         assert.deepEqual(Object.keys(STATUS_FAILURE_TEXT), ['Dropped', 'Usurped', 'Invalid', 'FinalityTimeout']);
-        assert.match(STATUS_FAILURE_TEXT.Usurped, /^Another transaction from your account replaced this one/); assert.match(STATUS_FAILURE_TEXT.FinalityTimeout, /not finalized in time/);
+        assert.equal(STATUS_FAILURE_TEXT.Usurped, 'One node replaced this transaction with another one from your account. Only one of the two can go through, usually the newer one. Check your account page before you send anything again.'); assert.match(STATUS_FAILURE_TEXT.FinalityTimeout, /not finalized in time/);
     });
 });

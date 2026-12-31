@@ -15,6 +15,7 @@ import { bodyOf, stripComments } from './helpers/source.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { payoutSignSet } from '../lib/payout-refresh.js';
 import * as split from '../lib/payout-split.js';
+import { buildTxModel, notConfirmed } from '../lib/tx-status.js';
 
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
 const VP = await load('../lib/validator-payout.js');
@@ -78,7 +79,7 @@ function world({ maxCalls = 100, entries = pages5(), account = { address: BOB, s
         payoutSignSet, globalApi: chain.api, currentWalletData: null,
         payoutRefresh: { model: () => ({ button: 'enabled', payable: [{ era: 1290, validator: ALICE, amount: 1.5 }], payableTotal: 1.5 }), signable: () => [{ era: 1290, validator: ALICE, amount: 1.5 }],
             modalLine: () => {}, paint: () => {}, rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.era}:${e.validator}">Era ${e.era}</div>`).join('') },
-        ...split, ...VP, ...signWait
+        ...split, ...VP, ...signWait, notConfirmed
     });
     vm.runInContext([line('const PAYOUT_BATCH_MAX = '), 'let payoutRun = null;',
         ...['openValidatorPayoutModal', 'openPayoutModal', 'submitPayoutTx', 'batchTx', 'buildPayoutCall', 'payoutWeigher'].map(lift)].join('\n'), ctx);
@@ -259,6 +260,16 @@ describe('not bonded and paid first (spec 3.4, 3.5, 5.11, 5.12)', () => {
         assert.equal(w.calls.length, 1, 'a click after AlreadyClaimed signed again');
         assert.equal(w.text(), 'These rewards were paid out a moment ago by another account. Nothing to sign.');
     });
+    test('an open end and a no in the wallet are neutral with the info icon, a failure is red', async () => {
+        const end = (...a) => buildTxModel({ key: 'staking.payout' }, ...a), look = (w) => [w.state(), w.get('payout-modal-error').querySelector('i').className];
+        for (const [m, want, words] of [[end({ type: 'Usurped' }, null, null), ['note', 'bx bx-info-circle ui-hint-icon'], /not confirmed in a block/],
+            [end('failed', null, new Error('Cancelled')), ['note', 'bx bx-info-circle ui-hint-icon'], /did not go through/],
+            [end('failed', null, new Error('Some words of a wallet')), ['error', 'bx bx-error-circle ui-hint-icon'], /did not go through/]]) {
+            const w = world(); await w.open(); await w.submit();
+            w.calls[0].onError(m.text, m);
+            for (let i = 0; i < 2; i++) { assert.deepEqual(look(w), want, m.key); assert.match(w.text(), words); await flush(); }
+        }
+    });
     test('review round 2, item 4: the validator stops staking after part 1 was paid: not Nothing was sent', async () => {
         const w = world({ maxCalls: 4 });
         await w.open();
@@ -289,9 +300,9 @@ describe('not bonded and paid first (spec 3.4, 3.5, 5.11, 5.12)', () => {
         assert.equal(w.text(), t + ' Nothing was paid; only the fee was charged.');
     });
     test('one node gave it up, and it can still go through: the words for a result that is not known', async () => {
-        for (const key of ['pool.Dropped', 'pool.Invalid', 'pool.Nonce', 'pool.FinalityTimeout', 'net.ConnectionLost']) {
+        for (const key of ['pool.Dropped', 'pool.Invalid', 'pool.Usurped', 'pool.Nonce', 'pool.FinalityTimeout', 'net.ConnectionLost']) {
             const w = world(); await w.open(); await w.submit();
-            w.calls[0].onError('It can still go through.', { stage: 'failed', key, text: 'It can still go through.' }); await flush();
+            w.calls[0].onError('It can still go through.', { stage: 'failed', tone: 'neutral', key, text: 'It can still go through.' }); await flush();
             assert.equal(w.text(), split.payoutUnconfirmedText({ index: 1, total: 1 }), key);
         }
     });

@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { makeProfile, openTab, fakeExtension } from './helpers/wallet-world.js';
 import { parseRules } from './helpers/css-rules.js';
-import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
+import { openEnds, refusedByNode, reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 
 const PDEX = 10n ** 12n;
 const s = (v) => v.toString();
@@ -754,6 +754,8 @@ describe('(295) a multisig review that closed: the row says how, and reads the l
         ['closed unsigned', async (r) => { await r.close(); }, PLAIN, 'is-info', 'bx-info-circle', 0],
         ['cancelled in the wallet, then closed', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN, 'is-info', 'bx-info-circle', 0],
         ['closed while in flight, then not confirmed', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED, 'is-wait', 'bx-error', 1],
+        ...openEnds().map(m => [`closed while in flight, then ${m.key}`, async (r) => { await r.sign(); await r.close(); await r.fail(m); }, NOT_CONFIRMED, 'is-wait', 'bx-error', 1]),
+        ['closed while in flight, then refused by the node', async (r) => { await r.sign(); await r.close(); await r.fail(refusedByNode()); }, PLAIN, 'is-info', 'bx-info-circle', 0],
         ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN, 'is-wait', 'bx-error', 1],
         ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED, 'is-error', 'bx-error-circle', 1]
     ];

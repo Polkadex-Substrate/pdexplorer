@@ -21,12 +21,14 @@ import { createMultisigUI } from '../lib/multisig-view.js';
 import { normalizeMultisig } from '../lib/multisig.js';
 import { buildTxModel } from '../lib/tx-status.js';
 import { A, B, C } from './helpers/wallet-world.js';
+import { declined, openEnds, refusedByNode } from './helpers/multisig-review-dom.js';
 
 const CALL = '0x0400';
 
 function el(id) {
     return {
         id, disabled: false, textContent: '', value: '0', style: {}, listeners: {}, innerHTML: '',
+        attributes: {}, getAttribute(n) { return this.attributes[n] ?? null; }, setAttribute(n, v) { this.attributes[n] = String(v); }, removeAttribute(n) { delete this.attributes[n]; },
         addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
         focus() {}, select() {}, querySelector() { return null; },
         fire(type) { return Promise.all((this.listeners[type] || []).map(fn => fn())); }
@@ -163,6 +165,20 @@ describe('the multisig review reports how it ended', () => {
         await v.close();
         v.last().onStage(stage, {});
         assert.deepEqual(v.ends.map(e => [e.outcome, e.model.text]), [['closed', NOT_CONFIRMED]], 'closed while in flight');
+    });
+    test('an end of the watch that can still go through is not confirmed too, closed after it or while in flight; a refusal and a no in the wallet are not', async () => {
+        const NOT_CONFIRMED = 'Submission is not confirmed. Check its status and refresh pending transactions before signing again.';
+        const all = [...openEnds().map(m => [m, NOT_CONFIRMED]), [refusedByNode(), ''], [declined(), '']];
+        assert.equal(new Set(all.map(([m]) => m.key)).size, 8);
+        for (const [m, text] of all) for (const first of [true, false]) {
+            const w = world();
+            await w.open(); await w.sign();
+            if (first) await w.close();
+            w.last().onStage(m.stage, m); w.last().onError(m.text, m);
+            if (!first) { assert.equal(w.parts()['#multisig-review-sign'].disabled, true, 'not signed again as it is'); await w.close(); }
+            await new Promise(r => setTimeout(r, 0));
+            assert.deepEqual(w.ends.map(e => [e.outcome, e.model.text, e.model.ranFailed]), [['closed', text, false]], m.key + (first ? ', closed while in flight' : ', then closed'));
+        }
     });
     // utility.forceBatch in a multisig: the call ran and paid some items, one failed. The status card calls that failed.
     const ev = (section, method, data = []) => ({ event: { section, method, data } });

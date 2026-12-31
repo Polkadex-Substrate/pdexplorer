@@ -22,8 +22,9 @@ import { closeSigningModals } from '../lib/wallet-aware.js';
 import { createWalletSession } from '../lib/wallet-session.js';
 import { createSourceRegistry, signingKeys, findSigner } from '../lib/wallet-sources.js';
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
-import { buildTxModel, BUTTON_STAGE_TEXT } from '../lib/tx-status.js';
+import { buildTxModel, BUTTON_STAGE_TEXT, notConfirmed } from '../lib/tx-status.js';
 import { createMultisigUI } from '../lib/multisig-view.js';
+import { declined, openEnds, refusedByNode } from './helpers/multisig-review-dom.js';
 import { normalizeMultisig } from '../lib/multisig.js';
 import { A, B, C } from './helpers/wallet-world.js';
 
@@ -107,7 +108,7 @@ function world(t, { mode = 'validator', source = 'polkadot-js', extra = [], mult
         payoutRefresh: { model: () => ({ button: 'enabled', payable: own, payableTotal: 3 }), signable: () => own, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.era}:${e.validator}">Era ${e.era}</div>`).join('') },
         closeSigningModals, releasePageCharts: () => {}, stopCouncilPolling: () => {}, democracyView: { stop: () => {} }, govDetailPage: { stop: () => {} }, pageScope: { leave: () => {} }, routeGeneration: 0,
-        validatorPayoutSlot: null, ...split, ...VP, ...signWait, ...payoutReviewLib
+        validatorPayoutSlot: null, ...split, ...VP, ...signWait, ...payoutReviewLib, notConfirmed
     });
     // entry: the button the click comes from is the real one (the wallet tile, or the validator page's row), through the
     // script's own wiring, with the real modules behind it.
@@ -500,7 +501,7 @@ for (const mode of ['validator', 'own']) {
                 assert.notEqual(vm.runInContext('payoutRun.seq.view().phase', w.ctx), 'signing', 'the sequence is stuck in signing');
                 assert.equal(w.st.unhandled, undefined, 'the error went nowhere');
                 assert.equal(w.text(), words);
-                assert.equal(w.state(), 'error');
+                assert.equal(w.state(), words === THREW ? 'error' : 'note', 'after the wallet may have been asked nobody knows: not red');
                 assert.deepEqual(w.button(), idle, 'the button is not usable again');
                 assert.deepEqual([w.st.signs.length, w.st.sends], [0, 0]);
                 mend();
@@ -830,6 +831,15 @@ for (const mode of ['validator', 'own']) {
             assert.equal(r.submits.length, 1, 'something was sent again');
             w.st.claimed.add(1293);   // it did land, partly
             await freshNext(w);
+        });
+        for (const m of [...openEnds(), refusedByNode(), declined()]) for (const first of [true, false]) real(`${m.key}, the review closed ${first ? 'while it was on its way' : 'afterwards'}`, async (w, r) => {
+            const open = m.stage === 'failed' && m.tone === 'neutral';
+            if (first) await r.close();
+            await r.finish('failed', 'onError', m);
+            if (!first) await r.close();
+            released(w);
+            assert.deepEqual(w.st.notices, [open ? NOT_CONFIRMED : NOTHING_PAID]);
+            assert.equal(r.submits.length, 1, 'something was sent again');
         });
         for (const first of [true, false]) real(`it ran, one reward paid and one not, the review ${first ? 'closed before' : 'still open'}: said so, and the next part is read from the chain`, async (w, r) => {
             if (first) await r.close();
