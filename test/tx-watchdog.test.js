@@ -428,7 +428,7 @@ function dialog(role = 'Member') {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const nodes = new Map([...html.matchAll(/id="((?:council-withdraw|close-council-withdraw|cancel-council-withdraw)[^"]*)"/g)].map(([, id]) => [id, {
         style: {}, textContent: '', innerHTML: '', disabled: false, checked: false, handlers: {},
-        addEventListener(type, fn) { this.handlers[type] = fn; }, focus() {}, setAttribute() {}, removeAttribute() {},
+        addEventListener(type, fn) { this.handlers[type] = fn; }, focus() {}, getAttribute() { return null; }, setAttribute() {}, removeAttribute() {},
         async fire(type = 'click') { await this.handlers[type]?.({ target: this }); }
     }]));
     const state = { role };

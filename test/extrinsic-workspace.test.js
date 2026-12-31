@@ -20,6 +20,7 @@ function setup(getMetadata) {
     const ctx = () => ({ ...w.context(), registry:w.api.registry, metadata:w.api.runtimeMetadata,
         specVersion:394, transactionVersion:3, genesisHash:w.api.genesisHash.toHex(), source:'private-source' });
     let change, signatures = 0;
+    const x = {};
     const copied = [];
     const editor = mountScaleCallWorkspace(q('#editor'), { getContext:ctx });
     const mount = () => mountExtrinsicWorkspace(q('#submit'), { editor, getMetadata, getContext:ctx,
@@ -27,6 +28,7 @@ function setup(getMetadata) {
         multisigs: () => [w.multisig], writeText: async text => copied.push(text),
         getSigner:async () => ({ signPayload:async p => {
             signatures++;
+            if(x.fail)throw x.fail;
             return { id:0, signature:w.api.registry.createType('ExtrinsicPayload',p,{version:p.version}).sign(w.pair).signature };
         } }) });
     let ui = mount();
@@ -44,9 +46,9 @@ function setup(getMetadata) {
         for (let i=0;i<80 && !q(s);i++) await tick();
         assert.ok(q(s),s+' missing: '+q('#submit').textContent); return q(s);
     };
-    return {w, win, q, ctx, field, encode, wait, copied, signatures:()=>signatures,
+    return Object.assign(x,{w, win, q, ctx, field, encode, wait, copied, signatures:()=>signatures,
         change:()=>change?.(), remount:()=>{ui.destroy();ui=mount();},
-        close: async () => {ui.destroy();editor.destroy();w.api.query.system.account=undefined;w.drop();await win.happyDOM.close();} };
+        close: async () => {ui.destroy();editor.destroy();w.api.query.system.account=undefined;w.drop();await win.happyDOM.close();} });
 }
 for (const kind of ['direct','proxy','multisig']) test(kind+' uses exact shared review, with no signature on cancel',async () => {
     const x=setup();
@@ -201,6 +203,22 @@ test('a transaction one node dropped can still go through: its activity is uncer
         assert.doesNotMatch(x.q('[data-activity-list]').textContent,/Failed/);
         assert.ok(x.q('[data-activity-refresh]'));
         assert.equal(x.q('[data-activity-retry]'),null);
+    } finally {await x.close();}
+});
+test('an end before anything was sent is never recorded as uncertain, also for a moment',async()=>{
+    const x=setup();
+    try {
+        x.fail=new Error('WebSocket is not connected');
+        const stages=[], store=x.win.Storage.prototype, set=store.setItem;
+        store.setItem=function(k,v){for(const m of String(v).matchAll(/"stage":"(\w+)"/g))stages.push(m[1]);return set.call(this,k,v);};
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && !/Failed/.test(x.q('[data-activity-list]').textContent);i++) await tick();
+        assert.match(x.q('[data-activity-list]').textContent,/Failed/);
+        assert.ok(stages.includes('signing') && !stages.includes('uncertain'),stages.join());
+        assert.equal(x.w.submitted.length,0);
+        assert.ok(x.q('[data-activity-retry]'));
     } finally {await x.close();}
 });
 test('multiple tab drafts restore after remount, and forgetting one removes its data',async()=>{

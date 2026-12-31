@@ -153,7 +153,7 @@ describe('F-056 — submitSignedTx supports an async builder', () => {
     // Promise. `Promise.signAndSend` is undefined — a TypeError inside the
     // wallet flow, after the extension prompt, at the worst possible moment.
     const fn = src.slice(src.indexOf('async function submitSignedTx('),
-                         src.indexOf('async function submitSignedTx(') + 4000);
+                         src.indexOf('async function submitSignedTx(') + 4400);
 
     test('buildTx is awaited', () => {
         assert.match(fn, /const tx = await buildTx\(globalApi\);/,

@@ -42,7 +42,7 @@ import { describeAccountLocks } from '../lib/balance-locks.js';
 import { readAccountLocks } from '../lib/balance-locks-chain.js';
 import { registerBalanceLocksRoute } from '../lib/balance-locks-api.js';
 import { renderBalanceLocks, runLockAction, mountBalanceLocks } from '../lib/balance-locks-view.js';
-import { successCopy, PENDING_TITLE, ERROR_COPY, ACTION_KEYS } from '../lib/tx-status.js';
+import { successCopy, buildTxModel, PENDING_TITLE, ERROR_COPY, ACTION_KEYS } from '../lib/tx-status.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { registryFromMetadata, loadFixture } from './helpers/extrinsic-builders.js';
 import { democracyChain } from './helpers/democracy-chain.js';
@@ -466,6 +466,19 @@ describe('runLockAction: the click path (submitSignedTx, then the chain check)',
         await runLockAction('migrate-currency', { model: orphanModel, address: ME, button: {}, msg,
             deps: { submit: async (o) => { o.onError(ERROR_COPY['staking.AlreadyMigrated']); }, connected: () => OTHER, isSame: same, api: () => fakeTxApi() } });
         assert.equal(msg.textContent, ERROR_COPY['staking.AlreadyMigrated']);
+    });
+    test('an end that can still go through is reported open and without the error look; a real one and one before the sending are not', async () => {
+        const end = async (error, extra = {}) => {
+            const msg = msgEl(), reports = [], m = buildTxModel({ key: 'staking.migrateCurrency' }, ...error, extra);
+            await runLockAction('migrate-currency', { model: orphanModel, address: ME, button: {}, msg,
+                deps: { submit: async (o) => { o.onError(m.text, m); }, connected: () => OTHER, isSame: same, api: () => fakeTxApi(), report: (r) => reports.push(r) } });
+            const { type, text, open } = reports.at(-1);
+            assert.deepEqual([msg.textContent, text], [m.text, m.text]);
+            return [type, open, /error/.test(msg.className)];
+        };
+        assert.deepEqual(await end([{ type: 'Dropped' }, null, null]), ['failed', true, false]);
+        assert.deepEqual(await end([{ type: 'Usurped' }, null, null]), ['failed', false, true]);
+        assert.deepEqual(await end(['failed', null, { preflight: true, message: 'Nothing was sent.' }]), ['refused', false, true]);
     });
     test('a refused spec never reaches submit', async () => {
         const msg = msgEl(); let submitted = 0;

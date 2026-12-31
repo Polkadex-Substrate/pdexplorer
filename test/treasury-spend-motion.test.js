@@ -15,7 +15,7 @@ import { encodeAddress } from '@polkadot/util-crypto';
 import { spendThresholdRange, checkSpendForm, readHeadNumber, buildSpendMotion, decodeSpendMotion, readCouncilSeats, SPEND_CAP_ERROR } from '../lib/treasury-spend.js';
 import { createSpendMotionUI } from '../lib/treasury-spend-view.js';
 import { MOTION_TEMPLATES } from '../lib/motion-templates.js';
-import { successCopy, evaluateEvents } from '../lib/tx-status.js';
+import { successCopy, evaluateEvents, buildTxModel } from '../lib/tx-status.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { readRepo, stripComments, bodyOf } from './helpers/source.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
@@ -174,7 +174,7 @@ describe('the built motion on the real codec (metadata fixture)', () => {
 function viewWorld({ members = [A, B, C, D, E], connected = A } = {}) {
     const html = readRepo('index.html', import.meta.url);
     const node = () => ({ style: {}, textContent: '', innerHTML: '', value: '', disabled: false, attrs: {}, handlers: {},
-        addEventListener(type, fn) { this.handlers[type] = fn; }, setAttribute(k, v) { this.attrs[k] = String(v); }, focus() {},
+        addEventListener(type, fn) { this.handlers[type] = fn; }, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); }, removeAttribute(k) { delete this.attrs[k]; }, focus() {},
         async fire(type = 'click') { await this.handlers[type]?.({ target: this }); } });
     const nodes = new Map([...html.matchAll(/id="(treasury-spend-[\w-]+)"/g)].map(([, id]) => [id, node()]));
     const w = { slot: node(), submitted: [], built: [], reads: 0, gate: null, selected: connected, seats: { pallet: 'council', members }, head: 1000, headFail: null };
@@ -302,6 +302,16 @@ describe('review, then sign', () => {
         await w.get('check').fire();
         assert.match(w.get('error').textContent, /Could not read the current block: node unreachable/);
         assert.equal(w.get('sign').disabled, true);
+    });
+    test('an end that can still go through is a note, the next error is red again', async () => {
+        const w = viewWorld(), line = w.get('error'), m = buildTxModel({}, { type: 'Dropped' }, null, null);
+        await w.open(); w.fill(); await w.get('check').fire();
+        w.submitWith = async (opts) => { opts.onError(m.text, m); };
+        await w.get('sign').fire();
+        assert.deepEqual([line.textContent, line.getAttribute('data-state'), line.style.display], [m.text, 'note', 'block']);
+        w.fill({ 'valid-from': '1' }); await w.get('valid-from').fire('input'); await w.get('check').fire();
+        assert.ok(line.textContent && line.textContent !== m.text);
+        assert.equal(line.getAttribute('data-state'), null);
     });
     test('if the chain passes the valid-from block between review and signing, nothing is signed', async () => {
         const w = viewWorld();

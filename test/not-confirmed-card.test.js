@@ -12,8 +12,9 @@ import { HELP_TOPICS } from '../lib/help-topics.js';
 import { demPendingStage, democracyCells } from '../lib/democracy-patch.js';
 import { govActionModel, renderGovActions } from '../lib/gov-actions.js';
 import { rowMessage } from '../lib/lock-rows.js';
+import * as signWait from '../lib/sign-wait.js';
 import { declsAt, declsIn } from './helpers/phone-width.js';
-import { world, closeWorlds, settings } from './helpers/dialog-world.js';
+import { world, closeWorlds, settings, ACTIONS, flush } from './helpers/dialog-world.js';
 import { bodyOf, readRepo } from './helpers/source.js';
 import { Window } from 'happy-dom';
 
@@ -102,9 +103,11 @@ describe('a real failure stays Failed and red', () => {
         });
     }
     // The block was read, its result was not, and then the watch ended: no failure was seen, so none is claimed.
-    test('in a block whose result could not be read: not confirmed, with the block', () => {
+    test('in a block whose result could not be read: not confirmed, with the look up, else the block', () => {
         const m = buildTxModel(...OPEN['pool.FinalityTimeout'], { ...SEEN, blockNumber: 9 });
-        assert.deepEqual([m.stageText, m.tone, m.links], ['Not confirmed', 'neutral', [{ href: '/block/9', label: 'Block #9' }, ACCOUNT]]);
+        assert.deepEqual([m.stageText, m.tone, m.links], ['Not confirmed', 'neutral', [LOOK, ACCOUNT]]);
+        const block = { href: '/block/9', label: `Block #${9}` };
+        assert.deepEqual(buildTxModel(...OPEN['pool.FinalityTimeout'], { txHash: HASH, address: ME, blockNumber: 9 }).links, [block, ACCOUNT], 'the block, when the look up has no start');
     });
     test('Cancelled stays Cancelled', () => {
         const m = buildTxModel(A, 'failed', null, new Error('Cancelled'), SEEN);
@@ -200,5 +203,113 @@ describe('phones and help', () => {
         assert.match(item, /Your account/);
         assert.match(item, /[Dd]o not send it again/);
         assert.match(topic(), /<b>Not confirmed<\/b> cards stay until you close them/);
+    });
+});
+
+// One look for the line of every dialog that signs: an info icon and the muted colour for an end that can still go through, the
+// error icon and the red for every other one, whatever stood there before.
+describe('the line in the dialogs that sign', () => {
+    const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Usurped'], SEEN);
+    const icon = (el) => { const i = el.querySelectorAll('i'); return i.length === 1 && i[0].getAttribute('aria-hidden') === 'true' && i[0].className; };
+    const look = (el) => [el.textContent, el.getAttribute('data-state'), icon(el)];
+    const NOTE = ['note', 'bx bx-info-circle ui-hint-icon'], RED = [null, 'bx bx-error-circle ui-hint-icon'], ERROR = ['error', RED[1]];
+    const line = signWait.showTxLineError;
+    const node = (html) => { const win = new Window({ settings }); win.document.body.innerHTML = html; return win.document.body.firstElementChild; };
+    test('showTxLineError: the look follows each message, in any order, and text is never markup', () => {
+        assert.equal(typeof line, 'function', 'lib/sign-wait.js has no showTxLineError');
+        const el = node('<div class="staking-error" style="display: none"></div>');
+        for (const [m, want] of [[open, NOTE], [real, RED], [open, NOTE], [undefined, RED], [true, NOTE], [false, RED]]) {
+            line(el, 'x <b>1</b>', m);
+            assert.deepEqual([...look(el), el.style.display, el.getAttribute('role')], ['x <b>1</b>', ...want, 'block', null]);
+        }
+        line(el, 'x', real, 'error'); assert.deepEqual(look(el), ['x', ...ERROR]);
+        line(el, 'x', open, 'error'); assert.deepEqual(look(el), ['x', ...NOTE]);
+        line(null, 'x');
+        line(el, signWait.SIGN_CLOSED_TEXT, real);
+        assert.deepEqual([el.textContent, el.getAttribute('data-state'), el.getAttribute('role')], [signWait.SIGN_CLOSED_TEXT, 'note', 'status'], 'a plain stop stays the note it was');
+        line(el, 'x', real); assert.deepEqual([el.getAttribute('data-state'), el.getAttribute('role')], [null, null]);
+    });
+    test('showTxLineError: a line that is read out at once keeps that for errors, also after a note', () => {
+        const el = node('<div class="staking-error" role="alert"></div>'), role = (...a) => { line(el, ...a); return el.getAttribute('role'); };
+        assert.equal(typeof line, 'function', 'lib/sign-wait.js has no showTxLineError');
+        assert.deepEqual([role('a', open), role('b', real), role(signWait.SIGN_CLOSED_TEXT), role('c', real)], ['status', 'alert', 'status', 'alert']);
+    });
+    describe('through the real dialogs', () => {
+        const FAIL = { Send: 'send-modal-error', Stake: 'stake-modal-error', Unstake: 'unstake-modal-error', Withdraw: 'unstake-modal-error', 'Save identity': 'identity-modal-error', 'Clear identity': 'identity-modal-error' };
+        for (const [name, id] of Object.entries(FAIL)) test(`${name}: neutral for an open end, red again for the next error`, async () => {
+            const w = world();
+            try {
+                const asked = []; w.run.takeSubmits((o) => asked.push(o));
+                await ACTIONS[name].open(w); await flush(); w.press(ACTIONS[name].button); await flush(); if (w.question.yes()) await flush();
+                assert.equal(asked.length, 1, 'not submitted');
+                const red = /Unstake|Withdraw/.test(name) ? ERROR : RED;
+                asked[0].onError(open.text, open); assert.deepEqual(look(w.el(id)), [open.text, ...NOTE]);
+                asked[0].onError(real.text, real); assert.deepEqual(look(w.el(id)), [real.text, ...red]);
+                asked[0].onError(open.text, open); w.press(ACTIONS[name].button); await flush(); if (w.question.yes()) await flush();
+                assert.notEqual(w.el(id).textContent, open.text);
+            } finally { await closeWorlds(); }
+        });
+        test('Unstake everything: the same', async () => {
+            const w = world();
+            try {
+                const asked = []; w.run.takeSubmits((o) => asked.push(o));
+                await ACTIONS.Unstake.open(w); w.run.fullUnstake(); await flush(); w.press('submit-unstake-tx-btn'); await flush();
+                assert.equal(asked[0].action.params.full, true);
+                asked[0].onError(open.text, open); assert.deepEqual(look(w.el('unstake-modal-error')), [open.text, ...NOTE]);
+                asked[0].onError(real.text, real); assert.deepEqual(look(w.el('unstake-modal-error')), [real.text, ...ERROR]);
+            } finally { await closeWorlds(); }
+        });
+        test('a Send check after an open end is red, not a note', async () => {
+            const w = world();
+            try { w.run.showSendError(open.text, open); w.run.showSendError('Enter a recipient address.'); assert.deepEqual(look(w.el('send-modal-error')), ['Enter a recipient address.', ...RED]); }
+            finally { await closeWorlds(); }
+        });
+        test('the vote on a referendum', async () => {
+            const el = node('<div id="referendum-vote-error" class="staking-error" style="display: none"></div>'), doc = el.ownerDocument;
+            doc.body.insertAdjacentHTML('beforeend', '<input id="referendum-vote-amount" value="5"><button id="submit-referendum-vote-btn"></button>');
+            const scope = { ...signWait, document: doc, pendingReferendumVote: { refIndex: 2, side: 'aye' }, isPositiveNumberInput: (x) => Number(x) > 0, pdexToPlanck: String, lockPeriodDays: () => 28, globalApi: {}, fanStage: () => () => {},
+                democracyView: { stage() {} }, govDetailPage: { stage() {} }, asked: [], submitSignedTx: async (o) => { scope.asked.push(o); } };
+            await new Function(...Object.keys(scope), `async ${bodyOf(readRepo('script.js', import.meta.url), 'submitReferendumVote')}\nreturn submitReferendumVote();`)(...Object.values(scope));
+            for (const [m, want] of [[open, NOTE], [real, RED]]) { scope.asked[0].onError(m.text, m); assert.deepEqual(look(el), [m.text, ...want]); }
+        });
+    });
+    test('every line has a class with a look for the note, and the icon stands apart from the words', () => {
+        const html = readRepo('index.html', import.meta.url);
+        for (const id of ['send-modal-error', 'stake-modal-error', 'unstake-modal-error', 'identity-modal-error', 'referendum-vote-error', 'council-withdraw-error', 'treasury-spend-error'])
+            assert.match(html, new RegExp(`id="${id}" class="staking-error"`), id);
+        assert.equal(declsIn('.staking-error[data-state="note"]', '').color, 'var(--text-secondary)');
+        assert.equal(declsIn('.ui-field-error[data-state="note"]', '').color, 'var(--text-secondary)');
+        assert.equal(declsIn('.ui-field-error[data-state="note"] .bx', '').color, 'inherit');
+        assert.equal(declsIn('.staking-error > .ui-hint-icon', '')['margin-right'], '6px');
+    });
+});
+
+describe('the card zone', () => {
+    test('phones: the buttons of the card are 44 px high like its links, Close too', () => {
+        for (const sel of ['.tx-card-copy', '.tx-card-copy-address', '.tx-card-close'])
+            for (const d of [declsAt(sel, 320), declsAt(sel, 640), declsIn(sel, '@media (pointer: coarse)')]) assert.equal(d['min-height'], '44px', sel);
+        assert.equal(declsAt('.tx-card-close', 320)['min-width'], '44px');
+        assert.equal(declsAt('.tx-card-copy', 1280)['min-height'], undefined);
+        assert.deepEqual(declsAt('.tx-card-copy-address', 1280), declsAt('.tx-card-copy', 1280), 'Copy address looks like Copy details');
+    });
+    test('two tall cards: the zone ends at the screen and scrolls, and no card is pressed flat', () => {
+        const z = declsIn('#tx-status-zone', '');
+        assert.deepEqual([z['max-height'], z['overflow-y']], ['calc(100vh - 36px)', 'auto']);
+        assert.equal(declsIn('.tx-card-slot', '')['flex-shrink'], '0');
+    });
+    test('a card whose stage changes is brought to its heading, unless the person is in another card', async () => {
+        const { showTxStatus, dismissTxStatus } = await import('../lib/tx-status-card.js');
+        const win = new Window({ settings }), before = globalThis.document;
+        globalThis.document = win.document;
+        try {
+            const show = (id, status) => showTxStatus({ ...A, id }, status, null, null, SEEN);
+            show('one', 'broadcast'); show('two', 'broadcast');
+            const zone = win.document.getElementById('tx-status-zone'), [one, two] = zone.children;
+            Object.defineProperty(one, 'offsetTop', { value: 0 }); Object.defineProperty(two, 'offsetTop', { value: 300 });
+            zone.scrollTop = 0; show('two', { type: 'Dropped' }); assert.equal(zone.scrollTop, 300);
+            zone.scrollTop = 7; show('two', { type: 'Dropped' }); assert.equal(zone.scrollTop, 7, 'the same stage moves nothing');
+            two.dispatchEvent(new win.Event('mouseenter')); show('one', { type: 'Dropped' }); assert.equal(zone.scrollTop, 7, 'the person reads the other card');
+            two.dispatchEvent(new win.Event('mouseleave')); dismissTxStatus('one'); dismissTxStatus('two');
+        } finally { globalThis.document = before; await win.happyDOM.close(); }
     });
 });
