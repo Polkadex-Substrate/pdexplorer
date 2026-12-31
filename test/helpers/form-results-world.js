@@ -75,7 +75,7 @@ export const FORMS = [
         async mount(x) { x.root = x.win.document.getElementById('identity-modal'); x.root.style.display = 'flex'; await mountIdentityEditor(x.root, x.signing); } },
     { name: 'identity links', status: '[data-links-status]', press: '[data-links-review]', verify: 'verifyLinks', good: /^Verified at finality\. Reopen to refresh\.$/, bad: /^No answer$/,
         async mount(x) { mountLinks(x.root, { ...x.signing, current: () => true }); open(x); await x.until(() => !x.q('[data-links-controls]').hidden); } },
-    { name: 'public proposal', status: '[data-proposal-result]', press: '[data-proposal-review]', verify: 'finalizedProposal', good: /^Proposer .* · Awaiting selection for a referendum\. · Proposal #3 · Preimage status · Discussion$/, bad: /^Finalized\. Check Democracy to verify the current record\.$/,
+    { name: 'public proposal', status: '[data-proposal-result]', press: '[data-proposal-review]', verify: 'finalizedProposal', good: /^Proposer .* · Awaiting selection for a referendum\. Proposal #3 Preimage status Discussion$/, bad: /^Finalized\. Check Democracy to verify the current record\.$/,
         links: ['/democracy/proposal/3', '/preimages?hash=' + HASH, '/democracy/proposal/3#discussion'],
         async mount(x) { mountProposalPanel(x.root, { ...x.signing, composed: () => '' }); x.q('details').open = true; } },
     { name: 'pure proxy', status: '[data-pure-status]', press: '[data-pure-review]', verify: 'verifyPure', good: /^Created and saved\. Copy the definition for backup\.$/, bad: /^Finalized\. Check the proxy records and transaction events\.$/,

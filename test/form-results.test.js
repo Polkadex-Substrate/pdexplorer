@@ -145,6 +145,29 @@ describe('the pair in lib/sign-wait.js', () => {
         signWait.showTxResult(el, { ...end, links: undefined }, 'Not confirmed.');
         assert.deepEqual(linksOf(el), []);
     });
+    test('the links stand in one row under the words, whatever is added later; the words stay one sentence', () => {
+        const el = line();
+        signWait.showTxResult(el, OPEN_ENDS[0][1].end, 'Not confirmed. Look first.');
+        signWait.addTxResult(el, ' Checked again.', { href: '/block/5', label: 'Block' });
+        const row = el.lastChild;
+        assert.equal(el.querySelectorAll('.tx-card-links').length, 1);
+        assert.equal(row.className, 'tx-card-links');
+        assert.equal(row.querySelectorAll('a').length, 3);
+        assert.equal([...el.childNodes].slice(1, -1).map((n) => n.textContent).join(''), 'Not confirmed. Look first. Checked again.');
+        signWait.showTxResult(el, 'ok', 'Done.');
+        assert.equal(el.querySelector('.tx-card-links'), null);
+    });
+    test('still waiting and processed keep the links to look it up; a look nobody knows and no end at all are errors', () => {
+        const el = line();
+        for (const stage of ['waiting', 'processed']) {
+            signWait.showTxResult(el, { stage, tone: 'neutral', stageText: 'x', links: OPEN_ENDS[0][1].end.links });
+            assert.deepEqual([el.getAttribute('data-state'), linksOf(el)], ['note', LINKS], stage);
+        }
+        for (const end of ['bogus', null, undefined]) {
+            signWait.showTxResult(el, end);
+            assert.deepEqual([el.getAttribute('data-state'), el.textContent, /undefined/.test(el.innerHTML)], ['error', '', false], String(end));
+        }
+    });
     test('an error text with an end that is still on its way is a note, not a failure', () => {
         const el = line();
         signWait.showTxResult(el, MOMENTS[1][2], 'Request timed out. Check its status before trying again.');
