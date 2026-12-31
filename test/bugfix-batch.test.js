@@ -9,7 +9,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { relativeTime } from './helpers/source.js';
@@ -210,8 +210,8 @@ describe('F-105 — the published storage inventory must match the code', () => 
         // filters, saved multisig definitions, and reviewed multisig call data.
         const storageSources = [
             'script.js', 'lib/wallet-session.js', 'lib/stake-filters.js', 'lib/explorer-settings.js',
-            'lib/multisig.js', 'lib/multisig-view.js', 'lib/walletconnect-config.js', 'lib/validate-gate.js', 'lib/stake-plan.js'
-        ].map(read).join('\n');
+            'lib/multisig.js', 'lib/multisig-view.js', 'lib/walletconnect-config.js', 'lib/validate-gate.js', 'lib/stake-plan.js', 'lib/open-result-store.js'
+        ].filter(f => existsSync(new URL('../' + f, import.meta.url))).map(read).join('\n');
         const inCode = new Set([...storageSources.matchAll(/pdex_[a-z_0-9]+/g)].map(m => m[0]));
         const inDocs = new Set([...read('index.html').matchAll(/pdex_[a-z_0-9]+/g)].map(m => m[0]));
         // The bearer token is the one that MUST be disclosed — it is a credential.

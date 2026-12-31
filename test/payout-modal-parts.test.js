@@ -24,7 +24,10 @@ import { mockProvider } from './helpers/mock-provider.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { payoutSignSet, payoutModel } from '../lib/payout-refresh.js';
 import * as payoutSplit from '../lib/payout-split.js';
+import { classifyThrownError, STATUS_FAILURE_TEXT } from '../lib/tx-status.js';
 
+// The ends the tracker calls failed while the transaction can still go through, and an error that gives each.
+const STILL_OPEN = [['pool.Dropped', ''], ['pool.Invalid', ''], ['pool.FinalityTimeout', ''], ['pool.Nonce', '1014: Priority is too low: (1 vs 1)'], ['net.ConnectionLost', 'WebSocket is not connected']];
 const load = async (p) => { try { return await import(p); } catch (e) { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; } };
 const signWait = await load('../lib/sign-wait.js');   // the waits before the wallet has the request
 const SCRIPT = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
@@ -218,6 +221,22 @@ describe('the Pay out modal signs in parts that fit the block (live bug 1010)', 
         assert.equal(w.text(), 'Part 1 of 5 was not confirmed in a block. Check your recent transactions, then open Pay out again.');
         await w.submit();
         assert.equal(w.calls.length, 1, 'a stopped sequence signed again');
+    });
+
+    test('one node gave the part up, and it can still go through: not "did not go through"', async () => {
+        for (const [key, message] of STILL_OPEN) {
+            const model = classifyThrownError(new Error(message)), text = STATUS_FAILURE_TEXT[key.slice(5)] || model.text, w = world(sixty());
+            await w.open(); await w.submit(); await w.inBlock(0); await w.submit();
+            w.calls[1].onStage('failed', { key }); w.calls[1].onError(text, { stage: 'failed', key, text });
+            for (let i = 0; i < 2; i++) { assert.equal(w.text(), 'Part 2 of 5 was not confirmed in a block. Check your recent transactions, then open Pay out again.', key); await flush(); }
+            assert.equal(w.state(), 'error'); await w.submit(); assert.equal(w.calls.length, 2, 'a stopped sequence signed again');
+        }
+    });
+    test('what is known to have failed keeps its words', async () => {
+        for (const key of ['pool.Usurped', 'pool.Validation', 'pool.Payment', 'pool.BadProof', 'wallet.notSigned', 'staking.NotStash', 'error']) {
+            const w = world(sixty()); await w.open(); await w.submit(); w.calls[0].onError('A reason.', { stage: 'failed', key, text: 'A reason.' }); await flush();
+            assert.match(w.text(), /^Part 1 of 5 did not go through: A reason\. Parts already paid stay paid\./, key);
+        }
     });
 
     test('eras past the history depth leave the parts: 60 listed, 6 expired, 54 left in four parts from era 406', async () => {

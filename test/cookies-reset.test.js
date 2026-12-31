@@ -110,9 +110,9 @@ describe('/cookies says what the Reset button does', () => {
 });
 
 const BODY = {
-    0: 'This removes your wallet connection, watchlist and settings from this browser. It cannot be undone.',
-    1: 'This removes 1 saved multisig and its call data, your watchlist, wallet connection and settings from this browser. It cannot be undone. Export your multisig first: My Account, Multisig, Back up or restore wallets. The export does not include call data.',
-    2: 'This removes 2 saved multisigs and their call data, your watchlist, wallet connection and settings from this browser. It cannot be undone. Export your multisigs first: My Account, Multisig, Back up or restore wallets. The export does not include call data.'
+    0: 'This removes your wallet connection, watchlist and settings from this browser. It cannot be undone. It also forgets transactions you sent in the last 30 minutes whose result is not known yet: look at your account before you send one again.',
+    1: 'This removes 1 saved multisig and its call data, your watchlist, wallet connection and settings from this browser. It cannot be undone. It also forgets transactions you sent in the last 30 minutes whose result is not known yet: look at your account before you send one again. Export your multisig first: My Account, Multisig, Back up or restore wallets. The export does not include call data.',
+    2: 'This removes 2 saved multisigs and their call data, your watchlist, wallet connection and settings from this browser. It cannot be undone. It also forgets transactions you sent in the last 30 minutes whose result is not known yet: look at your account before you send one again. Export your multisigs first: My Account, Multisig, Back up or restore wallets. The export does not include call data.'
 };
 describe('Reset asks first, in the page', () => {
     for (const n of [0, 1, 2]) test(`${n} saved multisigs: the title, the body, the buttons, focus on Cancel, no native confirm`, async () => {

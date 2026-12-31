@@ -85,7 +85,7 @@ async function page({ list = choice(), api = fakeApi(), intent = 'stake', path =
             return { ok: true, status: 200, json: async () => next };
         },
         setNodeConnectedStatus() {}, runLiveRuntimeCheck() {}, watchRuntimeVersion() {}, renewStakeFee() {}, fetchNetworkStats() {}, subscribeNewBlocks() {}, runAssetFeeSelfCheck() {},
-        knownResults: { prune() {} }, postAction: { resume() {} }, democracyView: { active: () => false, restart() {} }, spendMotionUI: { refresh() {}, accountChanged() {} }, councilPollTimer: null });
+        knownResults: { prune() {} }, openStore: { prune() {} }, postAction: { resume() {} }, democracyView: { active: () => false, restart() {} }, spendMotionUI: { refresh() {}, accountChanged() {} }, councilPollTimer: null });
     vm.runInContext('let globalApi = null, chainApiAdopted = false, validatorsCache = null, validatorsCacheAt = 0, stakeQuotaWarned = false; const VALIDATORS_CACHE_TTL = 60 * 1000;\n'
         + ['loadValidatorsForPicker', 'stakeMaxNominations', 'formatDuration', 'adoptChainApi'].map(lift).join(''), tab.ctx);
     Object.assign(tab.ctx, over);

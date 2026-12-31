@@ -315,7 +315,7 @@ describe('the fee line in the card', () => {
         const api = new Proxy(node.api, { get: (t, k) => (k === 'on' ? (name, fn) => { (on[name] = on[name] || []).push(fn); } : Reflect.get(t, k, t)) });
         const nothing = () => {};
         Object.assign(c.tab.ctx, { chainApiAdopted: false, councilPollTimer: null, setNodeConnectedStatus: nothing, runLiveRuntimeCheck: nothing, watchRuntimeVersion: nothing, fetchNetworkStats: nothing,
-            subscribeNewBlocks: nothing, runAssetFeeSelfCheck: nothing, knownResults: { prune: nothing }, democracyView: { active: () => false }, spendMotionUI: { refresh: nothing } });
+            subscribeNewBlocks: nothing, runAssetFeeSelfCheck: nothing, knownResults: { prune: nothing }, openStore: { prune: nothing }, democracyView: { active: () => false }, spendMotionUI: { refresh: nothing } });
         c.tab.ctx.postAction.resume = nothing;
         c.tab.ctx.wired = { session: { adopt: nothing, subscribe: (f) => { subs.runtime = f; } }, wallet: { onActiveAccountChange: (f) => { subs.wallet = f; } } };
         vm.runInContext(`(() => { const capabilitySession = wired.session, walletSession = wired.wallet; ${wiring[0]} ${lift('adoptChainApi')} wired.adopt = adoptChainApi; })()`, c.tab.ctx);

@@ -11,6 +11,7 @@ import { bodyOf, readRepo } from './helpers/source.js';
 import { INDEX_HTML } from './helpers/head-page.js';
 
 const { createOpenResults } = openResultLib;
+const storeLib = await import('../lib/open-result-store.js').catch((e) => { if (e && e.code === 'ERR_MODULE_NOT_FOUND') return {}; throw e; });   // the wiring makes the store too
 const SCRIPT = readRepo('script.js', import.meta.url);
 const HASH = '0x' + 'ab'.repeat(32), TO = 'esRecipientAddressAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', OTHER = 'esOtherAddressBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 const num = (n) => ({ toString: () => String(n) });
@@ -184,7 +185,7 @@ function wired() {
     assert.ok(at > 0);
     const chain = { final: [1001, 7], best: [1040, 9] }, account = (of) => ({ system: { account: async () => ({ nonce: num2(chain[of][1]) }) } });
     const globalApi = { query: account('best'), at: async (h) => ({ query: account(h || 'best') }), rpc: { chain: { getFinalizedHead: async () => 'final', getHeader: async (h) => ({ number: num2(chain[h || 'best'][0]) }) } } };
-    const names = { ...openResultLib, createOpenNotes, createUnknownResults, globalApi, routeGeneration: 1, isSameAddress: (a, b) => a === b, fetchApiJson: async () => ({ found: false }), walletSession: { revision: () => 1 }, stakeRefresh: { again: async () => false }, document: { getElementById: () => null } };
+    const names = { ...openResultLib, ...storeLib, window: { localStorage: null, addEventListener() {} }, createOpenNotes, createUnknownResults, globalApi, routeGeneration: 1, isSameAddress: (a, b) => a === b, fetchApiJson: async () => ({ found: false }), walletSession: { revision: () => 1 }, stakeRefresh: { again: async () => false }, document: { getElementById: () => null } };
     return Object.assign(new Function(...Object.keys(names), code + '; return { seenHead, openResults, openNotes, openPress, restakeUnknown };')(...Object.values(names)), { chain });
 }
 

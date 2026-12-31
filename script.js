@@ -142,6 +142,7 @@ import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
 import { createRestakeDialog } from './lib/restake-view.js';
 import { createOpenResults, createPageHead, readFinal } from './lib/open-result.js';
+import { createOpenStore } from './lib/open-result-store.js';
 import { createOpenNotes } from './lib/open-result-view.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
@@ -811,7 +812,7 @@ function adoptChainApi(api) {
     fetchNetworkStats(globalApi);
     subscribeNewBlocks(globalApi);
     runAssetFeeSelfCheck(api);
-    knownResults.prune(); postAction.resume();   // the store is scoped to this chain's genesis: drop others, repaint, arm
+    knownResults.prune(); postAction.resume(); openStore.prune();   // the store is scoped to this chain's genesis: drop others, repaint, arm
     if (councilPollTimer) startCouncilLive();   // the Council page opened before the node link was up
     if (democracyView.active()) democracyView.start();   // same for Democracy
     spendMotionUI.refresh();                              // and the Treasury page's spend action
@@ -8800,7 +8801,7 @@ function openValidatorPayoutModal(view) {
     // What submitPayoutTx signs for this run: the page-aware calls, the label and the action record (3.7).
     run.signing = (batch, v, stop) => ({ buildTx: (api) => run.hooks.build(api, batch), label: validatorPayoutLabel(v),
         action: { key: 'staking.payout', params: validatorPayoutParams({ part: batch, left: run.hooks.left(), signer }) },
-        onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m); } });
+        onError: (m, model) => { run.failText = validatorPayoutFailText(model); stop(m, model); } });
     const render = (v) => {
         if (payoutRun !== run) return;
         if (run.wait && v.phase !== 'signing') run.wait.end();   // before the phase sets the button
@@ -8884,9 +8885,11 @@ async function submitPayoutTx() {
         run.signPart = (batch, view) => new Promise((resolve, reject) => {
             let settled = false, review = null;
             // At once (the review is replaced by why it stopped), then the sequence stops with the same words.
-            const stop = (m, unconfirmed) => {
+            // how: true, or the model of the card: one of these can still go through, so it is not called failed here.
+            const stop = (m, how) => {
                 if (settled) return; settled = true;
-                const why = Object.assign(new Error(m), { unconfirmed: !!unconfirmed, plain: isPlainStop(m) });
+                const unconfirmed = how === true || ['pool.Dropped', 'pool.Invalid', 'pool.Nonce', 'pool.FinalityTimeout', 'net.ConnectionLost'].includes(how && how.key);
+                const why = Object.assign(new Error(m), { unconfirmed, plain: isPlainStop(m) });
                 run.note(payoutStopText(view, why), 'error'); reject(why);
             };
             // The chain answered after the modal closed, or for another account: the wallet is not asked.
@@ -8898,7 +8901,7 @@ async function submitPayoutTx() {
                 label: 'Payout rewards' + (truncated ? ` (part ${view.index} of ${view.total})` : ''),
                 action: { key: 'staking.payout', params: { k: batch.length, remaining: Math.max(0, entries.length - batch.length - (view.gone || []).length), account: data.address, pairs: batch.map(e => ({ era: e.era, validator: e.validator })) } },
                 button, busyText: 'Signing…', idleText: 'Sign and pay out',
-                onError: (m) => stop(m),
+                onError: stop,
                 // In a block: the next part is checked against the chain and offered, never signed.
                 onSuccess: () => { if (!settled) { settled = true; resolve(); } },
                 // A multisig signs in its review. Executed: onSuccess follows. Approved or closed: this run stops, without words of its own.
@@ -9036,7 +9039,8 @@ async function refreshWithdrawableUnbonded(address) {
 let restakeDialog = null;
 // Transactions with no known result (lib/open-result.js): what the dialogs say of them, and the check before another one is signed.
 const pageHead = createPageHead(), seenHead = (n) => pageHead.seen(n);
-const openResults = createOpenResults({ same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
+const openStore = createOpenStore({ storage: () => window.localStorage, genesis: () => (globalApi && globalApi.genesisHash ? globalApi.genesisHash.toHex() : null) });   // for a reload and other tabs
+const openResults = createOpenResults({ store: openStore, same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
 const openNotes = createOpenNotes({ doc: document, results: openResults, same: isSameAddress, revision: () => walletSession.revision(), node: () => globalApi, page: () => routeGeneration, refresh: readStakeAgain });
 const openPress = (o) => openNotes.press(o), openNote = (o) => openNotes.opened(o), closeOpenQuestion = () => openNotes.close();
 // The stake of the account read from the chain again, also into an open Unstake dialog. Max meant the old amount.

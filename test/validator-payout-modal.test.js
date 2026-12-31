@@ -288,6 +288,13 @@ describe('not bonded and paid first (spec 3.4, 3.5, 5.11, 5.12)', () => {
         await flush();
         assert.equal(w.text(), t + ' Nothing was paid; only the fee was charged.');
     });
+    test('one node gave it up, and it can still go through: the words for a result that is not known', async () => {
+        for (const key of ['pool.Dropped', 'pool.Invalid', 'pool.Nonce', 'pool.FinalityTimeout', 'net.ConnectionLost']) {
+            const w = world(); await w.open(); await w.submit();
+            w.calls[0].onError('It can still go through.', { stage: 'failed', key, text: 'It can still go through.' }); await flush();
+            assert.equal(w.text(), split.payoutUnconfirmedText({ index: 1, total: 1 }), key);
+        }
+    });
     test('a wallet that rejects keeps the existing stopped words', async () => {
         const w = world();
         await w.open();

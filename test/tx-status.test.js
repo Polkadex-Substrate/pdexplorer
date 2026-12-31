@@ -179,7 +179,7 @@ describe('thrown errors before the chain', () => {
         assert.match(cls('1010: Invalid Transaction: Transaction has a bad signature').text, /did not accept your wallet's signature/);
         assert.match(cls('1014: Priority is too low: (1 vs 1)').text, /another one from your account is pending/);
         assert.match(cls('1010: Invalid Transaction: Transaction is outdated').text, /another one from your account/);
-        assert.match(cls('Verification Error: Runtime error: Execution failed: wasm `unreachable` instruction executed').text, /could not validate/);
+        assert.match(cls('Verification Error: Runtime error: Execution failed: wasm `unreachable` instruction executed').text, /could not check this transaction and did not take it/);
         assert.match(cls('WebSocket is not connected').text, /Lost connection/);
         assert.equal(cls('1010: Invalid Transaction: Inability to pay some fees').stage, 'failed');
     });
