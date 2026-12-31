@@ -82,7 +82,7 @@ import { ogPathNoindex } from './lib/og-route.js';
 import { renderSection, renderToc, renderOutline, renderCacheTiers, RPC_NOT_READY, rpcNotReadyExample } from './lib/api-reference.js';
 // Transaction status card (replaces the alert popups) and live council motions.
 import { BUTTON_STAGE_TEXT, defaultThreshold, checkThreshold, motionState, overlayLiveMotions, pendingChipText, pendingSettled,
-    motionPatchPlan } from './lib/tx-status.js';
+    motionPatchPlan, notConfirmed } from './lib/tx-status.js';
 import { showTxStatus, showTxNotice } from './lib/tx-status-card.js';
 import { startCollectiveLive, liveWhileConnected, freshPlan, overlayLiveMembers } from './lib/collective-live.js';
 import { createDemocracyView } from './lib/democracy-view.js';
@@ -8670,7 +8670,7 @@ async function submitStakeTx(event, hold = null) {
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
         idleText: stakeCopy(plan.primary), beforeBroadcast: held.handed, expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
-        onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && end.stage === 'cancelled'); if (stakeCard) stakeCard.render(); },
+        onError: (m, end) => { if (held.error) m = held.error(m, end); if (m) showStakeError(m, !!end && (end.stage === 'cancelled' || end.tone === 'neutral')); if (stakeCard) stakeCard.render(); },
         onSuccess: () => { const modal = document.getElementById('stake-modal'); if (modal) modal.style.display = 'none'; }   // the page follows in place (stakeRefresh)
     }).finally(held);
 }
@@ -9127,7 +9127,7 @@ async function submitWithdrawUnbonded(event, hold = null) {
 
 async function submitUnstakeTx(event, hold = null) {
     const errEl = document.getElementById('unstake-modal-error');
-    const fail = (m) => { if (errEl && !stopNote(errEl, m)) { errEl.setAttribute('data-state', 'error'); errEl.innerHTML = '<i class="bx bx-error-circle ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(errEl.ownerDocument.createTextNode(m)); errEl.style.display = 'block'; } };
+    const fail = (m, open = false) => { if (errEl && !stopNote(errEl, m)) { errEl.setAttribute('data-state', open ? 'note' : 'error'); errEl.innerHTML = '<i class="bx ' + (open ? 'bx-info-circle' : 'bx-error-circle') + ' ui-hint-icon" aria-hidden="true"></i>'; errEl.appendChild(errEl.ownerDocument.createTextNode(m)); errEl.style.display = 'block'; } };
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; errEl.removeAttribute('data-state'); }
     const data = currentWalletData;
     if (!data) return fail('Wallet data is not loaded.');
@@ -9248,7 +9248,7 @@ async function submitUnstakeTx(event, hold = null) {
         button: document.getElementById('submit-unstake-tx-btn'),
         busyText: 'Signing…',
         idleText: 'Sign and unstake',
-        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err)),
+        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err), notConfirmed(m)),
         onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
     });
 }
@@ -9461,9 +9461,9 @@ function updateSendSignGate() {
 }
 let sendValidRecipient = false; // cached so we don't re-validate on every keystroke
 
-function showSendError(msg) {
+function showSendError(msg, end) {
     const el = document.getElementById('send-modal-error');
-    if (el && !stopNote(el, msg)) { el.textContent = msg; el.style.display = 'block'; }
+    if (el && !stopNote(el, msg)) { if (notConfirmed(end)) el.setAttribute('data-state', 'note'); el.textContent = msg; el.style.display = 'block'; }
 }
 function clearSendError() {
     const el = document.getElementById('send-modal-error');
@@ -11052,7 +11052,7 @@ function renderCollectiveMotions(view, data = view.getData()) {
                 ${btn('close', 'close motion-close-btn', 'Close motion', !st.closeable, `title="${st.closeable ? 'Finalize this motion' : 'Available once the vote is decided or has ended'}"`)}
             </div>
             ${busy ? `<div class="motion-pending-chip"><i class='bx bx-loader-alt bx-spin' aria-hidden="true"></i> ${pendingChipText(pend.kind)}</div>` : ''}
-            ${pend && pend.error ? `<div class="motion-tx-error" role="alert">${stakingEscapeHtml(pend.error)}</div>` : ''}`;
+            ${pend && pend.error ? `<div class="motion-tx-error${pend.open ? ' is-unconfirmed" role="status' : '" role="alert'}">${stakingEscapeHtml(pend.error)}</div>` : ''}`;
 
         const parts = {
             badge: `<span class="reward-badge ${st.badge}">${st.label}</span>`,
@@ -11326,7 +11326,7 @@ function motionStage(view, hash, kind) {
     return (stage, m) => {
         const key = view.key + ':' + hash;
         if (STAGE_CLEARS.has(stage)) motionPending.delete(key);
-        else motionPending.set(key, stage === 'failed' ? { kind, stage, error: (m && m.text) || 'The transaction failed.' } : { kind, stage });
+        else motionPending.set(key, stage === 'failed' ? { kind, stage, error: (m && m.text) || 'The transaction failed.', open: notConfirmed(m) } : { kind, stage });
         if (stage === 'inBlock') view.refresh({ fresh: true });
         renderCollectiveMotions(view);
     };

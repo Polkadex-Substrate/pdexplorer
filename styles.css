@@ -4504,6 +4504,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     padding: 12px 14px;
     font-size: 0.86rem;
     line-height: 1.45;
+    max-height: calc(100vh - 36px); overflow-y: auto;   /* large text: the heading and Close stay on the screen */
     animation: governanceToastIn 0.22s ease-out;
 }
 .tx-card.tx-pending { border-left-color: var(--accent-blue); }
@@ -4534,6 +4535,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 }
 @media (max-width: 640px) {
     #tx-status-zone { right: 8px; left: 8px; bottom: 12px; width: auto; max-width: none; }
+    .tx-card-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .tx-card { animation: none; }
@@ -4554,6 +4556,8 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     margin-top: 10px; padding: 8px 10px; border-radius: var(--radius-sm);
     background: var(--accent-red-tint); border: 1px solid var(--accent-red-line); color: var(--text-primary); font-size: 0.82rem;
 }
+/* It can still go through: not a failure. */
+.motion-tx-error.is-unconfirmed { background: transparent; border-color: var(--border-color); }
 .propose-threshold-warning {
     margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm);
     background: var(--accent-amber-tint); border: 1px solid var(--accent-amber-line); color: var(--accent-amber); font-size: 0.8rem;
@@ -4748,6 +4752,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 }
 @media (pointer: coarse) {
     .tx-card-close { min-width: 44px; min-height: 44px; }
+    .tx-card-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .help-breadcrumb { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .help-breadcrumb .close-control { margin-left: auto; }
