@@ -528,7 +528,7 @@ label.scale-field, .scale-field label, .scale-field > span { color: var(--text-s
 .site-footer {
     max-width: 1400px;
     width: calc(100% - 64px);
-    margin: 24px auto 32px;
+    margin: 24px auto var(--to-top-room, 80px);   /* room for Back to top under the last links */
     padding: 28px 32px;
     border-top: 1px solid var(--border-color);
     color: var(--text-secondary);
@@ -4284,9 +4284,31 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
    Unsupported browsers simply ignore the mask. */
 .sidebar-nav {
     scrollbar-width: thin;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 14px), #000 calc(100% - var(--fade-bottom, 14px)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 14px), #000 calc(100% - var(--fade-bottom, 14px)), transparent 100%);
 }
+/* "N more" lies over the edge of the menu and takes the place of the fade there (lib/scroll-aids.js). */
+.sidebar-nav.has-more-up { --fade-top: 0px; }
+.sidebar-nav.has-more-down { --fade-bottom: 0px; }
+.nav-scroll { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.nav-more { position: absolute; left: 0; right: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; padding: 0; background: var(--bg-surface); border: 0 solid var(--border-color); color: var(--text-secondary); font: inherit; font-size: 0.75rem; line-height: 1.5; cursor: pointer; visibility: hidden; }
+.nav-more.is-on { visibility: visible; }
+.nav-more.is-up { top: 0; border-bottom-width: 1px; }
+.nav-more.is-down { bottom: 0; border-top-width: 1px; }
+.nav-more:hover { color: var(--text-primary); }
+@media (pointer: coarse) { .nav-more { min-height: 44px; } }
+@media (max-width: 900px) { .nav-more { background: var(--bg-dark); } }   /* the drawer's surface */
+
+/* Back to top, with the scrolled share of the page as a ring. Under the topbar, the search panel, the
+   phone menu and every dialog; the module lifts it above the cards and notices at the bottom. */
+.to-top { position: fixed; right: 18px; bottom: 24px; z-index: 60; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--bg-surface); color: var(--text-primary); font-size: 20px; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 150ms; }
+.to-top.is-shown { opacity: 1; visibility: visible; pointer-events: auto; }
+.to-top:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.to-top-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 3; }
+.to-top-track { stroke: var(--border-color); }
+.to-top-bar { stroke: var(--text-primary); }
+@media (prefers-reduced-motion: reduce) { .to-top { transition: none; } }
+@media print { .to-top { display: none; } }
 
 /* ---- 3. Compact the layout on short viewports ---------------------------- */
 /* Reclaims ~280px of sidebar height — enough for the full nav to fit on a 14"
