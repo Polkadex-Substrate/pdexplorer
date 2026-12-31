@@ -153,6 +153,7 @@ import { createSpendMotionUI } from './lib/treasury-spend-view.js';
 import { createSpendPayoutUI } from './lib/treasury-payout-view.js';
 import { mountNominationStatus } from './lib/nomination-status-view.js';
 import { createScrollMemory } from './lib/scroll-reset.js';
+import { createScrollAids } from './lib/scroll-aids.js';
 import { showPendingPage } from './lib/route-pending.js';
 import { usable } from './lib/rest-answer.js';
 import { newestAnswers } from './lib/newest-answer.js';
@@ -694,6 +695,7 @@ function wireStaticShellControls() {
         el.addEventListener('click', () => sidebar && sidebar.classList.remove('open')));
 }
 wireStaticShellControls();
+const scrollAids = createScrollAids({ win: window });   // back to top, and the menu keeps its place
 
 // State
 let blocks = [];
@@ -3966,6 +3968,7 @@ function routeTo(target) {
             n.classList.add('active');
         }
     });
+    scrollAids.reveal();
 
     // Close sidebar on mobile
     if (typeof sidebar !== 'undefined' && sidebar) sidebar.classList.remove('open');

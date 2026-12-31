@@ -151,6 +151,8 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 | Transaction progress | `showTxStatus` | `lib/tx-status-card.js` |
 | Help beside a label | `helpPopoverHtml` | `lib/help-popover.js` |
 | Page before data arrives | `showPendingPage` | `lib/route-pending.js` |
+| Long page: Back to top with a progress ring, one for the app, above cards and notices | `createBackToTop` | `lib/scroll-aids.js` |
+| Menu longer than its space: keep the active entry in view, "N more" at the hidden edge, no folding, nothing stored | `createMenuAid` | `lib/scroll-aids.js` |
 
 ## 5. Do not
 
