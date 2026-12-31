@@ -5,10 +5,10 @@ import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import * as openResultLib from '../lib/open-result.js';
-import { createUnknownResults } from '../lib/restake.js';
+import { createUnknownResults, unknownText } from '../lib/restake.js';
 import { createOpenNotes } from '../lib/open-result-view.js';
 import { classifyThrownError, STATUS_FAILURE_TEXT } from '../lib/tx-status.js';
-import { isResetKey } from '../lib/saved-data-reset.js';
+import { isResetKey, resetBody } from '../lib/saved-data-reset.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { world, closeWorlds, ME } from './helpers/dialog-world.js';
 import { readRepo } from './helpers/source.js';
@@ -31,12 +31,11 @@ function memory() {
 }
 // A page on a storage: its own memory, the real dialogs and the real submit functions, on a chain the test moves.
 function setup(storage, { store = true } = {}) {
-    const w = world(), c = { height: 1000, nonce: 7, reads: 0, refreshed: 0, found: { found: false, fromBlock: 1100, toBlock: 901 } }, events = [];
+    const w = world(), c = { height: 1000, nonce: 7, reads: 0, refreshed: 0, found: { found: false, fromBlock: 1100, toBlock: 901 } };
     worlds.push(w);
-    const copy = store ? createOpenStore({ storage: () => storage, genesis: () => CHAIN, listen: (f) => events.push(f) }) : null;
+    const copy = store ? createOpenStore({ storage: () => storage, genesis: () => CHAIN }) : null;
     const open = openResultLib.createOpenResults({ height: () => c.height, read: async () => { c.reads++; return { height: c.height, nonce: c.nonce }; }, lookup: async () => c.found, ...(copy ? { store: copy } : {}) });
-    const notes = createOpenNotes({ doc: w.doc, results: open, revision: () => w.revision, node: () => 1, page: () => 1, refresh: async () => { c.refreshed++; return true; } });
-    if (copy) copy.onChange(() => notes.repaint());
+    const notes = createOpenNotes({ doc: w.doc, results: open, revision: () => w.revision, node: () => 1, page: () => 1, refresh: async () => { c.refreshed++; return !c.fails; } });
     w.openPress = (o) => notes.press(o); w.openNote = (o) => notes.opened(o);
     const hand = async (group, what) => { const once = open.attempt({ group, address: ME, what }), x = once.wrap({}); await x.beforeBroadcast(signed); return { entry: once.entry, ...x }; };
     const note = (id) => w.el(id).textContent, box = () => w.doc.querySelector('.confirm-dialog');
@@ -47,7 +46,7 @@ function setup(storage, { store = true } = {}) {
         for (const [id, v] of Object.entries(fields)) w.el(id).value = v;
         w.press(button);
     };
-    return { w, c, open, notes, hand, note, box, tell: () => events.forEach(f => f({ key: KEY })), again: createUnknownResults({ list: open.list('ledger') }),
+    return { w, c, open, notes, hand, note, box, again: createUnknownResults({ list: open.list('ledger') }),
         send: (to = TO, amount = '25') => fill('openSendModal', { 'send-to-input': to, 'send-amount-input': amount }, 'submit-send-tx-btn'),
         unstake: (amount = '10') => fill('openUnstakeModal', { 'unstake-amount-input': amount }, 'submit-unstake-tx-btn') };
 }
@@ -62,6 +61,18 @@ describe('after a reload', () => {
         const u = setup(s); await u.send(OTHER, '3'); await until(() => u.box(), 'the question');
         assert.match(u.box().textContent, /Send this one as well\?.*both can be paid/s); assert.equal(u.w.signers.length, 0);
         u.box().querySelector('[data-confirm="confirm"]').click(); await until(() => u.w.signers.length === 1, 'the wallet is asked');
+    });
+    test('typed with a plus sign, or with many zeros: refused after a reload too, Send and Unstake', async () => {
+        for (const typed of ['+5', '5.' + '0'.repeat(40)]) {
+            const s = memory(), t = setup(s); await t.send(TO, typed); await until(() => t.w.signers.length === 1, 'the wallet is asked');
+            t.w.answer(); await until(() => t.w.signs.length === 1, 'the signature'); t.w.signs[0].resolve({ ...signed, send: async () => { s.log.push('sent'); return () => {}; } });
+            await until(() => s.log.includes('sent'), 'the network call'); assert.deepEqual(s.log.slice(0, 2), ['stored', 'sent'], typed);
+            const u = setup(s); await u.send(TO, typed); await until(() => /Nothing was signed now/.test(u.note('send-open-note')), 'the refusal'); assert.match(u.note('send-open-note'), /To avoid paying twice/); assert.equal(u.w.signers.length, 0);
+        }
+        const s = memory(), t = setup(s); await t.unstake('+50'); await until(() => t.w.signers.length === 1, 'the wallet is asked');
+        t.w.answer(); await until(() => t.w.signs.length === 1, 'the signature'); t.w.signs[0].resolve({ ...signed, send: async () => { s.log.push('sent'); return () => {}; } });
+        await until(() => s.log.includes('sent'), 'the network call'); assert.deepEqual(s.log.slice(0, 2), ['stored', 'sent']);
+        const u = setup(s); await u.unstake('+50'); await until(() => /Nothing was signed now/.test(u.note('unstake-open-note')), 'the refusal'); assert.equal(u.w.signers.length, 0);
     });
     test('a transaction signed in the real dialog is stored before it is sent, and the next page refuses it', async () => {
         const s = memory(), t = setup(s); await t.send(); await until(() => t.w.signers.length === 1, 'the wallet is asked');
@@ -97,19 +108,31 @@ describe('after a reload', () => {
 });
 
 describe('another tab', () => {
-    test('its transaction is refused here without an event, and the open note goes when it knows the result', async () => {
+    test('its transaction is refused here without an event; the other tab knows the result: this one asks the final chain at the next press', async () => {
         const s = memory(), one = setup(s), two = setup(s); const tx = await one.hand('send', pay()); await two.send();
         await until(() => /Nothing was signed now/.test(two.note('send-open-note')), 'the refusal');
-        tx.onStage('finalized', {}); assert.equal(s.m.has(KEY), false); assert.notEqual(two.note('send-open-note'), '');
-        const reads = two.c.reads; two.tell(); assert.equal(two.note('send-open-note'), ''); assert.equal(two.c.reads, reads, 'the event reads no chain');
-        two.w.press('submit-send-tx-btn'); await until(() => two.w.signers.length === 1, 'the wallet is asked');
+        tx.onStage('finalized', {}); assert.equal(s.m.has(KEY), false); two.notes.repaint(); assert.match(two.note('send-open-note'), /has no known result|result is not known yet/);
+        two.c.nonce = 8; two.c.found = { found: true, block: 1001 }; two.w.press('submit-send-tx-btn'); await until(() => two.box(), 'the question');
+        assert.match(two.box().textContent, /Send the same transfer again\?.*is in block 1,001/s); assert.equal(two.w.signers.length, 0);
     });
-    test('a ledger one it ended: the note goes, the next press reads the amounts again and signs nothing', async () => {
+    test('a ledger one it ended: the next press reads the final chain and the amounts, signs nothing, and the press after it goes on', async () => {
         const s = memory(), one = setup(s), two = setup(s); const tx = await one.hand('ledger', UNSTAKE); await two.unstake();
         await until(() => /Nothing was signed now/.test(two.note('unstake-open-note')), 'the refusal');
-        tx.onStage('finalized', {}); two.tell(); assert.equal(two.note('unstake-open-note'), '');
-        two.w.press('submit-unstake-tx-btn'); await until(() => /read from the chain again/.test(two.note('unstake-open-note')), 'the fresh read');
-        assert.deepEqual([two.c.refreshed, two.w.signers.length], [1, 0]);
+        tx.onStage('finalized', {}); two.c.nonce = 8; two.w.press('submit-unstake-tx-btn');
+        await until(() => /read from the chain again/.test(two.note('unstake-open-note')), 'the fresh read'); assert.deepEqual([two.c.refreshed, two.w.signers.length], [1, 0]);
+        two.w.press('submit-unstake-tx-btn'); await until(() => two.w.signers.length === 1, 'the next press goes on');
+    });
+    test('the saved data was removed: this page still refuses with the words of before, and signs nothing', async () => {
+        const s = memory(); await setup(s).hand('ledger', UNSTAKE); const t = setup(s); t.open.list('ledger').entries(); s.m.clear();
+        assert.match(unknownText(t.again.info(ME)), /^An earlier unstake of 50 PDEX, sent at .* has no known result yet/, 'the Stake card and Stake again say no more than before');
+        await t.unstake(); await until(() => /Nothing was signed now/.test(t.note('unstake-open-note')), 'the refusal');
+        assert.match(t.note('unstake-open-note'), /An earlier unstake of 50 PDEX, sent at .* has no known result yet/); assert.doesNotMatch(t.note('unstake-open-note'), /settled|is over|amounts here/);
+        assert.deepEqual([t.c.refreshed, t.w.signers.length, s.m.size], [0, 0, 0]);
+    });
+    test('"could not be read again" is said only after a read was tried and failed', async () => {
+        const s = memory(); await setup(s).hand('ledger', UNSTAKE); const t = setup(s); t.c.fails = true; t.open.list('ledger').entries(); s.m.clear();
+        assert.doesNotMatch(unknownText(t.again.info(ME)), /could not be read again/); t.c.nonce = 8;
+        await t.unstake(); await until(() => /could not be read again/.test(t.note('unstake-open-note')), 'the failed read'); assert.equal(t.w.signers.length, 0); assert.ok(t.c.refreshed > 0); assert.match(unknownText(t.again.info(ME)), /could not be read again/);
     });
     test('markup in the storage never becomes markup of the page', async () => {
         const s = memory(), evil = '<img src=x onerror=alert(1)>', row = { v: 1, id: 'good0001', genesis: CHAIN, group: 'send', address: ME, what: pay(), kind: 'sent', at: Date.now(), nonce: 7, hash: HASH, block: 1056, after: 992 };
@@ -120,16 +143,16 @@ describe('another tab', () => {
 });
 
 describe('script.js', () => {
-    test('one store for the memory, on this chain; old copies go when the network is known; an event redraws the notes', () => {
+    test('one store for the memory, on this chain; old copies go when the network is known; no listener', () => {
         const at = SCRIPT.indexOf('const pageHead = createPageHead()'), code = SCRIPT.slice(at, SCRIPT.indexOf('function restakeDialogView()', at));
         assert.match(SCRIPT, /import \{ createOpenStore \} from '\.\/lib\/open-result-store\.js';/);
         const m = new Map([[KEY, JSON.stringify([{ v: 1 }])]]), heard = [], num2 = (n) => ({ toString: () => String(n) });
         const window = { localStorage: { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }, addEventListener: (n, f) => heard.push([n, f]) };
         const names = { ...openResultLib, createOpenStore, createOpenNotes, createUnknownResults, window, globalApi: { genesisHash: { toHex: () => CHAIN } }, routeGeneration: 1, isSameAddress: (a, b) => a === b, fetchApiJson: async () => ({ found: false }), walletSession: { revision: () => 1 }, stakeRefresh: {}, document: { getElementById: () => null } };
         const s = new Function(...Object.keys(names), code + '; return { seenHead, openResults, openStore, openNotes };')(...Object.values(names));
-        assert.deepEqual(heard.map(x => x[0]), ['storage']); s.openStore.prune(); assert.equal(m.has(KEY), false);
+        assert.deepEqual(heard, []); s.openStore.prune(); assert.equal(m.has(KEY), false);
         s.seenHead(1000); return s.openResults.attempt({ group: 'ledger', address: ME, what: UNSTAKE }).wrap({}).beforeBroadcast(signed).then(() => {
-            assert.deepEqual(JSON.parse(m.get(KEY)).map(r => [r.genesis, r.group, r.nonce]), [[CHAIN, 'ledger', 7]]); heard[0][1]({ key: KEY });
+            assert.deepEqual(JSON.parse(m.get(KEY)).map(r => [r.genesis, r.group, r.nonce]), [[CHAIN, 'ledger', 7]]);
             assert.match(SCRIPT, /knownResults\.prune\(\);[^\n]*openStore\.prune\(\);/);
         });
     });
@@ -142,12 +165,19 @@ describe('the words around it', () => {
         assert.ok(i > 0, 'no row for ' + KEY); assert.equal(rows[i - 1][0], 'pdex_known_results');
         assert.deepEqual(rows[i].slice(1), [
             'For a transfer, stake, unstake, stake again or second you sent in the last 30 minutes and whose result was not known yet: your account address, what it was, the amount, the recipient of a transfer, the transaction number, hash and last block, the time and the network. No signature.',
-            'So the explorer can warn you before you send the same thing twice, after a reload or in another tab. Removed when the result is known, and after 30 minutes at the latest.']);
+            'So the explorer can warn you before you send the same thing twice, after a reload or in another tab. Removed when this browser learns the result. A transfer can stay for the full 30 minutes, so the explorer can still ask before you send the same one again. Not used after 30 minutes, and deleted the next time the explorer is open.']);
         assert.equal(isResetKey(KEY), true); assert.equal(isResetKey(lib.STORE_KEY), true);
+    });
+    test('Reset says that it forgets the transactions without a known result, on the page and in the dialog', () => {
+        const doc = new Window().document; doc.body.innerHTML = INDEX_HTML.match(/<h2>Reset preferences<\/h2>[\s\S]*?<\/p>/)[0];
+        assert.match(doc.body.textContent, /discussion sign-ins, watchlist, saved multisigs with their call data, and the transactions you sent in the last 30 minutes whose result is not known yet\. After a reset the explorer cannot warn you before you send one of them again: look at your account first\.$/);
+        const more = ' It cannot be undone. It also forgets transactions you sent in the last 30 minutes whose result is not known yet: look at your account before you send one again.';
+        assert.equal(resetBody(0), 'This removes your wallet connection, watchlist and settings from this browser.' + more);
+        for (const n of [1, 2]) assert.ok(resetBody(n).includes('settings from this browser.' + more + ' Export your multisig'), String(n));
     });
     test('the help text no longer says that a reload forgets it', () => {
         const text = JSON.stringify(HELP_TOPICS); assert.doesNotMatch(text, /forgets this when you reload/);
-        assert.equal(text.split('keeps this in your browser for up to 30 minutes, also after a reload and in another tab').length, 3, 'Send and Unstake');
+        assert.equal(text.split('If your browser lets the explorer save data, it keeps this for up to 30 minutes, also after a reload and in another tab.').length, 3, 'Send and Unstake');
     });
 });
 

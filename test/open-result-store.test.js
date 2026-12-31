@@ -1,11 +1,12 @@
 // The stored copy of the transactions with no known result (lib/open-result-store.js) and the memory that uses it
-// (lib/open-result.js): a reload or a second tab finds them, for 30 minutes at most, and what the storage holds is never
-// trusted. A "page" here is a new memory on the same storage. No network, nothing is signed.
+// (lib/open-result.js): a reload or a second tab finds them, for 30 minutes at most; what a page has once read it keeps until the
+// final chain or its time ends it, also when the copy goes; and what the storage holds is never trusted. A "page" here is a new memory on the same storage. No network, nothing is signed.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeAddress } from '@polkadot/util-crypto';
 import { createOpenResults, createOpenList, openCopy, OR_COPY, UNKNOWN_MS } from '../lib/open-result.js';
 import { createUnknownResults, unknownText } from '../lib/restake.js';
+import { isPositiveNumberInput, pdexToPlanck } from '../lib/wallet-safety.js';
 import { readRepo } from './helpers/source.js';
 
 // Before the file exists every test fails by itself, with this reason.
@@ -21,7 +22,7 @@ const immortal = () => ({ ...signed(), era: { isMortalEra: false } });
 
 const PAY = { action: 'Transfer', amount: '25', to: X }, UNSTAKE = { action: 'Unstake', amount: '50' }, STAKE = { action: 'Stake', amount: '10' }, SECOND = { action: 'Second', n: 4 };
 
-// One browser: a storage and a clock. page(): a new memory on it. events: storage events go to every other page.
+// One browser: a storage and a clock. page(): a new memory on it.
 function browser() {
     const b = { now: T0, m: new Map(), writes: 0, gets: 0, genesis: CHAIN, final: { height: 1001, nonce: 7 }, pages: [] };
     b.rows = () => JSON.parse(b.m.get(KEY) || '[]');
@@ -77,6 +78,29 @@ describe('what is stored', () => {
     });
 });
 
+describe('every amount the forms hand over has a copy', () => {
+    const forms = ['+5', ' +5 ', '5', '5.0', '0005', '+0005.000', '5.' + '0'.repeat(60), '0'.repeat(60) + '5', '+' + '0'.repeat(60) + '5.' + '0'.repeat(60)];
+    test('a sign, leading zeros and any number of decimals: the same payment is refused after a reload', async () => {
+        for (const amount of forms) {
+            assert.equal(pdexToPlanck(amount), '5000000000000', amount); assert.equal(isPositiveNumberInput(amount), true, amount);
+            const b = browser(); await b.page().hand('send', { ...PAY, amount }); assert.equal(b.rows().length, 1, 'no copy of ' + amount);
+            const q = b.page(); assert.deepEqual((await q.open.state(ME, 'send', { ...PAY, amount: '5' })).map(r => r.press), ['refuse'], amount);
+            await assert.rejects(q.hand('send', { ...PAY, amount: '5.00' }), /not sent/, amount);
+            assert.deepEqual((await q.open.state(ME, 'send', { ...PAY, amount: '6' })).map(r => r.press), ['ask'], amount);
+            const l = browser(); await l.page().hand('ledger', { ...UNSTAKE, amount }); await assert.rejects(l.page().hand('ledger', STAKE), /not sent/, amount);
+        }
+    });
+    test('a small part is kept exactly, and the biggest balance the chain can hold too', async () => {
+        for (const amount of ['0.' + '0'.repeat(11) + '1' + '9'.repeat(40), '+' + (2n ** 128n / 10n ** 12n) + '.' + '9'.repeat(40)]) {
+            const b = browser(); await b.page().hand('send', { ...PAY, amount }); assert.equal(pdexToPlanck(b.rows()[0].what.amount), pdexToPlanck(amount));
+        }
+    });
+    test('a typed plus sign is the same amount on one page too', async () => {
+        const p = browser().page(); await p.hand('send', { ...PAY, amount: '+5' });
+        assert.deepEqual([...await p.open.state(ME, 'send', { ...PAY, amount: '5' }), ...await p.open.state(ME, 'send', { ...PAY, amount: '6' })].map(r => r.press), ['refuse', 'ask']);
+    });
+});
+
 describe('a new page finds them', () => {
     test('the same payment is refused, another one is a question, the ledger and the proposal refuse, Stake again too', async () => {
         const b = browser(), p = b.page(); await p.hand('send', PAY); await p.hand('ledger', UNSTAKE); await p.hand('second:4', SECOND);
@@ -129,9 +153,24 @@ describe('30 minutes', () => {
             b.now = T0 + 30 * MIN - 1000; assert.equal(b.page().mine(group).length, 1); assert.equal(b.rows().length, 1);
             // The chain stands still: the height never moves, the copy ends by the clock all the same.
             b.now = T0 + 30 * MIN; assert.equal(b.page().mine(group).length, 0); assert.equal(b.m.has(KEY), false);
-            assert.equal(known.mine(group).length, 0, 'a page that only read it lets go too');
+            assert.equal(known.mine(group).length, bytes.era.isMortalEra ? 1 : 0, 'a page that read it keeps one with a last block; without one the time ends it');
             assert.equal(p.mine(group).length, 1, 'the page that sent it has its own rules');
+            b.final = { height: 1024, nonce: 7 }; const rows = await known.open.state(ME, group); known.open.finish(rows);
+            if (group !== 'send') assert.equal(known.mine(group).length, 0, 'the final chain ends it');
         }
+    });
+    test('one without a last block or a number that a page read ends in its memory 30 minutes after it was sent, also when its copy went', async () => {
+        const kinds = { immortal: (p) => p.hand('ledger', UNSTAKE, { bytes: immortal() }), unread: (p) => p.hand('ledger', UNSTAKE, { bytes: null }),
+            approval: (p) => p.open.attempt({ group: 'ledger', address: ME, what: UNSTAKE }).wrap({}).onMultisigEnd('approved') };
+        for (const [name, make] of Object.entries(kinds)) for (const gone of [false, true]) {
+            const b = browser(); await make(b.page()); b.now += 10 * MIN; const q = b.page(); assert.equal(q.mine('ledger').length, 1, name); if (gone) b.m.clear();
+            b.now = T0 + 30 * MIN - 1; assert.equal(q.mine('ledger').length, 1, name); b.now++; assert.equal(q.mine('ledger').length, 0, name); assert.equal(b.m.has(KEY), false);
+        }
+    });
+    test('a used one without a last block stays past its time, until the amounts are read', async () => {
+        const b = browser(); await b.page().hand('ledger', UNSTAKE, { bytes: immortal() }); const q = b.page(); b.final = { height: 1002, nonce: 8 };
+        const rows = await q.open.state(ME, 'ledger'); assert.deepEqual(rows.map(r => r.state), ['used']); b.now = T0 + 31 * MIN;
+        assert.equal(q.mine('ledger').length, 1); q.open.finish(rows); assert.equal(q.mine('ledger').length, 0);
     });
     test('what the final chain proved on this page stays until the amounts are read, also past the 30 minutes', async () => {
         const b = browser(); await b.page().hand('ledger', UNSTAKE); const q = b.page(); b.final = { height: 1002, nonce: 8 };
@@ -176,30 +215,44 @@ describe('two tabs', () => {
         assert.deepEqual(two.mine('ledger'), []); await one.hand('ledger', UNSTAKE);
         await assert.rejects(late.wrap({}).beforeBroadcast(signed(8)), /Another unstake.*not sent/); assert.equal(b.rows().length, 1);
     });
-    test('the copy is gone: the own entry stays, a transfer of the other tab goes, one of the ledger asks for a fresh read', async () => {
-        const b = browser(), one = b.page(), two = b.page(); const pay = await one.hand('send', PAY), un = await one.hand('ledger', UNSTAKE);
-        assert.deepEqual([two.mine('send').length, two.mine('ledger').length], [1, 1]);
-        b.m.clear();
-        assert.deepEqual([one.mine('send')[0], one.mine('ledger')[0]], [pay.entry, un.entry]); assert.equal(b.m.size, 0, 'not written again');
-        assert.equal(two.mine('send').length, 0);
-        await assert.rejects(two.hand('ledger', STAKE), /amounts here are old/);
-        const rows = await two.open.state(ME, 'ledger', STAKE); assert.deepEqual(rows.map(r => [r.state, r.press]), [['used', 'refuse']]); assert.equal(two.reads, 0, 'the proof is not read again');
-        assert.equal(two.open.text(rows[0].entry, { ...rows[0], pressed: true }), openCopy('OR-14c', { thing: 'unstake of 50 PDEX' }) + ' Nothing was signed now.');
-        assert.match(two.open.text(rows[0].entry, { ...rows[0], fresh: false }), /could not be read again\. Reload the page/);
-        two.open.finish(rows); await two.hand('ledger', STAKE); assert.equal(b.rows().length, 1);
+    test('the copy is gone, whatever the reason: every page keeps what it knows, says nothing new, and does not write it again', async () => {
+        const tooMany = (b) => b.set(Array.from({ length: 20 }, (_, i) => ({ v: 1, id: 'newerrow' + i, genesis: CHAIN, group: 'send', address: OTHER, what: { ...PAY, to: Y }, kind: 'sent', at: T0 + i, nonce: 7, hash: HASH, block: 1056, after: 992 })));
+        for (const lose of [(b) => b.m.clear(), (b) => b.set('{not json'), tooMany]) {
+            const b = browser(), one = b.page(), two = b.page(); await one.hand('send', PAY); await one.hand('ledger', UNSTAKE); await one.hand('second:4', SECOND);
+            const texts = (p) => ['send', 'ledger', 'second:4'].map(g => p.mine(g).filter(x => x.address === ME).map(x => p.open.text(x))), said = texts(two);
+            assert.match(said[1][0], /^An earlier unstake of 50 PDEX, sent at 14:25, has no known result yet/);
+            lose(b);
+            for (const p of [one, two]) {
+                assert.deepEqual(texts(p), said); await assert.rejects(p.hand('ledger', STAKE), /Another unstake.*not sent/); await assert.rejects(p.hand('send', PAY), /not sent/); await assert.rejects(p.hand('second:4', SECOND), /not sent/);
+                assert.deepEqual((await p.open.state(ME, 'ledger', STAKE)).map(r => [r.state, r.press]), [['open', 'refuse']]); assert.equal(p.mine('ledger')[0].proven, undefined);
+            }
+            assert.equal(b.rows().filter(r => r.address === ME).length, 0, 'not written again');
+        }
     });
-    test('the other tab puts it back, out of its block again: it holds here again', async () => {
+    test('then the final chain ends it: gone, used with a fresh read, landed', async () => {
+        const b = browser(), one = b.page(), two = b.page(), three = b.page(); await one.hand('ledger', UNSTAKE); await one.hand('send', PAY); for (const p of [two, three]) { p.mine('ledger'); p.mine('send'); } b.m.clear();
+        b.final = { height: 1002, nonce: 8 }; const rows = await two.open.state(ME, 'ledger', STAKE); assert.deepEqual(rows.map(r => [r.state, r.press, r.checked]), [['used', 'refuse', true]]); assert.equal(two.reads, 1, 'the chain was asked');
+        assert.equal(two.open.text(rows[0].entry, { ...rows[0], pressed: true }), openCopy('OR-14', { thing: 'unstake of 50 PDEX' }) + ' Nothing was signed now.');
+        assert.match(two.open.text(rows[0].entry, { ...rows[0], fresh: false }), /could not be read again\. Reload the page/);
+        two.open.finish(rows); await two.hand('ledger', STAKE); assert.deepEqual(b.rows().map(r => r.group), ['ledger']);
+        two.found = { found: true, block: 1002 }; assert.deepEqual((await two.open.state(ME, 'send', PAY)).map(r => [r.state, r.press]), [['landed', 'ask']]);
+        b.final = { height: 1024, nonce: 7 }; assert.equal((await three.open.state(ME, 'ledger')).find(r => r.entry.what.action === 'Unstake').state, 'gone');
+    });
+    test('the other tab has its result: here the final chain is asked, and an id this page has ended never comes back', async () => {
+        const b = browser(), one = b.page(), two = b.page(), tx = await one.hand('ledger', UNSTAKE), stored = b.m.get(KEY); two.mine('ledger');
+        tx.onStage('finalized', {}); assert.equal(b.m.has(KEY), false); assert.equal(two.mine('ledger').length, 1); await assert.rejects(two.hand('ledger', STAKE), /not sent/);
+        b.final = { height: 1002, nonce: 8 }; two.open.finish(await two.open.state(ME, 'ledger')); assert.equal(two.mine('ledger').length, 0);
+        b.m.set(KEY, stored); assert.equal(two.mine('ledger').length, 0); assert.equal(one.mine('ledger').length, 0);
+    });
+    test('the other tab puts it back, out of its block again: one entry here, and the final chain ends it with every copy', async () => {
         const b = browser(), one = b.page(), two = b.page(), tx = await one.hand('ledger', UNSTAKE); two.mine('ledger');
-        tx.onStage('inBlock', {}); two.open.finish(await two.open.state(ME, 'ledger')); assert.equal(two.mine('ledger').length, 0);
-        tx.onStage('broadcast', {}); assert.equal(two.mine('ledger').length, 1); await assert.rejects(two.hand('ledger', STAKE), /not sent/);
+        tx.onStage('inBlock', {}); assert.equal(two.mine('ledger').length, 1); tx.onStage('broadcast', {});
+        assert.equal(b.rows().length, 1); assert.equal(two.mine('ledger').length, 1, 'the same transaction counts once'); await assert.rejects(two.hand('ledger', STAKE), /not sent/);
+        b.final = { height: 1024, nonce: 7 }; assert.deepEqual((await two.open.state(ME, 'ledger')).map(r => r.state), ['gone']); assert.equal(b.m.has(KEY), false); assert.equal(two.mine('ledger').length, 0);
     });
     test('a write keeps what the other tab wrote', async () => {
         const b = browser(), one = b.page(), two = b.page(); await one.hand('send', PAY); await two.hand('ledger', UNSTAKE); await one.hand('second:4', SECOND);
         assert.deepEqual(b.rows().map(r => r.group), ['send', 'ledger', 'second:4']);
-    });
-    test('the storage event tells the listener, for its key and for a cleared storage only', () => {
-        const b = browser(); let tell = null, n = 0; createOpenStore({ storage: () => null, genesis: () => CHAIN, now: () => b.now, listen: (f) => { tell = f; } }).onChange(() => { n++; });
-        tell({ key: 'pdex_theme' }); assert.equal(n, 0); tell({ key: KEY }); tell({ key: null }); assert.equal(n, 2);
     });
 });
 
@@ -227,6 +280,22 @@ describe('the storage is not trusted', () => {
         const b = browser(); b.set([good({ group: 'ledger', what: UNSTAKE, failed: true, proven: true, landed: 5, until: 1, ended: true, words: 'x', __proto__: 1 })]);
         const p = b.page(), [x] = p.mine('ledger'); assert.deepEqual(Object.keys(x).sort(), ['address', 'after', 'at', 'block', 'hash', 'kind', 'nonce', 'what']);
         assert.deepEqual((await p.open.state(ME, 'ledger')).map(r => r.state), ['open']);
+    });
+    test('unknown fields of an entry are not given out and are gone after the next write', async () => {
+        const b = browser(); b.set([good({ signature: '0xsecret', failed: true, note: 'x', what: { ...PAY, memo: 'secret' } })]); const p = b.page();
+        assert.deepEqual(p.store.read('send').rows, [good()]); await p.hand('ledger', UNSTAKE); assert.deepEqual(b.rows()[0], good()); assert.doesNotMatch(b.m.get(KEY), /secret|note|failed/);
+    });
+    test('an entry of a chain that is no hash is taken out', () => {
+        for (const genesis of ['x', '', null, 7, CHAIN + '0', '<img>']) { const b = browser(); b.set([good({ id: 'badentry', genesis }), good()]); b.page().store.prune(); assert.deepEqual(b.rows(), [good()], String(genesis)); }
+    });
+    test('equal ids count once, in the store and after the next write', async () => {
+        const b = browser(); b.set([good(), good({ what: { ...PAY, amount: '9' } }), good({ id: 'good0002' })]); const p = b.page();
+        assert.deepEqual(p.store.read('send').rows.map(r => [r.id, r.what.amount]), [['good0001', '25'], ['good0002', '25']]); p.store.prune(); assert.equal(b.rows().length, 2);
+    });
+    test('put() of an entry that is over, or from the future, stores nothing', () => {
+        const b = browser(), p = b.page(), put = (at) => p.store.put('send', { address: ME, what: PAY, kind: 'sent', at, nonce: 7, hash: HASH, block: 1056, after: 992 });
+        for (const at of [T0 - 30 * MIN, T0 - 60 * MIN, T0 + MIN + 1]) { assert.equal(put(at), null); assert.equal(b.m.has(KEY), false); }
+        assert.equal(typeof put(T0 - 30 * MIN + 1), 'string'); assert.equal(b.rows().length, 1);
     });
     test('an amount without digits before or after the point, in planck, and an unknown one of the ledger', () => {
         const b = browser(); b.set([good({ id: 'aaaaaaa1', what: { ...PAY, amount: '.5' } }), good({ id: 'aaaaaaa2', what: { ...PAY, amount: '5.' } }), good({ id: 'aaaaaaa3', what: { ...PAY, planck: '25000000000000' } }), good({ id: 'aaaaaaa4', group: 'ledger', what: { action: 'Stake again' } })]);
@@ -259,10 +328,17 @@ describe('the storage is not trusted', () => {
 });
 
 describe('the network', () => {
-    test('another chain: not shown, not removed; back on it, it is there; a note of the first chain does not stay', async () => {
-        const b = browser(); await b.page().hand('ledger', UNSTAKE); const p = b.page(); assert.equal(p.mine('ledger').length, 1);
-        b.genesis = CHAIN2; assert.equal(p.mine('ledger').length, 0); assert.equal(b.page().mine('ledger').length, 0); await b.page().hand('ledger', STAKE);
-        assert.deepEqual(b.rows().map(r => r.genesis), [CHAIN, CHAIN2]); b.genesis = CHAIN; assert.equal(p.mine('ledger').length, 1); assert.equal(p.mine('ledger')[0].proven, undefined);
+    test('another chain: not shown, not removed; back on it, it is there; the same for the page that sent it', async () => {
+        const b = browser(), sent = b.page(); await sent.hand('ledger', UNSTAKE); const p = b.page(); assert.equal(p.mine('ledger').length, 1);
+        b.genesis = CHAIN2; assert.equal(p.mine('ledger').length, 0); assert.equal(sent.mine('ledger').length, 0);
+        // The final chain of the other network says nothing about it.
+        b.final = { height: 9000, nonce: 0 }; assert.deepEqual([await p.open.state(ME, 'ledger'), await sent.open.state(ME, 'ledger')], [[], []]); assert.equal(b.page().mine('ledger').length, 0); await b.page().hand('ledger', STAKE);
+        assert.deepEqual(b.rows().map(r => r.genesis), [CHAIN, CHAIN2]); b.genesis = CHAIN; assert.equal(p.mine('ledger').length, 1); assert.equal(p.mine('ledger')[0].proven, undefined); assert.equal(sent.mine('ledger').length, 1);
+    });
+    test('another chain, and the copy went or the storage cannot be read: not counted there, still counted here', async () => {
+        const b = browser(); let bad = false; const storage = { getItem: (k) => { if (bad) throw new Error('x'); return b.m.get(k) ?? null; }, setItem: (k, v) => b.m.set(k, v), removeItem: (k) => b.m.delete(k) };
+        await b.page().hand('ledger', UNSTAKE); const p = b.page({ storage }); assert.equal(p.mine('ledger').length, 1); b.m.clear();
+        for (bad of [false, true]) { b.genesis = CHAIN2; assert.equal(p.mine('ledger').length, 0); b.genesis = CHAIN; assert.equal(p.mine('ledger').length, 1); }
     });
     test('unknown: nothing is restored, removed or stored; known: it is found', async () => {
         for (const genesis of [null, undefined, '', 'x']) {
@@ -289,6 +365,11 @@ describe('the rest', () => {
     test('the life of the copy is that of an entry nobody can read', () => { assert.equal(lib.KEEP_MS, UNKNOWN_MS); assert.equal(lib.STORE_KEY, KEY); });
     test('without a known end: the note says from when a reload ends the wait', () => {
         assert.equal(OR_COPY['OR-12b'], 'This page could not read when this ends, so it waits until the chain shows the result. From 30 minutes after it was sent, a reload of the page ends the wait, not the transaction: look at it first.');
+    });
+    test('no storage event: a page looks at the storage when it needs the entries', () => {
+        assert.deepEqual(Object.keys(createOpenStore()).filter(k => /change|listen/i.test(k)), []);
+        for (const f of ['lib/open-result-store.js', 'lib/open-result.js']) assert.doesNotMatch(readRepo(f, import.meta.url), /onChange|listen\b/, f);
+        assert.doesNotMatch(readRepo('script.js', import.meta.url), /openStore\.onChange|createOpenStore\([^\n]*addEventListener/);
     });
     test('the module imports nothing, touches no page, sets no timer, and is on the MONEY list', () => {
         const code = readRepo('lib/open-result-store.js', import.meta.url);
