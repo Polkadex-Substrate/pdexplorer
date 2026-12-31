@@ -4564,6 +4564,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .tx-card-body { margin-top: 4px; color: var(--text-primary); white-space: pre-line; }
 .tx-card-next { margin-top: 6px; color: var(--text-secondary); font-size: 0.82rem; }
 .tx-card-links { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
+p.ui-caption[role="status"]:not(:empty) { margin-top: 8px; }   /* the result line of a form: not on its button */
 .tx-card-link { color: var(--accent-blue-text); text-decoration: underline; font-size: 0.82rem; }
 .tx-card-link:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; border-radius: 2px; }
 .tx-card-foot { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.78rem; color: var(--text-secondary); }
