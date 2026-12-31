@@ -181,7 +181,7 @@ describe('places that show the end themselves are not red either', () => {
         } finally { await closeWorlds(); }
         const script = readRepo('script.js', import.meta.url);
         assert.match(bodyOf(script, 'submitStakeTx'), /showStakeError\(m, !!end && \(end\.stage === 'cancelled' \|\| end\.tone === 'neutral'\)\)/);
-        assert.match(bodyOf(script, 'submitUnstakeTx'), /onError: \(err, m\) => fail\(.*, notConfirmed\(m\)\),/);
+        assert.match(bodyOf(script, 'submitUnstakeTx'), /onError: \(err, m\) => fail\(.*, m\),/);
     });
 });
 
