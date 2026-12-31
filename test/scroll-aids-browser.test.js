@@ -82,6 +82,82 @@ describe('in a real browser', { skip }, () => {
         }
         assert.deepEqual(bad, []);
     }));
+    for (const [name, opts] of [['1280 x 720', { route: 'home' }], ['375 x 700', { route: 'home', width: 375, height: 700, touch: true }]]) {
+        test(`${name}: the buttons take no space, and a ${opts.touch ? 'swipe' : 'wheel'} that starts on one scrolls the menu`, () => withPage(opts, async (page) => {
+            if (opts.touch) {
+                await page.click('.js-sidebar-open');
+                await page.waitForFunction(() => document.querySelector('#sidebar').getBoundingClientRect().left === 0);
+            }
+            await settle(page);
+            const sizes = await page.evaluate(() => {
+                const nav = document.querySelector('.sidebar-nav'), more = [...nav.querySelectorAll('.nav-more')];
+                const read = () => [nav.scrollHeight, nav.querySelector('.nav-item').getBoundingClientRect().top];
+                const withThem = read();
+                more.forEach((b) => { b.style.display = 'none'; });
+                const without = read();
+                more.forEach((b) => { b.style.display = ''; });
+                return { withThem, without };
+            });
+            assert.deepEqual(sizes.withThem, sizes.without);
+            const cdp = opts.touch ? await page.context().newCDPSession(page) : null;
+            for (const [dir, way] of [['down', 1], ['up', -1]]) {
+                const b = await page.locator(`.nav-more.is-${dir}.is-on`).boundingBox();
+                const nav = await page.locator('.sidebar-nav').boundingBox();
+                assert.ok(Math.abs(dir === 'up' ? b.y - nav.y : b.y + b.height - nav.y - nav.height) <= 1, `${dir} is on the edge`);
+                const x = b.x + b.width / 2, y = b.y + b.height / 2;
+                const from = await page.evaluate(() => document.querySelector('.sidebar-nav').scrollTop);
+                if (cdp) {   // a finger that goes down on the button and moves
+                    const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
+                    await touch('touchStart', y);
+                    for (let i = 1; i <= 10; i++) await touch('touchMove', y - 15 * i * way);
+                    await touch('touchEnd');
+                } else { await page.mouse.move(x, y); await page.mouse.wheel(0, 150 * way); }
+                await page.waitForFunction(([was, w]) => (document.querySelector('.sidebar-nav').scrollTop - was) * w > 40, [from, way]);
+                assert.equal(await page.evaluate(() => window.scrollY), 0);
+            }
+        }));
+    }
+    for (const route of ['runtime', 'council', 'chain-state']) {
+        test(`1280 x 720 on /${route}: no button for a rest that the button itself would cover`, () => withPage({ route }, async (page) => {
+            await settle(page);
+            const rest = await page.evaluate(() => {
+                const nav = document.querySelector('.sidebar-nav');
+                return { down: nav.scrollHeight - nav.clientHeight - nav.scrollTop, up: nav.scrollTop };
+            });
+            for (const r of [rest.up, rest.down]) assert.ok(r < 1 || r > 32, JSON.stringify(rest));
+        }));
+    }
+    test('1280 x 600: pressing N more to the end and back shows every entry clear of the buttons', () => withPage({ route: 'home', height: 600 }, async (page) => {
+        const clearNow = () => page.evaluate(() => {
+            const nav = document.querySelector('.sidebar-nav'), box = nav.getBoundingClientRect();
+            const on = [...nav.querySelectorAll('.nav-more.is-on')].map((b) => b.getBoundingClientRect());
+            return [...nav.querySelectorAll('.nav-item:not([hidden])')].filter((a) => {
+                const r = a.getBoundingClientRect();
+                return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && !on.some((b) => r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5);
+            }).map((a) => a.dataset.target);
+        });
+        const all = await page.$$eval('.sidebar-nav .nav-item:not([hidden])', (a) => a.map((e) => e.dataset.target));
+        for (const dir of ['down', 'up']) {
+            await settle(page);
+            const seen = new Set(await clearNow());
+            for (let i = 0; i < 20 && await page.locator(`.nav-more.is-${dir}.is-on`).count(); i++) {
+                const from = await page.evaluate(() => document.querySelector('.sidebar-nav').scrollTop);
+                // At the pointer, as a person does: page.click would first scroll the sticky button "into view".
+                const b = await page.locator(`.nav-more.is-${dir}`).boundingBox();
+                await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+                await page.waitForFunction((was) => document.querySelector('.sidebar-nav').scrollTop !== was, from);
+                await settle(page);
+                (await clearNow()).forEach((t) => seen.add(t));
+            }
+            assert.deepEqual(all.filter((t) => !seen.has(t)), [], dir);
+        }
+    }));
+    for (const width of [320, 375]) {
+        test(`${width} wide with touch: every entry of the phone menu is at least 44 px high`, () => withPage({ route: 'treasury', width, height: 640, touch: true }, async (page) => {
+            const heights = await page.$$eval('.sidebar-nav .nav-item:not([hidden])', (a) => a.map((e) => e.getBoundingClientRect().height));
+            assert.ok(heights.length > 10 && heights.every((h) => h >= 43.99), heights.join());
+        }));
+    }
     test('1280 x 720: no button at the start, the ring at the end of a page, footer links free, and a press goes to the top', () => withPage({ route: 'treasury' }, async (page) => {
         await settle(page);
         assert.equal(await page.locator('.to-top').isVisible(), false);

@@ -188,10 +188,12 @@ h1, h2, h3 { font-weight: 600; }
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 16px 0;
+    --nav-pad: 16px;
+    --nav-gap: 4px;
+    padding: var(--nav-pad) 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--nav-gap);
 }
 
 .nav-item[hidden] { display: none; }
@@ -4290,13 +4292,18 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 /* "N more" lies over the edge of the menu and takes the place of the fade there (lib/scroll-aids.js). */
 .sidebar-nav.has-more-up { --fade-top: 0px; }
 .sidebar-nav.has-more-down { --fade-bottom: 0px; }
-.nav-scroll { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.nav-more { position: absolute; left: 0; right: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; padding: 0; background: var(--bg-surface); border: 0 solid var(--border-color); color: var(--text-secondary); font: inherit; font-size: 0.75rem; line-height: 1.5; cursor: pointer; visibility: hidden; }
+/* Sticky at the two ends, with a negative margin of their own height and of the gap: they take no space, so
+   nothing jumps, and the menu under them scrolls by wheel and swipe. The padding of the menu is taken back too,
+   so they sit on its very edge. */
+.nav-more { --more-min: 32px; --more-h: max(var(--more-min), 1.5em); position: sticky; z-index: 2; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 4px; height: var(--more-h); padding: 0; background: var(--bg-surface); border: 0 solid var(--border-color); color: var(--text-secondary); font: inherit; font-size: 0.75rem; line-height: 1.5; white-space: nowrap; cursor: pointer; visibility: hidden; }
+.nav-more i { font-size: 16px; }
 .nav-more.is-on { visibility: visible; }
-.nav-more.is-up { top: 0; border-bottom-width: 1px; }
-.nav-more.is-down { bottom: 0; border-top-width: 1px; }
-.nav-more:hover { color: var(--text-primary); }
+.nav-more.is-up { top: calc(-1 * var(--nav-pad)); margin: calc(-1 * var(--nav-pad)) 0 calc(var(--nav-pad) - var(--more-h) - var(--nav-gap)); border-bottom-width: 1px; }
+.nav-more.is-down { bottom: calc(-1 * var(--nav-pad)); margin: calc(var(--nav-pad) - var(--more-h) - var(--nav-gap)) 0 calc(-1 * var(--nav-pad)); border-top-width: 1px; }
 @media (pointer: coarse) { .nav-more { min-height: 44px; } }
+@media (pointer: coarse) { .nav-more { --more-min: 44px; } }
+@media (hover: hover) { .nav-more:hover { color: var(--text-primary); box-shadow: inset 0 0 0 100vmax var(--border-color); } }
+.nav-more:active { color: var(--text-primary); box-shadow: inset 0 0 0 100vmax var(--border-color), inset 0 0 0 100vmax var(--border-color); }
 @media (max-width: 900px) { .nav-more { background: var(--bg-dark); } }   /* the drawer's surface */
 
 /* Back to top, with the scrolled share of the page as a ring. Under the topbar, the search panel, the
@@ -4304,6 +4311,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .to-top { position: fixed; right: 18px; bottom: 24px; z-index: 60; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--bg-surface); color: var(--text-primary); font-size: 20px; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 150ms; }
 .to-top.is-shown { opacity: 1; visibility: visible; pointer-events: auto; }
 .to-top:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+/* Leaving fades too: visibility goes after it. */
+.to-top:where(:not(.is-shown)) { transition: opacity 150ms, visibility 0s linear 150ms; }
+@media (hover: hover) { .to-top:hover { box-shadow: inset 0 0 0 22px var(--border-color); } }
+.to-top:active { box-shadow: inset 0 0 0 22px var(--border-color), inset 0 0 0 22px var(--border-color); }
 .to-top-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 3; }
 .to-top-track { stroke: var(--border-color); }
 .to-top-bar { stroke: var(--text-primary); }
@@ -4315,7 +4326,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
    laptop — and buys roughly two extra list rows above the fold. */
 @media (max-height: 900px) {
     .sidebar-header { padding: 16px 24px; }
-    .sidebar-nav { padding: 8px 0; gap: 1px; }
+    .sidebar-nav { --nav-pad: 8px; --nav-gap: 1px; }
     /* 17 nav items + 4 group headings need ~1014px at the default rhythm but
        get ~698px on a 14" MBP. 6px item padding + tightened headings brings it
        to ~688px, so the whole nav fits without scrolling. */
@@ -4337,6 +4348,9 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     .stat-card { padding: 12px; }
     .list-item { padding: 9px 12px; }
 }
+
+/* A finger needs 44 px, also where a short screen makes the menu compact (so this stays after the two blocks above). */
+@media (pointer: coarse) { .nav-item { min-height: 44px; } }
 
 /* Audit F-068 — "this is not live data" banner on the wallet dashboard.
    Two variants: .is-cached is informational and disappears within seconds;

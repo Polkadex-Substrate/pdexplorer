@@ -196,9 +196,12 @@ function menu({ view = 300, count = ENTRIES, reduce = false, active = 0 } = {}) 
 }
 
 describe('the left menu', () => {
-    test('the buttons lie around the menu, out of the tab order and hidden from assistive technology', () => {
+    test('the buttons are the first and last child of the menu, no entries, out of the tab order and hidden from assistive technology', () => {
         const w = menu();
-        assert.deepEqual([...w.doc.querySelector('.nav-scroll').children], [w.up, w.nav, w.down]);
+        assert.equal(w.nav.firstElementChild, w.up);
+        assert.equal(w.nav.lastElementChild, w.down);
+        assert.equal(w.nav.parentElement.id, 'sidebar', 'no wrapper');
+        assert.equal(w.nav.querySelectorAll('.nav-item').length, ENTRIES);
         for (const b of [w.up, w.down]) {
             assert.equal(b.tabIndex, -1);
             assert.equal(b.getAttribute('aria-hidden'), 'true');
@@ -247,11 +250,11 @@ describe('the left menu', () => {
         w.select(null);
         assert.deepEqual(w.moves, []);
     });
-    test('a press scrolls one view less one entry, smooth, at once with reduced motion', () => {
+    test('a press scrolls the uncovered part less one entry, smooth, at once with reduced motion', () => {
         for (const [reduce, behavior] of [[false, 'smooth'], [true, 'instant']]) {
             const w = menu({ reduce });
             w.down.click(); w.up.click();
-            assert.deepEqual(w.by, [{ top: 260, behavior }, { top: -260, behavior }]);
+            assert.deepEqual(w.by, [{ top: 196, behavior }, { top: -196, behavior }]);   // 300 - 2 x 32 - 40
         }
     });
     test('the phone menu brings the active entry into view when it opens', async () => {
@@ -295,6 +298,107 @@ describe('the left menu', () => {
         w.items[10].dispatchEvent(new w.win.Event('focusin', { bubbles: true }));
         assert.equal(w.nav.scrollTop, 10 * ROW + ROW + 32 - 300);
     });
+    test('a press never passes an entry unseen, down and up, and in a short menu moves one entry', () => {
+        for (const [view, count] of [[300, 20], [300, 13], [200, 25], [150, 9]]) {
+            const w = menu({ view, count });
+            w.nav.scrollBy = (o) => { w.setAt(Math.max(0, Math.min(count * ROW - view, w.nav.scrollTop + o.top))); w.api.update(); };
+            for (const [btn, start] of [[w.down, 0], [w.up, count * ROW - view]]) {
+                w.setAt(start); w.api.update();
+                const seen = new Set();
+                const look = () => {
+                    const at = w.nav.scrollTop, top = at + (w.label(w.up) ? 32 : 0), end = at + view - (w.label(w.down) ? 32 : 0);
+                    w.items.forEach((a, i) => { if (i * ROW >= top && (i + 1) * ROW <= end) seen.add(i); });
+                };
+                look();
+                for (let i = 0; i < 40 && w.label(btn); i++) { btn.click(); look(); }
+                assert.equal(w.label(btn), null);
+                assert.equal(seen.size, count, `${view} px, ${count} entries`);
+            }
+        }
+        const short = menu({ view: 90 });
+        short.down.click();
+        assert.equal(short.by[0].top, ROW);
+    });
+    test('a rest that the button itself covers is scrolled to, at both ends, unless the active entry would be covered', () => {
+        const w = menu({ count: 8, active: 3 });   // 20 px more than the view, a button is 32
+        w.api.reveal();
+        assert.equal(w.nav.scrollTop, 20);
+        assert.equal(w.label(w.down), null);
+        w.select(5);                               // already in view at 0: still no "1 more" for the last entry
+        w.setAt(0); w.select(4);
+        assert.equal(w.nav.scrollTop, 20);
+        const first = menu({ count: 8, active: 0 });
+        first.api.reveal();
+        assert.equal(first.nav.scrollTop, 0, 'the first entry would be under the other button');
+        const t = menu({ active: 5 });
+        t.setAt(20); t.api.reveal();
+        assert.equal(t.nav.scrollTop, 0);
+    });
+    test('update never scrolls; a press snaps to an end the same way, but not past an entry', () => {
+        const w = menu();
+        w.setAt(480); w.api.update();
+        assert.deepEqual(w.moves, []);
+        const press = (at, btn) => { w.setAt(at); w.api.update(); w.by.length = 0; btn.click(); return w.by[0].top; };
+        assert.equal(press(300, w.down), 200, 'the 4 px left are under the button');
+        assert.equal(press(200, w.up), -200);
+        assert.equal(press(280, w.down), 196, 'the end would pass an entry');
+        assert.equal(press(220, w.up), -196);
+    });
+    test('entries with hidden are not counted, and an entry that appears or goes updates the count', async () => {
+        const w = menu();
+        w.items[19].hidden = true;
+        await microtasks();
+        assert.equal(w.label(w.down), '13 more');
+        w.items[19].hidden = false;
+        await microtasks();
+        assert.equal(w.label(w.down), '14 more');
+    });
+    test('a press on the menu or on N more ends the following of the active entry', () => {
+        for (const press of [(w) => w.nav.dispatchEvent(new w.win.Event('pointerdown')), (w) => w.down.click()]) {
+            const w = menu({ active: 15 });
+            w.api.reveal();
+            press(w);
+            w.setAt(0);
+            Object.defineProperty(w.nav, 'clientHeight', { get: () => 260, configurable: true });
+            w.resize();
+            assert.equal(w.nav.scrollTop, 0);
+        }
+    });
+    test('a route change to the same entry leaves a menu the person moved; another entry and the phone menu reveal', async () => {
+        const w = menu({ active: 15 });
+        w.api.reveal();
+        w.nav.dispatchEvent(new w.win.Event('wheel'));
+        w.setAt(0);
+        w.api.reveal();
+        assert.equal(w.nav.scrollTop, 0);
+        w.doc.getElementById('sidebar').classList.add('open');
+        await microtasks();
+        assert.equal(w.nav.scrollTop, 372);
+        w.nav.dispatchEvent(new w.win.Event('wheel'));
+        w.setAt(0);
+        w.select(16);
+        assert.equal(w.nav.scrollTop, 412);
+    });
+    test('without ResizeObserver and MutationObserver the aids work on scroll, resize and route change', () => {
+        const w = world(`${PAGE}<aside class="sidebar" id="sidebar"><nav class="sidebar-nav"><a class="nav-item">A</a><a class="nav-item">B</a></nav></aside>`);
+        w.win.ResizeObserver = undefined;
+        w.win.MutationObserver = undefined;
+        const aids = createScrollAids({ win: w.win });
+        const nav = w.doc.querySelector('.sidebar-nav'), btn = w.doc.querySelector('.to-top');
+        let view = 100;
+        Object.defineProperty(nav, 'clientHeight', { get: () => view });
+        Object.defineProperty(nav, 'scrollHeight', { get: () => 400 });
+        w.box(nav, { top: 0, bottom: 100 });
+        [...nav.querySelectorAll('.nav-item')].forEach((a, i) => w.box(a, { top: i * 200, bottom: i * 200 + 40 }));
+        w.win.dispatchEvent(new w.win.Event('resize')); w.flush();
+        assert.equal(w.doc.querySelector('.nav-more.is-down').textContent, '1 more');
+        w.scroll(2000);
+        assert.equal(btn.classList.contains('is-shown'), true);
+        w.s.y = 0; aids.reveal(); w.flush();
+        assert.equal(btn.classList.contains('is-shown'), false);
+        aids.destroy();
+        assert.equal(w.doc.querySelector('.to-top, .nav-more'), null);
+    });
     test('destroy puts the menu back', () => {
         const w = menu();
         w.api.destroy();
@@ -326,5 +430,22 @@ describe('wiring and styles', () => {
         assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.to-top \{ transition: none; \} \}/);
         assert.match(css, /\.to-top-bar \{ stroke: var\(--text-primary\); \}/);
         assert.match(css, /@media \(pointer: coarse\) \{ \.nav-more \{ min-height: 44px; \} \}/);
+    });
+    test('the end of a page has room for the button by default, 24 + 44 + 12 px', () => {
+        const css = readRepo('styles.css', import.meta.url);
+        const room = css.match(/\n\.site-footer \{[^}]*margin: 24px auto var\(--to-top-room, (\d+)px\);/);
+        assert.ok(room && Number(room[1]) >= 80, 'default room under the footer');
+    });
+    test('menu entries are 44 px for a finger, set after the short-screen blocks; both buttons fade out, hover and press', () => {
+        const css = readRepo('styles.css', import.meta.url);
+        const touch = css.indexOf('@media (pointer: coarse) { .nav-item { min-height: 44px; } }');
+        assert.ok(touch > css.lastIndexOf('.nav-item { padding: 4px 24px; }'));
+        assert.match(css, /\.to-top:where\(:not\(\.is-shown\)\) \{ transition: opacity 150ms, visibility 0s linear 150ms; \}/);
+        assert.ok(css.indexOf('.to-top:where(') < css.indexOf('.to-top { transition: none; }'), 'reduced motion wins');
+        for (const b of ['to-top', 'nav-more']) {
+            assert.match(css, new RegExp(`@media \\(hover: hover\\) \\{ \\.${b}:hover \\{`));
+            assert.match(css, new RegExp(`\\n\\.${b}:active \\{`));
+        }
+        assert.match(css, /\.nav-more i \{ font-size: 16px; \}/);
     });
 });
