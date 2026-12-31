@@ -186,11 +186,11 @@ const SERVER = readRepo('server.js', import.meta.url);
 // The route's handler with the real scan over `chain`: Map(height -> rows). `fault(n)` says how this read of a block
 // ends: 'refused' (the node said no), 'away' (the node was unavailable), 'hangs' (no answer ever comes), else it is read.
 const SCAN_MS = 20;
-function route(chain, head, { fault = () => null, scanBlock = null, header = async () => ({ number: { toNumber: () => head } }) } = {}) {
+function route(chain, head, { fault = () => null, scanBlock = null, header = async () => ({ number: { toNumber: () => head } }), clock = Date } = {}) {
     const start = SERVER.indexOf("app.get('/api/transactions/older'"), end = SERVER.indexOf('\n});', start) + 4;
     let handler = null;
     const names = {
-        ...paging,
+        ...paging, Date: clock,
         app: { get: (_, f) => { handler = f; } }, TX_SCAN_BATCH_SIZE: 25, TX_CACHE_LIMIT: 500, TX_INITIAL_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_MS: SCAN_MS, TX_OLDER_HEAD_MS: SCAN_MS,
         requireRpc: () => true, chainScans: { older: () => () => {} }, readPositiveInteger: (v, d) => (Number(v) > 0 ? Number(v) : d), db: { withEventExtrinsic: (r) => r },
         globalApi: { rpc: { chain: { getHeader: header } } }, DEV_API_TIMEOUT_MS: 20000,
@@ -230,7 +230,9 @@ describe('what a page answers when blocks cannot be read', () => {
         }
     });
     test('the time runs out between batches: the cursor is after the last block read', async () => {
-        const read = route(chain, 200, { fault: (n) => { if (n === 60) { const t = Date.now(); while (Date.now() - t < SCAN_MS + 5); } return null; } });
+        // A clock of its own: on a busy machine the real one ran out a batch early.
+        let time = 1000;
+        const read = route(chain, 200, { clock: { now: () => time }, fault: (n) => { if (n === 60) time += SCAN_MS + 5; return null; } });
         const a = await ask(read, 'beforeBlock=101');
         assert.deepEqual([a.transactions.map(r => r.block), a.nextBeforeBlock, a.scannedBlocks], [[100, 95, 90], 51, 50]);
         assert.deepEqual((await ask(read, 'beforeBlock=51')).transactions.map(r => r.block), [40]);
