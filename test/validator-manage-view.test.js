@@ -19,6 +19,7 @@ import { mountValidatorManage } from '../lib/validator-manage-view.js';
 import { mountValidatePage } from '../lib/validator-status-view.js';
 import { ROTATE_RULE, COMMISSION_NOTE } from '../lib/validator-manage.js';
 import * as M from '../lib/validator-manage.js';
+import { buildTxModel } from '../lib/tx-status.js';
 import { EXPECTED_LAYOUT } from '../lib/session-keys.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { renderCallHtml } from '../lib/call-args-format.js';
@@ -775,6 +776,21 @@ describe('a multisig stash: the existing multisig review, pending validator chan
                 assert.equal(line.nextElementSibling && line.nextElementSibling.id, 'validate-manage-sign-msg');
                 assert.ok(line.classList.contains('is-warn') && line.querySelector('.bx-error'));
             } finally { await review.done(); }
+        });
+        test('the sign line: neutral for an open end, a no in the wallet and a closed review, red with an icon for an error', async () => {
+            const { el, d } = await mountMs(msApi());
+            await click(el, '[data-manage-action="chill"]'); await click(el, '[data-manage-action="sign"]');
+            const o = d.submits[0], p = () => el.querySelector('#validate-manage-sign-msg');
+            const end = { open: buildTxModel({}, { type: 'Dropped' }, null, null), no: buildTxModel({}, 'failed', null, new Error('Cancelled')), real: buildTxModel({}, 'failed', null, new Error('Some words of a wallet')) };
+            const look = () => [p().textContent, p().getAttribute('data-state'), p().querySelector('i') && p().querySelector('i').className, p().getAttribute('aria-live')];
+            const NOTE = ['note', 'bx bx-info-circle ui-hint-icon', 'polite'], RED = ['error', 'bx bx-error-circle ui-hint-icon', 'polite'];
+            for (const [m, want] of [[end.real, RED], [end.open, NOTE], [end.real, RED], [end.no, NOTE]]) { o.onError(m.text, m); assert.deepEqual(look(), [m.text, ...want]); }
+            o.onError('Nope.'); assert.deepEqual(look(), ['Nope.', ...RED]);
+            o.onMultisigEnd('closed', { stage: 'closed', text: '' });
+            assert.deepEqual(look(), ['The multisig review closed without recording an approval. Start again when you are ready.', ...NOTE]);
+            o.onMultisigEnd('closed', { stage: 'closed', text: '', ranFailed: true });
+            assert.deepEqual(look().slice(1), RED, 'the call ran and failed');
+            await click(el, '[data-manage-action="sign"]'); assert.deepEqual(look(), ['', null, null, 'polite']);
         });
         test('the next Sign takes both lines away; Back and Cancel take the warning away', async () => {
             const { el, d } = await signTwice();

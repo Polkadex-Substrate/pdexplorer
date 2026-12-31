@@ -85,7 +85,7 @@ test('post-submission check requires exact resulting vote or delegation',async()
 import {Window} from 'happy-dom';
 import {readFileSync} from 'node:fs';
 import {mountVoting} from '../lib/democracy-editor-view.js';
-import {successCopy} from '../lib/tx-status.js';
+import {successCopy,buildTxModel} from '../lib/tx-status.js';
 
 function panel(w) {
     const win=new Window({url:'https://example.org/democracy',width:320});
@@ -176,4 +176,25 @@ test('fee changes or a changed runtime while the wallet is open invalidate the s
     w.state.fee='123';
     w.api.runtimeVersion={specVersion:395};
     await assert.rejects(r.beforeBroadcast(tx),/changed/);
+});
+test('the voting line: neutral for an open end and a no in the wallet, red with an icon for an error, plain for the rest',async()=>{
+    const w=setup(),x=panel(w),line=x.q('[data-status]');
+    w.state.voting=w.votes({Direct:{votes:[[42,{Split:{aye:'9',nay:'7'}}]],prior:[500,25]}});
+    const end={ open: buildTxModel({}, { type: 'Dropped' }, null, null), no: buildTxModel({}, 'failed', null, new Error('Cancelled')), real: buildTxModel({}, 'failed', null, new Error('Some words of a wallet')) };
+    const look=()=>[line.textContent,line.getAttribute('data-state'),line.querySelector('i')?.className||null,line.getAttribute('role')];
+    const NOTE=['note','bx bx-info-circle ui-hint-icon','status'],RED=['error','bx bx-error-circle ui-hint-icon','status'];
+    try{
+        assert.ok(line.classList.contains('ui-caption'),'a class with a look for each state');
+        x.q('details').open=true;await x.q('details').ontoggle();
+        x.q('[data-edit-split]').click();x.field('nay','0.000000000002');
+        await x.q('[data-preview]').onclick();
+        assert.deepEqual(look(),['',null,null,'status']);
+        await x.q('[data-confirm]').onclick();
+        for(const [m,want] of [[end.real,RED],[end.open,NOTE],[end.real,RED],[end.no,NOTE]]) {
+            x.submitted[0].onError(m.text,m);assert.deepEqual(look(),[m.text,...want]);
+        }
+        x.field('nay','0.000000000003');assert.deepEqual(look(),['',null,null,'status'],'an edit clears it');
+        x.field('aye','x');await x.q('[data-preview]').onclick();
+        assert.deepEqual(look().slice(1),RED,'a refused review');
+    }finally{await x.close();w.drop?.();}
 });

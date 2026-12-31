@@ -296,7 +296,7 @@ describe('#70 follow-up 2: the multisig review captures the revision when it ope
     afterEach(() => { globalThis.document = saved.document; globalThis.MutationObserver = saved.MutationObserver; });
     function reviewWorld() {
         const mk = (id) => ({ id, disabled: false, textContent: '', value: '0', style: {}, listeners: {}, innerHTML: '',
-            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }, focus() {}, select() {}, querySelector() { return null; },
+            attributes: {}, getAttribute(n) { return this.attributes[n] ?? null; }, setAttribute(n, v) { this.attributes[n] = String(v); }, removeAttribute(n) { delete this.attributes[n]; }, addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }, focus() {}, select() {}, querySelector() { return null; },
             fire(type) { return Promise.all((this.listeners[type] || []).map(fn => fn())); } });
         const modal = mk('multisig-review-modal');
         const content = mk('multisig-review-content');

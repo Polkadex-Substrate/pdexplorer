@@ -16,7 +16,7 @@ import vm from 'node:vm';
 import { Window } from 'happy-dom';
 import { readRepo, bodyOf } from './helpers/source.js';
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
-import { buildTxModel } from '../lib/tx-status.js';
+import { buildTxModel, notConfirmed } from '../lib/tx-status.js';
 import { createPostAction } from '../lib/post-action.js';
 import { createKnownResults } from '../lib/known-results.js';
 import { effectsFor } from '../lib/action-effects.js';
@@ -81,7 +81,7 @@ function payoutPage({ extraSrc = [], ctxOver = {} } = {}) {
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (act, st, ev, err, ex) => buildTxModel(act, st, ev, err, ex),
         createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, ...payoutRefreshModule, ...stakeRefreshModule, ...sectionsModule,
-        ...payoutSplit, ...signWait, payoutWeigher, setPayoutModalMode: () => {},
+        ...payoutSplit, ...signWait, notConfirmed, payoutWeigher, setPayoutModalMode: () => {},
         batchTx: (_api, list) => { calls.built.push(list); return tx; },
         buildPayoutCall: (_api, validator, era) => ({ era, validator }),
         refreshWalletDashboardFor: (address) => { calls.refresh.push(address); },

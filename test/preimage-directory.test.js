@@ -123,7 +123,7 @@ test('generic signing cannot bypass owner checks for preimage actions',async()=>
 import { Window } from 'happy-dom';
 import { readFileSync } from 'node:fs';
 import { mountPreimages } from '../lib/preimage-directory-view.js';
-import { successCopy } from '../lib/tx-status.js';
+import { successCopy, buildTxModel } from '../lib/tx-status.js';
 
 async function page(w,search='') {
     const win=new Window({url:'https://example.org/preimages'+search,width:320}),root=win.document.body,requests=[];
@@ -151,6 +151,24 @@ test('links, verified status and owner-only controls in the compact inspector',a
     }finally{await x.close();}
     w.add(addr(4));x=await page(w,'?hash='+w.hash);
     try{assert.equal(x.q('[data-unnote]'),null);}finally{await x.close();}
+});
+test('the preimage line: neutral for an open end and a no in the wallet, red with an icon for an error, plain for the rest',async()=>{
+    const w=setup(),x=await page(w),line=x.q('[data-message]');
+    const end={ open: buildTxModel({}, { type: 'Dropped' }, null, null), no: buildTxModel({}, 'failed', null, new Error('Cancelled')), real: buildTxModel({}, 'failed', null, new Error('Some words of a wallet')) };
+    const look=()=>[line.textContent,line.getAttribute('data-state'),line.querySelector('i')?.className||null,line.getAttribute('role')];
+    const NOTE=['note','bx bx-info-circle ui-hint-icon','status'],RED=['error','bx bx-error-circle ui-hint-icon','status'];
+    try{
+        assert.ok(line.classList.contains('ui-caption'),'a class with a look for each state');
+        x.q('[data-bytes]').value=w.callHex;
+        await x.q('[data-note]').onclick();await x.q('[data-confirm]').onclick();
+        const send=x.requests[0].opts;
+        for(const [m,want] of [[end.real,RED],[end.open,NOTE],[end.real,RED],[end.no,NOTE]]) {
+            send.onError(m.text,m);assert.deepEqual(look(),[m.text,...want]);
+        }
+        await x.q('[data-note]').onclick();assert.deepEqual(look(),['',null,null,'status'],'the next review clears it');
+        x.q('[data-bytes]').value='zz';await x.q('[data-note]').onclick();
+        assert.deepEqual(look().slice(1),RED,'a refused review');
+    }finally{await x.close();}
 });
 test('raw and composed data have explicit review, and edits invalidate a pending method',async()=>{
     const w=setup(),x=await page(w);

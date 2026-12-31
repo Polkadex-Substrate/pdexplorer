@@ -113,6 +113,32 @@ test('replacement and original do not both remain pending after finalized eviden
     store.update(second,{stage:'finalized',execution:'executed'});
     assert.equal(store.list().find(r=>r.id===first).stage,'replaced');
 });
+// One node says the old one was replaced: uncertain. The chain decides, and what it said is never taken back.
+for (const [name, newer] of [['went through', {stage:'finalized',execution:'executed'}], ['failed in a block', {stage:'failed',execution:'failed'}]]) {
+    test('a transaction replaced on purpose ends as replaced when the newer one '+name+', whichever is heard first',()=>{
+        for (const late of [false,true]) {
+            const {store}=setup(), stage=id=>store.list().find(r=>r.id===id).stage;
+            const first=store.start(identity);store.update(first,submitted);
+            const second=store.start(identity,{replace:first});
+            store.reserve(second,submitted.nonce);
+            store.update(second,{...submitted,txHash:hash('4'),tip:'99'});
+            if(!late){store.update(first,{stage:'uncertain'});assert.equal(stage(first),'uncertain');}
+            store.update(second,newer);
+            assert.equal(stage(first),'replaced');
+            if(late){store.update(first,{stage:'uncertain'});assert.equal(stage(first),'replaced');}
+            store.start(identity);   // the same call can be made again
+        }
+    });
+}
+test('a newer one that never reached a block does not settle the older one',()=>{
+    const {store}=setup();
+    const first=store.start(identity);store.update(first,submitted);
+    const second=store.start(identity,{replace:first});
+    store.reserve(second,submitted.nonce);
+    store.update(second,{...submitted,txHash:hash('4'),tip:'99'});
+    store.update(second,{stage:'failed'});
+    assert.equal(store.list().find(r=>r.id===first).stage,'submitted');
+});
 test('partial batch event evidence during recovery cannot claim the batch executed',async()=>{
     const api=chain(e=>[e('utility','BatchCompleted')]);
     const result=await observeActivity(api,{...submitted,batches:1});

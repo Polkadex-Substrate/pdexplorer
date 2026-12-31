@@ -544,3 +544,45 @@ offlineTest('a replacement keeps its pending, nonce and tip checks at every gate
     refusedAfterSigning((await gone.ended()).error); assert.equal(w.submitted.length, 1);
     w.api.rpc.system.accountNextIndex = next;
 });
+
+// Rows 128 and 129: the 15 forms and the call workspace show the error this service returns, as it is given.
+import { of, throwError } from 'rxjs';
+const LOST = 'The connection or your wallet did not answer in time. Nothing was sent and no fee was charged. Press the button again when you are ready.';
+const inPool = (w, answer) => { w.api.rpc.author.submitAndWatchExtrinsic = ext => { w.submitted.push(ext.toHex()); return answer(); }; };
+const ends = {
+    'pool.Dropped': w => ['Ready','Dropped'].map(t => w.api.registry.createType('ExtrinsicStatus', t)),
+    'pool.Invalid': w => ['Ready','Invalid'].map(t => w.api.registry.createType('ExtrinsicStatus', t)),
+    'pool.Usurped': w => ['Ready',{ Usurped:'0x'+'11'.repeat(32) }].map(t => w.api.registry.createType('ExtrinsicStatus', t)),
+    'pool.FinalityTimeout': w => ['Ready',{ FinalityTimeout:'0x'+'11'.repeat(32) }].map(t => w.api.registry.createType('ExtrinsicStatus', t)),
+    'pool.Nonce': () => new Error('1014: Priority is too low: (1 vs 1)'),
+    'net.ConnectionLost': () => new Error('WebSocket is not connected')
+};
+for (const [key, end] of Object.entries(ends)) test('sent, and it can still go through ('+key+'): what the form shows last begins with "Not confirmed"', async () => {
+    const w = reviewWorld(chain), last = end(w), thrown = last instanceof Error;
+    inPool(w, () => thrown ? throwError(() => last) : of(...last));
+    const out = await run(w), m = out.models.at(-1);
+    assert.equal(w.submitted.length, 1);
+    assert.deepEqual([m.key, m.stageText, m.tone], [key, 'Not confirmed', 'neutral']);
+    // A status comes after the call was handed over: no error is returned and the words of the card stay.
+    assert.equal(out.result.error, thrown ? 'Not confirmed. ' + m.text : null);
+});
+test('sent and refused by the node: the error is returned as it is', async () => {
+    const w = reviewWorld(chain);
+    inPool(w, () => throwError(() => new Error('1010: Invalid Transaction: Transaction has a bad signature')));
+    const out = await run(w), m = out.models.at(-1);
+    assert.deepEqual([w.submitted.length, m.stageText, m.tone, out.result.error], [1, 'Failed', 'error', m.text]);
+    assert.doesNotMatch(m.text, /Not confirmed/);
+});
+for (const [name, text, said] of [['a lost connection', 'WebSocket is not connected', LOST],
+    ['outdated metadata', 'Unable to sign: metadata is outdated', 'Unable to sign: metadata is outdated. Nothing was sent and no fee was charged.']]) {
+    test(name + ' while the wallet signs: nothing was sent, and the form says so', async () => {
+        const w = reviewWorld(chain), refs = [];
+        const out = await run(w, { signer:{ signPayload:async () => { throw new Error(text); } }, onReference:r => refs.push(r) }), m = out.models.at(-1);
+        assert.deepEqual([w.submitted.length, refs.length, m.stageText, m.tone, m.text, out.result.error], [0, 0, 'Failed', 'error', said, said]);
+    });
+    test(name + ' in the last check before the sending: the check ran, nothing was sent, and the form says so', async () => {
+        const w = reviewWorld(chain); let refs = 0;
+        const out = await run(w, { onReference:() => { refs++; throw new Error(text); } });
+        assert.deepEqual([w.submitted.length, refs, out.models.at(-1).tone, out.result.error], [0, 1, 'error', said]);
+    });
+}

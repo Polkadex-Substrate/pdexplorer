@@ -27,6 +27,7 @@ const CALL = '0x0400';
 function el(id) {
     return {
         id, disabled: false, textContent: '', value: '0', style: {}, listeners: {}, innerHTML: '',
+        attributes: {}, getAttribute(n) { return this.attributes[n] ?? null; }, setAttribute(n, v) { this.attributes[n] = String(v); }, removeAttribute(n) { delete this.attributes[n]; },
         addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
         focus() {}, select() {}, querySelector() { return null; },
         fire(type) { return Promise.all((this.listeners[type] || []).map(fn => fn())); }

@@ -16,6 +16,8 @@ import * as signWait from '../lib/sign-wait.js';
 import { declsAt, declsIn } from './helpers/phone-width.js';
 import { world, closeWorlds, settings, ACTIONS, flush } from './helpers/dialog-world.js';
 import { bodyOf, readRepo } from './helpers/source.js';
+import { reviewDom } from './helpers/multisig-review-dom.js';
+import { readdirSync } from 'node:fs';
 import { Window } from 'happy-dom';
 
 const { buildTxModel, txCardHtml } = T;
@@ -24,16 +26,16 @@ const HASH = '0x' + 'ab'.repeat(32), ME = 'e' + 'x'.repeat(47);
 const A = { id: 't', key: 'balances.transfer', label: 'Transfer', params: { amount: '25', to: 'e' + 'y'.repeat(47) } };
 const SEEN = { txHash: HASH, sentBlock: 99, address: ME };
 const thrown = (text) => [A, 'failed', null, new Error(text)];
-// Each of the five, as the tracker gives it to the card.
+// Each of the six, as the tracker gives it to the card.
 const OPEN = {
     'pool.Dropped': [A, { type: 'Dropped' }, null, null],
     'pool.Invalid': [A, { type: 'Invalid' }, null, null],
+    'pool.Usurped': [A, { type: 'Usurped' }, null, null],
     'pool.FinalityTimeout': [A, { type: 'FinalityTimeout' }, null, null],
     'pool.Nonce': thrown('1014: Priority is too low: (1 vs 1)'),
     'net.ConnectionLost': thrown('WebSocket disconnected')
 };
 const REAL = {
-    'pool.Usurped': [A, { type: 'Usurped' }, null, null],
     'pool.Payment': thrown('1010: Invalid Transaction: Inability to pay some fees'),
     'pool.BadProof': thrown('1010: Invalid Transaction: Transaction has a bad signature'),
     'pool.Validation': thrown('1002: Verification Error'),
@@ -46,6 +48,11 @@ const card = (m) => { const win = new Window({ settings }); win.document.body.in
 const topic = () => HELP_TOPICS.find(x => x.slug === 'transaction-status').body;
 
 describe('the card of a transaction that can still go through', () => {
+    test('replaced in the pool of one node: exactly one of the two can land, and nothing is said that is not proven', () => {
+        const m = buildTxModel(...OPEN['pool.Usurped'], SEEN);
+        assert.equal(m.body, 'One node replaced this transaction with another one from your account. Only one of the two can go through, usually the newer one. Check your account page before you send anything again.');
+        assert.doesNotMatch(m.title + ' ' + m.text, /nothing (from this one )?happened|no fee|failed/i);
+    });
     for (const [key, args] of Object.entries(OPEN)) {
         test(`${key}: "Not confirmed", neutral, with the two links; stage, words and support code as before`, () => {
             const m = buildTxModel(...args, SEEN);
@@ -146,14 +153,14 @@ describe('through the real tracker the callers get what they got', () => {
 });
 
 describe('places that show the end themselves are not red either', () => {
-    const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Usurped'], SEEN);
+    const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Payment'], SEEN);
     test('democracy rows and governance pages: the words in a neutral box, read politely', () => {
         const box = (m, draw) => { const map = new Map(); demPendingStage(map, 'ref:2', 'aye', 'failed', m); return draw(map.get('ref:2')); };
         const cells = (p) => JSON.stringify(democracyCells({ pdex: String, num: String, esc: escapeHtml, pending: () => p, myVote: () => null }).cell('ref', { refIndex: 2, status: 'Ongoing', tallyKnown: 1 }, 'vote'));
         const pageOf = (p) => renderGovActions(govActionModel({ kind: 'referendum', id: '2', index: 2, status: 'Ongoing', endBlock: 1200, currentBlock: 1000, timeline: [], sources: { chain: true } }, { account: 'x', pending: p }), { esc: escapeHtml });
         for (const draw of [cells, pageOf]) {
             assert.match(box(open, draw).replaceAll('\\"', '"'), /class="motion-tx-error is-unconfirmed" role="status">One node dropped/);
-            assert.match(box(real, draw).replaceAll('\\"', '"'), /class="motion-tx-error" role="alert">Another transaction/);
+            assert.match(box(real, draw).replaceAll('\\"', '"'), /class="motion-tx-error" role="alert">Not enough free PDEX/);
         }
     });
     test('council motion cards: the same class from the same rule', () => {
@@ -198,6 +205,7 @@ describe('phones and help', () => {
         const item = (topic().match(/<li><b>Not confirmed<\/b>[\s\S]*?<\/li>/) || [''])[0];
         assert.ok(item, 'no entry for Not confirmed');
         assert.match(item, /still go through/);
+        assert.match(item, /replaced it with another one from your account/);
         assert.match(item, /few minutes/);
         assert.match(item, /Look up the transaction/);
         assert.match(item, /Your account/);
@@ -209,7 +217,7 @@ describe('phones and help', () => {
 // One look for the line of every dialog that signs: an info icon and the muted colour for an end that can still go through, the
 // error icon and the red for every other one, whatever stood there before.
 describe('the line in the dialogs that sign', () => {
-    const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Usurped'], SEEN);
+    const open = buildTxModel(...OPEN['pool.Dropped'], SEEN), real = buildTxModel(...REAL['pool.Payment'], SEEN);
     const declined = buildTxModel({ key: 'balances.transfer' }, 'failed', null, new Error('Cancelled'), {});   // the person said no in the wallet: neutral, never red (docs/design-standards.md)
     const icon = (el) => { const i = el.querySelectorAll('i'); return i.length === 1 && i[0].getAttribute('aria-hidden') === 'true' && i[0].className; };
     const look = (el) => [el.textContent, el.getAttribute('data-state'), icon(el)];
@@ -234,6 +242,36 @@ describe('the line in the dialogs that sign', () => {
         const el = node('<div class="staking-error" role="alert"></div>'), role = (...a) => { line(el, ...a); return el.getAttribute('role'); };
         assert.equal(typeof line, 'function', 'lib/sign-wait.js has no showTxLineError');
         assert.deepEqual([role('a', open), role('b', real), role(signWait.SIGN_CLOSED_TEXT), role('c', real)], ['status', 'alert', 'status', 'alert']);
+    });
+    test('a line keeps the role it was made with for its errors, also when a close note comes first', () => {
+        for (const own of ['alert', 'status']) {
+            const el = node(`<div class="staking-error" role="${own}"></div>`), role = () => el.getAttribute('role');
+            signWait.stopNote(el, signWait.SIGN_CLOSED_TEXT); assert.equal(role(), 'status');
+            line(el, 'x', real); assert.equal(role(), own);
+            line(el, 'x', open); assert.equal(role(), 'status');
+            line(el, 'x', real); assert.equal(role(), own);
+            signWait.stopNote(el, signWait.SIGN_CLOSED_TEXT); signWait.stopNote(el, ''); assert.equal(role(), own, 'the caller draws the error itself');
+        }
+    });
+    test('clearTxLine: an empty line has no look and no height of its own', () => {
+        const el = node('<div class="staking-error" role="alert"></div>');
+        line(el, 'x', open); signWait.clearTxLine(el);
+        assert.deepEqual([el.innerHTML, el.getAttribute('data-state'), el.style.display, el.getAttribute('role')], ['', null, '', 'alert']);
+        signWait.clearTxLine(null);
+    });
+    test('the review of a multisig: neutral for an open end, a no in the wallet and a watch that stopped, red for an error, in any order', async () => {
+        const w = reviewDom();
+        try {
+            await w.open({}); const el = globalThis.document.getElementById('multisig-review-error');
+            const RED_ALERT = [...RED, 'alert'], NOTE_STATUS = [...NOTE, 'status'], now = () => [...look(el), el.getAttribute('role')];
+            for (const [m, want] of [[real, RED_ALERT], [open, NOTE_STATUS], [real, RED_ALERT], [declined, NOTE_STATUS]]) {
+                await w.sign(); await w.fail(m);
+                assert.deepEqual(now(), [m.text, ...want]);
+                await w.load(); assert.deepEqual([el.textContent, el.getAttribute('data-state'), el.style.display], ['', null, ''], 'cleared by the next review');
+            }
+            await w.sign(); await w.stage('unconfirmed');
+            assert.deepEqual(now(), ['Submission is not confirmed. Check its status and refresh pending transactions before signing again.', ...NOTE_STATUS]);
+        } finally { await w.done(); }
     });
     describe('through the real dialogs', () => {
         const FAIL = { Send: 'send-modal-error', Stake: 'stake-modal-error', Unstake: 'unstake-modal-error', Withdraw: 'unstake-modal-error', 'Save identity': 'identity-modal-error', 'Clear identity': 'identity-modal-error' };
@@ -284,6 +322,17 @@ describe('the line in the dialogs that sign', () => {
         assert.equal(declsIn('.ui-field-error[data-state="note"]', '').color, 'var(--text-secondary)');
         assert.equal(declsIn('.ui-field-error[data-state="note"] .bx', '').color, 'inherit');
         assert.equal(declsIn('.staking-error > .ui-hint-icon', '')['margin-right'], '6px');
+        assert.equal(declsIn('.validate-msg[data-state="note"]', '').color, 'var(--text-secondary)', 'the validator pages');
+        assert.equal(declsIn('[data-state="error"] > .ui-hint-icon', '').color, 'var(--accent-red)');
+    });
+});
+
+describe('the forms on lib/reviewed-call-submit.js', () => {
+    test('each of them shows the returned error as it is given, so its heading stays', () => {
+        const read = (f) => readRepo('lib/' + f, import.meta.url), users = readdirSync(new URL('../lib/', import.meta.url))
+            .filter(f => /\.js$/.test(f) && f !== 'reviewed-call-submit.js' && /submitReviewedCall\(/.test(read(f)));
+        assert.equal(users.length, 16, users.join(' '));   // 15 forms and the call workspace
+        for (const f of users) assert.match(read(f), /result\.error[^;]*\)\s*(\{ tracking=false; )?status\.textContent ?= ?result\.error;/, f);
     });
 });
 
@@ -313,6 +362,29 @@ describe('the card zone', () => {
             zone.scrollTop = 7; show('two', { type: 'Dropped' }); assert.equal(zone.scrollTop, 7, 'the same stage moves nothing');
             two.dispatchEvent(new win.Event('mouseenter')); show('one', { type: 'Dropped' }); assert.equal(zone.scrollTop, 7, 'the person reads the other card');
             two.dispatchEvent(new win.Event('mouseleave')); dismissTxStatus('one'); dismissTxStatus('two');
+        } finally { globalThis.document = before; await win.happyDOM.close(); }
+    });
+    for (const how of ['touchmove', 'wheel']) test(`${how}: a person who moved the cards is not moved by another card, a new card still shows its heading`, async () => {
+        const { showTxStatus, dismissTxStatus } = await import('../lib/tx-status-card.js');
+        const win = new Window({ settings }), before = globalThis.document;
+        globalThis.document = win.document;
+        try {
+            const show = (id, status) => showTxStatus({ ...A, id }, status, null, null, SEEN), top = (el, value) => Object.defineProperty(el, 'offsetTop', { value });
+            show('a' + how, 'broadcast'); show('b' + how, 'broadcast');
+            const zone = win.document.getElementById('tx-status-zone'), [one, two] = zone.children, box = { full: 200 };
+            top(one, 0); top(two, 300);
+            Object.defineProperty(zone, 'clientHeight', { value: 200 }); Object.defineProperty(zone, 'scrollHeight', { get: () => box.full });
+            one.dispatchEvent(new win.Event(how, { bubbles: true }));
+            zone.scrollTop = 0; show('b' + how, 'inBlock'); assert.equal(zone.scrollTop, 300, 'nothing to scroll: the person moved nothing');
+            box.full = 600; zone.scrollTop = 5;
+            one.dispatchEvent(new win.Event(how, { bubbles: true }));
+            show('b' + how, { type: 'Dropped' }); assert.equal(zone.scrollTop, 5, 'the person was moved');
+            const put = win.HTMLElement.prototype, own = Object.getOwnPropertyDescriptor(put, 'offsetTop');
+            Object.defineProperty(put, 'offsetTop', { configurable: true, get: () => 500 });
+            show('c' + how, 'broadcast'); assert.equal(zone.scrollTop, 500, 'a new card shows its heading');
+            if (own) Object.defineProperty(put, 'offsetTop', own); else delete put.offsetTop;
+            show('b' + how, 'broadcast'); assert.equal(zone.scrollTop, 300, 'the page placed the cards last');
+            for (const id of 'abc') dismissTxStatus(id + how);
         } finally { globalThis.document = before; await win.happyDOM.close(); }
     });
 });

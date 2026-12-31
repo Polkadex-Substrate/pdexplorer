@@ -22,7 +22,7 @@ import { closeSigningModals } from '../lib/wallet-aware.js';
 import { createWalletSession } from '../lib/wallet-session.js';
 import { createSourceRegistry, signingKeys, findSigner } from '../lib/wallet-sources.js';
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
-import { buildTxModel, BUTTON_STAGE_TEXT } from '../lib/tx-status.js';
+import { buildTxModel, BUTTON_STAGE_TEXT, notConfirmed } from '../lib/tx-status.js';
 import { createMultisigUI } from '../lib/multisig-view.js';
 import { normalizeMultisig } from '../lib/multisig.js';
 import { A, B, C } from './helpers/wallet-world.js';
@@ -107,7 +107,7 @@ function world(t, { mode = 'validator', source = 'polkadot-js', extra = [], mult
         payoutRefresh: { model: () => ({ button: 'enabled', payable: own, payableTotal: 3 }), signable: () => own, modalLine: () => {}, paint: () => {},
             rowsHtml: (es) => es.map(e => `<div class="payout-entry" data-key="${e.era}:${e.validator}">Era ${e.era}</div>`).join('') },
         closeSigningModals, releasePageCharts: () => {}, stopCouncilPolling: () => {}, democracyView: { stop: () => {} }, govDetailPage: { stop: () => {} }, pageScope: { leave: () => {} }, routeGeneration: 0,
-        validatorPayoutSlot: null, ...split, ...VP, ...signWait, ...payoutReviewLib
+        validatorPayoutSlot: null, ...split, ...VP, ...signWait, ...payoutReviewLib, notConfirmed
     });
     // entry: the button the click comes from is the real one (the wallet tile, or the validator page's row), through the
     // script's own wiring, with the real modules behind it.
@@ -500,7 +500,7 @@ for (const mode of ['validator', 'own']) {
                 assert.notEqual(vm.runInContext('payoutRun.seq.view().phase', w.ctx), 'signing', 'the sequence is stuck in signing');
                 assert.equal(w.st.unhandled, undefined, 'the error went nowhere');
                 assert.equal(w.text(), words);
-                assert.equal(w.state(), 'error');
+                assert.equal(w.state(), words === THREW ? 'error' : 'note', 'after the wallet may have been asked nobody knows: not red');
                 assert.deepEqual(w.button(), idle, 'the button is not usable again');
                 assert.deepEqual([w.st.signs.length, w.st.sends], [0, 0]);
                 mend();
