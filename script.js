@@ -9181,7 +9181,7 @@ async function submitUnstakeTx(event, hold = null) {
                     amt: Number(data.staking.activeStaked) || 0,
                     minBond: Number((data.network && data.network.minStake) || 0),
                     isFullUnbond: true,
-                }, err), notConfirmed(m));
+                }, err), m);
             },
             onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
         });
@@ -9244,7 +9244,7 @@ async function submitUnstakeTx(event, hold = null) {
         button: document.getElementById('submit-unstake-tx-btn'),
         busyText: 'Signing…',
         idleText: 'Sign and unstake',
-        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err), notConfirmed(m)),
+        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err), m),
         onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
     });
 }
