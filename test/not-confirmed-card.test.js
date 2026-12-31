@@ -332,7 +332,9 @@ describe('the forms on lib/reviewed-call-submit.js', () => {
         const read = (f) => readRepo('lib/' + f, import.meta.url), users = readdirSync(new URL('../lib/', import.meta.url))
             .filter(f => /\.js$/.test(f) && f !== 'reviewed-call-submit.js' && /submitReviewedCall\(/.test(read(f)));
         assert.equal(users.length, 16, users.join(' '));   // 15 forms and the call workspace
-        for (const f of users) assert.match(read(f), /result\.error[^;]*\)\s*(\{ tracking=false; )?status\.textContent ?= ?result\.error;/, f);
+        // The forms give it to the shared line with its model (test/form-results.test.js), the call workspace has a line of its own.
+        for (const f of users) assert.match(read(f), f === 'extrinsic-workspace.js' ? /result\.error[^;]*\)\s*status\.textContent = result\.error;/
+            : /result\.error[^;]*\)\s*(\{ tracking=false; )?showTxResult\(status,result\.end,result\.error\);/, f);
     });
 });
 

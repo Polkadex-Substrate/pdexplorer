@@ -662,3 +662,52 @@ offlineTest('the last check before the sending: a change while the reference is 
     const o = await signFirst(w, { onReference: () => { refs++; w.state.revision++; } }).waiting(); o.reply(); const { error } = await o.ended();
     assert.deepEqual([refs, w.submitted.length], [1, 0]); refusedAfterSigning(error);
 });
+
+// `end`, the model behind the returned error: a form takes the look of its line from it, never from the words.
+const view = m => m && [m.stage, m.key ?? null, m.tone];
+test('end is the model of the last word, also when it ended before there was a tracker', async () => {
+    const w = reviewWorld(chain);
+    inPool(w, () => throwError(() => new Error('WebSocket is not connected')));
+    let out = await run(w);
+    assert.equal(out.result.end, out.models.at(-1));
+    assert.deepEqual(view(out.result.end), ['failed', 'net.ConnectionLost', 'neutral']);
+    assert.deepEqual(out.result.end.links.map(l => l.label), ['Your account']);   // no status came, so the tracker has no hash to look up
+    out = await run(reviewWorld(chain), { signer: { signPayload: async () => { throw new Error('Cancelled'); } } });
+    assert.equal(out.result.end.stage, 'cancelled');
+    out = await run(reviewWorld(chain), { confirm: async () => false });
+    assert.deepEqual([out.result.end.stage, out.result.end.tone === 'error'], ['cancelled', false]);
+    // Before the tracker: an input that is refused, and a connection that was lost while the call was built.
+    out = await run(reviewWorld(chain), { signer: {} });
+    assert.equal(out.models.length, 0);
+    assert.deepEqual([out.result.error, view(out.result.end)], ['No supported wallet signer.', ['failed', 'error', 'error']]);
+    const lost = reviewWorld(chain), original = lost.api.tx;
+    lost.api.tx = Object.assign(call => Object.assign(original(call), { paymentInfo: async () => { throw new Error('WebSocket is not connected'); } }), original);
+    out = await run(lost);
+    assert.deepEqual([out.result.error, out.result.end.tone, out.models.length], ['WebSocket is not connected', 'error', 0], 'nothing was sent, so it is not "not confirmed"');
+    assert.equal(lost.submitted.length, 0);
+});
+test('no answer in time before the tracker: the end is an error without a transaction to look up', async t => {
+    const w = reviewWorld(chain);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const pending = submitReviewedCall({ getContext: () => ({ ...w.context(), metadataHash: undefined }), callHex: w.callHex, confirm: async () => true, timeoutMs: 60000,
+            signer: { signPayload: async () => { throw new Error('never asked'); }, metadataHash: () => new Promise(() => {}) } });
+        let done; pending.then(r => { done = r; });
+        w.api.query.system.account = () => new Promise(() => {});
+        while (!done) { await new Promise(r => setImmediate(r)); t.mock.timers.tick(60001); }
+        assert.deepEqual([done.error, done.end.stage, done.end.tone, done.end.links], [LOST, 'failed', 'error', []]);
+        assert.equal(w.submitted.length, 0);
+    } finally { t.mock.timers.reset(); w.drop(); }
+});
+test('a time limit after the sending: the end is one to look up, not a failure', async t => {
+    const w = reviewWorld(chain), original = w.api.tx; let sent; const handed = new Promise(r => { sent = r; });
+    w.api.tx = Object.assign(call => { const value = original(call); return Object.assign(value, { send: async () => { w.submitted.push(value.toHex()); sent(); return new Promise(() => {}); } }); }, original);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const pending = submitReviewedCall({ getContext: w.context, callHex: w.callHex, confirm: async () => true, timeoutMs: 60000, signer: { signPayload: async p => ({ signature: sign(w, p) }) } });
+        await handed; t.mock.timers.tick(60001);
+        const { error, end } = await pending;
+        assert.deepEqual([w.submitted.length, end.stage, end.tone], [1, 'waiting', 'neutral']);
+        assert.match(error, /timed out/);
+    } finally { t.mock.timers.reset(); w.drop(); }
+});
