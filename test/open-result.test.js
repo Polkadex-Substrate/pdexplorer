@@ -247,7 +247,7 @@ describe('what the final chain proves', () => {
         await assert.rejects(w.hand('ledger', STAKE), { preflight: true });
         const [r] = await w.open.state(ME, 'send', PAY);
         assert.deepEqual([r.state, r.press], ['open', 'refuse']);
-        assert.match(w.open.text(r.entry, r), /could not read when this ends.*waits until the chain shows the result.*A reload of the page ends the wait/s);
+        assert.match(w.open.text(r.entry, r), /could not read when this ends.*waits until the chain shows the result.*From 30 minutes after it was sent, a reload of the page ends the wait/s);
         w.final = { height: 1010, nonce: 8 };
         assert.deepEqual(states(await w.open.state(ME, 'send')), ['used']);
     });
