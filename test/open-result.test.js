@@ -409,14 +409,14 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
     });
     // What one node says about its own pool proves nothing about the pools of the others: the last block decides.
     for (const type of ['Dropped', 'Invalid', 'Usurped', 'FinalityTimeout']) {
-        test(`${type}: the card says failed, the entry stays until its last block and says what is true beside that card`, async () => {
+        test(`${type}: the tracker says failed, the entry stays until its last block and says what is true beside that card`, async () => {
             const w = world(), s = await submit(w); await s.done;
             await s.emit(READY); await s.emit({ type, [`is${type}`]: true });
             assert.deepEqual([s.stages.at(-1), s.held()], ['failed', 1]);
             const [r] = await w.open.state(ME, 'send', PAY);
             assert.equal(r.press, 'refuse');
             const text = w.open.text(r.entry, r);
-            assert.match(text, /^The status card says your transfer of 25 PDEX to .*, failed\. That is the answer of one node\. Other nodes may still hold it, so it can still go through\./);
+            assert.match(text, /^Your transfer of 25 PDEX to .*, sent at \d\d:\d\d, was not confirmed\. One node reported a problem with it\. Other nodes may still hold it, so it can still go through\. /);
             assert.doesNotMatch(text, /no known result|not known yet/);
             assert.match(text, /paying twice/);
             w.final = { height: r.entry.block, nonce: r.entry.nonce };
@@ -435,7 +435,7 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
         go.handed(signed()); go.stage('broadcast'); go.stage('failed', 'pool.Dropped');
         const lost = mem.info(ME);
         assert.ok(lost);
-        assert.match(unknownText(lost), /^The status card says your Stake again of 5 PDEX.*failed\. That is the answer of one node\./);
+        assert.match(unknownText(lost), /^Your Stake again of 5 PDEX, sent at \d\d:\d\d, was not confirmed\. One node reported a problem with it\. Other nodes may still hold it, so it can still go through\./);
         assert.doesNotMatch(unknownText(lost), /no known result/);
     });
     test('a second proposal is not told that amounts were read again', async () => {

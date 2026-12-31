@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { of } from 'rxjs';
 import { mountScaleCallWorkspace } from '../lib/scale-call-view.js';
 import { mountExtrinsicWorkspace } from '../lib/extrinsic-workspace.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
@@ -184,6 +185,22 @@ test('a real mock submission appears with its hash and survives a remount withou
         assert.ok(x.q('[data-activity-list]').textContent.includes(hash));
         assert.equal(x.signatures(),1);
         assert.equal(x.w.submitted.length,1);
+    } finally {await x.close();}
+});
+test('a transaction one node dropped can still go through: its activity is uncertain, offers a check and no retry',async()=>{
+    const x=setup();
+    try {
+        const status=type=>x.w.api.registry.createType('ExtrinsicStatus',type);
+        x.w.api.rpc.author.submitAndWatchExtrinsic=ext=>{x.w.submitted.push(ext.toHex());return of(status('Ready'),status('Dropped'));};
+        x.encode(); x.q('[data-review-call]').click();
+        await x.wait('[data-review-confirm]');
+        x.q('.call-review input[type=checkbox]').click(); x.q('[data-review-confirm]').click();
+        for(let i=0;i<80 && !/One node dropped/.test(x.q('#submit').textContent);i++) await tick();
+        assert.match(x.q('#submit').textContent,/Not confirmed · .*One node dropped/);
+        assert.match(x.q('[data-activity-list]').textContent,/Uncertain/);
+        assert.doesNotMatch(x.q('[data-activity-list]').textContent,/Failed/);
+        assert.ok(x.q('[data-activity-refresh]'));
+        assert.equal(x.q('[data-activity-retry]'),null);
     } finally {await x.close();}
 });
 test('multiple tab drafts restore after remount, and forgetting one removes its data',async()=>{
