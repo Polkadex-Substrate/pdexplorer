@@ -14,6 +14,7 @@ import { createConfirmDialog } from '../../lib/confirm-dialog.js';
 import { findSigner } from '../../lib/wallet-sources.js';
 import { closeSigningModals, createRouteScope } from '../../lib/wallet-aware.js';
 import { trackSignedTx } from '../../lib/tx-submit.js';
+import * as txStatus from '../../lib/tx-status.js';
 import { mountIdentityEditor } from '../../lib/identity-editor-view.js';
 import { questionWorld } from './sign-question-world.js';
 import { createMultisigUI } from '../../lib/multisig-view.js';
@@ -64,7 +65,7 @@ export function world({ real = false, review = false } = {}) {
     const scope = {
         candidacyModal: doc.getElementById('council-candidacy-modal'), voteModal: doc.getElementById('council-vote-modal'),
         councilPalletName: 'elections', councilVoteSelected: new Map([[ME, true]]),
-        ...closeControl, ...signWait, createConfirmDialog, findSigner, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
+        ...closeControl, ...signWait, notConfirmed: txStatus.notConfirmed, createConfirmDialog, findSigner, closeSigningModals, trackSignedTx: (o) => { const t = trackSignedTx(o); w.trackers.push(t); return t; }, window: win, document: doc, console: { ...console, warn() {}, log() {} }, globalApi: api, pageScope: createRouteScope(),
         currentWalletData: { address: ME, identity: 'Unknown', balance: {}, staking: { activeStaked: 100, totalStaked: 0, nominating: [] }, network: { minStake: 1 } },
         getStoredWallet: () => ME, isSameAddress: (a, b) => a === b, history: win.history, legacyGovRedirect: () => null, ...w.question.names, closeOpenQuestion: () => { if (w.closeOpenQuestion) w.closeOpenQuestion(); },
         openPress: (o) => (w.openPress ? w.openPress(o) : undefined), openNote: (o) => { if (w.openNote) w.openNote(o); },   // earlier transactions with no known result (lib/open-result-view.js)
@@ -94,7 +95,7 @@ export function world({ real = false, review = false } = {}) {
     const fns = real ? [...FNS, 'resolveWalletSigner'] : FNS;
     const own = new Set([...fns, 'spaNavDepth', 'routeTo', ...LETS.match(/(?<=(let|,) )\w+/g)]);
     const env = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !own.has(k), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => undefined) });
-    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers(); ${council}\n${closing}\nreturn { setPayoutRun: (r) => { payoutRun = r; }, setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
+    const run = new Function('env', `with (env) { return (function () { ${LETS} let spaNavDepth = 0;\n${fns.map(lift).join('\n')}\n${route.slice(0, cut)} }\nwireWalletStakingModals(); wireIdentityModalHandlers(); ${council}\n${closing}\nreturn { takeSubmits: (f) => { submitSignedTx = async (o) => f(o); }, fullUnstake: () => { unstakeFullUnbondIntent = true; unstakeMaxPlanck = '100'; }, setPayoutRun: (r) => { payoutRun = r; }, setController: (a) => { withdrawControllerAddress = a; }, ${FNS.join(', ')}, routeTo, feeFails: (v) => { sendFeeEstimateFailed = v; updateSendSignGate(); } }; })(); }`)(env);
     const el = (id) => doc.getElementById(id), shown = (id) => !!el(id).style.display && el(id).style.display !== 'none';
     return Object.assign(w, { api, tx, run, el, shown, press: (id) => { el(id).disabled = false; el(id).click(); }, leave: () => run.routeTo('blocks'),
         answer: async (i = w.signers.length - 1) => { w.signers[i].resolve(real ? { status: 'ok', accounts: [{ address: review ? A : ME }] } : { account: { address: ME }, signer: {} }); await flush(); } });

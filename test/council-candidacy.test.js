@@ -134,7 +134,7 @@ function uiWorld(role = 'Candidate', multisig = false) {
     const nodes = new Map([...html.matchAll(/id="((?:council-withdraw|close-council-withdraw|cancel-council-withdraw)[^"]*)"/g)].map(([, id]) => [id, {
         style: {}, textContent: '', innerHTML: '', disabled: false, checked: false, handlers: {},
         addEventListener(type, fn) { this.handlers[type] = fn; }, focus() {},
-        setAttribute() {}, removeAttribute() {},
+        attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); }, removeAttribute(k) { delete this.attrs[k]; },
         async fire(type = 'click') { await this.handlers[type]?.({ target: this }); }
     }]));
     const get = id => nodes.get(id);
@@ -200,6 +200,20 @@ test('wallet changes while constructing the call prevent sending; failures requi
     await w.get('council-withdraw-sign').fire();
     assert.match(w.get('council-withdraw-error').textContent, /Rejected in wallet/);
     assert.equal(w.get('council-withdraw-sign').disabled, true);
+});
+
+test('an end that can still go through is a note in the withdrawal dialog, the next error is red again', async () => {
+    const w = uiWorld(), line = w.get('council-withdraw-error'), open = buildTxModel({}, { type: 'Dropped' }, null, null), real = buildTxModel({}, { type: 'Usurped' }, null, null);
+    line.setAttribute('role', 'alert');
+    for (const [m, state, role] of [[open, 'note', 'status'], [real, null, 'alert'], [open, 'note', 'status']]) {
+        await w.ui.open();
+        w.submitWith(async opts => { opts.onError(m.text, m); });
+        await w.get('council-withdraw-sign').fire();
+        assert.deepEqual([line.textContent, line.getAttribute('data-state'), line.getAttribute('role')], [m.text, state, role]);
+    }
+    w.submitWith(async () => { throw new Error('The review changed.'); });
+    await w.ui.open(); await w.get('council-withdraw-sign').fire();
+    assert.deepEqual([line.textContent, line.getAttribute('data-state')], ['The review changed.', null]);
 });
 
 test('clearing the seat confirmation during the final read prevents signing', async () => {

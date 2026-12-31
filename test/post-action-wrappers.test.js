@@ -145,7 +145,7 @@ describe('source guards', () => {
         assert.ok(broken.includes('post-action'));
     });
     test('script.js wires the core at the one trackSignedTx line, nothing else in it changed', () => {
-        assert.match(SCRIPT, /\n {4}const seen = postAction\.observe\(action\);\n {4}const run = trackSignedTx\(\{ api: globalApi, action, button, idleText, onError, onSuccess, onStage: seen\.stage\(stage\), show: seen\.show\(showTxStatus\), verify \}\);\n/);
+        assert.match(SCRIPT, /\n {4}const seen = postAction\.observe\(action\);\n {4}const run = trackSignedTx\(\{ api: globalApi, action, button, idleText, onError, onSuccess, onStage: seen\.stage\(stage\), show: seen\.show\(hand\.show\), verify \}\);\n/);
         assert.equal((SCRIPT.match(/trackSignedTx\(\{/g) || []).length, 1);
         assert.equal((SCRIPT.match(/postAction\.observe\(/g) || []).length, 1);
     });

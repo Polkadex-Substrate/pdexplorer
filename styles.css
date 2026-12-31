@@ -4491,9 +4491,10 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     gap: 10px;
     width: 380px;
     max-width: calc(100vw - 36px);
+    max-height: calc(100vh - 36px); overflow-y: auto;   /* more cards than the screen holds: the zone scrolls */
     pointer-events: none;
 }
-.tx-card-slot { pointer-events: auto; }
+.tx-card-slot { pointer-events: auto; flex-shrink: 0; }
 .tx-card {
     background: var(--bg-surface);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -4504,6 +4505,7 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     padding: 12px 14px;
     font-size: 0.86rem;
     line-height: 1.45;
+    max-height: calc(100vh - 36px); overflow-y: auto;   /* large text: the heading and Close stay on the screen */
     animation: governanceToastIn 0.22s ease-out;
 }
 .tx-card.tx-pending { border-left-color: var(--accent-blue); }
@@ -4528,12 +4530,14 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
 .tx-card-links { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
 .tx-card-link { color: var(--accent-blue-text); text-decoration: underline; font-size: 0.82rem; }
 .tx-card-foot { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.78rem; color: var(--text-secondary); }
-.tx-card-copy {
+.tx-card-copy, .tx-card-copy-address {
     background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 0.78rem;
 }
 @media (max-width: 640px) {
     #tx-status-zone { right: 8px; left: 8px; bottom: 12px; width: auto; max-width: none; }
+    .tx-card-close { min-width: 44px; min-height: 44px; }
+    .tx-card-link, .tx-card-copy, .tx-card-copy-address { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .tx-card { animation: none; }
@@ -4554,6 +4558,8 @@ a.address-cell:hover, .address-cell a:hover { color: var(--text-primary); text-d
     margin-top: 10px; padding: 8px 10px; border-radius: var(--radius-sm);
     background: var(--accent-red-tint); border: 1px solid var(--accent-red-line); color: var(--text-primary); font-size: 0.82rem;
 }
+/* It can still go through: not a failure. */
+.motion-tx-error.is-unconfirmed { background: transparent; border-color: var(--border-color); }
 .propose-threshold-warning {
     margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm);
     background: var(--accent-amber-tint); border: 1px solid var(--accent-amber-line); color: var(--accent-amber); font-size: 0.8rem;
@@ -4748,6 +4754,7 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 }
 @media (pointer: coarse) {
     .tx-card-close { min-width: 44px; min-height: 44px; }
+    .tx-card-link, .tx-card-copy, .tx-card-copy-address { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .help-breadcrumb { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .help-breadcrumb .close-control { margin-left: auto; }
@@ -5167,7 +5174,9 @@ a.ui-action { text-decoration: none; }
 
 /* Hint and message states (row I31, lib/ui-parts.js setHint): colour by data-state, never from script. */
 .staking-error[data-state="ok"], .staking-error[data-state="error"], .stake-hint[data-state="ok"], .stake-hint[data-state="error"] { color: var(--text-primary); }
-.staking-error[data-state="note"], .stake-hint[data-state="note"] { color: var(--text-secondary); }
+.staking-error[data-state="note"], .stake-hint[data-state="note"], .ui-field-error[data-state="note"] { color: var(--text-secondary); }
+.ui-field-error[data-state="note"] .bx { color: inherit; }
+.staking-error > .ui-hint-icon { margin-right: 6px; font-size: 16px; vertical-align: -3px; }
 [data-state] > .ui-hint-icon { margin-right: 6px; font-size: 16px; vertical-align: -3px; }
 [data-state="ok"] > .ui-hint-icon { color: var(--accent-green); }
 [data-state="error"] > .ui-hint-icon { color: var(--accent-red); }

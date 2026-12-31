@@ -17,6 +17,7 @@ import vm from 'node:vm';
 import { Window } from 'happy-dom';
 import { readRepo, bodyOf, stripComments } from './helpers/source.js';
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
+import * as signWait from '../lib/sign-wait.js';
 import { buildTxModel } from '../lib/tx-status.js';
 import { createPostAction } from '../lib/post-action.js';
 import { createKnownResults } from '../lib/known-results.js';
@@ -111,7 +112,7 @@ function govPage({ route = 'council', wallet = ME, member = true } = {}) {
         readRouteFromLocation: () => world.route,
         multisigStore: { find: () => null }, multisigUI: { review: async () => {} },
         resolveWalletSigner: async () => ({ account: { address: world.wallet }, signer: {} }),
-        trackSignedTx, showTxStatus: (act, st, ev2, err, ex) => buildTxModel(act, st, ev2, err, ex), recheckSignedTxs: () => {},
+        trackSignedTx, handOver: signWait.handOver, notSentYet: signWait.notSentYet, showTxStatus: (act, st, ev2, err, ex) => buildTxModel(act, st, ev2, err, ex), recheckSignedTxs: () => {},
         createKnownResults, createPostAction, effectsFor, pageHeadHtml, copyBtnHtml: UI.copyBtnHtml, plural, tabsHtml, revealActiveTab, caughtUp, pollDeadlineMs, samePayload, createGovRefresh, createCouncilCandidacyUI, freshPlan,
         showTxNotice: (m) => { world.notices.push(m); }, requireWallet: () => true, overlayLiveMembers,
         stakingEscapeHtml: escapeHtml, stakingFormatNumber: (n) => String(n), copyToClipboard() {}, buildWalletConnectPrompt: noop, helpIcon: noop,

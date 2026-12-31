@@ -9,6 +9,8 @@
 // The signing paths (the multisig review and Add proxy) are pinned by spies: the same pallet, method and arguments.
 // Addresses are synthetic (32 repeated bytes).
 
+import * as signWait from '../lib/sign-wait.js';
+import { buildTxModel } from '../lib/tx-status.js';
 import * as closeControl from '../lib/close-control.js';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -731,7 +733,7 @@ function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html =
         walletSession: { revision: () => 7 }, multisigStore: { find: () => null },
         globalApi: null, VALIDATE_ON: false, proxyPrefill: () => null, proxyTypesOf: () => ['Any', 'Staking'], ss58PrefixOf: () => 88,
         proxyDelegateProblem: (d) => (d === 'bad' ? { text: 'Delegate address is not a valid Polkadex address.' } : null), renderRecipientRefusal() {}, chainDelegate: (d) => d,
-        submitSignedTx: async (o) => { log.submits.push(o); },
+        submitSignedTx: async (o) => { log.submits.push(o); }, showTxLineError: signWait.showTxLineError,
         walletAprData: null, walletAprDays: 30,
         ...extra
     };
@@ -907,6 +909,23 @@ describe('the Advanced card in script.js (the real renderers, lifted)', () => {
         assert.equal(w.q('#proxy-add-delay').hasAttribute('aria-invalid'), false, 'the old mark stayed');
         assert.equal(t(err), 'Delegate address is not a valid Polkadex address.');
         assert.equal(w.log.submits.length, 0);
+    });
+    test('Add proxy: an end that can still go through is a note with the info icon, the next error is red again, and a new press clears it', async () => {
+        const w = world(route()), end = (type) => buildTxModel({ key: 'proxy.add' }, { type }, null, null), open = end('Dropped'), real = end('Usurped');
+        await w.ctx.renderWalletAdvancedSection(A, true);
+        await flush();
+        const line = w.q('#proxy-add-error'), press = (v) => { w.q('#proxy-add-delegate').value = v; w.q('#proxy-add-submit').click(); };
+        const look = () => [t(line), line.hidden, line.getAttribute('data-state'), line.getAttribute('role'), line.querySelector('i').className.match(/bx-[a-z-]+/)[0]];
+        press(B); await flush();
+        const o = w.log.submits[0];
+        o.onError(open.text, open);
+        assert.deepEqual(look(), [open.text, false, 'note', 'status', 'bx-info-circle']);
+        o.onError(real.text, real);
+        assert.deepEqual(look(), [real.text, false, null, 'alert', 'bx-error-circle']);
+        o.onError(open.text, open); press('bad');
+        assert.deepEqual(look(), ['Delegate address is not a valid Polkadex address.', false, null, 'alert', 'bx-error-circle']);
+        o.onError(open.text, open); press(B);
+        assert.deepEqual([line.hidden, line.textContent, line.getAttribute('data-state')], [true, '', null]);
     });
     test('Add proxy signing spy: the same proxy.addProxy(delegate, type, delay), the same wallet and revision; the error clears', async () => {
         const w = world(route());
