@@ -520,3 +520,14 @@ describe('payouts split: a check that fails after an earlier part was paid', () 
         }
     });
 });
+
+test('a neutral stop is over with the next check: no later view keeps it', async () => {
+    const views = [];
+    const seq = L.createPayoutSequence({ recompute: async () => [{ era: 1, validator: 'v' }], plan: async (part) => ({ part }), render: (v) => views.push(v),
+        sign: async () => { throw Object.assign(new Error('Cancelled'), { neutral: true }); } });
+    await seq.start(); await seq.confirm();
+    assert.deepEqual([views.at(-1).phase, views.at(-1).neutral], ['stopped', true]);
+    const from = views.length;
+    await seq.start();
+    assert.deepEqual(views.slice(from).map(v => [v.phase, v.neutral]), [['checking', false], ['review', false]]);
+});

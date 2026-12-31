@@ -24,6 +24,7 @@ import { createSourceRegistry, signingKeys, findSigner } from '../lib/wallet-sou
 import { trackSignedTx, WALLET_CHANGED_STALE } from '../lib/tx-submit.js';
 import { buildTxModel, BUTTON_STAGE_TEXT, notConfirmed } from '../lib/tx-status.js';
 import { createMultisigUI } from '../lib/multisig-view.js';
+import { declined, openEnds, refusedByNode } from './helpers/multisig-review-dom.js';
 import { normalizeMultisig } from '../lib/multisig.js';
 import { A, B, C } from './helpers/wallet-world.js';
 
@@ -830,6 +831,15 @@ for (const mode of ['validator', 'own']) {
             assert.equal(r.submits.length, 1, 'something was sent again');
             w.st.claimed.add(1293);   // it did land, partly
             await freshNext(w);
+        });
+        for (const m of [...openEnds(), refusedByNode(), declined()]) for (const first of [true, false]) real(`${m.key}, the review closed ${first ? 'while it was on its way' : 'afterwards'}`, async (w, r) => {
+            const open = m.stage === 'failed' && m.tone === 'neutral';
+            if (first) await r.close();
+            await r.finish('failed', 'onError', m);
+            if (!first) await r.close();
+            released(w);
+            assert.deepEqual(w.st.notices, [open ? NOT_CONFIRMED : NOTHING_PAID]);
+            assert.equal(r.submits.length, 1, 'something was sent again');
         });
         for (const first of [true, false]) real(`it ran, one reward paid and one not, the review ${first ? 'closed before' : 'still open'}: said so, and the next part is read from the chain`, async (w, r) => {
             if (first) await r.close();

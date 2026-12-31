@@ -27,7 +27,7 @@ import { callToTree } from '../lib/call-tree.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { registryFromMetadata, loadFixture } from './helpers/extrinsic-builders.js';
 import { readRepo, stripComments } from './helpers/source.js';
-import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
+import { declined, openEnds, refusedByNode, reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 
 const addr = (n) => encodeAddress(new Uint8Array(32).fill(n), 88);
 const STASH = addr(101), CTRL = addr(102), OTHER = addr(103), PAYEE = addr(104);
@@ -195,6 +195,9 @@ describe('the wizard opens at the first unsatisfied step; one primary per view',
             ['cancelled in the wallet', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN],
             ['not confirmed', async (r) => { await r.sign(); await r.stage('waiting'); await r.close(); }, NOT_CONFIRMED],
             ['not confirmed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED],
+            ...openEnds().map(m => [`${m.key}, closed while in flight`, async (r) => { await r.sign(); await r.close(); await r.fail(m); }, NOT_CONFIRMED]),
+            ['refused by the node, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(refusedByNode()); }, PLAIN],
+            ['a no in the wallet, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(declined()); }, PLAIN],
             ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN],
             ['ran and failed', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.close(); }, FAILED],
             ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED],

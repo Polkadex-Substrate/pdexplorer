@@ -538,7 +538,7 @@ describe('review round 5: /unstake route card and the Max warning in the Unstake
 import { normalizeMultisig } from '../lib/multisig.js';
 import { MULTISIG_CHANGE_WARNING, MULTISIG_FEE_NOTE, PROXY_FEE_NOTE } from '../lib/validator-delegate.js';
 import { blake2AsHex } from '@polkadot/util-crypto';
-import { reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
+import { declined, openEnds, refusedByNode, reviewDom, ranAndFailed, ranInPart } from './helpers/multisig-review-dom.js';
 const SA = addr(141), SB = addr(142), SC = addr(143);
 const enabled = (el) => Array.from(el.querySelectorAll('[data-manage-action]')).filter(b => !b.disabled).map(b => b.getAttribute('data-manage-action'));
 const describedBy = (el, kind) => { const b = el.querySelector(`[data-manage-action="${kind}"]`); const id = b && b.getAttribute('aria-describedby'); return id ? el.querySelector('#' + id).textContent : ''; };
@@ -652,6 +652,9 @@ describe('a multisig stash: the existing multisig review, pending validator chan
             ['cancelled in the wallet', async (r) => { await r.sign(); await r.stage('cancelled'); await r.close(); }, PLAIN],
             ['not confirmed', async (r) => { await r.sign(); await r.stage('waiting'); await r.close(); }, NOT_CONFIRMED],
             ['not confirmed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.stage('unconfirmed'); }, NOT_CONFIRMED],
+            ...openEnds().map(m => [`${m.key}, closed while in flight`, async (r) => { await r.sign(); await r.close(); await r.fail(m); }, NOT_CONFIRMED]),
+            ['refused by the node, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(refusedByNode()); }, PLAIN],
+            ['a no in the wallet, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(declined()); }, PLAIN],
             ['ran in part', async (r) => { await r.sign(); await r.fail(ranInPart()); }, PART_RAN],
             ['ran and failed', async (r) => { await r.sign(); await r.fail(ranAndFailed()); await r.close(); }, FAILED],
             ['ran and failed, closed while in flight', async (r) => { await r.sign(); await r.close(); await r.fail(ranAndFailed()); }, FAILED],

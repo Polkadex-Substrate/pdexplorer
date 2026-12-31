@@ -5,6 +5,8 @@ import { blake2AsHex } from '@polkadot/util-crypto';
 import { submitReviewedCall } from '../lib/reviewed-call-submit.js';
 import { trackSignedTx } from '../lib/tx-submit.js';
 import * as offline from '../lib/offline-signing.js';
+import { offlineWait } from '../lib/offline-signing-wait.js';
+import { REVIEW_CHANGED } from '../lib/call-review.js';
 import { createWalletConnectSigner } from '../lib/walletconnect-signer.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
 let chain;
@@ -144,7 +146,7 @@ test('a signing deadline cancels the request and a late wallet reply cannot broa
         const pending = submitReviewedCall({ getContext: w.context, callHex: w.callHex, confirm: async () => true, timeoutMs: 60000,
             signer: { signPayload: async p => { payload = p; entered(); return reply; } } });
         await started; t.mock.timers.tick(60001);
-        const result = await pending; assert.match(result.error, /timed out/i);
+        const result = await pending; assert.equal(result.error, LOST);
         release({ signature: sign(w, payload) });
         for (let i = 0; i < 20; i++) await Promise.resolve();
         assert.equal(w.submitted.length, 0);
@@ -586,3 +588,77 @@ for (const [name, text, said] of [['a lost connection', 'WebSocket is not connec
         assert.deepEqual([w.submitted.length, refs, out.models.at(-1).tone, out.result.error], [0, 1, 'error', said]);
     });
 }
+
+test('no answer in time before the call is built: nothing was sent, and the form says so', async t => {
+    const w = reviewWorld(chain); let entered; const asked = new Promise(r => { entered = r; });
+    const original = w.api.tx;
+    w.api.tx = Object.assign(call => Object.assign(original(call), { paymentInfo: () => { entered(); return new Promise(() => {}); } }), original);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const pending = submitReviewedCall({ getContext: w.context, callHex: w.callHex, confirm: async () => true, timeoutMs: 60000,
+            signer: { signPayload: async () => { throw new Error('never asked'); } } });
+        await Promise.race([asked, pending]); t.mock.timers.tick(60001);
+        assert.equal((await pending).error, LOST); assert.equal(w.submitted.length, 0);
+    } finally { w.api.query.system.account = undefined; w.drop(); t.mock.timers.reset(); }
+});
+test('no answer in time while the wallet signs: the card says that nothing was sent, once', async t => {
+    const w = reviewWorld(chain), models = []; let entered; const asked = new Promise(r => { entered = r; });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const pending = submitReviewedCall({ getContext: w.context, callHex: w.callHex, confirm: async () => true, timeoutMs: 60000, show: m => models.push(m),
+            signer: { signPayload: () => { entered(); return new Promise(() => {}); } } });
+        await asked; t.mock.timers.tick(60001);
+        assert.equal((await pending).error, LOST);
+        assert.deepEqual([models.at(-1).stage, models.at(-1).text], ['failed', LOST]); assert.equal(w.submitted.length, 0);
+    } finally { w.api.query.system.account = undefined; w.drop(); t.mock.timers.reset(); }
+});
+for (const text of ['WebSocket is not connected', 'Unable to sign: metadata is outdated']) offlineTest('an error after the signature says once that nothing was sent, and does not ask for the button (' + text + ')', async w => {
+    let refs = 0;
+    const o = await signFirst(w, { onReference: () => { refs++; throw new Error(text); } }).waiting(); o.reply(); const { error } = await o.ended();
+    refusedAfterSigning(error); assert.equal(refs, 1);
+    assert.equal(error.match(/nothing was sent/gi).length, 1, error); assert.doesNotMatch(error, /Press the button/);
+    assert.equal(w.submitted.length, 0);
+});
+test('offline: the words of an error before the hand over are not repeated in its own', () => {
+    const wait = offlineWait({ api: {}, address: '', check() {}, within: (ms, p) => p, expiredText: EXPIRED, onEnd() {} });
+    assert.equal(wait.text(LOST), LOST, 'before the signature: as it is');
+    wait.replied();
+    for (const [said, kept] of [[LOST, 'The connection or your wallet did not answer in time.'],
+        ['Unable to sign: metadata is outdated. Nothing was sent and no fee was charged.', 'Unable to sign: metadata is outdated.']]) {
+        assert.equal(wait.text(said).split(' Destroy ')[0], kept + ' Something changed after you signed. Nothing was sent. Start a new review and sign the new request.');
+    }
+});
+// What is sent is checked last of all: the bytes against the approved payload, then the page and the account.
+const signedAs = (w, change) => {
+    const original = w.api.tx;
+    w.api.tx = Object.assign(call => {
+        const tx = original(call), signAsync = tx.signAsync.bind(tx);
+        tx.signAsync = async (...a) => change(await signAsync(...a));
+        return tx;
+    }, original);
+};
+test('the bytes at the hand over are not the approved ones: refused, no reference, nothing sent', async () => {
+    const w = reviewWorld(chain), refs = []; let swapped = 0;
+    signedAs(w, signed => {
+        swapped++;
+        const p = { address: w.pair.address, blockHash: '0x' + '11'.repeat(32), era: '0x00', genesisHash: w.api.genesisHash.toHex(), method: w.api.tx.system.remark('0xab').method.toHex(), nonce: signed.nonce.toHex(), tip: '0x00',
+            specVersion: '0x0000018a', transactionVersion: '0x00000003', signedExtensions: w.api.registry.signedExtensions, version: 4 };
+        const other = w.api.registry.createType('Extrinsic', { method: p.method }, { version: 4 });
+        other.addSignature(p.address, sign(w, p), p);
+        other.send = async () => { w.submitted.push(other.toHex()); return () => {}; };
+        return other;
+    });
+    const out = await run(w, { onReference: r => refs.push(r) });
+    assert.deepEqual([swapped, w.submitted.length, refs.length], [1, 0, 0]); assert.ok(out.result.error);
+});
+test('the last check before the sending: a change while the reference is stored is refused before the hand over', async () => {
+    const w = reviewWorld(chain), models = []; let refs = 0;
+    const out = await run(w, { onReference: () => { refs++; w.state.revision++; w.state.address = addr(7); }, show: m => models.push(m) });
+    assert.deepEqual([refs, w.submitted.length], [1, 0]);
+    assert.equal(out.result.error, REVIEW_CHANGED); assert.equal(models.at(-1).stage, 'failed');
+});
+offlineTest('the last check before the sending: a change while the reference is stored is refused as not sent, with the old response named', async w => {
+    let refs = 0;
+    const o = await signFirst(w, { onReference: () => { refs++; w.state.revision++; } }).waiting(); o.reply(); const { error } = await o.ended();
+    assert.deepEqual([refs, w.submitted.length], [1, 0]); refusedAfterSigning(error);
+});

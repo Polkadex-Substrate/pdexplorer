@@ -17,6 +17,23 @@ const card = (events) => buildTxModel({ key: 'multisig.transaction', params: { k
 export const ranAndFailed = () => card([event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: true, asErr: otherError }])]);
 export const ranInPart = () => card([event('utility', 'ItemCompleted'), event('utility', 'ItemFailed', [otherError]), event('multisig', 'MultisigExecuted', [A, {}, B, '0x01', { isErr: false, isOk: true }])]);
 
+// The six ends of a watch after which the transaction can still go through, a real failure and a no in the wallet, as the card gives them.
+const ended = (status, error) => buildTxModel({ key: 'multisig.transaction', params: { kind: 'approve', threshold: 2 } }, status, null, error, {});
+export const openEnds = () => [...['Dropped', 'Invalid', 'Usurped', 'FinalityTimeout'].map(type => ended({ type }, null)),
+    ...['1014: Priority is too low: (1 vs 1)', 'WebSocket is not connected'].map(text => ended('failed', new Error(text)))];
+export const refusedByNode = () => ended('failed', new Error('1010: Invalid Transaction: Transaction has a bad signature'));
+export const declined = () => ended('failed', new Error('Cancelled'));
+// What the review reports in onMultisigEnd when it is closed while the transaction is on its way, and that ends with m.
+export async function closedWhileSending(m) {
+    const review = reviewDom(), got = [];
+    try {
+        await review.open({ onMultisigEnd: (...a) => got.push(a) });
+        await review.sign(); await review.close(); await review.fail(m);
+        if (got.length !== 1) throw new Error('The review ended ' + got.length + ' times.');
+        return got[0];
+    } finally { await review.done(); }
+}
+
 // The multisig of A, B and C, and what the review reads from the chain. over: fields of the transaction it signs.
 export function multisigChain(over = {}) {
     const multisig = normalizeMultisig({ signers: [A, B, C], threshold: 2, name: 'Team wallet' });

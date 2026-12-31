@@ -185,3 +185,65 @@ test('reload follows finalized heads without any signing or author request and r
         assert.doesNotMatch(win.document.body.textContent,/Call executed/);
     }finally{view.destroy();await win.happyDOM.close();}
 });
+
+// A failure in a block uses the number, but that block can still be replaced until it is final.
+function rivals() {
+    const s=setup(), first=s.store.start(identity);
+    s.store.update(first,submitted);
+    const second=s.store.start(identity,{replace:first});
+    s.store.reserve(second,submitted.nonce);
+    s.store.update(second,{...submitted,txHash:hash('4'),tip:'99'});
+    return {...s,first,second,row:id=>s.mount().list().find(r=>r.id===id)};
+}
+test('a failure in a block that is not final leaves the older one as it is, and the same number stays refused',()=>{
+    for(const stage of ['submitted','uncertain']) {
+        const {store,first,second,row}=rivals();
+        store.update(first,{stage});
+        store.update(second,{stage:'failed',execution:'failed',block:124,final:false});
+        assert.equal(row(first).stage,stage);
+        assert.deepEqual([row(second).stage,row(second).execution,row(second).block],['included','failed',124]);
+        const third=store.start({...identity,callHash:hash('5')});
+        assert.throws(()=>store.reserve(third,submitted.nonce),/Nonce already reserved/);
+        assert.throws(()=>store.start(identity,{replace:first}),/pending/i);
+        store.update(second,{stage:'failed',execution:'failed',block:124});
+        assert.deepEqual([row(first).stage,row(second).stage],['replaced','failed']);
+    }
+});
+test('a failure in a block with no other one of the same number is a failure at once',()=>{
+    const {store}=setup(), id=store.start(identity);
+    store.update(id,submitted);
+    store.update(id,{stage:'failed',execution:'failed',block:124,final:false});
+    assert.equal(store.list()[0].stage,'failed');
+});
+test('the page was closed between the block and its finality: Check status settles both, and not before it is final',async()=>{
+    const {raw,store,first,second}=rivals();
+    store.update(second,{stage:'failed',execution:'failed',block:123,final:false});
+    const win=new Window({url:'https://example.org/runtime'}), until=async(ok,what)=>{for(let i=0;i<200 && !ok();i++)await new Promise(r=>setTimeout(r,5));assert.ok(ok(),what);};
+    win.localStorage.setItem('pdex.activity.v1',raw());
+    const api=chain(()=>[]); let head=122, reads=0;
+    api.rpc.chain.getHeader=async()=>{reads++;return {number:head};};
+    api.rpc.chain.getBlock=async()=>({block:{extrinsics:[{hash:hash('4')}]}});
+    api.at=async()=>({query:{system:{events:async()=>[{phase:{isApplyExtrinsic:true,asApplyExtrinsic:0},event:{section:'system',method:'ExtrinsicFailed',data:[{isOther:true}]}}]}}});
+    const view=mountActivity(win.document.body,{getContext:()=>({api,genesisHash,address:signer}),locate:async()=>null});
+    const stages=()=>[first,second].map(id=>view.store.list().find(r=>r.id===id).stage);
+    const check=()=>[...win.document.querySelectorAll('.tx-activity-entry')].find(c=>c.textContent.includes(hash('4'))).querySelector('[data-activity-refresh]');
+    try{
+        assert.ok(check(),'the row can be checked');
+        let drawn=0; view.store.subscribe(()=>drawn++);
+        check().click(); await until(()=>drawn===1,'the first check ended');
+        assert.deepEqual([reads,...stages()],[1,'submitted','included'],'in a block, not final');
+        head=130; await new Promise(r=>setImmediate(r));
+        check().click(); await until(()=>drawn===2,'the second check ended');
+        assert.deepEqual(stages(),['replaced','failed']);
+    }finally{view.destroy();await win.happyDOM.close();}
+});
+test('one number is used once: refused while another one has it, also beside a replacement of a third',()=>{
+    const {store}=setup(), first=store.start(identity);
+    store.update(first,submitted);
+    const other=store.start({...identity,callHash:hash('3')});
+    store.update(other,{...submitted,callHash:hash('3'),txHash:hash('6'),stage:'uncertain'});   // the same number, from another tab
+    const second=store.start(identity,{replace:first});
+    assert.throws(()=>store.reserve(second,submitted.nonce),/Nonce already reserved/);
+    store.remove(other);
+    store.reserve(second,submitted.nonce);
+});

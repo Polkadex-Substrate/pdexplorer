@@ -17,6 +17,7 @@ import { createOpenResults, createPageHead, createOpenList, openCopy, readFinal,
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import { readRepo } from './helpers/source.js';
+import { closedWhileSending, declined, openEnds, refusedByNode } from './helpers/multisig-review-dom.js';
 import { BLOCKS, FIN1, IN1, READY, flush, ok } from './helpers/tx-harness.js';
 
 installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
@@ -53,6 +54,9 @@ const UNSTAKE = { action: 'Unstake', amount: '50' };
 const SECOND = { action: 'Second', n: 4 };
 const STAKE = { action: 'Stake', amount: '10' };
 const states = (list) => list.map(r => r.state);
+// The real multisig review, closed while sending: taken before a test stops the clock.
+const reviewEnds = [];
+before(async () => { for (const m of [...openEnds(), refusedByNode(), declined()]) reviewEnds.push([m, await closedWhileSending(m)]); });
 
 describe('N, the hash and the last block come from the signed bytes', () => {
     const fin = 8412061, best = 8412064, NONCE = 7;
@@ -484,6 +488,16 @@ describe('from the signature to the result, with the tracker of lib/tx-submit.js
         assert.deepEqual(states(await w.open.state(ME, 'ledger')), ['gone']);
         h.onStage('waiting', {});
         assert.equal(w.open.list('ledger').entries().length, 0);
+    });
+    test('multisig: a review closed while sending, and the watch ended without an answer, holds back a second send', async () => {
+        assert.equal(reviewEnds.length, 8);
+        for (const [m, end] of reviewEnds) {
+            const open = m.tone === 'neutral' && m.stage === 'failed';
+            const w = world(); w.open.attempt({ group: 'ledger', address: ME, what: UNSTAKE }).wrap({}).onMultisigEnd(...end);
+            assert.deepEqual(w.open.list('ledger').entries().map(x => x.kind), open ? ['review'] : [], m.key);
+            const next = w.open.attempt({ group: 'ledger', address: ME, what: UNSTAKE }).wrap({}).beforeBroadcast(signed());
+            if (open) await assert.rejects(next, { preflight: true }, m.key); else await next;
+        }
     });
     test('multisig: approved, closed with a text, closed without one', async () => {
         for (const [outcome, info, kind] of [['approved', {}, 'proposal'], ['closed', { text: 'Not known.' }, 'review'], ['closed', { text: null }, null], ['executed', {}, null]]) {
