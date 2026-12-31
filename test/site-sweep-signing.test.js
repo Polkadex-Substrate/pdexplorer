@@ -100,7 +100,7 @@ function page({ path = '/democracy', wallet = ME, fns = [], ctx = {}, prelude = 
     const context = vm.createContext({
         window: win, document: doc, location: win.location, console, setTimeout, clearTimeout, Promise, Map, Set, Array, Object, Number, String, BigInt, JSON, Math, Error, Date, parseFloat, encodeURIComponent,
         CustomEvent: win.CustomEvent, Event: win.Event,
-        getStoredWallet: () => wallet, showTxNotice: (m) => notices.push(m), submitSignedTx: async (o) => { calls.push(o); },
+        openNote() {}, openPress: async () => undefined, closeOpenQuestion() {}, openNotes: { settle: async () => '' }, getStoredWallet: () => wallet, showTxNotice: (m) => notices.push(m), submitSignedTx: async (o) => { calls.push(o); },
         stakingEscapeHtml: escapeHtml, stakingShortAddress: (a) => String(a).slice(0, 8) + '…' + String(a).slice(-6),
         stakingFormatPDEX: (n) => Number(n || 0).toFixed(4), stakingFormatNumber: (n) => String(n),
         pdexToPlanck, isPositiveNumberInput, buildTransferTx, labelConvictions, lockPeriodDays, payoutSignSet, sendableBalance, sendRecipientProblem, renderRecipientRefusal, ss58PrefixOf,

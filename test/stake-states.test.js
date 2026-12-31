@@ -884,6 +884,7 @@ describe('My Account by stake, and the /stake shortcut where the card cannot ope
             const opened = [];
             const ctx = { document: doc, walletEntryIntent: intent, openStakeModal: (o) => opened.push(o || 'stake'), openPayoutModal: () => opened.push('payout'), openUnstakeModal: () => opened.push('unstake'),
                 stakingEscapeHtml: escapeHtml, runWalletIntent, ...refresh };
+            Object.assign(ctx, { openNote() {}, openPress: async () => undefined, closeOpenQuestion() {} });
             vm.createContext(ctx);
             vm.runInContext(bodyOf(SCRIPT, 'maybeRunWalletEntryIntent'), ctx);
             doc.body.innerHTML = html;
@@ -936,6 +937,7 @@ describe('My Account by stake, and the /stake shortcut where the card cannot ope
         const doc = w.document;
         const opened = [];
         const ctx = { document: doc, walletEntryIntent: 'stake', openStakeModal: () => opened.push(1), openUnstakeModal: () => {}, stakingEscapeHtml: escapeHtml, ...refresh };
+        Object.assign(ctx, { openNote() {}, openPress: async () => undefined, closeOpenQuestion() {} });
         vm.createContext(ctx);
         vm.runInContext(bodyOf(SCRIPT, 'maybeRunWalletEntryIntent'), ctx);
         doc.body.innerHTML = '<div id="wallet-dashboard"><div id="wallet-actions-slot"><div class="wallet-readonly-callout"><div class="wallet-readonly-head"><strong>Read-only mode</strong></div></div></div></div>';

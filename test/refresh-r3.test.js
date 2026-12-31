@@ -128,7 +128,7 @@ function walletPage({ realBlock = false } = {}) {
         setTimeout: (f, ms) => { const tm = { f, ms, live: true }; timers.push(tm); return tm; }, clearTimeout: (tm) => { if (tm) tm.live = false; },
         globalApi: api, liveRuntimeError: () => null, ...capabilityTestContext, ...signWait, WALLET_CHANGED_STALE, VALIDATE_ON: false, walletAprData: null, walletFetchGen: 0,
         walletSession: { signingCheck: () => () => true, revision: () => 1 },
-        getStoredWallet: () => srv.connected, isSameAddress: (x, y) => x === y, readRouteFromLocation: () => 'wallet',
+        openNote() {}, openPress: async () => undefined, closeOpenQuestion() {}, openNotes: { settle: async () => '' }, getStoredWallet: () => srv.connected, isSameAddress: (x, y) => x === y, readRouteFromLocation: () => 'wallet',
         payoutReview: { look: () => null }, multisigStore: { find: () => null }, multisigUI: { review: async () => {}, mountAccounts() {}, mountPending() {} },
         resolveWalletSigner: async () => ({ account: { address: ME }, signer: {} }),
         trackSignedTx, showTxStatus: (a, s, e, err, x) => buildTxModel(a, s, e, err, x),

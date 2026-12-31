@@ -141,6 +141,8 @@ import { createCountdownTick } from './lib/countdown-tick.js';
 import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
 import { createRestakeDialog } from './lib/restake-view.js';
+import { createOpenResults, createPageHead, readFinal } from './lib/open-result.js';
+import { createOpenNotes } from './lib/open-result-view.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
 import { SPEND_RULE_TEXT } from './lib/treasury-spend.js';
@@ -1753,7 +1755,7 @@ function subscribeNewBlocks(api) {
         const blockNumber = header.number.toNumber();
         const blockHash = header.hash.toHex();
 
-        newestHead.seen(blockNumber, blockHash);
+        newestHead.seen(blockNumber, blockHash); seenHead(blockNumber);
 
         // Fetch the full block to get extrinsics count and transactions.
         // Events come alongside so dispatch results and the event count are
@@ -3849,7 +3851,7 @@ function routeTo(target) {
     stopCouncilPolling(); democracyView.stop(); govDetailPage.stop();
     leavePayoutModal();
     if (!target) target = 'home';
-    askToSign.close();   // an open question belongs to its page: a No
+    askToSign.close(); closeOpenQuestion();   // an open question belongs to its page: a No
     leavePageDialogs(document);   // Stake, Send, Unstake, Identity, the multisig review: with their page, unless something is being signed
     // /democracy?ref=N and friends (emails, calendar, bookmarks) -> the item's own page.
     const legacyGov = legacyGovRedirect(target.split(/[?#]/)[0], window.location.search);
@@ -7410,7 +7412,7 @@ function onWalletChanged() {
     invalidateWalletFetch();
     democracyView.restart();                // "You voted" follows the wallet
     govDetailPage.accountChanged();         // and so does an item page's Actions panel
-    askToSign.close();                      // an open question was asked for the old account; it says why
+    askToSign.close(); closeOpenQuestion(); // an open question was asked for the old account; it says why
     closeSigningModals(document);           // a modal opened for the old account must not sign for the new one
     refreshWalletPageTitle();               // /wallet/<address> becomes, or stops being, "My Account" in place
     const here = readRouteFromLocation();
@@ -8557,6 +8559,7 @@ async function openStakeModal(keep) {
     }
     renderStakeSelected();
     modal.style.display = 'flex';
+    openNote({ group: keep && keep.again ? 'none' : 'ledger', address: data.address, slot: 'stake-open-note' });   // Stake again says it itself
     const token = stakeCardView().open({ data, keep: Array.isArray(keep) ? keep : null, again: (keep && keep.again) || null, intent, add, tracked: stakeRefresh.tracked(data.address) });
     stakeRefresh.opened(data.address);   // an unsettled bonded state: one fresh chain read (lib/stake-refresh.js)
     if (data.staking && data.staking.totalStaked > 0) readStakePayee(data.address).then(p => stakeCardView().setPayee(p, token));
@@ -8654,11 +8657,15 @@ async function submitStakeTx(event, hold = null) {
     if (form.message) return showStakeError(form.message);
     const held = stakeCard ? await stakeCard.recheck(loadValidatorsForPicker, form, planNow) : () => {};
     if (!held) return;
+    const params = stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null });
+    // Stake again (held.handed) has its own entry in the same memory; without an amount nothing can double.
+    const once = params.amount && !held.handed ? await openPress({ group: 'ledger', address: data.address, what: { action: 'Stake', amount: params.amount }, hold, slot: 'stake-open-note', button: 'submit-stake-tx-btn', say: showStakeError }) : undefined;
+    if (once === null) return held();
     await submitSignedTx({
-        wait: hold,
+        wait: hold, once,
         buildTx: (api) => buildStakeTx(api, plan, { stash: data.address }),
         label: 'Stake & nominate',
-        action: { key: 'staking.bondNominate', params: stakeResultParams(plan, { eraText: data.network && data.network.eraDurationMs ? formatDuration(data.network.eraDurationMs) : null }) },
+        action: { key: 'staking.bondNominate', params },
         button: document.getElementById('submit-stake-tx-btn'),
         busyText: 'Signing…', onStage: held.stage,   // the card is also released when tracking ends (a silent wallet)
         idleText: stakeCopy(plan.primary), beforeBroadcast: held.handed, expectedWallet: held.wallet, expectedRevision: held.revision,   // set only when staking again (issue 338)
@@ -8962,6 +8969,7 @@ function openUnstakeModal() {
         ? stakingFormatPDEX(minBond) + ' PDEX'
         : '—';
     document.getElementById('unstake-modal').style.display = 'flex';
+    openNote({ group: 'ledger', address: data.address, slot: 'unstake-open-note' });
 
     // F-057: check whether any unbond chunks have MATURED. Unbonding is a
     // two-step operation on Substrate — staking.unbond starts the clock, and
@@ -9026,11 +9034,25 @@ async function refreshWithdrawableUnbonded(address) {
 
 // Stake again while unbonding (issue #338): the dialog is lib/restake-view.js, the rules lib/restake.js.
 let restakeDialog = null;
-const restakeUnknown = createUnknownResults({ same: isSameAddress });   // sent, and nobody knows the result: one memory for the dialog and the Stake card
+// Transactions with no known result (lib/open-result.js): what the dialogs say of them, and the check before another one is signed.
+const pageHead = createPageHead(), seenHead = (n) => pageHead.seen(n);
+const openResults = createOpenResults({ same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
+const openNotes = createOpenNotes({ doc: document, results: openResults, same: isSameAddress, revision: () => walletSession.revision(), node: () => globalApi, page: () => routeGeneration, refresh: readStakeAgain });
+const openPress = (o) => openNotes.press(o), openNote = (o) => openNotes.opened(o), closeOpenQuestion = () => openNotes.close();
+// The stake of the account read from the chain again, also into an open Unstake dialog. Max meant the old amount.
+async function readStakeAgain(address) {
+    if (!(await stakeRefresh.again(address))) return false;
+    const s = (currentWalletData || {}).staking || {};
+    document.getElementById('unstake-active').textContent = stakingFormatPDEX(s.activeStaked) + ' PDEX';
+    document.getElementById('unstake-unlocking').textContent = stakingFormatPDEX(s.unlocking) + ' PDEX';
+    unstakeFullUnbondIntent = false; unstakeMaxPlanck = null;
+    return true;
+}
+const restakeUnknown = createUnknownResults({ same: isSameAddress, list: openResults.list('ledger') });   // sent, and nobody knows the result: one memory for the dialog and the Stake card
 function restakeDialogView() {
     if (!restakeDialog) restakeDialog = createRestakeDialog({ root: document.getElementById('restake-modal'), api: () => globalApi, data: () => currentWalletData, connected: getStoredWallet,
         same: isSameAddress, esc: stakingEscapeHtml, short: stakingShortAddress, duration: formatDuration, tracked: (a) => stakeRefresh.tracked(a), revision: () => walletSession.revision(),
-        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, onLook: (which) => showOwnTransactions(which), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
+        multisig: () => !!multisigStore.find(getStoredWallet()), unknown: () => restakeUnknown, settle: (a) => openNotes.settle(a), onLook: (which) => showOwnTransactions(which), chooseValidators: () => openStakeModal(), onContinue: (again) => { restakeDialogView().close(); openStakeModal({ again }); }, touch: () => countdownTick.touch(), copyText: (text) => navigator.clipboard.writeText(text) });
     return restakeDialog;
 }
 // From a Stake again with no known result to where it can be looked up: 'pending' (the multisig's own list) or 'events' (what the
@@ -9134,8 +9156,10 @@ async function submitUnstakeTx(event, hold = null) {
         // "same error", checking the console for this line tells us whether
         // the deployed JS matches the source.
         console.log('[unstake] full-unbond fast-path (chill + unbond) firing, planck=' + planckStr);
+        const once = await openPress({ group: 'ledger', address: data.address, what: { action: 'Unstake', amount: planckToPdexString(planckStr) }, hold, slot: 'unstake-open-note', button: 'submit-unstake-tx-btn', say: fail });
+        if (once === null) return;
         await submitSignedTx({
-            wait: hold,
+            wait: hold, once,
             buildTx: (api) => {
                 if (!api.tx.staking || !api.tx.staking.chill) {
                     throw new Error('Runtime does not expose staking.chill — cannot perform full unbond. Please upgrade the runtime or use a partial unbond.');
@@ -9209,8 +9233,10 @@ async function submitUnstakeTx(event, hold = null) {
         );
     }
 
+    const once = await openPress({ group: 'ledger', address: data.address, what: { action: 'Unstake', amount: amtStr }, hold, slot: 'unstake-open-note', button: 'submit-unstake-tx-btn', say: fail });
+    if (once === null) return;
     await submitSignedTx({
-        wait: hold,
+        wait: hold, once,
         // The do_unbond rule read at signing: a validator below MinValidatorBond is told to stop validating first.
         buildTx: (api) => buildCheckedUnbondTx(api, { signer: data.address, value: pdexToPlanck(amtStr) }),
         label: 'Unstake',
@@ -9736,6 +9762,7 @@ function openSendModal() {
     if (recvEl) recvEl.textContent = '—';
 
     modal.style.display = 'flex';
+    openNote({ group: 'send', address: data.address, slot: 'send-open-note' });
     // Focus the recipient field for fast keyboard entry.
     setTimeout(() => { if (toEl) toEl.focus(); }, 50);
 }
@@ -9779,8 +9806,10 @@ async function submitSendTx(event, hold = null) {
         return showSendError(`Amount must be at least the existential deposit (${stakingFormatPDEX(ed)} PDEX) when funding a new account.`);
     }
 
+    const once = await openPress({ group: 'send', address: data.address, what: { action: 'Transfer', amount: amtStr, to }, hold, slot: 'send-open-note', button: 'submit-send-tx-btn', say: showSendError });
+    if (once === null) return;
     await submitSignedTx({
-        wait: hold,
+        wait: hold, once,
         buildTx: (api) => buildTransferTx(api, to, pdexToPlanck(amtStr), keepAlive),
         label: 'Transfer',
         action: { key: 'balances.transfer', params: { amount: amtStr, to } },
@@ -11774,7 +11803,8 @@ async function resolveWalletSigner(fail, signingAccount = null, wanted = () => t
 // model) drives the motion cards. No alert popup anywhere on this path.
 // wait: the caller's hold on its button (lib/sign-wait.js), given up right before the tracker or the review takes over.
 // onMultisigStart(): the multisig review opens now. onMultisigEnd(outcome, model): how it ended (lib/multisig-view.js).
-async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyText, idleText, onError, onSuccess, action: act, onStage, onMultisigStart, onMultisigEnd, verify, signingAccount = null, multisigHandled = false, wait = null, once = null, expectedWallet = getStoredWallet(), expectedRevision = null }) {
+    if (once) ({ beforeBroadcast, onStage, onMultisigEnd } = once.wrap({ beforeBroadcast, onStage, onMultisigEnd }));   // an earlier one with no known result (lib/open-result.js)
     const action = { ...(act || {}), label, id: 'tx-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     if (wait && wait.only) { onError = wait.only(onError); onSuccess = wait.only(onSuccess); }   // a closed attempt of a dialog (issue 293) writes in no later opening
     let over = false;   // the tracker ended (its own cap): a wallet that has no request yet must not get one
@@ -12319,7 +12349,9 @@ async function secondPublicProposal(idx, seconds, deposit, hold = null) {
     const gone = () => proposalGone({ proposals: (democracyView.data() || {}).publicProposals, idx, page: govDetailPage.over('prop:' + idx) });
     const build = (api) => buildSecondTx(api, idx, seconds);
     if (!(await askToSign(secondQuestion({ idx, deposit, pdex: stakingFormatPDEX }), { hold, payer: expectedWallet, fee: build, button: `.democracy-second-btn[data-prop-index="${idx}"]`, gone }))) return;
-    return submitSignedTx({ buildTx: build, expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
+    const once = expectedWallet ? await openPress({ group: 'second:' + idx, address: expectedWallet, what: { action: 'Second', n: idx }, hold, say: showTxNotice }) : undefined;
+    if (once === null) return;
+    return submitSignedTx({ buildTx: build, once, expectedWallet, expectedRevision, label: `Second public proposal #${idx}`,
         action: { key: 'democracy.second', params: { n: idx } }, onStage: fanStage(democracyView.stage('prop:' + idx, 'second'), govDetailPage.stage('prop:' + idx, 'second')) });
 }
 
