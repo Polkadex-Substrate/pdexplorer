@@ -142,6 +142,7 @@ import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
 import { createRestakeDialog } from './lib/restake-view.js';
 import { createOpenResults, createPageHead, readFinal } from './lib/open-result.js';
+import { createOpenStore } from './lib/open-result-store.js';
 import { createOpenNotes } from './lib/open-result-view.js';
 import { sendableBalance } from './lib/balance-locks.js';
 import { lockPeriodDays, labelConvictions } from './lib/conviction-lock.js';
@@ -811,7 +812,7 @@ function adoptChainApi(api) {
     fetchNetworkStats(globalApi);
     subscribeNewBlocks(globalApi);
     runAssetFeeSelfCheck(api);
-    knownResults.prune(); postAction.resume();   // the store is scoped to this chain's genesis: drop others, repaint, arm
+    knownResults.prune(); postAction.resume(); openStore.prune();   // the store is scoped to this chain's genesis: drop others, repaint, arm
     if (councilPollTimer) startCouncilLive();   // the Council page opened before the node link was up
     if (democracyView.active()) democracyView.start();   // same for Democracy
     spendMotionUI.refresh();                              // and the Treasury page's spend action
@@ -9036,8 +9037,10 @@ async function refreshWithdrawableUnbonded(address) {
 let restakeDialog = null;
 // Transactions with no known result (lib/open-result.js): what the dialogs say of them, and the check before another one is signed.
 const pageHead = createPageHead(), seenHead = (n) => pageHead.seen(n);
-const openResults = createOpenResults({ same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
+const openStore = createOpenStore({ storage: () => window.localStorage, genesis: () => (globalApi && globalApi.genesisHash ? globalApi.genesisHash.toHex() : null), listen: (f) => window.addEventListener('storage', f) });   // for a reload and other tabs
+const openResults = createOpenResults({ store: openStore, same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
 const openNotes = createOpenNotes({ doc: document, results: openResults, same: isSameAddress, revision: () => walletSession.revision(), node: () => globalApi, page: () => routeGeneration, refresh: readStakeAgain });
+openStore.onChange(() => openNotes.repaint());
 const openPress = (o) => openNotes.press(o), openNote = (o) => openNotes.opened(o), closeOpenQuestion = () => openNotes.close();
 // The stake of the account read from the chain again, also into an open Unstake dialog. Max meant the old amount.
 async function readStakeAgain(address) {
