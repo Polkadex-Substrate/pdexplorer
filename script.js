@@ -8744,7 +8744,7 @@ function openPayoutModal() {
             if (v.phase === 'checking') { run.note('Checking which of these rewards are still unpaid…', 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
             else if (v.phase === 'review') { run.note(review(v), 'note'); if (submitBtn) submitBtn.disabled = busy; }
             else if (v.phase === 'signing') run.note(review(v), 'note');   // the part as signed, after the last checks
-            else if (v.phase === 'stopped' || v.phase === 'refused') { run.note(v.message, 'error'); if (submitBtn && v.phase === 'stopped') submitBtn.disabled = busy; }   // stopped: a click checks again
+            else if (v.phase === 'stopped' || v.phase === 'refused') { run.note(v.message, v.neutral ? 'note' : 'error', !!v.neutral); if (submitBtn && v.phase === 'stopped') submitBtn.disabled = busy; }   // stopped: a click checks again
             else if (v.phase === 'finished' && v.paid) document.getElementById('payout-modal').style.display = 'none';   // every listed reward paid, as before parts
             else if (v.phase === 'finished') { run.note(PAYOUT_SPLIT_TEXT.finished, 'note'); if (submitBtn && !busy) submitBtn.disabled = true; }
         };
@@ -8804,7 +8804,7 @@ function openValidatorPayoutModal(view) {
         const n = validatorPayoutNote(v, { name: view.name, failText: run.failText, ...run.hooks.dropped() });
         if (!n) return;
         if (n.close) { modal.style.display = 'none'; return; }
-        run.note(n.text, n.state);
+        run.note(n.text, n.state, n.state === 'note' && !!v.neutral);
         if (feeEl && v.phase === 'review') feeEl.textContent = validatorPayoutFeeText(run.hooks.feeOf(v.part));
         if (submitBtn && n.disable != null && submitBtn.getAttribute('aria-busy') !== 'true') submitBtn.disabled = n.disable;
         if (n.nothingLeft && view.nothingLeft) view.nothingLeft();
@@ -8884,9 +8884,9 @@ async function submitPayoutTx() {
             // how: true, or the model of the card: one of these can still go through, so it is not called failed here.
             const stop = (m, how) => {
                 if (settled) return; settled = true;
-                const unconfirmed = how === true || ['pool.Dropped', 'pool.Invalid', 'pool.Nonce', 'pool.FinalityTimeout', 'net.ConnectionLost'].includes(how && how.key);
-                const why = Object.assign(new Error(m), { unconfirmed, plain: isPlainStop(m) });
-                run.note(payoutStopText(view, why), 'error'); reject(why);
+                const unconfirmed = how === true || notConfirmed(how), neutral = unconfirmed || (!!how && how.stage === 'cancelled');
+                const why = Object.assign(new Error(m), { unconfirmed, neutral, plain: isPlainStop(m) });
+                run.note(payoutStopText(view, why), neutral ? 'note' : 'error', neutral); reject(why);
             };
             // The chain answered after the modal closed, or for another account: the wallet is not asked.
             if (!wait.wanted()) return stop(SIGN_CLOSED_TEXT);
