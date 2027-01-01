@@ -43,7 +43,7 @@ const ITEMS = {
     '/block/13766525': { title: 'Block #13766525' + E, description: 'Polkadex Mainnet block #13766525: extrinsics, events, author, and timestamp.' },
     [`/validator/${ADDR}`]: { title: `Validator ${SHORT}` + E, description: `Polkadex validator ${ADDR}: era history, commission, stake, and nominators.` },
     [`/account/${ADDR}`]: { title: `Account ${SHORT}` + E, description: `Polkadex account ${ADDR}: balance, transactions, and events.` },
-    [`/tx/13749078/${HASH}`]: { title: `Transaction ${HASH.slice(0, 12)}\u2026` + E, description: `Polkadex Mainnet transaction ${HASH} in block #13749078.` },
+    [`/tx/13749078/${HASH}`]: { title: `Transaction ${HASH.slice(0, 12)}\u2026 - Polkadex Explorer`, description: `Polkadex Mainnet transaction ${HASH} in block #13749078.` },
     '/democracy/referendum/40': gov('Referendum #40'),
     '/democracy/referendum/0': gov('Referendum #0'),
     '/democracy/proposal/3': gov('Public Proposal #3'),

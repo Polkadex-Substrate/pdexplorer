@@ -255,7 +255,7 @@ describe('what only reads holds nothing', () => {
 // ── the real page ──
 const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); return r; };
 const SEEN = (box) => ({ js: `[document.querySelector('#${box} h1')?.textContent.replace(/\\s+/g, ' ').trim(), document.querySelector('#${box} .ui-pager-pos')?.textContent ?? null, location.pathname, document.title]` });
-const HREFS = (box) => ({ js: `Array.from(document.querySelectorAll('#${box} .ui-pager a[href]'), a => a.getAttribute('href'))` });
+const HREFS = (box) => ({ js: `Array.from(document.querySelectorAll('#${box} .ui-page-back[data-pager-back], #${box} .ui-pager a[href]'), a => a.getAttribute('href'))` });
 const step = (k, wait) => ({ click: `.page-section:not([style*="none"]) [data-pager-step="${k}"]`, ...(wait ? { wait } : {}) }), next = step('next'), LEN = { js: 'history.length' };
 const KEYS = { js: `sessionStorage.getItem('pdex-pager-v1')` };
 const ACC = 'account-details-container', TX = 'tx-details-container', BLOCK = 'block-details-container', DISC = 'discussions-content';
@@ -309,7 +309,7 @@ describe('on the real page: events', () => {
         const [a, b, left, c, [stored, state], back, plain] = one.dumps.filter(d => d !== '~');
         assert.deepEqual([a, b, c].map(x => x.slice(1, 3)), [['1 of 3', `/tx/900/${hash(1)}`], ['2 of 3', `/tx/898/${hash(3)}`], ['2 of 2', `/tx/897/${hash(4)}`]]);
         assert.deepEqual([left, back, plain], [['balances', 4, true, '/events'], left, []]);
-        const two = await page({ path: `tx/897/${hash(4)}`, api, session: { 'pdex-pager-v1': stored }, state, steps: [SEEN(TX), { click: '.ui-pager-back' }, LIST] });
+        const two = await page({ path: `tx/897/${hash(4)}`, api, session: { 'pdex-pager-v1': stored }, state, steps: [SEEN(TX), { click: `#${TX} .ui-page-back` }, LIST] });
         assert.deepEqual([two.dumps[0][1], two.dumps[1]], ['2 of 2', left]);
     });
 });
@@ -358,7 +358,7 @@ describe('on the real page: Home', () => {
         const r = await page({ path: '', api: { ...api, ...accountApi() }, steps: [{ click: '#transactions-list a.item-title' }, next, SEEN(TX), HREFS(TX), { js: `[sessionStorage.getItem('pdex-pager-v1'), history.state]` }, { back: true }, { click: '#transactions-list a[href^="/account/"]' }, HREFS(ACC)] });
         assert.deepEqual([r.dumps[0].slice(1, 3), r.dumps[1], r.dumps[3]], [['2 of 2', `/tx/799/${hash(2)}`], ['/', `/tx/800/${hash(1)}`], []]);
         const [stored, state] = r.dumps[2];
-        const two = await page({ path: `tx/799/${hash(2)}`, api, session: { 'pdex-pager-v1': stored }, state, steps: [SEEN(TX), { click: '.ui-pager-back' }, { js: 'location.pathname' }] });
+        const two = await page({ path: `tx/799/${hash(2)}`, api, session: { 'pdex-pager-v1': stored }, state, steps: [SEEN(TX), { click: `#${TX} .ui-page-back` }, { js: 'location.pathname' }] });
         assert.deepEqual([two.dumps[0][1], two.dumps[1], two.page], ['2 of 2', '/', 'home']);
     });
 });

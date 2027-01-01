@@ -29,6 +29,8 @@ import { createWalletSections } from '../lib/wallet-sections.js';
 import * as sectionsModule from '../lib/wallet-sections.js';
 import { addr } from './helpers/wallet-world.js';
 import { readRepo, bodyOf } from './helpers/source.js';
+import * as txPageView from '../lib/tx-page-view.js';
+import { txModel } from '../lib/tx-page-model.js';
 import { declsAt, declsIn, declared, RULES, STYLES } from './helpers/phone-width.js';
 
 const tool = await import('../tools/preview-scenes.mjs');
@@ -727,7 +729,7 @@ function scriptWorld({ answer = async () => ({}), names = [], extra = {}, html =
         stakingEscapeHtml: escapeHtml, stakingShortAddress: short, stakingFormatNumber: (n) => Number(n).toLocaleString('en-US'), stakingFormatPDEX: (v) => Number(v || 0).toFixed(4),
         fetchApiJson: async (url) => { log.fetches.push(url); return answer(url); },
         blockDetailsContainer: doc.getElementById('block-details'), txDetailsContainer: doc.getElementById('tx-details'),
-        updateSeoMeta() {}, looksLikeTxHash: () => true, renderTxNotFoundCard() {}, formatLocalDateTime: String, renderJSONTree: () => '',
+        updateSeoMeta() {}, looksLikeTxHash: () => true, ...txPageView, txModel, spaNavDepth: 0, navigateTo() {}, formatLocalDateTime: String, renderJSONTree: () => '',
         isValidPolkadexAddress, sortAddresses, createKeyMulti, encodeAddress, decodeAddress, u8aToHex, POLKADEX_SS58: 88, copyToClipboard() {},
         walletSections: { watch: (...a) => log.watches.push(a), paintProxies() {}, forgetProxies() {}, announce: (x) => log.said.push(x), waiting: (...a) => log.waits.push(a), tabs: { reveal() {}, opened: () => true } },
         walletSession: { revision: () => 7 }, multisigStore: { find: () => null },

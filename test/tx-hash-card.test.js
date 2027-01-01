@@ -13,7 +13,8 @@ const NOT_FOUND = { __status: 404, error: 'Extrinsic not found in block' };
 const searched = (answer, steps = []) => ({ path: 'tx/100/' + H, api: { '/api/extrinsic-by-hash/': answer, '/api/extrinsic/': NOT_FOUND }, steps: [{ dump: BOX }, { focus: BTN }, { click: BTN }, { dump: BOX }, { active: true }, ...steps] });
 const card = (html) => {
     const d = docOf(html), b = d.querySelector(BTN), s = d.querySelector('#tx-recover-status'), l = d.querySelector('a.validate-secondary');
-    return { title: text(d.querySelector('h2')), body: text(d.querySelector('p.ui-lede')), button: text(b), link: text(l), status: text(s), role: s && s.getAttribute('role'),
+    const lines = Array.from(d.querySelectorAll('p.ui-lede:not([role])')).map(text);
+    return { head: text(d.querySelector('h1')), title: text(d.querySelector('h2')), body: lines[0], warning: lines[1], lines: lines.length, button: text(b), link: text(l), status: text(s), role: s && s.getAttribute('role'),
         disabled: !!b && b.hasAttribute('disabled'), busy: b && b.getAttribute('aria-busy') };
 };
 
@@ -38,6 +39,9 @@ describe('the card', () => {
     }, { timeout: 300000 });
     const at = (k, i = 0) => card(P[k].dumps[i]);
 
+    test('each of the cases says that not found is not failed', () => {
+        for (const k of ['bad', 'event', 'serverBad', 'miss']) { const c = at(k); assert.deepEqual([c.head, c.warning, c.lines], ['Transaction not found', 'Not found does not mean failed. Check the account before you send again.', 2], k); }
+    });
     test('not a hash: what one looks like, one way on, no second search link', () => {
         const c = at('bad');
         assert.deepEqual([c.title, c.body, c.button, c.link], ['Not a transaction hash', 'A transaction hash has 64 characters (0 to 9, a to f), with or without 0x. Check the link.', 'Search for it', null]);
@@ -71,10 +75,4 @@ describe('the card', () => {
         assert.equal(at('json429', 1).status, 'Slow down please.');
     });
     test('anything else: Search failed. Try again.', () => assert.equal(at('broken', 1).status, 'Search failed. Try again.'));
-});
-
-test('found: the line says the block before the page moves', async () => {
-    // The extrinsic answer for the right block never comes, so what the click wrote stays readable in the source.
-    const { readRepo, bodyOf } = await import('./helpers/source.js');
-    assert.match(bodyOf(readRepo('script.js', import.meta.url), 'renderTxNotFoundCard'), /`Found in block #\$\{[^}]+\}\. Opening…`/);
 });

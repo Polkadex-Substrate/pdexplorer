@@ -214,7 +214,7 @@ describe('My Account: the table, its place and its read', () => {
 const page = async (s) => { const r = await runPage(s); assert.deepEqual(r.errors, []); return { ...r, dumps: r.dumps.filter(d => d !== '~') }; };
 const TX = 'tx-details-container', ACC = 'account-details-container';
 const SEEN = (box = TX) => ({ js: `[document.querySelector('#${box} .ui-pager-pos')?.textContent ?? null, location.pathname]` });
-const BACK = (box = TX) => ({ js: `document.querySelector('#${box} .ui-pager-back')?.getAttribute('href') ?? null` });
+const BACK = (box = TX) => ({ js: `document.querySelector('#${box} :is(.ui-page-back, .ui-pager-back)')?.getAttribute('href') ?? null` });
 const LIVE = { js: `document.querySelector('#${TX} .ui-pager-live')?.textContent ?? null` };
 const next = { click: '.page-section:not([style*="none"]) [data-pager-step="next"]' }, LEN = { js: 'history.length' };
 const KEYS = { js: `[sessionStorage.getItem('pdex-pager-v1'), JSON.stringify(history.state)]` };
@@ -288,7 +288,7 @@ describe('on the real page: the transfers of an account', () => {
         const holders = [ACCOUNT, OTHER].map((address, i) => ({ rank: i + 1, address, name: ['Ann', 'Bob'][i], balance: 9, share: 1 }));
         // happy-dom drops the entries ahead on a replace, a browser keeps them: the Forward is an entry with the same state.
         const keep = { js: `(window.__ahead = [history.state, location.pathname], '~')` }, forward = { js: `(history.pushState(window.__ahead[0], '', window.__ahead[1]), window.dispatchEvent(new window.Event('popstate')), '~')` };
-        const r = await page({ path: 'help', api: { ...accApi({}, rows(0, 2)), '/api/holders': { holders, status: 'Synced' } }, steps: [go('/about'), go('/holders'), { click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, link(TABLE, 0), keep, { back: true }, next, SEEN(ACC), forward, SEEN(), { click: '.page-section:not([style*="none"]) .ui-pager-back' }, { js: 'location.pathname' }] });
+        const r = await page({ path: 'help', api: { ...accApi({}, rows(0, 2)), '/api/holders': { holders, status: 'Synced' } }, steps: [go('/about'), go('/holders'), { click: `#holders-table tbody a[href="/account/${ACCOUNT}"]` }, link(TABLE, 0), keep, { back: true }, next, SEEN(ACC), forward, SEEN(), { click: '.page-section:not([style*="none"]) :is(.ui-page-back, .ui-pager-back)' }, { js: 'location.pathname' }] });
         assert.deepEqual(r.dumps, [['2 of 2', '/account/' + OTHER], ['1 of 2', txPath(0)], '/account/' + ACCOUNT]);
     });
     test('Next to another account, then Forward and Back: its table never opens with the filter of the first', async () => {
@@ -316,8 +316,8 @@ describe('on the real page: the transfers of an account', () => {
         assert.deepEqual(older(r), [URL_AT('4000:1')]);
     });
     test('after a reload there is no pager', async () => {
-        const r = await page({ path: txPath(0).slice(1), api: accApi({}), state: { pager: 'abc' }, steps: [BACK()] });
-        assert.deepEqual(r.dumps, [null]);
+        const r = await page({ path: txPath(0).slice(1), api: accApi({}), state: { pager: 'abc' }, steps: [BACK(), { js: `document.querySelector('#${TX} .ui-pager')` }] });
+        assert.deepEqual(r.dumps, ['/transactions', null]);   // the page's own link back, no list
     });
 });
 
@@ -340,7 +340,7 @@ describe('on the real page: Recent transactions of My Account', () => {
         const next1 = { js: `(document.querySelector('#${TX} [data-pager-step="next"]')?.click(), '~')` };
         for (const change of [{ storage: { ...gone, pdex_wallet_disconnected: '1' } }, { storage: { pdex_wallet_address: OTHER } }]) {
             const r = await page({ path: HOME, seed, api: api(), steps: [link(WTABLE, 2), BACK(), change, BACK(), SEEN(), next1, SEEN()] });
-            assert.deepEqual(r.dumps, ['/' + HOME, null, [null, txPath(3)], [null, txPath(3)]]);
+            assert.deepEqual(r.dumps, ['/' + HOME, '/transactions', [null, txPath(3)], [null, txPath(3)]]);
             assert.deepEqual(older(r), []);
         }
     });
@@ -359,7 +359,7 @@ describe('on the real page: Recent transactions of My Account', () => {
     });
     test('the wallet changes while older ones load: they move nothing', async () => {
         const r = await page({ path: HOME, seed, api: api({ rows: rows(4, 2), next: null, __after: 250 }), steps: [link(WTABLE, 2), next, { storage: { pdex_wallet_address: OTHER } }, { js: '1', wait: 350 }, SEEN(), BACK()] });
-        assert.deepEqual(r.dumps.slice(1), [[null, txPath(3)], null]);
+        assert.deepEqual(r.dumps.slice(1), [[null, txPath(3)], '/transactions']);
     });
 });
 

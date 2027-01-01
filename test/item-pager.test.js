@@ -327,7 +327,7 @@ describe('no move while something is being signed', () => {
         w.q('#full-blocks-table').setAttribute('aria-busy', 'true'); await flush();
         assert.ok(w.q('.ui-pager') === bar, 'it was drawn again');
     });
-    test('the search for a moved transaction only reads', () => assert.match(readRepo('script.js', import.meta.url), /id="tx-recover-btn"[^>]* data-busy-read/));
+    test('the search for a moved transaction only reads', () => assert.match(readRepo('lib/tx-page-view.js', import.meta.url), /id="tx-recover-btn"[^>]* data-busy-read/));
     test('a button that only reads does not stop a move', async () => {
         const w = world(); await w.open(1);
         w.q('#busy').setAttribute('data-busy-read', ''); w.q('#busy').setAttribute('aria-busy', 'true');
@@ -498,7 +498,7 @@ describe('on the real page', () => {
         const [a, b] = [txRow(0), txRow(1)];
         for (const late of [{ ...txAnswer(a), __after: 250 }, { __status: 500, error: 'overdue', __after: 250 }, { __status: 404, error: 'Extrinsic not found in block', __after: 250 }]) {
             const [body, title] = await lateCase('tx', `/tx/${b.block}/${b.txHash}`, TX, `/tx/${a.block}/${a.txHash}`, txApi([a, b], { [txUrl(a)]: late }));
-            assert.match(body, new RegExp(b.txHash)); assert.doesNotMatch(body, new RegExp(a.txHash + '|overdue|Not in block')); assert.match(title, new RegExp(b.txHash.slice(0, 12)));
+            assert.match(body, new RegExp(b.txHash)); assert.doesNotMatch(body, new RegExp(a.txHash + '|overdue|Not in block')); assert.match(title, / - Polkadex Explorer$/); assert.doesNotMatch(title, new RegExp(a.txHash.slice(0, 12) + '|not found|^Transaction 0x'));
         }
     });
     test('the same for a validator, and for an account', async () => {

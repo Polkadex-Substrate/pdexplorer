@@ -139,8 +139,10 @@ describe('pages that show a decoded call', () => {
         assert.match(server, /callToTree\(targetExt\.method\)/);
         assert.match(block, /call: txCall/);
         assert.match(block, /eventTrees\n/);
-        assert.match(script, /renderCallHtml\(data\.call/);
-        assert.match(script, /renderCallHtml\(\{ section: ev\.section|eventTrees/);
+        const view = readRepo('lib/tx-page-view.js', import.meta.url);
+        assert.match(script, /txPageHtml\(model, \{ answer,/);
+        assert.match(view, /disclosure\('call', 'Call and arguments', renderCallHtml\(answer\.call/);
+        assert.match(view, /trees\.map\(t => renderCallHtml\(t,/);
     });
 
     test('the block decoder pairs each extrinsic with its typed call', () => {

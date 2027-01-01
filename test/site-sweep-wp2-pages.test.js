@@ -245,28 +245,27 @@ describe('I12, I14, I23, I24, I25, I26, I27, I28, P5, P10, P15, P16: the transac
     test('I12: the correction note is a one-line info panel, words unchanged', () => {
         const p = need('tx-found', '.ui-panel.is-info.is-line');
         assert.ok(p.querySelector('.bx-info-circle'));
-        assert.match(text(p), /^The link pointed at block #98, but the transaction is actually in block #100\./);
+        assert.match(text(p), /^The link pointed at block [#]98\. The transaction is in block [#]100; the address was corrected\.$/);
     });
-    test('P15, P16, I14: the head carries .is-ruled; the key and value table is table.ui-kv with no row style; the status is a chip "Success"', () => {
-        assert.ok(need('tx-found', '#tx-details-container .list-header').classList.contains('is-ruled'));
+    test('P16: the transaction page has the page head, outside the card, and its list is table.ui-kv with row headers and no inline style', () => {
+        assert.equal(need('tx-found', '#tx-details-container .list-header.ui-page-head').closest('.list-container'), null);
         const t = need('tx-found', '#tx-details-container table.ui-kv');
         assert.equal(t.querySelectorAll('[style]').length, 0, 'a row or cell still has an inline style');
-        assert.equal(text(t.querySelector('.ui-chip.is-positive')), 'Success');
+        assert.ok(t.querySelector('th[scope="row"]'));
     });
     test('I14: a failed transaction is the chip "Failed" (is-error)', () => {
-        assert.equal(text(need('tx-failed', '#tx-details-container table.ui-kv .ui-chip.is-error')), 'Failed');
+        assert.equal(text(need('tx-failed', '#tx-details-container .ui-page-head .ui-chip.is-error')), 'Failed');
     });
-    test('I25, P5, P10: the not-found card: the icon is a neutral tile, the sentence is .ui-lede, the status line is .ui-lede and announced', () => {
+    test('I25, P5, P10: the not-found card: the sentence is .ui-lede, the status line is .ui-lede and announced', () => {
         const c = need('tx-notfound', '#tx-details-container');
-        assert.ok(c.querySelector('.ui-tile.is-lg.is-neutral .bx-search-alt'));
         assert.ok(c.querySelector('p.ui-lede'));
         assert.ok(c.querySelector('#tx-recover-status.ui-lede[role="status"]'));
         assert.equal(written(c).length, 0);
     });
     test('P10: the invalid-format card says it in words: no code names, none of another style', () => {
-        assert.equal(all('tx-badhash', '#tx-details-container p.ui-lede').length, 1);
+        assert.equal(all('tx-badhash', '#tx-details-container p.ui-lede:not([role])').length, 2);
         assert.equal(all('tx-badhash', '#tx-details-container code.ui-code').length, 0);
-        assert.equal(all('tx-badhash', '#tx-details-container code:not(.ui-code)').length, 0);
+        assert.equal(all('tx-badhash', '#tx-details-container .list-container code:not(.ui-code)').length, 0);
     });
     test('P15, P6: the block page head is .is-ruled; the date is .ui-quiet', () => {
         assert.ok(need('block', '#block-details-container .list-header').classList.contains('is-ruled'));
