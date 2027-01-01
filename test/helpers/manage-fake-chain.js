@@ -25,7 +25,7 @@ export function fakeManageApi(stash, keys) {
     const { registry, ex } = codecs();
     const validators = async () => ({ commission: num(50_000_000), blocked: { isTrue: false } });
     validators.size = async () => num(5);
-    const tx = new Proxy(ex, { get: (t, sec) => new Proxy(t[sec], { get: (p, m) => (...args) => { const c = p[m](...args); c.paymentInfo = async () => ({ partialFee: num(15_800_000_000n) }); return c; } }) });
+    const tx = new Proxy(ex, { get: (t, sec) => new Proxy(t[sec], { get: (p, m) => Object.assign((...args) => { const c = p[m](...args); c.paymentInfo = async () => ({ partialFee: num(15_800_000_000n) }); return c; }, { meta: p[m] && p[m].meta }) }) });
     return { registry, tx, runtimeVersion: { specVersion: num(393) },
         consts: { balances: { existentialDeposit: num(PDEX) }, staking: { maxUnlockingChunks: num(32), bondingDuration: num(28), sessionsPerEra: num(6) } },
         query: {

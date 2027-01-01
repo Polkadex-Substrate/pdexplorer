@@ -25,6 +25,7 @@ describe('the card', () => {
             event: { path: 'tx/123/event-0xabc-4', steps: [{ dump: BOX }, { click: BTN }] },
             serverBad: { path: 'tx/100/' + H, api: { '/api/extrinsic/': { __status: 400, error: 'Reworded.', code: 'INVALID_HASH' } }, steps: [{ dump: BOX }] },
             miss: searched({ found: false, txHash: H, scanned: 200, fromBlock: 900, toBlock: 701 }),
+            part: searched({ found: false, txHash: H, scanned: 1997, unread: 3, fromBlock: 9000, toBlock: 8990 }),
             hang: searched({ __hang: true }),
             found: searched({ __hang: false, found: true, block: 98, txHash: H, scanned: 8 }),
             html429: searched({ __status: 429, __html: '<html><head><title>429</title></head><body>Too Many Requests nginx</body></html>' }),
@@ -62,6 +63,7 @@ describe('the card', () => {
         assert.deepEqual([c.status, c.button, c.disabled, c.busy], ['Not in the last 200 blocks. Search for this hash also checks block hashes and loaded transfers.', 'Search recent blocks', false, 'false']);
         assert.equal(P.miss.dumps[2], 'BUTTON.ui-action');
     });
+    test('a miss with blocks that could not be read says so', () => assert.equal(at('part', 1).status, 'Not in 1,997 of the last 2,000 blocks; the others could not be read. Search for this hash also checks block hashes and loaded transfers.'));
     test('found: the page moves to the right block', () => assert.equal(P.found.final.path, `/tx/98/${H}`));
     test('429: a page, a bare JSON and a JSON with its own words', () => {
         assert.equal(at('html429', 1).status, 'Too many requests. Wait a minute, then try again.');

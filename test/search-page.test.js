@@ -318,6 +318,16 @@ describe('a transaction hash', () => {
         assert.doesNotMatch(t.box(), /cannot be found/);
         assert.deepEqual(t.went, []);
     });
+    test('some blocks could not be read: it says how many were, and Try again asks again', async () => {
+        const t = rig({ url: 'search?q=' + HASH, fetch: node(NONE, [200, { found: false, scanned: 197, unread: 3, fromBlock: 900, toBlock: 890 }]) });
+        await t.open();
+        assert.ok(t.box().includes('Nothing found for this hash.'), t.box());
+        assert.match(t.box(), /197 of the newest 200 blocks\. 3 blocks could not be read, so the transaction can be in one of them\. Try again in a minute\./);
+        assert.deepEqual(t.pink(), ['deep-search-btn']);
+        const asked = t.asked.length;
+        await t.again();
+        assert.equal(t.asked.length, asked + 2);
+    });
     test('a part that failed or was limited is never "not found", and Try again asks again', async () => {
         for (const [block, scan, words] of [[NONE, [500, null], /did not answer/], [[500, null], MISS, /did not answer/], [NONE, [429, null], /Too many searches/],
             [NONE, [503, null], /did not answer/], [NONE, [200, {}], /did not answer/]]) {
