@@ -13,7 +13,7 @@ import { installPolkadotFixes } from '../lib/tx-extensions.js';
 import { signAndSendOptions, trackSignedTx } from '../lib/tx-submit.js';
 import { buildTxModel } from '../lib/tx-status.js';
 import { createUnknownResults, restakeCopy, unknownText, UNKNOWN_MS as RESTAKE_MS } from '../lib/restake.js';
-import { createOpenResults, createPageHead, createOpenList, openCopy, readFinal, OR_COPY, UNKNOWN_MS, LIMIT_MS } from '../lib/open-result.js';
+import { createOpenResults, createPageHead, createOpenList, openCopy, readFinal, openWords, OR_COPY, UNKNOWN_MS, LIMIT_MS } from '../lib/open-result.js';
 import { loadFixture } from './helpers/extrinsic-builders.js';
 import { mockProvider } from './helpers/mock-provider.js';
 import { readRepo } from './helpers/source.js';
@@ -709,6 +709,16 @@ describe('the words', () => {
         assert.equal(t(p, 'gone'), `Your transfer of 25 PDEX to ${to}, sent at 14:25, did not go through and can no longer go through. No fee was charged for it.`);
         w.open.attempt({ group: 'ledger', address: OTHER, what: STAKE }).wrap({}).onMultisigEnd('approved', {});
         assert.equal(t(w.open.list('ledger').entries().at(-1), 'open'), 'Your approval for the stake of 10 PDEX is recorded. Nothing has moved yet. It runs when enough signers approve.');
+    });
+    test('an amount is grouped as everywhere else; what is kept and compared stays as it was typed', async () => {
+        const what = { ...PAY, amount: '12500.5' }, w = world(), p = (await w.hand('send', what)).entry, u = (await w.hand('ledger', { ...UNSTAKE, amount: '1234567.001' })).entry;
+        for (const [x, said] of [[p, '12,500.5 PDEX'], [u, '1,234,567.001 PDEX']]) for (const failed of [false, true]) {
+            x.failed = failed;
+            for (const text of [...(x === p ? [w.open.question(x, { state: 'open' }).body] : []), ...['open', 'gone', 'used', 'landed'].filter(s => x === p || s !== 'landed').map(state => w.open.text(x, { state, checked: true, block: 1005 }))]) { assert.ok(text.includes(said), text); assert.doesNotMatch(text, /\d{4,}/); }
+        }
+        assert.match(openWords({ action: 'Stake again', amount: '1,250', at: 1, kind: 'sent' }), /Stake again of 1,250 PDEX,/, 'grouped once');
+        assert.deepEqual([p.what, u.what.amount], [what, '1234567.001']); p.failed = false;
+        assert.deepEqual(await Promise.all(['12500.50', '12500.6'].map(async (amount) => (await w.open.state(ME, 'send', { ...what, amount }))[0].press)), ['refuse', 'ask']);
     });
     test('the question of an open transfer and of one that is no longer waiting', async () => {
         const w = world(), x = (await w.hand('send', PAY)).entry, to = `${X.slice(0, 6)}...${X.slice(-4)}`;

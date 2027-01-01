@@ -40,7 +40,7 @@ async function setup({ as = 'stash', storage = memory(), ask = true, doc = null,
     const stash = as === 'multisig' ? MS.address : ME, signer = as === 'proxy' ? PROXY : stash;
     const c = { height: 1000, nonce: 7, reads: 0, gate: null, active: 48_000n, chain: 0, broken: false, revision: 'r1', node: {}, page: 1, asked: [] };
     const api = fakeManageApi(stash, KEYS);
-    api.query.staking.ledger = async () => { c.chain++; if (c.broken) throw new Error('no answer'); return some({ stash, total: num(48_500n * PDEX), active: num(c.active * PDEX), unlocking: [{ value: num(500n * PDEX), era: num(1230) }] }); };
+    api.query.staking.ledger = async () => { c.chain++; if (c.chainGate) await c.chainGate.promise; if (c.broken) throw new Error('no answer'); return some({ stash, total: num(48_500n * PDEX), active: num(c.active * PDEX), unlocking: [{ value: num(500n * PDEX), era: num(1230) }] }); };
     api.query.multisig = { multisigs: Object.assign(async () => ({ isNone: true }), { entries: async () => [] }) };
     if (as === 'proxy') api.query.proxy.proxies = async () => [[{ delegate: PROXY, proxyType: { toString: () => 'Staking' }, delay: num(0) }], num(0)];
     const open = createOpenResults({ height: () => c.height, read: async () => { c.reads++; if (c.gate) await c.gate.promise; return { height: c.height, nonce: c.nonce }; },
@@ -173,6 +173,34 @@ describe('during the check', () => {
         await until(() => over, 'the end of the check'); await until(() => after(t), 'the words after: ' + name);
         assert.deepEqual([t.submits.length, t.c.asked.length, await pressed], [0, 1, null]);
     });
+    // In these the earlier one turns out to be over and did not go through, so only the stop keeps this press from signing.
+    const over = async (t, pressed) => { t.c.height = 1024; t.c.gate.resolve(); assert.equal(await pressed, null, 'no attempt'); };
+    test('the panel is gone, or Manage is read again and is at a new review: nothing is signed, also when nothing else holds it back', async () => {
+        { const { t } = await held(); const pressed = t.c.pressed; t.el.remove(); await over(t, pressed); assert.equal(t.submits.length, 0); }
+        const { t } = await held(), pressed = t.c.pressed; await mountValidatorManage(t.el, t.d, { stash: t.stash, model: MODEL }); await over(t, pressed); assert.equal(t.submits.length, 0);
+    });
+    test('the panel reads the chain again after a change that came through, and is at a new review: the old check signs nothing', async () => {
+        const t = await setup(); await t.sign('bondExtra'); await until(() => t.submits.length === 1, 'the first'); await t.hand();
+        t.press('back'); t.press('review'); await until(() => t.q('[data-manage-action="sign"]'), 'the review'); t.c.gate = defer(); t.press('sign'); await until(() => t.c.reads === 1, 'the check'); const pressed = t.c.pressed;
+        await t.submits[0].onSuccess(); t.press('back'); const reads = t.c.chain; t.press('cancel'); await until(() => t.c.chain > reads && t.q('[data-manage-action="bondExtra"]'), 'the menu, read again');
+        await t.review('bondExtra', '100'); await over(t, pressed); assert.deepEqual([t.submits.length, t.line().textContent], [1, '']);
+    });
+    test('the result of the one before comes during the check: its panel stays, and nothing is signed a second time', async () => {
+        for (const settled of [true, false]) {
+            const t = await setup(); await t.sign('bondExtra'); await until(() => t.submits.length === 1, 'the first'); const x = await t.hand();
+            t.c.gate = defer(); t.press('sign'); await until(() => t.c.reads === 1, 'the check'); const pressed = t.c.pressed;
+            await t.submits[0].onSuccess(); await until(() => t.q('[data-manage-action="done"]'), 'the result'); const shown = t.el.textContent;
+            if (settled) x.onStage('finalized', {}); else t.c.nonce = 8;
+            t.c.gate.resolve(); assert.equal(await pressed, null); await until(() => t.el.textContent === shown, 'the result is still there');
+            assert.deepEqual([t.submits.length, t.q('#validate-manage-amount')], [1, null], settled ? 'settled' : 'the stake moved');
+        }
+    });
+    test('a close while the chain is read again: what was read is not used, and the earlier one still holds the next press back', async () => {
+        const t = await setup(); await t.earlier('Unstake'); await t.review('bondExtra'); t.c.nonce = 8; t.c.active = 47_950n; t.c.chainGate = defer(); const reads = t.c.chain; t.press('sign');
+        await until(() => t.c.chain > reads, 'the chain is read again'); const pressed = t.c.pressed; t.press('back'); t.press('cancel'); t.c.chainGate.resolve(); assert.equal(await pressed, null);
+        assert.equal(t.open.list('ledger').entries().length, 1, 'the person was not told, so it is not over'); t.press('bondExtra'); await until(() => t.q('#validate-manage-amount'), 'the form');
+        assert.match(t.el.textContent, /Bonded: 48,000 PDEX/); assert.equal(t.submits.length, 0);
+    });
     test('an unexpected error: it says so, the button is free, nothing is signed', async () => {
         const t = await setup({ over: { openPress: async () => { throw new Error('x'); } } }), said = console.error; console.error = () => {};
         try { const b = await t.sign('bondExtra'); await until(() => t.line().textContent === SIGN_THREW_TEXT, 'the words'); assert.deepEqual([t.submits.length, b.disabled, b.textContent], [0, false, 'Sign and submit']); } finally { console.error = said; }
@@ -187,6 +215,11 @@ describe('the stake moved', () => {
         assert.ok(t.c.chain > reads, 'the chain was read'); assert.deepEqual([t.submits.length, t.q('#validate-manage-amount').value, m.getAttribute('data-state'), m.querySelector('a')], [0, '100', 'note', null]);
         assert.match(t.el.textContent, /Bonded: 47,950 PDEX/);
         t.press('review'); await until(() => t.q('[data-manage-action="sign"]'), 'the review'); t.press('sign'); await until(() => t.submits.length === 1, 'signed');
+    });
+    test('a late result of the one before, once the form is back: the form and what was typed stay', async () => {
+        const t = await setup(); await t.sign('bondExtra'); await until(() => t.submits.length === 1, 'the first'); await t.hand();
+        t.c.nonce = 8; t.press('sign'); await until(() => t.q('#validate-manage-amount'), 'the form'); await t.submits[0].onSuccess();
+        await until(() => /went through/.test(t.el.textContent), 'the line about it'); assert.equal(t.q('#validate-manage-amount').value, '100'); assert.equal(t.q('[data-manage-action="done"]'), null);
     });
     test('it could not be read again: OR-14b, nothing signed, also at the next press; once it can be read, the form', async () => {
         const t = await setup(); await t.earlier('Unstake'); await t.review('rebond'); t.c.nonce = 8; t.c.broken = true;
@@ -204,15 +237,16 @@ describe('the page', () => {
         assert.deepEqual(t.open.list('ledger').entries().map(x => x.what), [{ action: 'Stake', amount: '100' }]);
         assert.equal(await t.notes.press({ group: 'ledger', address: ME, what: { action: 'Unstake', amount: '5' } }), null, 'an Unstake is held back');
     });
-    test('script.js gives Manage the question of the dialogs; a wallet page of this account is read again too', async () => {
+    test('script.js gives Manage the question of the dialogs; a wallet page of this account is read again too while it is on screen', async () => {
         const body = bodyOf(SCRIPT, 'validateSetupDeps');
-        for (const [data, own, page, want, asked] of [[null, true, false, true, 0], [{ address: 'B' }, true, false, true, 0], [{ address: 'A' }, true, true, true, 1], [{ address: 'A' }, true, false, false, 1], [{ address: 'A' }, false, true, false, 1]]) {
+        for (const [data, own, page, want, asked, route = 'wallet'] of [[null, true, false, true, 0], [{ address: 'B' }, true, false, true, 0], [{ address: 'A' }, true, true, true, 1], [{ address: 'A' }, true, false, false, 1], [{ address: 'A' }, false, true, false, 1],
+            [{ address: 'A' }, true, false, true, 0, 'validate/A'], [{ address: 'A' }, false, true, false, 0, 'validate/stashes']]) {
             let got = null, reads = 0;
-            const names = { currentWalletData: data, isSameAddress: (a, b) => a === b, readStakeAgain: async () => { reads++; return page; }, openPress: (o) => { got = o; return 'attempt'; }, walletSession: { getActiveAccount: () => null } };
+            const names = { readRouteFromLocation: () => route, isWalletRoute: (r) => /^(wallet|stake)/.test(r), currentWalletData: data, isSameAddress: (a, b) => a === b, readStakeAgain: async () => { reads++; return page; }, openPress: (o) => { got = o; return 'attempt'; }, walletSession: { getActiveAccount: () => null } };
             const env = new Proxy(names, { has: (x, k) => typeof k === 'string', get: (x, k) => (k === Symbol.unscopables ? undefined : k in x ? x[k] : globalThis[k]) });
             const d = new Function('env', `with (env) { return (${body})(false); }`)(env);
             assert.equal(d.openPress({ group: 'ledger', refresh: async () => own }), 'attempt');
-            assert.deepEqual([got.group, await got.refresh('A'), reads], ['ledger', want, asked]);
+            assert.deepEqual([got.group, await got.refresh('A'), reads, got.form('A')], ['ledger', want, asked, !asked], 'form: only the amounts of Manage were read');
         }
     });
 });

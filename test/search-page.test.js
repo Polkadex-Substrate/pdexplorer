@@ -327,6 +327,9 @@ describe('a transaction hash', () => {
         const asked = t.asked.length;
         await t.again();
         assert.equal(t.asked.length, asked + 2);
+        // Pressed with the keyboard: the focus stays on the button, to press it again.
+        t.$('#deep-search-btn').focus(); await t.again();
+        assert.equal(t.doc.activeElement.id, 'deep-search-btn');
     });
     test('a part that failed or was limited is never "not found", and Try again asks again', async () => {
         for (const [block, scan, words] of [[NONE, [500, null], /did not answer/], [[500, null], MISS, /did not answer/], [NONE, [429, null], /Too many searches/],

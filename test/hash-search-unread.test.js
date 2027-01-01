@@ -1,13 +1,16 @@
 // GET /api/extrinsic-by-hash/:txHash tells what it could not read (server.js). The handler and findExtrinsicInBlock are the
 // real ones, over a chain the test makes, served by a real express app; then the memory of open transactions and the search
 // page on top of the real answers.
-import { test, describe } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createOpenResults } from '../lib/open-result.js';
 import { scanState, checkedText } from '../lib/search-page.js';
 import { RPC_NOT_READY, API_SECTIONS } from '../lib/api-reference.js';
 import { readRepo, bodyOf } from './helpers/source.js';
+import { ApiPromise } from '@polkadot/api';
+import { mockProvider } from './helpers/mock-provider.js';
+import { loadFixture } from './helpers/extrinsic-builders.js';
 
 const SERVER = readRepo('server.js', import.meta.url);
 const HASH = '0x' + 'ab'.repeat(32), OTHER = '0x' + 'cd'.repeat(32), HEAD = 1030;
@@ -29,6 +32,30 @@ async function serve(t, { at = null, unread = () => null } = {}) {
     t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
     const get = async (p) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`); return { status: r.status, body: await r.json(), retry: r.headers.get('retry-after'), cache: r.headers.get('cache-control') }; };
     return { get, reads, logs, find: (recent = 200) => get(`/api/extrinsic-by-hash/${HASH}?recent=${recent}`) };
+}
+
+// A node that answers nothing for a block, through the real api, so the hash of zeros and the empty block are the ones it
+// makes of that; the two caches of server.js on top are the real ones. lost: (n) => 'hash' (above its head), 'body' (no
+// longer kept) or 'other' (another block comes back), or nothing. have: what it holds can change.
+let api;
+before(async () => {
+    const { metadata, genesisHash } = loadFixture('metadata-mainnet-394.json');
+    api = await ApiPromise.create({ provider: mockProvider({ metadataHex: metadata, specVersion: 394, extra: { chain_getBlockHash: ([n] = []) => (Number(n) ? null : genesisHash), chain_getBlock: () => null } }).provider, noInitWarn: true });
+});
+after(() => api.disconnect());
+async function serveNode(t, { at = null, lost = () => null, head = HEAD } = {}) {
+    const app = express(), c = { lost, blocks: 0, kept: new Map() }, number = (n) => ({ toNumber: () => n });
+    const block = (n) => ({ block: { header: { number: number(n) }, extrinsics: [{ hash: { toHex: () => OTHER } }, ...(n === at ? [{ hash: { toHex: () => HASH }, method: {}, toHuman: () => ({}) }] : [])] } });
+    const chain = { getHeader: async () => ({ number: number(head) }),
+        getBlockHash: async (n) => (c.lost(n) === 'hash' ? api.rpc.chain.getBlockHash(n) : api.registry.createType('BlockHash', '0x' + (n + 1).toString(16).padStart(64, '0'))),
+        getBlock: async (hash) => { c.blocks++; const n = Number(hash.toString()) - 1, how = n < 0 || n > head ? 'body' : c.lost(n); return how === 'body' ? api.rpc.chain.getBlock(hash) : how === 'bare' ? api.registry.createType('SignedBlock', { block: { header: { number: n } } }) : block(how === 'other' ? n - 1 : n); } };
+    const names = { app, chainScans: { lookup: () => () => {} }, requireRpc: () => true, isRpcReady: () => true, RPC_NOT_READY, console: { error() {} }, serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }), globalApi: { rpc: { chain } },
+        blockHashCache: new Map(), blockCache: c.kept, getEventsAtBlock: async () => null };
+    new Function(...Object.keys(names), [bodyOf(SERVER, 'normalizeExtrinsicHash'), lift('getBlockHashCached'), lift('getBlockCached'), lift('findExtrinsicInBlock'), slice('/api/extrinsic/:block/:txHash'), slice('/api/extrinsic-by-hash/:txHash')].join('\n'))(...Object.values(names));
+    const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+    const get = async (p) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`); return { status: r.status, body: await r.json() }; };
+    return { c, get, find: (recent = 200) => get(`/api/extrinsic-by-hash/${HASH}?recent=${recent}`) };
 }
 const only = (how, ...blocks) => (n) => (blocks.includes(n) ? how : null);
 
@@ -69,12 +96,45 @@ describe('the answer', () => {
     });
 });
 
+describe('a node that does not have the block', () => {
+    const LOST = ['hash', 'body', 'other', 'bare'];
+    test('what the api makes of no answer: a hash of zeros and an empty block, not nothing', async () => {
+        const hash = await api.rpc.chain.getBlockHash(5), empty = await api.rpc.chain.getBlock('0x' + '12'.repeat(32));
+        assert.deepEqual([hash.toHex(), !!empty, empty.block.extrinsics.length, empty.block.header.number.toNumber()], ['0x' + '00'.repeat(32), true, 0, 0]);
+    });
+    for (const how of LOST) test(`${how}: not read, so toBlock stops above it and it is counted`, async (t) => {
+        const w = await serveNode(t, { lost: only(how, 1000) }); assert.deepEqual((await w.find()).body, { found: false, txHash: HASH, scanned: 199, unread: 1, fromBlock: HEAD, toBlock: 1001 });
+        assert.equal(w.c.blocks, how === 'hash' ? 199 : 200, 'a hash of zeros is not asked for');
+        assert.deepEqual((await (await serveNode(t, { lost: only(how, HEAD) })).find()).body, { found: false, txHash: HASH, scanned: 199, unread: 1, fromBlock: HEAD, toBlock: null }, 'the head itself');
+        assert.equal((await (await serveNode(t, { lost: () => how })).find(8)).status, 503, 'none of them');
+        assert.equal((await (await serveNode(t, { at: 995, lost: only(how, 1000) })).find()).body.block, 995, 'a hit below it is a hit');
+    });
+    test('a node that keeps every block: a miss down to the first block of the chain, which holds no transaction', async (t) => {
+        assert.deepEqual((await (await serveNode(t)).find()).body, { found: false, txHash: HASH, scanned: 200, unread: 0, fromBlock: HEAD, toBlock: 831 });
+        assert.deepEqual((await (await serveNode(t, { head: 30, lost: only('bare', 0) })).find()).body, { found: false, txHash: HASH, scanned: 31, unread: 0, fromBlock: 30, toBlock: 0 });
+    });
+    test('an empty answer is not kept: once the node has the block it is read', async (t) => {
+        const w = await serveNode(t, { at: 1000, lost: only('body', 1000) }); assert.equal((await w.find()).body.unread, 1);
+        const asked = w.c.blocks; w.c.lost = () => null; assert.deepEqual([(await w.find()).body.block, w.c.blocks], [1000, asked + 1], 'only that one was asked for again');
+    });
+    test('the page of a transaction answers as before: by number, above the head, for a block no longer kept, and by block hash', async (t) => {
+        const page = async (w, block) => { const r = await w.get(`/api/extrinsic/${block}/${HASH}`); return [r.status, r.body.searchedBlocks]; }, hash = (n) => '0x' + (n + 1).toString(16).padStart(64, '0');
+        const w = await serveNode(t, { at: 1000, lost: (n) => (n > HEAD ? 'hash' : n < 900 ? 'body' : null) });
+        assert.deepEqual(await page(w, 5000), [404, ['5000', '4999', '5001', '4998', '5002']], 'above the head');
+        assert.deepEqual(await page(w, 800), [404, ['800', '799', '801', '798', '802']], 'no longer kept');
+        for (const n of [700, 950, 5000]) assert.deepEqual(await page(w, hash(n)), [404, [hash(n)]], 'by hash, not there: ' + n);
+        assert.deepEqual(await page(w, '0x' + '00'.repeat(32)), [404, ['0x' + '00'.repeat(32)]]);
+        // Found (the events of the fake block are not there, so the answer stops at 503): by number, one block off, and by block hash.
+        for (const block of [1000, 999, 1002, hash(1000)]) assert.equal((await page(w, block))[0], 503, String(block));
+    });
+});
+
 // A transfer signed at block 1,000 with number 7: it can be in blocks 992 to 1,023 only. Those are final, and 7 is not used.
 const num = (n) => ({ toString: () => String(n) });
 const signed = { isSigned: true, nonce: num(7), hash: HASH, era: { isMortalEra: true, asMortalEra: { period: num(32), phase: num(0), birth: () => num(992), death: () => num(1024) } } };
 describe('an open transfer, over the real answer', () => {
-    async function ask(t, chain) {
-        const w = await serve(t, chain), what = { action: 'Transfer', amount: '25', to: 'X' };
+    async function ask(t, chain, from = serve) {
+        const w = await from(t, chain), what = { action: 'Transfer', amount: '25', to: 'X' };
         const open = createOpenResults({ height: () => 1000, read: async () => ({ height: 1028, nonce: 7 }), lookup: async () => { const r = await w.get(`/api/extrinsic-by-hash/${HASH}`); if (r.status !== 200) throw new Error('HTTP ' + r.status); return r.body; } });
         await open.attempt({ group: 'send', address: 'A', what }).wrap({}).beforeBroadcast(signed);
         const [r] = await open.state('A', 'send', what); return [r.state, r.press, open.text(r.entry, r)];
@@ -84,6 +144,13 @@ describe('an open transfer, over the real answer', () => {
     });
     test('one of them, or one above, could not be read: over, look at your account; never "did not go through"', async (t) => {
         for (const n of [992, 1010, 1023, 1029, HEAD]) { const [state, press, text] = await ask(t, { unread: only('hash', n) }); assert.deepEqual([state, press], ['used', 'ask'], String(n)); assert.match(text, /Check your account before you send again/); assert.doesNotMatch(text, /did not go through/); }
+    });
+    test('a block the node does not have: never "did not go through", through the real api and the real caches', async (t) => {
+        assert.deepEqual((await ask(t, {}, serveNode)).slice(0, 2), ['gone', null], 'every block read: it did not go through');
+        for (const how of ['hash', 'body', 'other', 'bare']) for (const n of [992, 1010, HEAD]) {
+            const [state, press, text] = await ask(t, { lost: only(how, n) }, serveNode);
+            assert.deepEqual([state, press], ['used', 'ask'], `${how} ${n}`); assert.doesNotMatch(text, /did not go through/);
+        }
     });
     test('no answer at all: the same; found below an unread block: in that block', async (t) => {
         const [state, , text] = await ask(t, { unread: () => 'hash' }); assert.equal(state, 'used'); assert.match(text, /got no answer/);
