@@ -48,3 +48,11 @@ test('missing scoped events stay unverified even at finality', async () => {
         assert.equal(last.execution.execution,'unverified'); assert.equal(last.tone,'neutral');
     } finally { t.close(); }
 });
+test('a call that ran and failed inside says the network fee the chain took', async () => {
+    const t = await track('proxy', [event('proxy','ProxyExecuted',[{ isErr: true, asErr: { isBadOrigin: true, type: 'BadOrigin' } }]),event('transactionPayment','TransactionFeePaid',[addr(1),'15800000000','0']),event('system','ExtrinsicSuccess')]);
+    try {
+        await t.status('InBlock');
+        const last = t.models.at(-1); assert.equal(last.stage,'failed');
+        assert.equal(last.next,'This transaction cost a network fee of 0.0158 PDEX.');
+    } finally { t.close(); }
+});

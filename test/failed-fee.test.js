@@ -6,7 +6,6 @@ import { Window } from 'happy-dom';
 import * as T from '../lib/tx-status.js';
 import { showTxResult } from '../lib/sign-wait.js';
 import { escapeHtml } from '../lib/html-escape.js';
-import { readRepo } from './helpers/source.js';
 
 const ev = (section, method, data = []) => ({ event: { section, method, data } });
 const paid = (planck) => ev('transactionPayment', 'TransactionFeePaid', ['5x', planck, '0']);
@@ -19,30 +18,38 @@ const FAILED = ev('system', 'ExtrinsicFailed', [BAD]);
 describe('the fee of a failure in a block', () => {
     test('the exact fee the chain took, read from the events or beside a dispatch error', () => {
         for (const m of [model([paid('15800000000'), FAILED]), model([paid('15800000000'), FAILED], { error: BAD }), model([paid('15800000000'), FAILED], { type: 'Finalized' })]) {
-            assert.deepEqual([m.stage, m.tone, m.stageText.startsWith('Fail'), m.next], ['failed', 'error', true, 'The network fee of 0.0158 PDEX was charged.']);
-            assert.match(T.txCardHtml(m, escapeHtml), /<div class="tx-card-next">The network fee of 0\.0158 PDEX was charged\.<\/div>/);
+            assert.deepEqual([m.stage, m.tone, m.stageText.startsWith('Fail'), m.next], ['failed', 'error', true, 'This transaction cost a network fee of 0.0158 PDEX.']);
+            assert.match(T.txCardHtml(m, escapeHtml), /<div class="tx-card-next">This transaction cost a network fee of 0\.0158 PDEX\.<\/div>/);
         }
     });
     test('a fee the chain gave back: no fee was charged', () => {
-        assert.equal(model([paid('0'), FAILED]).next, 'No network fee was charged.');
+        assert.equal(model([paid('0'), FAILED]).next, 'This transaction cost no network fee.');
     });
-    test('the figure is never rounded to nothing, and a large one is grouped', () => {
-        assert.equal(model([paid('1'), FAILED]).next, 'The network fee of 0.000000000001 PDEX was charged.');
-        assert.equal(model([paid('1234500000000000'), FAILED]).next, 'The network fee of 1,234.5 PDEX was charged.');
+    test('the figure is exact, never cut or rounded to nothing, and a large one is grouped', () => {
+        assert.equal(model([paid('15899999999'), FAILED]).next, 'This transaction cost a network fee of 0.015899999999 PDEX.');
+        assert.equal(model([paid('15,800,000,000'), FAILED]).next, 'This transaction cost a network fee of 0.0158 PDEX.');
+        assert.equal(model([paid('1'), FAILED]).next, 'This transaction cost a network fee of 0.000000000001 PDEX.');
+        assert.equal(model([paid('1234500000000000'), FAILED]).next, 'This transaction cost a network fee of 1,234.5 PDEX.');
     });
     test('nothing is said when the chain reported no fee in PDEX, or one that cannot be read', () => {
         for (const events of [[FAILED], [paid('x'), FAILED], [paid(null), FAILED], [ev('transactionPayment', 'TransactionFeePaid'), FAILED], [ev('assetTxPayment', 'AssetTxFeePaid', ['5x', '5', '0', 1]), FAILED]]) assert.equal(model(events).next, '');
         assert.equal(model(null, { error: BAD }).next, '');
+        assert.equal(model([ev('elsewhere', 'TransactionFeePaid', ['5x', '5', '0']), FAILED]).next, '', 'only the payment pallet');
+    });
+    test('the last word of the chain counts, and it is said of this transaction, beside texts that speak of another fee', () => {
+        assert.equal(model([paid('5'), paid('15800000000'), FAILED]).next, 'This transaction cost a network fee of 0.0158 PDEX.');
+        assert.match(T.ERROR_COPY['treasury.SpendExpired'], /that fee is refunded/);
     });
     test('a part that failed and a motion whose call failed are failures in a block too', () => {
-        assert.equal(model([ev('utility', 'ItemFailed', [BAD]), paid('15800000000')]).next, 'The network fee of 0.0158 PDEX was charged.');
+        assert.equal(model([ev('utility', 'ItemFailed', [BAD]), paid('15800000000')]).next, 'This transaction cost a network fee of 0.0158 PDEX.');
         const failedCall = { isErr: true, asErr: BAD };
-        assert.equal(model([ev('council', 'Executed', ['0x1', failedCall]), paid('0')], { key: 'council.close' }).next, 'No network fee was charged.');
+        assert.equal(model([ev('council', 'Executed', ['0x1', failedCall]), paid('0')], { key: 'council.close' }).next, 'This transaction cost no network fee.');
     });
     test('before a block nothing is said of a fee that was taken: a refusal, a no in the wallet, an open end', () => {
         const before = { ...SEEN, blockNumber: null };
         for (const m of [T.buildTxModel({}, 'failed', null, { preflight: true, message: 'Not now.' }, before), T.buildTxModel({}, 'failed', null, new Error('Cancelled'), before),
-            T.buildTxModel({}, { type: 'Dropped' }, null, null, before), T.buildTxModel({}, { type: 'Dropped' }, [paid('5')], null, SEEN), T.buildTxModel({}, 'failed', null, new Error('1010: bad signature'), before)]) assert.equal(m.next, '');
+            T.buildTxModel({}, { type: 'Dropped' }, null, null, before), T.buildTxModel({}, { type: 'Dropped' }, [paid('5')], null, SEEN), T.buildTxModel({}, 'failed', null, new Error('1010: bad signature'), before),
+            T.buildTxModel({}, { type: 'InBlock' }, [paid('5')], { preflight: true, message: 'Not now.' }, SEEN)]) assert.equal(m.next, '');
     });
     test('a success keeps its own words', () => {
         const m = model([paid('15800000000'), ev('system', 'ExtrinsicSuccess')], { key: 'balances.transfer' });
@@ -53,12 +60,7 @@ describe('the fee of a failure in a block', () => {
 describe('the forms without a card', () => {
     const line = (m) => { const el = new Window().document.createElement('p'); el.setAttribute('role', 'status'); showTxResult(el, m); return el.textContent; };
     test('the line of a form says the fee of a failure too, and nothing more of a success', () => {
-        assert.match(line(model([paid('15800000000'), FAILED])), / · The network fee of 0\.0158 PDEX was charged\.$/);
+        assert.match(line(model([paid('15800000000'), FAILED])), / · This transaction cost a network fee of 0\.0158 PDEX\.$/);
         assert.doesNotMatch(line({ stage: 'finalized', stageText: 'Finalized', title: 'Done', body: 'It ran.', next: 'See more.', tone: 'ok', execution: { executed: true } }), /See more/);
-    });
-    test('a reviewed call that ran and failed gets the same words', () => {
-        const code = readRepo('lib/reviewed-call-submit.js', import.meta.url);
-        assert.match(code, /model\.stage = 'failed';\s*\n\s*model\.next = feeText\(events\);/);
-        assert.equal(T.feeText([paid('0')]), 'No network fee was charged.');
     });
 });
