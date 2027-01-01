@@ -24,7 +24,7 @@ const attempt = { lost: ADDRESS, rescuer: ADDRESS, signer: ADDRESS, created: 5, 
 const JUDGEMENT = { hex: '0x00', registrar }, ATTEMPT = { ...attempt, vouches: [], guardians: [], hex: '0x00' }, RECOVERY = { hex: '0x00', before: null };
 const BATCH = { hexOuter: '0x00', hash: HASH, action: 'propose', collective: { hash: HASH }, representation: 'inline' };
 // What the review hands to the form before the signature: one model that has the part of every form.
-const REVIEWED = { indices: {}, admin: { pallet: 'assets', id: 7 }, lifecycle: {}, child: {}, staking: { collective: { hash: HASH } },
+export const REVIEWED = { indices: {}, admin: { pallet: 'assets', id: 7 }, lifecycle: {}, child: {}, staking: { collective: { hash: HASH } },
     treasury: { action: 'spendLocal', collective: { hash: HASH } }, judgement: JUDGEMENT, attempt: ATTEMPT, recovery: RECOVERY };
 export const CHAIN = {
     indexInfo: async () => ({ index: 7, encoded: 'F7Hs', owner: null, permanent: false, amount: '0' }), indexPage: async () => ({ rows: [], next: null }),
@@ -91,10 +91,11 @@ export const FORMS = [
 ];
 
 // win: an empty page, or the whole index.html for a form with page: true. chain: answers other than CHAIN's.
-export async function mountForm(form, win, chain = {}) {
+// open, signer: what getContext and getSigner of the page give out as well. submit: takes the place of the played submission.
+export async function mountForm(form, win, chain = {}, { open, signer, submit } = {}) {
     const doc = win.document, tries = [], root = form.page ? null : doc.body.appendChild(doc.createElement('div'));
     const x = { win, root, tries, q: (s) => x.root.querySelector(s), line: () => x.q(form.status),
-        signing: { getContext: () => ({ api: API, address: ADDRESS, source: 'extension', revision: 1 }), getSigner: async () => { if (x.refuse) throw new Error(x.refuse); return { signPayload: async () => { throw new Error('No wallet here.'); } }; }, watch: (f) => { x.changed = f; f(); return () => {}; } },
+        signing: { getContext: () => ({ api: API, address: ADDRESS, source: 'extension', revision: 1, ...(open ? { open } : {}) }), getSigner: async () => { if (x.refuse) throw new Error(x.refuse); return signer || { signPayload: async () => { throw new Error('No wallet here.'); } }; }, watch: (f) => { x.changed = f; f(); return () => {}; } },
         async until(what) { for (let i = 0; i < 4000 && !what(); i++) await new Promise((r) => setTimeout(r, 1)); if (!what()) throw new Error(form.name + ': the state was not reached: ' + what + ' line: ' + x.line()?.textContent); },
         async press(selector = form.press) {
             const before = tries.length;
@@ -111,7 +112,7 @@ export async function mountForm(form, win, chain = {}) {
         t.done = async (r = { error: null }) => { t.end({ review: null, ...r }); await end; await new Promise((ok) => setTimeout(ok, 0)); };
         tries.push(t);
         return end;
-    } };
+    }, ...(submit ? { submitReviewedCall: submit } : {}) };
     await form.mount(x);
     return x;
 }
