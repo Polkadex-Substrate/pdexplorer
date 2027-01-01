@@ -59,6 +59,7 @@ import { registerTelemetryRoute } from './lib/telemetry-api.js';
 import { telemetryConfig, telemetryHostName, startTelemetryRelay, receiveTelemetry, startLocalTelemetry } from './lib/telemetry-relay.js';
 import { registerTreasurySpendsRoute } from './lib/treasury-payout-api.js';
 import { argEntries, callToTree, eventToTree, collectAssetIds } from './lib/call-tree.js';
+import { answerExtras, FINALIZED_KEY } from './lib/tx-answer.js';
 import { describeCall, readReferendumInfo, readDepositOf, readNextExternal, readPublicProp, readCollectiveVoting, notedPreimageLen } from './lib/gov-chain-read.js';
 import { summarizeCommissionHistory, describeCommissionHistory, raisedRecently, pendingRaise, wasElectedInEra } from './lib/commission-history.js';
 import { readEraSummary, missingEras, buildChoiceSnapshot, readConst, FALLBACK_HISTORY_DEPTH } from './lib/stake-choice-sync.js';
@@ -1254,8 +1255,9 @@ async function computeNetworkInfo() {
 // found name in an hour, and identity pallet events drop the account at once
 // (noteIdentityEvents below). Unusable api and failed reads are never cached;
 // that rule now lives in the resolver.
+const identityCache = createIdentityCache();
 const identityResolver = createIdentityResolver({
-    cache: createIdentityCache(),
+    cache: identityCache,
     overrides: DISPLAY_NAME_OVERRIDES,
     // onError keeps the previous per-address warn. It is passed in rather than
     // baked into the helper so the probes can stay silent (or louder) without
@@ -4275,27 +4277,34 @@ app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
             : null;
 
         const txCall = callToTree(targetExt.method);
-        const eventTrees = [];
-        for (const rec of [{ tree: txCall }, ...txEvents.map(e => ({ tree: eventToTree(e.event) }))]) {
+        const eventTrees = [], shownEvents = [];
+        for (const rec of [{ tree: txCall }, ...txEvents.map(e => ({ tree: eventToTree(e.event), event: e.event }))]) {
             if (!rec.tree) continue;
             const assets = await assetMetaFor(rec.tree);
             if (assets) rec.tree.assets = assets;
-            if (rec.tree !== txCall) eventTrees.push(rec.tree);
+            if (rec.tree !== txCall) { eventTrees.push(rec.tree); shownEvents.push(rec.event); }
         }
+        const from = targetExt.isSigned ? targetExt.signer.toString() : "System";
+        // finalized, errors and names, from what is at hand (lib/tx-answer.js): no node call, and no wait.
+        const extras = answerExtras({ block: blockNumber, blockHash, from: targetExt.isSigned ? from : null, call: txCall, eventTrees, events: shownEvents }, {
+            kv: db.getKv, hashAt: (n) => (db.getBlockHashesRange(n, n)[0] || {}).hash, cached: (address) => identityCache.getEntry(address)
+        });
 
-        cacheShort(res);
+        // "Not final yet" is over within seconds, so no cache may keep it.
+        if (extras.finalized === false) res.set('Cache-Control', 'no-store'); else cacheShort(res);
         res.json({
             hash: txHash,
             block: blockNumber,
             correctedFrom,
             time: timestamp,
             event: `${targetExt.method.section} -> ${targetExt.method.method}`,
-            from: targetExt.isSigned ? targetExt.signer.toString() : "System",
+            from,
             to: summary.to,
             amount: summary.amount,
             status: status,
             extrinsic: targetExt.toHuman(),
             events: txEvents.map(e => e.toHuman().event),
+            ...extras,
             // The same call and events as typed trees: the page shows them in human form.
             call: txCall,
             eventTrees
@@ -9931,6 +9940,8 @@ async function reorgSweep(head) {
 
     const finalizedHash = await globalApi.rpc.chain.getFinalizedHead();
     const finalizedNumber = (await globalApi.rpc.chain.getHeader(finalizedHash)).number.toNumber();
+    // For the other workers: a transaction page says whether its block is final (lib/tx-answer.js).
+    db.setKv(FINALIZED_KEY, { value: finalizedNumber, updatedAt: Date.now() });
 
     const stored = db.getKv('reorg:verified');
     const plan = planReorgSweep({

@@ -61,7 +61,12 @@ Access notes:
   not answer for it in time: ask again, or pass over it with
   ?before=<block>. 429 with Retry-After when rate limited
   (60 a minute per IP; at most 3 chain scans at once).
-- GET /api/extrinsic/:block/:txHash — single-extrinsic detail
+- GET /api/extrinsic/:block/:txHash - single-extrinsic detail: the call and its
+  events, decoded. finalized: whether the block is final. errors: what failed,
+  also inside a batch, proxy, multisig or council call (at = place in eventTrees,
+  error = its name on the chain, docs = first sentence of its documentation).
+  names: on-chain names of addresses in the answer. Each of the three is left out
+  when the server does not have it at hand, and errors also when nothing failed.
 - GET /api/extrinsic-by-hash/:txHash — find which block holds a tx hash by
   scanning backwards from the head. ?recent=<blocks> (default 200 ≈ 40 min,
   max 2000 ≈ 6 h). Returns { found, block, txHash, scanned } — feed `block` to
@@ -380,6 +385,7 @@ backoff — it is not a permanent error. `RPC_NOT_READY` is currently the only
   /api/technical-committee/motion/:id, /api/validator/:address/status.
 - Long instead with ?at=, but not with ?entries=1: /api/state/*.
 - Not cached while loading: /api/staking/validator-choice.
+- Not cached while the block is not final: /api/extrinsic/:block/:txHash.
 - Not cached when part of it could not be read: /api/validator/statuses,
   /api/proxied-stashes/:address.
 - Not cached until the node list has arrived: /api/telemetry/node.
