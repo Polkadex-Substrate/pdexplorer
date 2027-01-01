@@ -23,7 +23,7 @@ const until = async (is, what) => { for (let i = 0; i < 1000 && !is(); i++) awai
 function setup(make = null) {
     const w = world(), c = { height: 1000, nonce: 7, reads: 0, gate: null, refreshed: 0, refreshOk: true, refreshGate: null, found: { found: false, fromBlock: 1100, toBlock: 901 }, page: 1, node: {} };
     worlds.push(w);
-    const read = async () => { c.reads++; const { height, nonce } = c; if (c.gate) await c.gate.promise; if (c.fail) throw new Error('x'); return c.gate ? { height: c.height, nonce: c.nonce } : { height, nonce }; };
+    const read = async () => { c.reads++; const { height, nonce, gate } = c; if (gate) await gate.promise; if (c.fail) throw new Error('x'); return gate ? { height: c.height, nonce: c.nonce } : { height, nonce }; };
     const refresh = async () => { c.refreshed++; if (c.refreshGate) await c.refreshGate.promise; return c.refreshOk; };
     const open = createOpenResults({ height: () => c.height, read, lookup: async () => c.found });
     const notes = createOpenNotes({ doc: w.doc, results: open, revision: () => w.revision, node: () => c.node, page: () => c.page, refresh });
@@ -191,6 +191,30 @@ describe('the next press', () => {
         const t = await opened('Send'); t.c.gate = defer(); await t.block(); t.el('send-to-input').value = TO; t.el('send-amount-input').value = '25';
         await t.press(); assert.equal(t.c.reads, 2); t.c.gate.resolve(); t.c.gate = null; await until(() => /Nothing was signed now\./.test(t.say()), 'refused');
         assert.deepEqual([t.c.reads, t.w.signers.length], [3, 0]);
+    });
+});
+
+describe('after the review', () => {
+    test('the stake moved and the note said it by itself: the next press still stops once, with fresh amounts, and signs nothing', async () => {
+        for (const name of ['Stake', 'Unstake']) {
+            const t = await opened(name); t.c.nonce = 8; await t.block(); await until(() => /read from the chain again\. Check them before you sign\.$/.test(t.say()), name);
+            assert.deepEqual([t.c.refreshed, t.open.list('ledger').entries().length], [1, 1], name);
+            t.el(t.d.input).value = '10'; await t.press(); await until(() => /Nothing was signed now\.$/.test(t.say()), name + ': stopped once');
+            assert.deepEqual([t.c.refreshed, t.w.signers.length, t.open.list('ledger').entries().length], [2, 0, 0], name);
+            await until(() => !t.el(t.d.button).disabled, 'the button is back'); await t.press(); assert.equal(t.w.signers.length, 1, name + ': the next one signs');
+        }
+    });
+    test('the opening got no answer, a later check did: the note says that it keeps checking, once', async () => {
+        const t = setup(), d = D.Send; await t.hand(d.group, d.what); t.c.fail = true; await d.open(t.w); await until(() => /did not get an answer/.test(t.note(d.slot)), 'no answer');
+        await t.block(); const drawn = draws(t.el(d.slot)); assert.match(t.note(d.slot), /did not get an answer/);
+        t.c.fail = false; await t.block(); await until(() => KEEPS.test(t.note(d.slot)), 'keeps checking'); assert.doesNotMatch(t.note(d.slot), /did not get an answer/);
+        await t.block(); t.c.fail = true; await t.block(); assert.equal(drawn.n, 1, 'one that fails later is not read out'); assert.match(t.note(d.slot), KEEPS);
+    });
+    test('two notes, the cursor on the second link: it stays there when the first one changes', async () => {
+        const t = setup(), d = D.Send, second = { ...signed, nonce: num(9), hash: '0x' + 'cd'.repeat(32) }; await t.hand('send', pay()); await t.hand('send', pay(OTHER, '3'), second);
+        await d.open(t.w); await until(() => t.el(d.slot).querySelectorAll('a').length === 2 && t.w.doc.activeElement === t.el('send-to-input'), 'two links'); await flush();
+        const link = t.el(d.slot).querySelectorAll('a')[1], to = link.getAttribute('href'); link.focus(); t.c.nonce = 8; t.c.found = FOUND; await t.block();
+        await until(() => /is in block 1,003/.test(t.note(d.slot)), 'the first one landed'); assert.equal(t.w.doc.activeElement.getAttribute('href'), to);
     });
 });
 
