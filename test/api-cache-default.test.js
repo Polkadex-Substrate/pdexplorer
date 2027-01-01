@@ -240,7 +240,8 @@ describe('explicit tiers: Short on success only', () => {
             targetExt: { method: { section: 's', method: 'm' }, isSigned: false, toHuman: () => ({}) } };
         const deps = {
             normalizeExtrinsicHash: (h) => h, findExtrinsicInBlock: async () => hit, getEventsAtBlock: async () => [], getBlockTimestamp: () => 1,
-            getExtrinsicStatus: () => 'Success', getExtrinsicAmountSummary: () => ({ to: null, amount: 0 }), callToTree: () => null, eventToTree: () => null, assetMetaFor: async () => null
+            getExtrinsicStatus: () => 'Success', getExtrinsicAmountSummary: () => ({ to: null, amount: 0 }), callToTree: () => null, eventToTree: () => null, assetMetaFor: async () => null,
+            db: {}, answerExtras: () => ({})
         };
         const at = { block: '5', txHash: HASH };
         const ok = await callRoute('/api/extrinsic/:block/:txHash', at, deps);
@@ -251,6 +252,10 @@ describe('explicit tiers: Short on success only', () => {
             assert.equal(r.statusCode, code);
             assert.equal(r.headers['cache-control'], undefined);
         }
+        // "Not final yet" is over within seconds: no cache may keep it.
+        const caching = async (extras) => (await callRoute('/api/extrinsic/:block/:txHash', at, { ...deps, answerExtras: () => extras })).headers['cache-control'];
+        assert.equal(await caching({ finalized: false }), 'no-store');
+        assert.equal(await caching({ finalized: true }), SHORT);
     });
 });
 
