@@ -44,7 +44,7 @@ describe('Send', () => {
     test('the same payment while it is open: refused, nothing signed, the input stays, the link is the search for its hash', async () => {
         const t = setup(); await t.hand('send', pay()); await t.send(TO, '25.0');
         assert.equal(t.w.signers.length, 0);
-        assert.match(t.note('send-open-note'), /To avoid paying twice.*ends at block 1,024.*Nothing was signed now\./s);
+        assert.match(t.note('send-open-note'), /To avoid paying twice.*until block 1,024.*Nothing was signed now\./s);
         const a = t.w.el('send-open-note').querySelector('a');
         assert.deepEqual([a.getAttribute('href'), a.getAttribute('target'), a.textContent], ['/search?q=' + HASH, '_blank', 'Open the earlier transfer']);
         assert.equal(t.w.el('send-to-input').value, TO);

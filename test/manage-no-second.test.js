@@ -74,7 +74,7 @@ describe('held back', () => {
         test(`${kind} while an earlier ${before} has no known result: a note with the way to look, nothing signed`, async () => {
             const t = await setup(); await t.earlier(before); const b = await t.sign(kind); await t.refused();
             assert.equal(t.submits.length, 0);
-            assert.match(t.line().textContent, new RegExp(`An earlier ${said} of 50 PDEX, sent at \\d\\d:\\d\\d, has no known result yet\\. It can still go through\\. This ends at block 1,024`));
+            assert.match(t.line().textContent, new RegExp(`An earlier ${said} of 50 PDEX, sent at \\d\\d:\\d\\d, has no known result yet\\. It can still go through\\. This can take until block 1,024`));
             assert.deepEqual([t.line().getAttribute('data-state'), t.line().getAttribute('aria-live')], ['note', 'polite'], 'a note, not an error');
             assert.ok(t.line().querySelector('.bx-info-circle[aria-hidden="true"]'), 'an icon, not only a colour');
             const a = t.line().querySelector('a');

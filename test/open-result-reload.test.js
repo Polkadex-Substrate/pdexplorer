@@ -56,7 +56,7 @@ describe('after a reload', () => {
     test('Send: the same payment is refused with the words and the link of before; another one is a question', async () => {
         const s = memory(); await setup(s).hand('send', pay()); const t = setup(s); await t.send(TO, '25.0');
         await until(() => /Nothing was signed now/.test(t.note('send-open-note')), 'the refusal');
-        assert.match(t.note('send-open-note'), /You sent 25 PDEX to .*To avoid paying twice.*ends at block 1,0\d\d/s);
+        assert.match(t.note('send-open-note'), /You sent 25 PDEX to .*To avoid paying twice.*until block 1,0\d\d/s);
         assert.equal(t.w.el('send-open-note').querySelector('a').getAttribute('href'), '/search?q=' + HASH); assert.equal(t.w.signers.length, 0);
         const u = setup(s); await u.send(OTHER, '3'); await until(() => u.box(), 'the question');
         assert.match(u.box().textContent, /Send this one as well\?.*both can be paid/s); assert.equal(u.w.signers.length, 0);
