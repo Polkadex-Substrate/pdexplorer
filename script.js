@@ -5732,7 +5732,7 @@ async function fetchTxDetails(block, hash) {
     const notFound = (badHash) => {
         updateSeoMeta('tx-details', TX_NOT_FOUND_SEO);
         draw(txNotFoundHtml({ ...page, badHash }));
-        wireTxNotFound(box, { ...page, badHash, go: navigateTo, find: (h) => fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(h)) });
+        wireTxNotFound(box, { ...page, badHash, go: navigateTo, stillHere: () => generation === routeGeneration, find: (h) => fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(h)) });
     };
     if (!looksLikeTxHash(hash)) { notFound(true); return; }
     const shortHash = hash.substring(0, 12);
@@ -5749,7 +5749,8 @@ async function fetchTxDetails(block, hash) {
         const model = txModel(answer), path = `/tx/${answer.block}/${answer.hash || hash}`;
         // The server also looks in the blocks beside the one asked for: the address is put right, and the page says so.
         if (model.correction) { try { history.replaceState(history.state, '', path + window.location.hash); } catch (_) { /* sandboxed */ } }
-        updateSeoMeta('tx-details', { ...model.seo, canonicalPath: path });
+        // Not for an index while the block can be replaced, or when the result is not known.
+        updateSeoMeta('tx-details', { ...model.seo, canonicalPath: path, noindex: answer.finalized !== true || model.result === 'unknown' });
         draw(txPageHtml(model, { answer, json: renderJSONTree, time: formatLocalDateTime, depth: page.depth }));
         const part = shownAnchor(document, window.location.hash.slice(1));
         if (part && box.contains(part)) part.scrollIntoView({ block: 'start' });
