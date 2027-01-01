@@ -33,7 +33,7 @@ function world({ data = accountInfo(REAL).data, ed = ED, identity = null, identi
     const read = (name, answer) => async (...args) => { calls.push(name); return answer(...args); };
     const none = { isSome: false, toHuman: () => null };
     const api = {
-        consts: { balances: ed === undefined ? {} : { existentialDeposit: { toString: () => String(ed) } } },
+        consts: { balances: ed === null ? {} : { existentialDeposit: { toString: () => String(ed) } } },
         query: {
             system: { account: account || read('system.account', () => ({ data })) },
             identity: {
@@ -97,7 +97,7 @@ describe('the exact balance', () => {
         assert.equal((await world({ data: older(9n * PDEX, 0n, 2n * PDEX, 4n * PDEX) }).get()).balance.locked, String(4n * PDEX));
     });
     test('a part that cannot be read: no balance, never a zero in its place, and the rest of the answer comes', async () => {
-        for (const over of [{ ed: undefined }, { data: { free: 1n, reserved: 0n } }, { data: { free: 1n, reserved: 0n, miscFrozen: 0n } }, { data: { free: 1n, reserved: 0n, frozen: 'x' } }, { ed: -1n }]) {
+        for (const over of [{ ed: null }, { data: { free: 1n, reserved: 0n } }, { data: { free: 1n, reserved: 0n, miscFrozen: 0n } }, { data: { free: 1n, reserved: 0n, frozen: 'x' } }, { ed: -1n }]) {
             const a = await world(over).get();
             assert.ok(!('balance' in a), JSON.stringify(a.balance));
             assert.equal(a.account, ACCOUNT);

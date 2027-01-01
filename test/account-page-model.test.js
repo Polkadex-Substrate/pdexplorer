@@ -98,7 +98,7 @@ describe('later figures, from the breakdown (onModel)', () => {
         assert.deepEqual(figures(next), ['15', '10', '5', '3']);
         assert.equal(next.free.figure.short, '12');
         assert.deepEqual(next.tiles.map(t => t.id), ['total', 'transferable', 'locked', 'reserved']);
-        assert.deepEqual(figures(follow(locksOf(11n * PDEX, 3n * PDEX))), ['14', '11', '0', '3']);
+        assert.deepEqual(figures(follow(locksOf(11n * PDEX, 3n * PDEX))), ['14', '10', '0', '3']);
         assert.deepEqual(figures(follow(null)), OWN, 'the block was replaced');
     });
     test('a missing or malformed amount leaves its tile as it is shown; the good ones beside it change', () => {
@@ -125,10 +125,13 @@ describe('later figures, from the breakdown (onModel)', () => {
     });
     test('the blue line and the empty account follow the figures', () => {
         const follow = balanceFollower(answer({ balance: balanceOf(0n), index: index({ totals: { transactions: 0, events: 0 } }) }));
+        const NEVER = 'This address is valid. It holds no PDEX now, and the explorer has no transfers or events for it.';
         assert.deepEqual(figures(follow(null)), ['0']);
+        assert.equal(follow(locksOf(0n)).empty, NEVER, 'the breakdown agrees with the page: the line stays');
         const got = follow(locksOf(9n * PDEX, 2n * PDEX, 1n * PDEX));
         assert.deepEqual([got.empty, got.tiles.length, !!got.note], [null, 4, true]);
         assert.equal(follow(locksOf(0n)).empty, 'This address is valid. It holds no PDEX now.', 'emptied since: the lists on the page are older than that');
+        assert.equal(follow(null).empty, NEVER, 'both blocks were replaced');
     });
 });
 
@@ -156,7 +159,7 @@ describe('the head', () => {
         assert.equal(name('a\n\n b\tc ').name.text, 'a b c');
         const long = 'Polkadex Official Support '.repeat(8).slice(0, 200).trim();
         assert.equal(name(long).name.text, long);
-        for (const d of [evil, long]) { const m = name(d); assert.ok(!JSON.stringify([m.seo, m.title, m.chips, m.links]).includes(d.slice(0, 8))); }
+        for (const [d, word] of [[evil, 'onerror'], [long, 'Official']]) { const m = name(d); assert.ok(d.includes(word) && !JSON.stringify([m.seo, m.title, m.chips, m.links]).includes(word)); }
         for (const d of ['\u202e\u2066', '\u200b\u200b']) assert.deepEqual([name(d).name.state, name(d).name.text], ['chosen', 'Name without visible characters']);
     });
     test('chips and links only for what is proven', () => {
