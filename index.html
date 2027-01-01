@@ -1519,8 +1519,8 @@
 
             <!-- Transaction Details Page -->
             <div class="tx-details-page page-section" data-page="tx-details" style="display: none;">
-                <div class="list-container glass" id="tx-details-container">
-                    <div style="text-align:center; padding: 20px;">Fetching transaction details...</div>
+                <div class="ui-page-stack" id="tx-details-container">
+                    <a class="ui-page-back" href="/transactions" data-close-detail="transactions" data-page-back="{&quot;parent&quot;:&quot;transactions&quot;,&quot;text&quot;:&quot;All transactions&quot;}"><i class="bx bx-left-arrow-alt" aria-hidden="true"></i><span>All transactions</span></a><div class="list-header ui-page-head"><div class="ui-page-head-title"><h1 class="ui-page-title">Transaction</h1></div></div><div class="list-container glass"><div class="ui-state is-loading is-roomy" role="status"><i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>Loading transaction…</div></div><p class="sr-only" role="status" data-tx-said></p>
                 </div>
             </div>
 

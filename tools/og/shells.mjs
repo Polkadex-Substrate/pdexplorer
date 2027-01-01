@@ -94,7 +94,7 @@ export const ITEM_SHELLS = {
     block: { title: `Block #${NAME} \u2014 Polkadex Explorer`, description: `Polkadex Mainnet block #${NAME}: extrinsics, events, author, and timestamp.` },
     validator: { title: `Validator ${NAME} \u2014 Polkadex Explorer`, description: `Polkadex validator ${ABOUT}: era history, commission, stake, and nominators.` },
     account: { title: `Account ${NAME} \u2014 Polkadex Explorer`, description: `Polkadex account ${ABOUT}: balance, transactions, and events.` },
-    tx: { title: `Transaction ${NAME}\u2026 \u2014 Polkadex Explorer`, description: `Polkadex Mainnet transaction ${ABOUT}.` },
+    tx: { title: `Transaction ${NAME}\u2026 - Polkadex Explorer`, description: `Polkadex Mainnet transaction ${ABOUT}.` },
     democracy: { section: '/democracy', ...GOVERNANCE },
     council: { section: '/council', ...GOVERNANCE },
 };
