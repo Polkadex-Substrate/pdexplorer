@@ -80,7 +80,7 @@ export function world({ real = false, review = false } = {}) {
         allInjected: () => ({ x: {} }), signingKeys: () => ['x'], walletSources: { enabledKeys: () => ['x'], read: () => { const d = defer(); w.signers.push(d); return d.promise; },
             signer: () => ({ signPayload: () => { const d = defer(); w.requests.push(d); return d.promise; } }) },
         resolveWalletSigner: (fail) => { const d = defer(); w.signers.push({ ...d, fail }); return d.promise; },
-        postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) }, showTxStatus: (a, stage, events, failure) => { const text = failure ? String(failure.message || failure) : 'said'; w.cards.push(text); return { stage: typeof stage === 'string' ? stage : 'broadcast', text }; }, showTxNotice: (m) => w.errors.push(m),
+        postAction: { observe: () => ({ stage: (f) => f, show: (f) => f }) }, showTxStatus: (a, stage, events, failure, extra) => { if (w.showTxStatus) return w.showTxStatus(a, stage, events, failure, extra); const text = failure ? String(failure.message || failure) : 'said'; w.cards.push(text); return { stage: typeof stage === 'string' ? stage : 'broadcast', text }; }, showTxNotice: (m) => w.errors.push(m),
         mountIdentityEditor: async (modal, o) => { w.editorAsks = o; if (w.mount) await w.mount.promise; return { hasIdentity: true, destroy() {}, save: () => ({ buildTx: () => tx, revision: 1 }) }; }
     };
     // What routeTo does before it looks at the new page: every navigation (a link, Back) goes through it.

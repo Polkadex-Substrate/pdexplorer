@@ -5886,7 +5886,8 @@ function renderTxNotFoundCard(block, hash, opts) {
                 navigateTo('tx/' + data.block + '/' + data.txHash);
                 return;
             }
-            said = `Not in the last ${(Number(data.scanned) || 200).toLocaleString('en-US')} blocks. Search for this hash also checks block hashes and loaded transfers.`;
+            const n = Number(data.scanned) || 200, all = n + (Number(data.unread) || 0);
+            said = `Not in ${all > n ? `${n.toLocaleString('en-US')} of ` : ''}the last ${all.toLocaleString('en-US')} blocks${all > n ? '; the others could not be read' : ''}. Search for this hash also checks block hashes and loaded transfers.`;
         } catch (err) {
             said = err.status === 429 ? err.message : 'Search failed. Try again.';
         }
@@ -6688,10 +6689,14 @@ function stashesDeps() {
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
 function validateSetupDeps(watch) {
     if (watch) pageScope.add(walletSession.onActiveAccountChange(() => { const p = mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(false)); markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); }));
+    const walletPageShows = (a) => isWalletRoute(readRouteFromLocation()) && isSameAddress((currentWalletData || {}).address, a);
     return { account: walletSession.getActiveAccount(), getApi: () => globalApi, isMultisig: (a) => !!multisigStore.find(a), revision: () => walletSession.revision(),
         findMultisig: (a) => multisigStore.find(a), multisigReview: (o) => multisigUI.review(o),
         submit: (o) => submitSignedTx(o), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, isAddress: isSearchableAddress, post: postAction,
-        isSame: isSameAddress, renderCall: (c) => renderCallHtml(callToTree(c), {}, { raw: false }), touch: () => countdownTick.touch() };
+        isSame: isSameAddress, renderCall: (c) => renderCallHtml(callToTree(c), {}, { raw: false }), touch: () => countdownTick.touch(),
+        // Manage asks before it adds to the bond (lib/open-result-view.js), and reads its own amounts again. Those of the wallet page too
+        // when it is on screen; otherwise form() leaves them to the next Stake or Unstake there, which reads them before it signs.
+        openPress: (o) => openPress({ ...o, form: (a) => !walletPageShows(a), refresh: async (a) => (!walletPageShows(a) || await readStakeAgain(a)) && o.refresh() }) };
 }
 
 function submitStakingSearch() {
@@ -9184,7 +9189,7 @@ async function submitUnstakeTx(event, hold = null) {
                     amt: Number(data.staking.activeStaked) || 0,
                     minBond: Number((data.network && data.network.minStake) || 0),
                     isFullUnbond: true,
-                }, err), m);
+                }, err, m), m);
             },
             onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
         });
@@ -9247,47 +9252,26 @@ async function submitUnstakeTx(event, hold = null) {
         button: document.getElementById('submit-unstake-tx-btn'),
         busyText: 'Signing…',
         idleText: 'Sign and unstake',
-        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err), m),
+        onError: (err, m) => fail(decodeUnstakeError((m && m.raw) || err, { active, amt, minBond }, err, m), m),
         onSuccess: () => { const modal = document.getElementById('unstake-modal'); if (modal) modal.style.display = 'none'; }   // the sections follow in place (R3)
     });
 }
 
-// Translate the scariest runtime errors into one-sentence user guidance.
-// The chain returns a WASM unreachable trap when staking.unbond is rejected
-// during validate_transaction (e.g., the residue would be below
-// minNominatorBond, or post-unbond active=0 while the stash is still in
-// Nominators::contains_key). Surfacing the raw stack trace makes users
-// think the explorer is broken; this turns it into actionable advice.
-function decodeUnstakeError(rawErr, ctx, friendly) {
-    const msg = (rawErr && (rawErr.message || String(rawErr))) || '';
-    // WASM trap from TaggedTransactionQueue_validate_transaction:
-    if (/wasm.*unreachable|TaggedTransactionQueue|Verification Error.*1002|InsufficientBond/i.test(msg)) {
-        if (ctx && ctx.isFullUnbond) {
-            // Max was already used and we already batched chill() + unbond().
-            // If this still trapped, the chain state moved under us (e.g., a
-            // slash, or the active bond changed between dashboard load and
-            // submit). Tell the user to refresh and try again.
-            return (
-                `The chain rejected this unbond even though the full active bond was ` +
-                `requested. Your on-chain stake may have changed since this page loaded — ` +
-                `please refresh and try Max again.`
-            );
-        }
-        const lines = [
-            `The chain rejected this unbond. The usual cause is that the post-unbond ` +
-            `remainder would fall below the network's minNominatorBond.`
-        ];
-        if (ctx && ctx.active > 0) {
-            lines.push(
-                `Click Max to unbond everything (${stakingFormatPDEX(ctx.active)} PDEX) — ` +
-                `the Max flow automatically chills your nomination first so the runtime ` +
-                `accepts a full unbond.`
-            );
-        }
-        return lines.join(' ');
+// A refusal of the network in plain words: what to look at first, then what to do. The chain answers a refused unbond with a
+// WASM trap (what stays would be below minNominatorBond, or the stash still nominates with nothing bonded), not with a reason.
+// Only a refusal at the door: a failure in a block (staking.InsufficientBond too) charged the fee and keeps the card's sentence.
+// m: the model of the status card. An end that can still go through keeps its own words.
+function decodeUnstakeError(rawErr, ctx, friendly, m) {
+    if (notConfirmed(m)) return friendly;
+    const msg = rawErr ? String(rawErr.message ?? rawErr) : '', { active, minBond, isFullUnbond } = ctx || {};
+    if (/wasm.*unreachable|TaggedTransactionQueue|Verification Error.*1002/i.test(msg)) {
+        // Max was used, with chill() in the same batch: the stake on the chain moved (a slash, another unstake).
+        if (isFullUnbond) return 'The network refused this unstake, although it was for the full amount. Your stake on the chain may have changed since this page loaded. Look at your account page first, then reload this page before you try again.';
+        return `The network refused this unstake. The usual reason is that what stays staked would be below the network minimum${minBond > 0 ? ` of ${stakingFormatPDEX(minBond)} PDEX` : ''}. Look at your account page first. `
+            + `Then unstake less, or press Max to unstake everything${active > 0 ? ` (${stakingFormatPDEX(active)} PDEX)` : ''}; your validators are cleared in the same transaction.`;
     }
     // Otherwise the decoded sentence from the status card, then the raw message.
-    return friendly || msg || 'Unstake failed. Please try again or refresh the page.';
+    return friendly || msg || 'The unstake did not work and the reason could not be read. Look at your account page before you try again.';
 }
 
 // --- Set / Clear on-chain identity -----------------------------------------

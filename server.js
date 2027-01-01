@@ -905,7 +905,9 @@ async function getBlockCached(blockHash) {
     const hit = blockCache.get(key);
     if (hit !== undefined) return hit;
     const block = await globalApi.rpc.chain.getBlock(blockHash);
-    if (block) blockCache.set(key, block);
+    // For a block it does not have the node answers nothing, and the api makes an empty block of that. It can have it later,
+    // so it is not kept. Every real block after the first holds at least its own time.
+    if (block && block.block?.extrinsics?.length !== 0) blockCache.set(key, block);
     return block;
 }
 
@@ -4183,21 +4185,28 @@ function normalizeExtrinsicHash(raw) {
 }
 
 // Inspect a single block's extrinsics for one matching `txHash`. Returns
-// { extIndex, targetExt, blockNumber } on hit or null on miss. Pulled out
+// { extIndex, targetExt, blockNumber } on hit, null on miss (the block was read and
+// does not hold it) or undefined when the block could not be read, also when the
+// node does not have it: above its head, or no longer kept. Pulled out
 // of the route handler so the ±2 neighbour-block fallback can reuse it
 // without duplicating the iteration.
 async function findExtrinsicInBlock(blockNumberOrHash, txHash) {
     let blockHash = blockNumberOrHash;
-    if (/^\d+$/.test(String(blockNumberOrHash))) {
+    const asked = /^\d+$/.test(String(blockNumberOrHash)) ? parseInt(blockNumberOrHash, 10) : null;
+    if (asked !== null) {
         try {
-            blockHash = await getBlockHashCached(parseInt(blockNumberOrHash, 10));
-        } catch (_e) { return null; }
+            blockHash = await getBlockHashCached(asked);
+        } catch (_e) { return undefined; }
     }
+    // Nothing from the node becomes a hash of zeros, and the block for that an empty one with number 0 (types of the api).
+    if (blockHash == null || /^0x0*$/.test(String(blockHash))) return undefined;
     let signedBlock;
     try { signedBlock = await getBlockCached(blockHash); }
-    catch (_e) { return null; }
-    if (!signedBlock) return null;
+    catch (_e) { return undefined; }
+    if (!signedBlock) return undefined;
+    if (asked !== null && signedBlock.block.header.number.toNumber() !== asked) return undefined;
     const extrinsics = signedBlock.block.extrinsics || [];
+    if (!extrinsics.length && asked !== 0) return undefined;   // only the first block of the chain has none
     for (let i = 0; i < extrinsics.length; i++) {
         if (extrinsics[i].hash.toHex() === txHash) {
             return {
@@ -4302,7 +4311,10 @@ app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
 //
 // Returns either:
 //   { found: true,  block, txHash }                 → frontend redirects
-//   { found: false, txHash, scanned, fromBlock, toBlock } → suggest deep search
+//   { found: false, txHash, scanned, unread, fromBlock, toBlock } → suggest deep search
+// scanned: the blocks that were read; unread: those that could not be. toBlock: the lowest block down to which every block
+// from fromBlock was read, null when fromBlock itself was not. Only for those blocks a miss says that it is not there.
+// When no block could be read nothing was found out: 503, as for a node that does not answer.
 //
 // Note: deliberately scans the chain (RPC) rather than the SQLite index
 // because the tx might exist on chain but not yet in our event index
@@ -4323,24 +4335,32 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
 
         const head = (await globalApi.rpc.chain.getHeader()).number.toNumber();
         const fromBlock = head;
-        const toBlock = Math.max(0, head - recent + 1);
-        let scanned = 0;
+        const lowest = Math.max(0, head - recent + 1);
+        let scanned = 0, unread = 0, toBlock = null;
 
         // Walk backwards. We chunk into small concurrent batches (8 at a
         // time) so a 200-block scan completes in ~2-3 seconds on a healthy
         // node instead of ~20s serially.
         const BATCH = 8;
-        for (let top = fromBlock; top >= toBlock && !res.destroyed; top -= BATCH) {   // destroyed: the client has gone
+        for (let top = fromBlock; top >= lowest && !res.destroyed; top -= BATCH) {   // destroyed: the client has gone
             const chunk = [];
-            for (let n = top; n > top - BATCH && n >= toBlock; n--) chunk.push(n);
-            scanned += chunk.length;
+            for (let n = top; n > top - BATCH && n >= lowest; n--) chunk.push(n);
             const results = await Promise.all(chunk.map(n => findExtrinsicInBlock(String(n), txHash)));
+            results.forEach((r, i) => {
+                if (r === undefined) unread++;
+                else { scanned++; if (!unread) toBlock = chunk[i]; }
+            });
             const found = results.find(r => r && r.targetExt);
             if (found) {
                 return res.json({ found: true, block: found.blockNumber, txHash, scanned });
             }
         }
-        res.json({ found: false, txHash, scanned, fromBlock, toBlock });
+        if (!scanned && unread) {
+            res.set('Retry-After', '5');
+            res.set('Cache-Control', 'no-store');
+            return res.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code });
+        }
+        res.json({ found: false, txHash, scanned, unread, fromBlock, toBlock });
     } catch (err) {
         console.error('API Error /api/extrinsic-by-hash/:txHash:', err);
         serverError(res, err, req.path);

@@ -154,6 +154,27 @@ describe('Stake, Unstake, Second', () => {
         assert.match(t.note('unstake-open-note'), /read from the chain again/); assert.equal(t.w.signers.length, 0);
         t.w.press('submit-unstake-tx-btn'); await flush(); assert.equal(t.w.signers.length, 1);
     });
+    // Manage this validator (/validate) has amounts of its own, and reads only those while the wallet page is not on screen.
+    const manage = (t, form = true, ok = true) => t.notes.press({ group: 'ledger', address: ME, what: { action: 'Stake', amount: '5' }, say: () => {}, form: () => form, refresh: async () => ok });
+    test('Manage read its own amounts and goes on; the next Unstake on the wallet page says so and reads before it signs', async () => {
+        const t = setup(); await t.hand('ledger', { action: 'Unstake', amount: '1250' }); t.c.nonce = 8;
+        assert.equal(await manage(t), null, 'said there'); assert.deepEqual([t.c.refreshed, t.open.list('ledger').entries().length], [0, 0]);
+        assert.ok(await manage(t), 'the next press there signs');
+        t.w.run.openUnstakeModal(); await flush(); assert.equal(t.c.refreshed, 1, 'read when the dialog opens'); assert.match(t.note('unstake-open-note'), /An earlier unstake of 1,250 PDEX is settled.*The amounts here were read from the chain again\. Check them before you sign\./s);
+        t.w.el('unstake-amount-input').value = '10'; t.w.press('submit-unstake-tx-btn'); await flush(); assert.deepEqual([t.c.refreshed, t.w.signers.length], [1, 1], 'once');
+    });
+    test('the same when the wallet page cannot be read: nothing is signed there until it can, and Manage is not held back', async () => {
+        const t = setup(); await t.hand('ledger', { action: 'Unstake', amount: '50' }); t.c.nonce = 8; t.c.refreshOk = false; await manage(t);
+        for (let i = 0; i < 3; i++) { if (i < 2) await unstake(t, '10'); else { t.w.press('submit-unstake-tx-btn'); await flush(); } assert.match(t.note('unstake-open-note'), /could not be read again\. Reload the page\. Nothing can be signed until then\.$/); }
+        assert.equal(t.w.signers.length, 0); assert.ok(await manage(t));
+        assert.equal(await t.notes.settle(ME), '', 'Stake again reads the chain itself'); const other = await t.notes.press({ group: 'ledger', address: OTHER, what: { action: 'Unstake', amount: '1' } }); assert.ok(other, 'another account');
+        t.c.refreshOk = true; await unstake(t, '10'); assert.match(t.note('unstake-open-note'), /read from the chain again/); assert.equal(t.w.signers.length, 0); t.w.press('submit-unstake-tx-btn'); await flush(); assert.equal(t.w.signers.length, 1);
+    });
+    test('Manage could not read its own, or the wallet page was read too: nothing is left for the wallet page', async () => {
+        const t = setup(); await t.hand('ledger', { action: 'Unstake', amount: '50' }); t.c.nonce = 8;
+        await manage(t, true, false); assert.equal(t.open.list('ledger').entries().length, 1, 'it still holds everything back'); await manage(t, false);
+        await unstake(t, '10'); assert.deepEqual([t.note('unstake-open-note'), t.c.refreshed, t.w.signers.length], ['', 0, 1]);
+    });
     test('Stake again, before it reads the chain: what the final chain has answered holds it back no longer, and is said once', async () => {
         const t = setup(); assert.deepEqual([await t.notes.settle(ME), t.c.reads], ['', 0]);
         await t.hand('ledger', { action: 'Unstake', amount: '50' });
