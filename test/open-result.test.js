@@ -682,11 +682,11 @@ describe('the words', () => {
         await w.hand('ledger', UNSTAKE); w.final = { height: 1007, nonce: 7 };
         const [r] = await w.open.state(ME, 'ledger');
         const base = 'An earlier unstake of 50 PDEX, sent at 14:25, has no known result yet. It can still go through.';
-        assert.equal(text(r.entry, r), `${base} This ends at block 1,032, in about 5 minutes. Press the button again then.`);
+        assert.equal(text(r.entry, r), `${base} This can take until block 1,032, about 5 minutes at most. Press the button again to check.`);
         assert.equal(text(r.entry, { ...r, pressed: true }), `${text(r.entry, r)} Nothing was signed now.`);
         w.final = { height: 1031, nonce: 7 };
         const [soon] = await w.open.state(ME, 'ledger');
-        assert.match(text(soon.entry, soon), /in about 1 minute\./);
+        assert.match(text(soon.entry, soon), /, about 1 minute at most\./);
         w.final = null;
         const [bad] = await w.open.state(ME, 'ledger');
         assert.ok(text(bad.entry, bad).startsWith(base));

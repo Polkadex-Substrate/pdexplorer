@@ -9042,7 +9042,7 @@ async function refreshWithdrawableUnbonded(address) {
 // Stake again while unbonding (issue #338): the dialog is lib/restake-view.js, the rules lib/restake.js.
 let restakeDialog = null;
 // Transactions with no known result (lib/open-result.js): what the dialogs say of them, and the check before another one is signed.
-const pageHead = createPageHead(), seenHead = (n) => pageHead.seen(n);
+const pageHead = createPageHead(), seenHead = (n) => { pageHead.seen(n); openNotes.newBlock(); };
 const openStore = createOpenStore({ storage: () => window.localStorage, genesis: () => (globalApi && globalApi.genesisHash ? globalApi.genesisHash.toHex() : null) });   // for a reload and other tabs
 const openResults = createOpenResults({ store: openStore, same: isSameAddress, height: () => pageHead.height(), old: () => pageHead.old(), read: (a) => readFinal(globalApi, a), lookup: (hash) => fetchApiJson('/api/extrinsic-by-hash/' + hash) });
 const openNotes = createOpenNotes({ doc: document, results: openResults, same: isSameAddress, revision: () => walletSession.revision(), node: () => globalApi, page: () => routeGeneration, refresh: readStakeAgain });

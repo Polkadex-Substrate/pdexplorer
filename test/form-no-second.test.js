@@ -83,7 +83,7 @@ describe('the press when an earlier one of the same transaction is there', () =>
         const b = bench(), hash = await b.openEnd(), shown = b.models.length;
         for (let i = 1; i < 4; i++) {
             const r = await b.press();
-            assert.equal(r.error, `${OPEN} This ends at block 320, in about 14 minutes. Press the button again then. ${NONE}`);
+            assert.equal(r.error, `${OPEN} This can take until block 320, about 14 minutes at most. Press the button again to check. ${NONE}`);
             isNote(r, '/search?q=' + hash, 'Look up the transaction');
             assert.equal(r.review, undefined);
             assert.deepEqual([b.counts(), b.reads, b.models.length], [[1, 1, 1], i, shown], 'every press looks again, and only that');
@@ -93,7 +93,7 @@ describe('the press when an earlier one of the same transaction is there', () =>
         const b = bench(), hash = await b.openEnd();
         b.final = () => { throw new Error('No answer'); };
         const r = await b.press();
-        assert.equal(r.error, `${OPEN} This ends at block 320, in about 13 minutes. The check did not get an answer from the chain. Try again in a moment. ${NONE}`);
+        assert.equal(r.error, `${OPEN} This can take until block 320, about 13 minutes at most. The check did not get an answer from the chain. Try again in a moment. ${NONE}`);
         isNote(r, '/search?q=' + hash, 'Look up the transaction');
         assert.deepEqual(b.counts(), [1, 1, 1]);
     });
