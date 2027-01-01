@@ -7,11 +7,12 @@ import { Window } from 'happy-dom';
 import { describeAccountLocks, balanceBreakdown } from '../lib/balance-locks.js';
 import { mountBalanceLocks, renderBalanceLocks } from '../lib/balance-locks-view.js';
 import { renderNominationStatus } from '../lib/nomination-status-view.js';
-import { transferColumns, transferValueCell } from '../lib/account-transfers.js';
+import { transferColumns } from '../lib/account-transfers.js';
 import { accountModel } from '../lib/account-page-model.js';
 import { bodyRowsHtml } from '../lib/table-parts.js';
 import { chipHtml } from '../lib/ui-parts.js';
 import { escapeHtml } from '../lib/html-escape.js';
+import { applyAddressLabel } from '../lib/server-refresh.js';
 import { readRepo } from './helpers/source.js';
 
 const view = await import('../lib/account-page-view.js').then((m) => ({ ...m }), () => ({}));   // new here
@@ -95,6 +96,13 @@ describe('the head', () => {
         view.drawAccountRoles(b, accountModel(answer({ isValidator: true }), { viewer: ME }));
         assert.deepEqual(chips(), ['Validator', 'Your account']);
         assert.deepEqual(links(), [['Validator page', `/validator/${ME}`], ['Open My Account', '/wallet']]);
+    });
+    test('a label of the account has a place of its own below the name, which says that it is not checked', () => {
+        const b = draw(), place = b.querySelector('.ui-page-head .address-with-label');
+        applyAddressLabel(b.ownerDocument, ME, { label: '<b>Exchange</b>', isSelf: false });
+        assert.equal(text(place), '<b>Exchange</b> Label, not checked. See Labels below.');
+        assert.ok(b.querySelector('h1').compareDocumentPosition(place) & 4 && !b.querySelector('h1').contains(place));
+        assert.match(readRepo('styles.css', import.meta.url), /\.acct-label:not\(:has\(\.addr-label\)\) \{ display: none; \}/);
     });
     test('the link was put right: a blue line says so', () => {
         const b = draw({}, { asked: '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty' });
@@ -314,7 +322,7 @@ describe('activity', () => {
         assert.deepEqual([wrote, text(b.querySelector('[data-acct-said]'))], [[ME], 'Copied']);
     });
     test('a transfer: the direction in words leads to it, the amount, the other account, the time, the result', () => {
-        assert.deepEqual(cells(row()), [['is-lead', 'Transfer', 'Received Extrinsic #7-2'], ['is-end', 'Value', '1,250 PDEX'], ['', 'Other account', OTHER.slice(0, 6)], ['', 'Time', '2 h ago'], ['is-tag', 'Result', 'success']]);
+        assert.deepEqual(cells(row()), [['is-lead', 'Direction', 'Received Extrinsic #7-2'], ['is-end', 'Value', '1,250 PDEX'], ['', 'Other account', OTHER.slice(0, 6)], ['', 'Time', '2 h ago'], ['is-tag', 'Result', 'success']]);
         assert.equal(cells(row({ from: ME, to: OTHER }))[0][2], 'Sent Extrinsic #7-2');
         assert.deepEqual([cells(row({ from: ME }))[0][2], cells(row({ from: ME }))[2][2]], ['To itself Extrinsic #7-2', 'This account']);
         const b = boxOf(`<table><tbody>${bodyRowsHtml({ columns: transferColumns(ME, DEPS), rows: [row()] })}</tbody></table>`);
@@ -322,12 +330,12 @@ describe('activity', () => {
         assert.equal(b.querySelector('td[data-label="Time"] span').getAttribute('title'), '2026-01-02 03:04:05 (UTC)');
     });
     test('an amount of another asset carries its number, whatever its symbol says; PDEX has none', () => {
-        const value = (r) => text(boxOf(transferValueCell(r)));
+        const cell = (r) => boxOf(transferColumns(ME, DEPS).find(c => c.key === 'amount').format(r)), value = (r) => text(cell(r));
         assert.equal(value(row({ amount: '5 USDT', assetId: '7' })), '5 USDT (asset 7)');
         assert.equal(value(row({ amount: '5 PDEX', assetId: 7 })), '5 PDEX (asset 7)');
         assert.equal(value(row({ amount: '5 USDT' })), '5 USDT (another asset)');
         assert.equal(value(row()), '1,250 PDEX');
-        assert.equal(boxOf(transferValueCell(row({ amount: '5 <b>X</b>', assetId: '<i>' }))).querySelectorAll('b, i').length, 0);
+        assert.equal(cell(row({ amount: '5 <b>X</b>', assetId: '<i>' })).querySelectorAll('b, i').length, 0);
         assert.equal(transferColumns(ME, DEPS).find(c => c.key === 'amount').search(row({ amount: '5 USDT', assetId: '7' })), '5 USDT (asset 7)');
     });
     test('an event: section and method first, the event cut with the whole in its title, one time', () => {

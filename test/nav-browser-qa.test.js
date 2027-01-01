@@ -212,7 +212,7 @@ describe('lists', () => {
 describe('one h1, and the head in every state', () => {
     for (const [k, title] of [['treasuryBusy', 'Treasury'], ['treasuryLoading', 'Treasury'], ['democracyBusy', 'Democracy'], ['democracyLoading', 'Democracy'], ['discussionsBusy', 'Discussions'], ['discussionsLoading', 'Discussions']])
         test(`${k}: the title stays`, () => { const hs = at(k).querySelectorAll('h1.ui-page-title'); assert.equal(hs.length, 1); assert.equal(text(hs[0]), title); assert.equal(hs[0].closest('.glass'), null); });
-    for (const [k, start] of [['account', 'Account details'], ['block', 'Block 9,000'], ['thread', 'Democracy: external propose majority']])
+    for (const [k, start] of [['account', 'Account'], ['block', 'Block 9,000'], ['thread', 'Democracy: external propose majority']])
         test(`${k}: its title is the h1`, () => { const hs = at(k).querySelectorAll('h1'); assert.equal(hs.length, 1); assert.ok(text(hs[0]).startsWith(start), text(hs[0])); });
     test('one help link in the head of Democracy and of the calendar, beside the title', () => {
         for (const k of ['democracy', 'calendar']) { const h = at(k).querySelector('.ui-page-head'); assert.equal(h.querySelectorAll('.help-inline-icon').length, 1, k); assert.ok(h.querySelector('.ui-page-head-title .help-inline-icon'), k); }

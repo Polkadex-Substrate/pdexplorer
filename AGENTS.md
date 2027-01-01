@@ -140,8 +140,8 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/validator-status-api.js`.
 - **Locks:** `lib/balance-locks.js`, `lib/balance-locks-api.js`,
   `lib/balance-locks-chain.js`, `lib/balance-locks-view.js`,
-  `lib/account-balance-table.js`, `lib/account-answer.js`,
-  `lib/account-page-model.js`, `lib/lock-actions.js`,
+  `lib/account-answer.js`, `lib/account-page-model.js`,
+  `lib/account-page-view.js`, `lib/lock-actions.js`,
   `lib/lock-rows.js`, `lib/conviction-lock.js`, `lib/democracy-lock-projection.js`.
 - **Rewards and payouts:** `lib/payout-split.js`, `lib/payout-health.js`,
   `lib/payout-refresh.js`, `lib/payout-review.js`, `lib/payout-guide.js`,

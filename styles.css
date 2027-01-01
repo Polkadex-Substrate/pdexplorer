@@ -311,20 +311,6 @@ label.scale-field, .scale-field label, .scale-field > span { color: var(--text-s
     margin-left: auto;
 }
 .nav-item .ui-chip { margin-left: auto; height: 20px; padding: 0 6px; font-size: 0.75rem; }   /* no taller than the row */
-/* IN / OUT / SELF on account transfers: the colour as text on a faint tint of itself. */
-.dir-pill {
-    --pill: var(--text-secondary);
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: var(--pill);
-    background: color-mix(in srgb, var(--pill) 15%, transparent);
-}
-.dir-pill.in { --pill: var(--brand-secondary); }
-
 .sidebar-footer {
     /* Pinned-to-bottom price ticker. `margin-top:auto` is a belt-and-braces
        partner to `.sidebar-nav { flex:1 }` — even if the nav ever loses its
@@ -4910,7 +4896,6 @@ tr.gov-row-clickable:hover td { background: rgba(255, 255, 255, 0.03); }
 .ui-page-head-actions[hidden] { display: none; }
 .ui-page-head-actions .ui-panel.is-line { flex: 1 1 280px; min-width: 0; margin: 0; }
 .ui-page-body { padding: 24px var(--page-gutter); }
-#account-details-container { --page-gutter: 20px; }
 #account-details-container .address-cell, .council-page .address-cell, #tx-details-container .address-cell, #tx-details-container .list-header h1, #validator-details-container .address-cell { overflow-wrap: anywhere; }   /* the full address in the first table has no break point at 375 (found by the phone-width scene check) */
 
 /* An action this account can never use here: outlined and readable, not dimmed (the 0.55 dim stays for "held while another runs") */
@@ -5174,10 +5159,10 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .list-header.has-pager { flex-wrap: wrap; gap: 8px 16px; }
 .list-header.has-pager > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .ui-page-head.has-pager { display: flex; }
-.tx-details-page .ui-page-head.has-pager { display: grid; align-items: center; }   /* a meta line and a pager: the steps beside both */
-.tx-details-page .ui-page-head > .ui-pager { grid-column: 2; grid-row: 1 / span 2; }
-.tx-details-page .ui-page-head > .ui-pager-live.is-note { grid-column: 1 / -1; }
-@media (max-width: 1100px) { .tx-details-page .ui-page-head.has-pager { grid-template-columns: minmax(0, 1fr); } .tx-details-page .ui-page-head > .ui-pager { grid-column: 1; grid-row: auto; margin-top: 8px; } }
+:is(.tx-details-page, .account-details-page) .ui-page-head.has-pager { display: grid; align-items: center; }   /* a meta line and a pager: the steps beside both */
+:is(.tx-details-page, .account-details-page) .ui-page-head > .ui-pager { grid-column: 2; grid-row: 1 / span 2; }
+:is(.tx-details-page, .account-details-page) .ui-page-head > .ui-pager-live.is-note { grid-column: 1 / -1; }
+@media (max-width: 1100px) { :is(.tx-details-page, .account-details-page) .ui-page-head.has-pager { grid-template-columns: minmax(0, 1fr); } :is(.tx-details-page, .account-details-page) .ui-page-head > .ui-pager { grid-column: 1; grid-row: auto; margin-top: 8px; } }
 .ui-pager { display: flex; align-items: center; gap: 8px; }
 .list-header.has-pager > .discussion-head ~ .item-link { display: none; }   /* All discussions: the link back of the pager */
 .ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
@@ -5206,7 +5191,7 @@ table.ui-kv td { padding: 12px 20px; }
 table.ui-kv td:first-child { color: var(--text-secondary); }
 .ui-kv-wrap { margin-bottom: 20px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); overflow: hidden; }
 /* The summary list (docs/design-standards.md, "Tables and lists"): table.ui-kv with row headers, a long value wraps, and on a
-   phone each row stacks and the list has no frame of its own. Drawn by lib/tx-page-view.js. */
+   phone each row stacks and the list has no frame of its own. Drawn by lib/tx-page-view.js and lib/account-page-view.js. */
 table.tx-kv th { width: 176px; padding: 12px 20px; text-align: left; vertical-align: top; font-weight: 400; font-size: 0.9rem; color: var(--text-secondary); }
 table.tx-kv td, table.tx-kv td:first-child { min-width: 0; vertical-align: top; overflow-wrap: anywhere; font-size: 0.9rem; color: var(--text-primary); }
 table.tx-kv .address-cell { font-size: 0.82rem; }
@@ -5220,22 +5205,22 @@ table.tx-kv tbody[hidden] { display: none; }
 @media (min-width: 1025px) { .tx-copyline { margin-block: -6px; } }   /* the button is higher than the line: the value stays level with its label */
 .ui-panel + .ui-kv-wrap, .ui-panel + .ui-panel.is-line { margin-top: 16px; }
 .ui-section > .ui-kv-wrap:last-child { margin-bottom: 0; }
-.tx-details-page .ui-chip { flex-shrink: 0; height: auto; min-height: 24px; padding-block: 2px; }   /* grows with the reader's text size */
-.tx-details-page h1:focus:not(:focus-visible) { outline: none; }
-.tx-details-page .item-link:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+:is(.tx-details-page, .account-details-page) .ui-chip { flex-shrink: 0; height: auto; min-height: 24px; padding-block: 2px; }   /* grows with the reader's text size */
+:is(.tx-details-page, .account-details-page) h1:focus:not(:focus-visible) { outline: none; }
+:is(.tx-details-page, .account-details-page) .item-link:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .tx-details-page .ui-disclosure { scroll-margin-top: 88px; }   /* below the top bar when a link opens it */
-@media (prefers-reduced-motion: reduce) { .tx-details-page .bx-spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.tx-details-page, .account-details-page) .bx-spin { animation: none; } }
 .tx-final { flex-basis: 100%; }
 .tx-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .tx-actions > * { min-height: 44px; box-sizing: border-box; }
 @media (min-width: 641px) and (max-width: 1100px) { table.tx-kv th { width: 144px; } table.tx-kv :is(th, td) { padding-inline: 12px; } }   /* a whole address on one line */
 @media (max-width: 640px) {
-    .tx-details-page .ui-section { padding: 16px 0; }
-    .tx-details-page .ui-section:first-of-type { padding-top: 0; }
-    .tx-details-page .ui-section:last-of-type { padding-bottom: 0; }
-    .tx-details-page .ui-kv-wrap { border: 0; border-radius: 0; background: none; }
+    :is(.tx-details-page, .account-details-page) .ui-section { padding: 16px 0; }
+    :is(.tx-details-page, .account-details-page) .ui-section:first-of-type { padding-top: 0; }
+    :is(.tx-details-page, .account-details-page) .ui-section:last-of-type { padding-bottom: 0; }
+    :is(.tx-details-page, .account-details-page) .ui-kv-wrap { border: 0; border-radius: 0; background: none; }
     table.tx-kv, table.tx-kv tbody, table.tx-kv tr, table.tx-kv th, table.tx-kv td { display: block; width: auto; }
-    .tx-details-page table.ui-kv.tx-kv tr { background: none; }
+    :is(.tx-details-page, .account-details-page) table.ui-kv.tx-kv tr { background: none; }
     table.tx-kv tr + tr, table.tx-kv tbody + tbody { border-top: 1px solid var(--border-color); }
     table.tx-kv th { padding: 10px 0 0; font-size: 0.82rem; }
     table.tx-kv td { padding: 2px 0 10px; }
@@ -5243,7 +5228,7 @@ table.tx-kv tbody[hidden] { display: none; }
 }
 @media (max-width: 1024px), (pointer: coarse) {
     .tx-details-page :is(td a.address-cell, .tx-link, .ca-acct, .ca-copy, .ca-raw-view > summary, .tx-more .validate-secondary) { display: inline-flex; align-items: center; min-height: 44px; }
-    .tx-details-page .ui-icon-btn { width: 44px; height: 44px; }
+    :is(.tx-details-page, .account-details-page) .ui-icon-btn { width: 44px; height: 44px; }
 }
 .ui-readout { padding: 12px 16px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-family: monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
 .ui-chart-box { height: 250px; padding: 16px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
@@ -6782,6 +6767,73 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 3p
 @media (min-width: 1200px) {
     .ui-tiles[data-tiles="4"], .ui-tiles[data-tiles="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .ui-tiles[data-tiles="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+/* The account page (lib/account-page-view.js). Balance tiles say in a sentence what the figure is, so a tile has room under it,
+   and a figure wraps (at a comma: the view marks the places) instead of being cut. One colour each, on the small icon only
+   (BRAND.md, "Balance tiles"). */
+.account-details-page .ui-section-title { margin-bottom: 12px; }
+.account-details-page :is(.is-part, .nom-status) > .list-header h2 { font-size: 0.95rem; font-weight: 600; }
+.acct-tiles { margin: 0; }
+.acct-tiles .label { display: flex; align-items: center; gap: 8px; }
+.acct-tiles .value { white-space: normal; overflow: visible; overflow-wrap: anywhere; min-width: 0; }
+.staking-summary-card > .acct-tile-note { margin: 4px 0 0; font-size: 0.82rem; }
+@media (min-width: 641px) { .acct-tiles.is-exact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+    .acct-tiles > .staking-summary-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; }
+    .acct-tiles > .staking-summary-card > .value { max-width: 100%; text-align: left; }
+    .acct-tiles.is-exact > .staking-summary-card > .value { font-size: max(12px, min(1.15rem, 6.5vw)); }   /* all decimals fit beside each other at 320 px and 200% text, so no number breaks but at a comma */
+    .acct-tiles > .staking-summary-card > .acct-tile-note { flex: 1 1 100%; }
+}
+[data-acct-lines] > .ui-panel { margin: 12px 0 0; }
+.acct-exact { min-height: 44px; margin-top: 4px; }
+.account-details-page .ui-page-head-meta > span { display: block; }
+.acct-name { color: var(--text-primary); font-size: 1rem; }
+.acct-chips, .acct-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.acct-chips:empty, .acct-links:empty, .acct-label:not(:has(.addr-label)) { display: none; }
+.acct-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.account-details-page .acct-addr { margin-block: 0; }
+.acct-addr .address-cell { color: var(--text-primary); font-size: 0.82rem; }
+.acct-typed { overflow-wrap: anywhere; font-size: 0.82rem; }
+.acct-actions { margin-top: 12px; }
+.acct-reading { margin: 12px 0 0; }
+.account-details-page .ui-section[hidden] + .ui-section { border-top: 0; }
+#account-nominations-slot:empty { display: none; }
+#account-nominations-slot > .nom-status { margin: 0; }
+.balance-locks.is-part { margin: 0; border-top: 1px solid var(--border-color); }
+.balance-locks.is-part > .list-header { padding: 0; border: 0; }
+.balance-locks.is-part > .list-header h2 { margin: 0; }
+.balance-locks.is-part :is(.lock-groups, .lock-actions-msg) { padding-inline: 0; padding-bottom: 0; }
+.balance-locks.is-part .lock-failed { margin: 12px 0 0; }
+.account-details-page .lock-behind { margin: 0 0 12px; }
+.balance-locks.is-part .lock-amount { white-space: normal; overflow-wrap: anywhere; }   /* at 200% text an amount is never cut */
+.account-details-page .ui-chip { flex-shrink: 1; max-width: 100%; box-sizing: border-box; white-space: normal; }
+.account-details-page .ui-code { font-size: 0.75rem; }
+.balance-locks.is-part :is(.lock-note, .lock-summary) { margin-inline: 0; }
+.balance-locks.is-part :is(.lock-empty, .lock-skeleton) { padding-inline: 0; }
+#account-label-editor > .label-block:first-child { margin-top: 0; }
+.acct-lead { display: inline-flex; align-items: flex-start; gap: 8px; }
+.acct-lead .ui-caption { display: block; font-weight: 400; }
+.acct-lead > .bx { margin-top: 2px; }
+.account-details-page .account-tabs { padding: 0; }
+@media (max-width: 1199px) {
+    .account-details-page .data-table.is-stacked tbody tr { padding-inline: 0; }
+    .account-details-page .data-table.is-stacked td.is-end::before { content: none; }   /* the amount, and the method of an event, say what they are */
+}
+@media (max-width: 1024px), (pointer: coarse) {
+    .account-details-page :is(.watchlist-star, .help-inline-icon) { flex: none; width: 44px; height: 44px; }
+    .account-details-page .label-vote-btn { min-width: 44px; min-height: 44px; }
+    .account-details-page .help-inline-icon { margin: -13px; }
+    .account-details-page .ui-section-title .help-inline-icon { margin-inline: -4px -13px; }
+    .account-details-page :is(td, .nom-status .list-header, .lock-details) .item-link { display: inline-flex; align-items: center; min-height: 44px; }
+    .account-details-page .data-table td .item-link:not(.acct-lead) { margin-block: -10px; }   /* the line keeps its height: there is nothing else to press above and under it */
+}
+@media (max-width: 640px) {
+    .account-details-page .ui-section[hidden] + .ui-section { padding-top: 0; }
+    .account-details-page .ui-section.is-part { margin-top: 12px; padding-block: 16px 0; }
+    .account-details-page .data-table.is-stacked td.is-end { align-self: center; font-weight: 600; }
+    .account-details-page .data-table.is-stacked td.is-tag { grid-column: 1 / -1; justify-self: start; }
+    .account-details-page .nom-status .list-header { padding: 0 0 8px; }
+    .account-details-page .nom-status .balance-locks-table tbody td { padding-inline: 0; }
 }
 /* Disclosures: .validate-disclosure's look for .ui-disclosure, for every details without a class of its own and for the tool panels. The summary
    stays a list item, so it keeps the browser's marker. */

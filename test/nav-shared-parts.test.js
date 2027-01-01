@@ -203,7 +203,9 @@ describe('1.4 the copy button', () => {
         });
         test(`${name}: a press shows a check and says Copied, then the icon comes back, however often it is pressed`, () => {
             const b = parse(P[name].dumps[1]).document.querySelector('.js-copy-address');
-            assert.equal(b.getAttribute('aria-label'), 'Copied');
+            // Amended 2027-01-01: the account page says it in its status line, once, and the button keeps its name.
+            if (name === 'account') assert.equal(parse(P[name].dumps[1]).document.querySelector('[data-acct-said][role="status"]').textContent, 'Copied');
+            else assert.equal(b.getAttribute('aria-label'), 'Copied');
             assert.ok(b.querySelector('i.bx.bx-check') && !b.querySelector('.bx-copy'), b.outerHTML);
             const back = parse(P[name].dumps[2]).document.querySelector('.js-copy-address');
             assert.equal(back.outerHTML, need('copyBtnHtml')('Copy address'));

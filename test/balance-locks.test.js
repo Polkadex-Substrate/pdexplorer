@@ -868,7 +868,7 @@ describe('wiring: server, docs, help, both pages', () => {
         assert.match(script, /import \{ mountBalanceLocks \} from '\.\/lib\/balance-locks-view\.js'/);
         // R3: My Account's frame (and its slot) is drawn by lib/wallet-sections.js
         assert.match(readRepo('lib/wallet-sections.js', import.meta.url), /id="wallet-locks-slot"/);
-        assert.match(script, /id="account-locks-slot"/);
+        assert.match(readRepo('lib/account-page-view.js', import.meta.url), /id="account-locks-slot"/);   // amended 2027-01-01: the account page is drawn there
         assert.equal((script.match(/mountBalanceLocks\(/g) || []).length, 2);
     });
 });

@@ -88,7 +88,7 @@ describe('the four balance tiles', () => {
     });
 });
 
-// The guards of lib/account-balance-table.js (test/account-table-figures.test.js), for the tiles.
+// The guards of the old balance table (test/account-table-figures.test.js), for the tiles.
 describe('later figures, from the breakdown (onModel)', () => {
     const OWN = ['17,636.8113', '278.7584', '15,000', '17,357.0528'];
     test('an action\'s block changes the same four tiles and the free balance; null goes back to the page\'s own answer', () => {

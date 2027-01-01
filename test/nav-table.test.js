@@ -336,9 +336,11 @@ describe('the lists on their pages', () => {
             assert.ok(doc.querySelector('.table-sort-select option'), `${path}: no sort option`);
         }
     });
-    test('the IN and OUT pill of an account transfer is a tag: its column has no name to print above it', () => {
+    // Amended 2027-01-01 (the account page): the direction is a word in the lead cell; the result chip is the tag.
+    test('the direction of an account transfer leads its row and the result is a tag: neither has a name to print above it', () => {
         const doc = parse(seen['account/' + A].r.dumps[0]).document;
-        assert.ok(doc.querySelector('.dir-pill').parentElement.classList.contains('is-tag'), doc.querySelector('.dir-pill').parentElement.outerHTML);
+        assert.ok(doc.querySelector('.acct-lead').parentElement.classList.contains('is-lead'), doc.querySelector('.acct-lead').parentElement.outerHTML);
+        assert.ok(doc.querySelector('tbody td .ui-chip').parentElement.classList.contains('is-tag'));
         assert.ok(doc.querySelector('tbody td').classList.contains('is-lead'));
     });
 });

@@ -454,7 +454,7 @@ describe('wiring: server, docs, help, both pages, the picker', () => {
         assert.match(script, /import \{ mountNominationStatus \} from '\.\/lib\/nomination-status-view\.js'/);
         // R3: My Account's frame (and its slot) is drawn by lib/wallet-sections.js
         assert.match(fs.readFileSync(new URL('../lib/wallet-sections.js', import.meta.url), 'utf8'), /id="wallet-nominations-slot"/);
-        assert.match(script, /id="account-nominations-slot"/);
+        assert.match(fs.readFileSync(new URL('../lib/account-page-view.js', import.meta.url), 'utf8'), /id="account-nominations-slot"/);   // amended 2027-01-01: the account page is drawn there
         assert.equal((script.match(/mountNominationStatus\(/g) || []).length, 2);
         assert.match(script, /openPicker: \(keep\) => openStakeModal\(keep\)/);
     });

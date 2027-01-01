@@ -37,7 +37,7 @@ describe('the account page', () => {
             started: { path, api: api({ __seq: [{ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }, answer()] }), steps: [DUMP, { js: '1', wait: 5600 }, DUMP] },
             limited: { path, api: api({ __status: 429, error: 'Too many requests. Wait a minute, then try again.' }), steps: [DUMP, META] },
             foreign: { path: `account/${FOREIGN}?tab=events`, api: api(answer(), FOREIGN), steps: [DUMP, META] },
-            own: { path, api: api(), ...wallet, steps: [{ js: '1', wait: 200 }, DUMP] },
+            own: { path, api: api(), ...wallet, steps: [{ js: '1', wait: 200 }, DUMP, { js: `(() => { const b = document.getElementById('disconnect-wallet-btn'); b.click(); return '~'; })()`, wait: 400 }, DUMP] },
             left: { path, api: { ...api(answer(OTHER, { display: 'Bob', transactions: [] }), OTHER), [`/api/account/${OTHER}/locks`]: LOCKS(OTHER), [`/api/account/${OTHER}/staking-status`]: { nominating: false }, [`/api/account/${ACCOUNT}`]: { ...answer(), __after: 500 } }, steps: [go('/account/' + OTHER), { js: '1', wait: 600 }, DUMP, META] },
             parts: { path, api: { ...api(answer(OTHER, { display: 'Bob', transactions: [], isNominator: false }), OTHER), [`/api/account/${ACCOUNT}`]: answer(), [`/api/account/${OTHER}/locks`]: { ...LOCKS(OTHER), balance: { ...balance, total: P(7), free: P(7), reserved: '0', locked: '0', transferable: P(6) }, items: [] }, [`/api/account/${OTHER}/staking-status`]: { nominating: false },
                 [`/api/account/${ACCOUNT}/locks`]: { ...LOCKS(ACCOUNT), __after: 500 }, [`/api/account/${ACCOUNT}/staking-status`]: { ...NOM, __after: 500 }, [`/api/labels/${ACCOUNT}`]: { labels: [{ label: 'Late label', signer: OTHER, score: 1, reportCount: 0 }], __after: 500 }, '/api/labels/': { labels: [] } },
@@ -122,6 +122,15 @@ describe('the account page', () => {
         assert.deepEqual(Array.from(d.querySelectorAll('.ui-page-head .ui-chip'), text), ['Nominator', 'Your account']);
         assert.equal(text(d.querySelector('[data-acct-links] a[href="/wallet"]')), 'Open My Account');
         assert.match(text(d.querySelector('#account-nominations-slot h2')), /^Your validators/);
+    });
+    test('the wallet goes while the page is open: nothing on it speaks to the owner any more', () => {
+        const d = box('own', 1);
+        assert.deepEqual(R.own.errors, []);
+        assert.deepEqual(Array.from(d.querySelectorAll('.ui-page-head .ui-chip'), text), ['Nominator']);
+        assert.equal(d.querySelector('[data-acct-links] a'), null);
+        assert.match(text(d.querySelector('#account-nominations-slot h2')), /^Validators this account nominates/);
+        assert.match(text(d.querySelector('#account-locks-slot')), /^Where the rest is/);
+        assert.doesNotMatch(text(d.querySelector('#account-locks-slot')), /needs you|You can act/);
     });
     test('a late answer for the account the reader left draws nothing and leaves the address and the title alone', () => {
         const d = box('left');

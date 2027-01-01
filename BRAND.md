@@ -69,6 +69,8 @@ has an icon and a word.
 | Blue `#148FE8` | guidance: how-to, timing, "why" | `--accent-blue-text` `#4FABEE` |
 | Red `#FF4D4D` | failure or loss: failed, blocked, invalid | `--accent-red` |
 
+**Balance tiles.** One exception to the colour roles, decided 2027-01-01, for balance tiles only and on the small icon only: Total violet, Transferable green, Locked amber, Reserved or held blue. The colours tell the four balances apart and say nothing about their state. The figures stay white, a tile is never filled with colour, and no other tile, page or chart copies this.
+
 The full roles table (what each colour may appear as, and where it never appears) is in the design spec `2026-11-21-validate-redesign-and-colour-roles.md`, section 2.1.
 
 Tokens live in the `:root` block of `styles.css` (`--accent-*`, with `-tint`, `-line` and `-wash` variants, and

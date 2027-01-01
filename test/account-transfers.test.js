@@ -11,7 +11,7 @@ import * as db from '../db.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { chipHtml } from '../lib/ui-parts.js';
 import { readRepo, stripComments, bodyOf } from './helpers/source.js';
-import { formatUtcDateTime, transferValueCell, transferIndexCell, transferDirection, transferParty, transferColumns } from '../lib/account-transfers.js';
+import { formatUtcDateTime, transferValueCell, transferIndex, transferDirection, transferColumns } from '../lib/account-transfers.js';
 
 const created = [];
 after(() => {
@@ -61,15 +61,16 @@ describe('the account transfers cells', () => {
     });
 
     test('the viewed account is plain text; the other side links to its account page', () => {
-        assert.ok(!transferParty(ME_42, ME, DEPS).includes('<a '), 'the viewed account must not link to itself');
-        assert.ok(transferParty(OTHER, ME, DEPS).startsWith(`<a href="/account/${OTHER}"`));
+        // Amended 2027-01-01 (the account page): the two columns From and To are one, "Other account".
+        const other = transferColumns(ME, DEPS).find(c => c.key === 'other');
+        assert.equal(other.format({ from: ME_42, to: ME }), 'This account', 'the viewed account must not link to itself');
+        for (const r of [{ from: OTHER, to: ME_42 }, { from: ME, to: OTHER }]) assert.ok(other.format(r).startsWith(`<a href="/account/${OTHER}"`));
     });
 
     test('Index links an extrinsic to its transaction and a system transfer to its block', () => {
-        assert.equal(transferIndexCell({ block: 4100200, extrinsicIndex: 3, txHash: '0xabc', eventIndex: 9 }),
-            '<a href="/tx/4100200/0xabc" class="item-link">Extrinsic #4100200-3</a>');
-        assert.equal(transferIndexCell({ block: 4100201, extrinsicIndex: null, txHash: '', eventIndex: 6 }),
-            '<a href="/block/4100201" class="item-link">Event #4100201-6</a>');
+        // Amended 2027-01-01: the index is part of the row's link (the direction); what it says and where it leads are the same.
+        assert.deepEqual(transferIndex({ block: 4100200, extrinsicIndex: 3, txHash: '0xabc', eventIndex: 9 }), { text: 'Extrinsic #4100200-3', href: '/tx/4100200/0xabc' });
+        assert.deepEqual(transferIndex({ block: 4100201, extrinsicIndex: null, txHash: '', eventIndex: 6 }), { text: 'Event #4100201-6', href: '/block/4100201' });
     });
 
     test('Value splits the integer, the fraction and the unit, and escapes each', () => {
@@ -96,17 +97,18 @@ describe('the account transfers cells', () => {
 
     test('the Transfers columns, in order, render each cell for the viewed account', () => {
         const cols = transferColumns(ME, DEPS);
-        assert.deepEqual(cols.map(c => c.label), ['Index', 'Block', 'From', ' ', 'To', 'Value', 'Time', 'Result']);
+        // Amended 2027-01-01 (the account page): Index and Block are in the row's link, From and To are "Other account", the
+        // direction is a word, the time is the age with the date in its title, and the result is a chip.
+        assert.deepEqual(cols.map(c => c.label), ['Direction', 'Value', 'Other account', 'Time', 'Result']);
         const col = key => cols.find(c => c.key === key);
         const row = { block: 7, eventIndex: 2, from: OTHER, to: ME_42, amount: '5 PDEX', timestamp: Date.UTC(2026, 0, 2, 3, 4, 5), status: 'success' };
-        assert.equal(col('block').format(row), '<a href="/block/7" class="item-link">7</a>');
-        assert.ok(col('from').format(row).startsWith('<a href="/account/'), 'the other side links');
-        assert.ok(!col('to').format(row).includes('<a '), 'the viewed account does not');
+        assert.ok(col('other').format(row).startsWith('<a href="/account/'), 'the other side links');
+        assert.match(col('direction').search(row), /\b7\b/, 'the block is found by the search');
         assert.equal(col('direction').filter.derive(row), 'in');
-        assert.equal(col('direction').format(row), '<span class="dir-pill in">IN</span>');
-        assert.equal(col('direction').format({ from: OTHER, to: OTHER }), '', 'no pill when neither side is the account');
-        assert.equal(col('timestamp').format(row), `<span title="ago:${row.timestamp}">2026-01-02 03:04:05 (UTC)</span>`);
-        assert.match(col('status').format(row), /bxs-check-circle/);
+        assert.match(col('direction').format(row), /^<a href="\/block\/7" class="item-link acct-lead">.*<span>Received <span class="ui-caption">Event #7-2<\/span><\/span><\/a>$/);
+        assert.match(col('direction').format({ ...row, to: OTHER }), /<span>Transfer </, 'no direction when neither side is the account');
+        assert.equal(col('timestamp').format(row), `<span title="2026-01-02 03:04:05 (UTC)">ago:${row.timestamp}</span>`);
+        assert.match(col('status').format(row), /^<span class="ui-chip is-positive">.*Success<\/span>$/);
         assert.ok(col('amount').sort({ numericAmount: 1 }, { numericAmount: 2 }) < 0);
     });
 });
@@ -118,8 +120,10 @@ describe('a treasury payout on the Transfers tab', () => {
     test('IN for the beneficiary, OUT for the treasury; Index names the proposal and links the block', () => {
         assert.equal(transferDirection(payout, ME, DEPS.same), 'in');
         assert.equal(transferDirection(payout, OTHER, DEPS.same), 'out');
-        assert.equal(transferIndexCell(payout), '<a href="/block/250" class="item-link">Treasury proposal #12</a>');
-        assert.equal(transferIndexCell({ ...payout, value: '<b>' }), '<a href="/block/250" class="item-link">&lt;b&gt;</a>');
+        const lead = (r) => transferColumns(ME, DEPS)[0].format(r);
+        assert.deepEqual(transferIndex(payout), { text: 'Treasury proposal #12', href: '/block/250' });
+        assert.ok(lead(payout).includes('Received <span class="ui-caption">Treasury proposal #12</span>'));
+        assert.ok(lead({ ...payout, value: '<b>' }).includes('<span class="ui-caption">&lt;b&gt;</span>'));
     });
 
     test('it is in the account list and count, and out of the chain-wide list and charts', () => {
