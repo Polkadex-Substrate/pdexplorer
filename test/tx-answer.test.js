@@ -33,6 +33,7 @@ describe('finalized', () => {
     });
     test('nothing is said between the two marks, or without them', () => {
         assert.equal(of({ block: 119, verified: at(110) }), undefined);
+        assert.equal(of({ block: 120, verified: at(110) }), undefined, 'the finalized block itself is not "not final"');
         assert.equal(of({ finalized: null, verified: null }), undefined);
         assert.equal(of({ block: null }), undefined);
     });

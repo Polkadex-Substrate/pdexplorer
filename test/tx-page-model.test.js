@@ -144,9 +144,9 @@ describe('the network fee', () => {
     test('in another asset: its own unit, and no total', () => {
         const events = [moved(ALICE, BOB, PDEX), event('assetConversionTxPayment', 'AssetTxFeePaid', ALICE, 1500000n, 0n, { WithId: 7 }), ...eventsOf([], { fee: null })];
         const m = txModel(answer(send(BOB, PDEX), events, { assets: { 7: { symbol: 'USDT', decimals: 6 } } }));
-        assert.deepEqual([text(row(m, 'fee')), row(m, 'fee').note], ['1.5 USDT', 'Paid by the sender.']);
+        assert.deepEqual([text(row(m, 'fee')), row(m, 'fee').note], ['1.5 USDT (asset 7)', 'Paid by the sender.']);
         assert.equal(row(m, 'total'), undefined);
-        assert.equal(text(row(txModel(answer(send(BOB, PDEX), events)), 'fee')), '1,500,000 units');
+        assert.equal(text(row(txModel(answer(send(BOB, PDEX), events)), 'fee')), '1,500,000 units (asset 7)');
     });
 });
 
@@ -155,11 +155,35 @@ describe('another asset', () => {
     const events = eventsOf([event('assets', 'Transferred', 7, ALICE, BOB, 2500000n)]);
     test('with its symbol and decimals when the answer has them, else in raw units', () => {
         const m = txModel(answer(call, events, { assets: { 7: { symbol: 'USDT', decimals: 6 } } }));
-        assert.equal(m.title, 'Transfer of 2.5 USDT');
-        assert.deepEqual([text(row(m, 'amount')), text(row(m, 'from')), text(row(m, 'to')), m.chip.text], ['2.5 USDT', ALICE, BOB, 'Succeeded']);
+        assert.equal(m.title, 'Transfer of 2.5 USDT (asset 7)');
+        assert.deepEqual([text(row(m, 'amount')), text(row(m, 'from')), text(row(m, 'to')), m.chip.text], ['2.5 USDT (asset 7)', ALICE, BOB, 'Succeeded']);
         assert.equal(row(m, 'total'), undefined, 'the fee is PDEX');
         const raw = txModel(answer(call, events));
-        assert.deepEqual([raw.title, text(row(raw, 'amount'))], ['Transfer of 2,500,000 units', '2,500,000 units']);
+        assert.deepEqual([raw.title, text(row(raw, 'amount'))], ['Transfer of 2,500,000 units (asset 7)', '2,500,000 units (asset 7)']);
+    });
+    // Whoever makes an asset chooses its symbol, so it can be called PDEX.
+    test('one that calls itself PDEX never reads as PDEX: its number is part of every amount', () => {
+        const assets = { 7: { symbol: 'PDEX', decimals: 12 } }, pay = ex.assets.transfer(7, BOB, 5n * PDEX), paid = event('assets', 'Transferred', 7, ALICE, BOB, 5n * PDEX);
+        const m = txModel(answer(pay, eventsOf([paid]), { assets }));
+        assert.deepEqual([m.title, text(row(m, 'amount'))], ['Transfer of 5 PDEX (asset 7)', '5 PDEX (asset 7)']);
+        assert.match(m.seo.title, /^Transfer of 5 PDEX \(asset 7\) - /);
+        assert.match(m.seo.description, /^5 PDEX \(asset 7\) sent from /);
+        const failed = txModel(answer(pay, eventsOf([], { error: SHORT }), { assets }));
+        assert.deepEqual([failed.title, failed.panel.title, text(row(failed, 'amount'))], ['Transfer of 5 PDEX (asset 7) failed', 'Failed. The 5 PDEX (asset 7) was not sent.', '5 PDEX (asset 7)']);
+        const batch = txModel(answer(ex.utility.batch([pay, send(CAROL, PDEX)]), eventsOf([paid, ran(), moved(ALICE, CAROL, PDEX), ran(), batchDone()]), { assets }));
+        assert.deepEqual(batch.batch.rows.map(r => [r.value.title, r.value.amount.text]), [['Transfer of 5 PDEX (asset 7)', '5 PDEX (asset 7)'], ['Transfer of 1 PDEX', '1 PDEX']]);
+        assert.deepEqual([text(row(batch, 'pdexMoved')), text(row(batch, 'assetMoved-7'))], ['1 PDEX', '5 PDEX (asset 7)']);
+    });
+    test('a symbol with marks that turn the reading direction cannot hide that number', () => {
+        const m = txModel(answer(call, events, { assets: { 7: { symbol: 'PD\u202eEX\u2066\u200f', decimals: 6 } } }));
+        assert.equal(m.title, 'Transfer of 2.5 PDEX (asset 7)');
+    });
+    test('one unit is "1 unit", and decimals that cannot be right are not used', () => {
+        const one = ex.assets.transfer(7, BOB, 1n), took = eventsOf([event('assets', 'Transferred', 7, ALICE, BOB, 1n)]);
+        assert.equal(text(row(txModel(answer(one, took)), 'amount')), '1 unit (asset 7)');
+        assert.equal(txModel(answer(one, eventsOf([], { error: SHORT }))).panel.title, 'Failed. The 1 unit (asset 7) was not sent.');
+        assert.equal(txModel(answer(call, eventsOf([], { error: SHORT }))).panel.title, 'Failed. The 2,500,000 units (asset 7) were not sent.');
+        for (const decimals of [61, 255, -1, 1.5]) assert.equal(text(row(txModel(answer(one, took, { assets: { 7: { symbol: 'USDT', decimals } } })), 'amount')), '1 unit (asset 7)', String(decimals));
     });
     test('the transfer of a different asset does not prove it', () => neverASuccess(txModel(answer(call, eventsOf([event('assets', 'Transferred', 8, ALICE, BOB, 2500000n)])))));
 });
@@ -184,6 +208,21 @@ describe('a batch', () => {
         const last = m.batch.rows[2];
         assert.deepEqual([last.chip.text, last.value.amount.text, last.note, last.chainError], ['Failed', '3 PDEX', 'Not sent.', 'token.FundsUnavailable']);
         neverASuccess(m);
+    });
+    test('with one action that no event proves: nothing of it is called a success', () => {
+        const m = txModel(answer(ex.utility.batch([send(BOB, PDEX), send(CAROL, PDEX)]), eventsOf([moved(ALICE, BOB, PDEX), ran(), ran(), batchDone()])));
+        assert.deepEqual([m.chip.text, m.batch.rows.map(r => r.chip.text)], ['Result not known', ['Ran', 'Not known']]);
+        neverASuccess(m);
+    });
+    test('with a mark left over after the last action: the result is not known', () => {
+        const m = txModel(answer(three(), eventsOf([moved(ALICE, BOB, PDEX), ran(), moved(ALICE, CAROL, 2n * PDEX), ran(), moved(ALICE, BOB, 3n * PDEX), ran(), batchDone(), itemFailed(SHORT)])));
+        assert.equal(m.chip.text, 'Result not known');
+        neverASuccess(m);
+    });
+    test('the total is exact where a floating point number is not', () => {
+        const big = 9007199254740993n * PDEX;
+        const m = txModel(answer(ex.utility.batch([send(BOB, big), send(CAROL, 1n)]), eventsOf([moved(ALICE, BOB, big), ran(), moved(ALICE, CAROL, 1n), ran(), batchDone()])));
+        assert.equal(text(row(m, 'pdexMoved')), '9,007,199,254,740,993.000000000001 PDEX');
     });
     test('that stopped at its first action did nothing', () => {
         const m = txModel(answer(three(), eventsOf([stopped(0, SHORT)])));
@@ -340,7 +379,7 @@ describe('what the answer does not have', () => {
         const of = (finalized) => txModel(answer(send(BOB, PDEX), eventsOf([moved(ALICE, BOB, PDEX)]), { finalized })).finality;
         assert.deepEqual(of(true), { state: 'final', chip: { text: 'Final', tone: 'neutral', icon: 'lock' }, line: null });
         assert.equal(of(false).chip.text, 'Not final yet');
-        assert.equal(of(false).line, 'A block is usually final within a minute. Until then it can still be replaced.');
+        assert.equal(of(false).line, 'A block is usually final within a minute. Until then it can still be replaced. Reload the page to check.');
         assert.equal(of(undefined), null);
     });
 });

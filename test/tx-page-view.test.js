@@ -90,7 +90,7 @@ describe('a transfer', () => {
     test('not final yet: the amber chip and its line; nothing is said when the answer does not say', () => {
         const b = page(paid({ finalized: false }));
         assert.equal(text(b.querySelector('.ui-page-head .is-wait')), 'Not final yet');
-        assert.equal(text(b.querySelector('.tx-final')), 'A block is usually final within a minute. Until then it can still be replaced.');
+        assert.equal(text(b.querySelector('.tx-final')), 'A block is usually final within a minute. Until then it can still be replaced. Reload the page to check.');
         const silent = page(paid({ finalized: undefined }));
         assert.equal(silent.querySelectorAll('.ui-page-head .ui-chip').length, 1);
         assert.equal(silent.querySelector('.tx-final'), null);
@@ -111,6 +111,10 @@ describe('text somebody else chose', () => {
         assert.equal(text(name.parentNode.querySelector('a.address-cell')), ALICE);
         const asked = Array.from(b.querySelectorAll('[aria-labelledby="tx-asked"] a')).map(text);
         assert.equal(asked[0], `${EVIL} (${BOB.slice(0, 6)}…${BOB.slice(-5)})`);
+    });
+    test('a name in a call cannot turn the reading direction of the address beside it', () => {
+        const a = { ...answer(ex.staking.nominate([BOB]), eventsOf([])), names: { [BOB]: 'Nor\u202ema\u2069l' } };
+        assert.equal(text(page(a).querySelector('[aria-labelledby="tx-asked"] a')), `Normal (${BOB.slice(0, 6)}…${BOB.slice(-5)})`);
     });
     test('every text of a model is escaped, whatever its kind', () => {
         const row = (kind, value) => ({ id: kind, label: EVIL, kind, value, note: EVIL, copy: { text: EVIL, label: EVIL } });
@@ -136,7 +140,7 @@ describe('the parts for an expert', () => {
     });
     test('the call is open only when it is more than a plain transfer', () => {
         assert.equal(page(paid()).querySelector('#tx-asked'), null);
-        assert.equal(text(page(answer(ex.staking.nominate([BOB]), eventsOf([]))).querySelector('#tx-asked')), 'What was asked');
+        assert.equal(text(page(answer(ex.staking.nominate([BOB]), eventsOf([]))).querySelector('#tx-asked')), 'What was requested');
     });
     test('events that are not at hand are said so, never counted as 0', () => {
         const b = page({ ...paid(), eventTrees: undefined });
@@ -226,6 +230,17 @@ test('not found, searching: the line names the block before the page moves', asy
     b.querySelector('#tx-recover-btn').click();
     for (let i = 0; i < 20; i++) await Promise.resolve();
     assert.deepEqual(went, [['tx/1234/' + HASH, 'Found in block #1,234. Opening…']]);
+});
+
+test('not found, searching: a reader who has gone to another page stays there, whatever the search answers', async () => {
+    const b = boxOf(view.txNotFoundHtml({ hash: HASH, block: 100, badHash: false, depth: 0 })), went = [];
+    let here = true, done;
+    view.wireTxNotFound(b, { hash: HASH, block: 100, badHash: false, go: (p) => went.push(p), stillHere: () => here, find: () => new Promise((ok) => { done = ok; }) });
+    b.querySelector('#tx-recover-btn').click();
+    here = false;
+    done({ found: true, block: 1234, txHash: HASH });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.deepEqual(went, []);
 });
 
 test('no pink, no em or en dash and no request in the page; its styles use tokens only', () => {

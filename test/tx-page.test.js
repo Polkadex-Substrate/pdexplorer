@@ -27,6 +27,11 @@ describe('the transaction page', () => {
             missing: { path, api: api({ __status: 404, error: 'Extrinsic not found in block' }), steps: [META, LINK] },
             bad: { path: 'tx/123/not-a-hash', steps: [META] },
             unread: { path, api: api({ __status: 503, error: 'Cannot decode events at this historical block (the node may have pruned its state).' }), steps: [{ dump: BOX }, META, { click: '#tx-retry' }, { dump: BOX }] },
+            early: { path, api: api({ ...A, finalized: false }), steps: [META] },
+            silent: { path, api: api({ ...A, finalized: undefined }), steps: [META] },
+            unknown: { path, api: api({ ...A, eventTrees: undefined }), steps: [META] },
+            left: { path, api: { '/api/extrinsic-by-hash/': { found: true, block: 7, txHash: HASH, __after: 400 }, ...api({ __status: 404, error: 'Extrinsic not found in block' }) },
+                steps: [{ click: '#tx-recover-btn' }, { click: `${BOX} .ui-page-back`, wait: 800 }, { js: 'location.pathname' }] },
             starting: { path, api: api({ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }), steps: [{ dump: BOX }] },
             limited: { path, api: api({ __status: 429, error: 'Too many requests. Wait a minute, then try again.' }), steps: [{ dump: BOX }] },
             visited: { path: 'about', api: api(A), steps: [{ js: `(() => { const a = document.createElement('a'); a.href = '/${path}'; a.id = 'go-tx'; document.querySelector('.app-container').append(a); })()` }, { click: '#go-tx', wait: 250 }, LINK, BACK, { js: 'location.pathname' }] },
@@ -71,6 +76,10 @@ describe('the transaction page', () => {
         for (const [k, i] of [['loading', 1], ['missing', 0], ['bad', 0], ['unread', 1]]) { const m = meta(k, i); assert.match(m[2], /^noindex/, k); assert.match(m[3], /^noindex/, k); assert.doesNotMatch(m[0] + m[1], /[\u2013\u2014]/, k); }
         assert.equal(meta('missing', 0)[0], 'Transaction not found - Polkadex Explorer');
     });
+    test('a block that can still be replaced, and a result that is not known, are not for a search engine either', () => {
+        for (const k of ['early', 'silent', 'unknown']) { const m = meta(k, 0); assert.match(m[2], /^noindex/, k); assert.match(m[3], /^noindex/, k); }
+    });
+    test('the search through recent blocks opens nothing once the reader is on another page', () => assert.equal(P.left.dumps.at(-1), '/transactions'));
     test('loading: the head and the line, and nothing that looks like a result', () => {
         const d = box('loading');
         assert.deepEqual([text(d.querySelector('h1')), text(d.querySelector('[role="status"].ui-state'))], ['Transaction', 'Loading transaction…']);
