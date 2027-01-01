@@ -20,7 +20,7 @@ test('Runtime & RPC mounts the real composer with live identity and cleans up on
     const api = { registry, runtimeMetadata: registry.metadata, genesisHash: { toHex: () => fixture.genesisHash },
         runtimeVersion: { specVersion: 394, transactionVersion: 3 } };
     const sandbox = vm.createContext({
-        document: win.document, globalApi: api, mountExtrinsicWorkspace, mountRuntimeApis, mountDirectRpc, mountPlayground, mountRuntimeTools, waitGlobalApi:async()=>api,
+        document: win.document, globalApi: api, mountExtrinsicWorkspace, openResults: {}, mountRuntimeApis, mountDirectRpc, mountPlayground, mountRuntimeTools, waitGlobalApi:async()=>api,
         walletSession: { revision: () => 1, source: () => null, onActiveAccountChange: () => () => {} },
         getStoredWallet: () => null, multisigStore: { list: () => [] }, capabilitySession: { error: () => null, subscribe: fn => { watches.add(fn); return () => watches.delete(fn); } },
         pageScope: { add: fn => cleanup.push(fn) }, chainStateMeta: { pallets: [] },

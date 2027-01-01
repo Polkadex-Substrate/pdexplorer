@@ -306,6 +306,20 @@ describe('the storage is not trusted', () => {
         b.set(Array.from({ length: 30 }, (_, i) => good({ id: 'manyrows' + i, at: T0 - i * 1000 }))); const p = b.page(); assert.equal(p.mine('send').length, 20);
         b.now += 10; await p.hand('ledger', UNSTAKE); const rows = b.rows(); assert.equal(rows.length, 20); assert.ok(rows.some(r => r.group === 'ledger')); assert.equal(Math.min(...rows.map(r => r.at)), T0 - 18_000);
     });
+    test('transactions of forms and the others do not push each other out: the newest 20 of each are kept', async () => {
+        const call = (i) => 'call:0x' + String(i).padStart(64, '0'), DONE = { action: 'Call' };
+        const b = browser(), p = b.page(); await p.hand('send', PAY);
+        for (let i = 0; i < 25; i++) { b.now += 1000; await p.hand(call(i), DONE); }
+        const groups = () => b.rows().map(r => r.group);
+        assert.deepEqual(groups(), ['send', ...Array.from({ length: 20 }, (_, i) => call(i + 5))]);
+        const late = b.page(); assert.equal(late.mine('send').length, 1); await assert.rejects(late.hand('send', PAY), /not sent/);
+        for (let i = 0; i < 25; i++) { b.now += 1000; await p.hand('second:' + i, { action: 'Second', n: i }); }
+        assert.deepEqual(groups(), [...Array.from({ length: 20 }, (_, i) => call(i + 5)), ...Array.from({ length: 20 }, (_, i) => 'second:' + (i + 5))]);
+        // What another page left behind is cut in the same way when it is read.
+        const mixed = (n, group, what, id) => Array.from({ length: n }, (_, i) => good({ id: id + i, group: group(i), what, at: T0 - i * 1000 }));
+        b.now = T0; b.set([...mixed(22, call, DONE, 'callrow-'), ...mixed(3, () => 'send', PAY, 'sendrow-')]); const q = b.page(); q.store.prune();
+        assert.equal(b.rows().length, 23); assert.equal(q.mine('send').length, 3); assert.equal(q.mine(call(19)).length, 1); assert.equal(q.mine(call(20)).length, 0);
+    });
     test('no storage, one that is refused, throws on read or on write, or is full: as without a store, no error', async () => {
         const no = () => { throw new Error('QuotaExceededError'); };
         const areas = { read: { getItem: no, setItem: no, removeItem: no }, write: { getItem: () => null, setItem: no, removeItem: no }, empty: {} };

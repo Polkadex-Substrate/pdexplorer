@@ -164,8 +164,8 @@ describe('the words around it', () => {
         const rows = [...doc.querySelectorAll('tr')].map(r => [...r.querySelectorAll('td')].map(c => c.textContent.trim())), i = rows.findIndex(r => r[0] === KEY);
         assert.ok(i > 0, 'no row for ' + KEY); assert.equal(rows[i - 1][0], 'pdex_known_results');
         assert.deepEqual(rows[i].slice(1), [
-            'For a transfer, stake, unstake, stake again or second you sent in the last 30 minutes and whose result was not known yet: your account address, what it was, the amount, the recipient of a transfer, the transaction number, hash and last block, the time and the network. No signature.',
-            'So the explorer can warn you before you send the same thing twice, after a reload or in another tab. Removed when this browser learns the result. A transfer can stay for the full 30 minutes, so the explorer can still ask before you send the same one again. Not used after 30 minutes, and deleted the next time the explorer is open.']);
+            'For a transfer, stake, unstake, stake again or second, or a transaction from a form (asset, bounty, proposal, proxy and others), that you sent in the last 30 minutes and whose result was not known yet: your account address, what it was, the amount, the recipient of a transfer, the transaction number, hash and last block, the time and the network. Of a form transaction only a fingerprint is kept in place of what it was. No signature.',
+            'So the explorer can warn you before you send the same thing twice, after a reload or in another tab. Removed when this browser learns the result. A transfer or a form transaction can stay for the full 30 minutes, so the explorer can still hold back the same one or ask you before it goes out again. Not used after 30 minutes, and deleted the next time the explorer is open.']);
         assert.equal(isResetKey(KEY), true); assert.equal(isResetKey(lib.STORE_KEY), true);
     });
     test('Reset says that it forgets the transactions without a known result, on the page and in the dialog', () => {
