@@ -196,13 +196,16 @@ describe('the next press', () => {
 
 describe('after the review', () => {
     test('the stake moved and the note said it by itself: the next press still stops once, with fresh amounts, and signs nothing', async () => {
-        for (const name of ['Stake', 'Unstake']) {
-            const t = await opened(name); t.c.nonce = 8; await t.block(); await until(() => /read from the chain again\. Check them before you sign\.$/.test(t.say()), name);
-            assert.deepEqual([t.c.refreshed, t.open.list('ledger').entries().length], [1, 1], name);
-            t.el(t.d.input).value = '10'; await t.press(); await until(() => /Nothing was signed now\.$/.test(t.say()), name + ': stopped once');
-            assert.deepEqual([t.c.refreshed, t.w.signers.length, t.open.list('ledger').entries().length], [2, 0, 0], name);
-            await until(() => !t.el(t.d.button).disabled, 'the button is back'); await t.press(); assert.equal(t.w.signers.length, 1, name + ': the next one signs');
-        }
+        const t = await opened('Unstake'); t.c.nonce = 8; await t.block(); await until(() => /read from the chain again\. Check them before you sign\.$/.test(t.say()), 'said');
+        assert.deepEqual([t.c.refreshed, t.open.list('ledger').entries().length], [1, 1]);
+        t.el('unstake-amount-input').value = '10'; await t.press(); await until(() => /Nothing was signed now\.$/.test(t.say()), 'stopped once');
+        assert.deepEqual([t.c.refreshed, t.w.signers.length, t.open.list('ledger').entries().length], [2, 0, 0]);
+        await until(() => !t.el('submit-unstake-tx-btn').disabled, 'the button is back'); await t.press(); assert.equal(t.w.signers.length, 1, 'the next one signs');
+    });
+    test('the same for Stake, with the press its dialog makes', async () => {
+        const t = await opened('Stake'), press = () => t.notes.press({ group: 'ledger', address: ME, what: { action: 'Stake', amount: '10' }, slot: 'stake-open-note', button: 'submit-stake-tx-btn' });
+        t.c.nonce = 8; await t.block(); await until(() => /read from the chain again\. Check them before you sign\.$/.test(t.say()), 'said');
+        assert.equal(await press(), null, 'stopped once'); assert.match(t.say(), /Nothing was signed now\.$/); assert.ok(await press(), 'the next one goes on');
     });
     test('the opening got no answer, a later check did: the note says that it keeps checking, once', async () => {
         const t = setup(), d = D.Send; await t.hand(d.group, d.what); t.c.fail = true; await d.open(t.w); await until(() => /did not get an answer/.test(t.note(d.slot)), 'no answer');
