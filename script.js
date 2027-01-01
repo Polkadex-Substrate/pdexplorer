@@ -6689,12 +6689,14 @@ function stashesDeps() {
 // /validate/setup (lib/validator-setup-view.js): signs through submitSignedTx; remounted on a wallet change.
 function validateSetupDeps(watch) {
     if (watch) pageScope.add(walletSession.onActiveAccountChange(() => { const p = mountValidatorSetup(document.getElementById('validate-root'), validateSetupDeps(false)); markHeaderOutline(); Promise.resolve(p).then(markHeaderOutline, markHeaderOutline); }));
+    const walletPageShows = (a) => isWalletRoute(readRouteFromLocation()) && isSameAddress((currentWalletData || {}).address, a);
     return { account: walletSession.getActiveAccount(), getApi: () => globalApi, isMultisig: (a) => !!multisigStore.find(a), revision: () => walletSession.revision(),
         findMultisig: (a) => multisigStore.find(a), multisigReview: (o) => multisigUI.review(o),
         submit: (o) => submitSignedTx(o), fetchJson: fetchApiJson, helpIcon, esc: stakingEscapeHtml, shortAddr: stakingShortAddress, isAddress: isSearchableAddress, post: postAction,
         isSame: isSameAddress, renderCall: (c) => renderCallHtml(callToTree(c), {}, { raw: false }), touch: () => countdownTick.touch(),
-        // Manage asks before it adds to the bond (lib/open-result-view.js). The amounts of a loaded wallet page of this account are read again too.
-        openPress: (o) => openPress({ ...o, refresh: async (a) => (!isSameAddress((currentWalletData || {}).address, a) || await readStakeAgain(a)) && o.refresh() }) };
+        // Manage asks before it adds to the bond (lib/open-result-view.js), and reads its own amounts again. Those of the wallet page too
+        // when it is on screen; otherwise form() leaves them to the next Stake or Unstake there, which reads them before it signs.
+        openPress: (o) => openPress({ ...o, form: (a) => !walletPageShows(a), refresh: async (a) => (!walletPageShows(a) || await readStakeAgain(a)) && o.refresh() }) };
 }
 
 function submitStakingSearch() {
@@ -9257,11 +9259,12 @@ async function submitUnstakeTx(event, hold = null) {
 
 // A refusal of the network in plain words: what to look at first, then what to do. The chain answers a refused unbond with a
 // WASM trap (what stays would be below minNominatorBond, or the stash still nominates with nothing bonded), not with a reason.
+// Only a refusal at the door: a failure in a block (staking.InsufficientBond too) charged the fee and keeps the card's sentence.
 // m: the model of the status card. An end that can still go through keeps its own words.
 function decodeUnstakeError(rawErr, ctx, friendly, m) {
     if (notConfirmed(m)) return friendly;
     const msg = rawErr ? String(rawErr.message ?? rawErr) : '', { active, minBond, isFullUnbond } = ctx || {};
-    if (/wasm.*unreachable|TaggedTransactionQueue|Verification Error.*1002|InsufficientBond/i.test(msg)) {
+    if (/wasm.*unreachable|TaggedTransactionQueue|Verification Error.*1002/i.test(msg)) {
         // Max was used, with chill() in the same batch: the stake on the chain moved (a slash, another unstake).
         if (isFullUnbond) return 'The network refused this unstake, although it was for the full amount. Your stake on the chain may have changed since this page loaded. Look at your account page first, then reload this page before you try again.';
         return `The network refused this unstake. The usual reason is that what stays staked would be below the network minimum${minBond > 0 ? ` of ${stakingFormatPDEX(minBond)} PDEX` : ''}. Look at your account page first. `

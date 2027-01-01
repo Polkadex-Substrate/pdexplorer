@@ -905,7 +905,9 @@ async function getBlockCached(blockHash) {
     const hit = blockCache.get(key);
     if (hit !== undefined) return hit;
     const block = await globalApi.rpc.chain.getBlock(blockHash);
-    if (block) blockCache.set(key, block);
+    // For a block it does not have the node answers nothing, and the api makes an empty block of that. It can have it later,
+    // so it is not kept. Every real block after the first holds at least its own time.
+    if (block && block.block?.extrinsics?.length !== 0) blockCache.set(key, block);
     return block;
 }
 
@@ -4184,21 +4186,27 @@ function normalizeExtrinsicHash(raw) {
 
 // Inspect a single block's extrinsics for one matching `txHash`. Returns
 // { extIndex, targetExt, blockNumber } on hit, null on miss (the block was read and
-// does not hold it) or undefined when the block could not be read. Pulled out
+// does not hold it) or undefined when the block could not be read, also when the
+// node does not have it: above its head, or no longer kept. Pulled out
 // of the route handler so the ±2 neighbour-block fallback can reuse it
 // without duplicating the iteration.
 async function findExtrinsicInBlock(blockNumberOrHash, txHash) {
     let blockHash = blockNumberOrHash;
-    if (/^\d+$/.test(String(blockNumberOrHash))) {
+    const asked = /^\d+$/.test(String(blockNumberOrHash)) ? parseInt(blockNumberOrHash, 10) : null;
+    if (asked !== null) {
         try {
-            blockHash = await getBlockHashCached(parseInt(blockNumberOrHash, 10));
+            blockHash = await getBlockHashCached(asked);
         } catch (_e) { return undefined; }
     }
+    // Nothing from the node becomes a hash of zeros, and the block for that an empty one with number 0 (types of the api).
+    if (blockHash == null || /^0x0*$/.test(String(blockHash))) return undefined;
     let signedBlock;
     try { signedBlock = await getBlockCached(blockHash); }
     catch (_e) { return undefined; }
     if (!signedBlock) return undefined;
+    if (asked !== null && signedBlock.block.header.number.toNumber() !== asked) return undefined;
     const extrinsics = signedBlock.block.extrinsics || [];
+    if (!extrinsics.length && asked !== 0) return undefined;   // only the first block of the chain has none
     for (let i = 0; i < extrinsics.length; i++) {
         if (extrinsics[i].hash.toHex() === txHash) {
             return {
