@@ -4018,7 +4018,7 @@ function routeTo(target) {
                 fetchTxDetails(detailId, detailId2);
             } else if (mainTarget === 'staking-rewards') {
                 initStakingRewardsPage(detailId);
-                bindStakingTools(document.getElementById('staking-maintenance'), () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
+                bindStakingTools(document.getElementById('staking-maintenance'), () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope, openResults);
             } else if (mainTarget === 'validate') {
                 initValidatePage(detailId);
             } else if (mainTarget === 'wallet') {
@@ -4091,7 +4091,7 @@ function routeTo(target) {
             } else if (mainTarget === 'assets') {
                 mountAssetDirectory(document.getElementById('asset-directory'), { getApi: waitGlobalApi,
                     signing: {
-                        getContext: () => ({api:globalApi,address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),error:capabilitySession.error()}),
+                        getContext: () => ({api:globalApi,address:getStoredWallet(),source:walletSession.source(),revision:walletSession.revision(),open:openResults,error:capabilitySession.error()}),
                         multisigs: () => multisigStore.list(),
                         watch: reset => { pageScope.add(walletSession.onActiveAccountChange(reset)); pageScope.add(capabilitySession.subscribe(reset)); pageScope.add(reset); },
                         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer
@@ -4105,7 +4105,7 @@ function routeTo(target) {
                     search: window.location.search, waitApi: waitGlobalApi, lists: chainPages,
                     getSigner: async () => (await resolveWalletSigner(message=>{throw new Error(message);})).signer,
                     watch: reset=>{pageScope.add(walletSession.onActiveAccountChange(reset));pageScope.add(capabilitySession.subscribe(reset));pageScope.add(reset);},
-                    getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(),
+                    getContext: () => ({ api: globalApi, address: getStoredWallet(), source:walletSession.source(), revision: walletSession.revision(), open: openResults,
                         error: capabilitySession.error() || (readRouteFromLocation() !== mainTarget ? 'Page closed.' : null) }),
                     send: (options, params) => submitSignedTx({ ...options, action: { key: 'preimage.manage', params } })
                 };
@@ -5109,7 +5109,7 @@ async function renderRuntimePage() {
         editor, getApi:()=>capabilitySession.error()?null:globalApi, watch:fn=>capabilitySession.subscribe(fn)
     }));
     const workspace = mountExtrinsicWorkspace(root.querySelector('#rt-submit'), {
-        editor, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
+        editor, open: openResults, getContext: () => ({ ...getRuntime(), api: globalApi, address: getStoredWallet(),
             revision: walletSession.revision(), source: walletSession.source() }),
         watch: refresh => {
             const stopRuntime = capabilitySession.subscribe(() => { editor.refresh(); refresh(); });
@@ -8236,7 +8236,7 @@ function mountWalletSecurity() {
     if (!address || !globalApi || !walletSections.tabs.opened('security') || !isSameAddress(getStoredWallet(), address) || multisigStore.find(address)) return;
     for (const [id, on, bind] of [['wallet-indices', globalApi.query?.indices, bindWalletIndices], ['wallet-recovery', globalApi.query?.recovery, bindWalletRecovery]]) {
         const root = document.getElementById(id);
-        if (root && on && !root.firstChild) bind(root, address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope);
+        if (root && on && !root.firstChild) bind(root, address, () => globalApi, walletSession, capabilitySession, resolveWalletSigner, pageScope, openResults);
     }
 }
 
@@ -9334,7 +9334,7 @@ async function openIdentityModal() {
     allowSign(submitBtn, false);
     try {
         const editor = await mountIdentityEditor(modal, {
-            getContext: () => ({api:globalApi,address:getStoredWallet(),revision:walletSession.revision(),
+            getContext: () => ({api:globalApi,address:getStoredWallet(),revision:walletSession.revision(),open:openResults,
                 source:walletSession.source(),error:capabilitySession.error()}),
             getSigner: async (wanted) => (await resolveWalletSigner(message => { throw new Error(message); }, null, wanted))?.signer,
             valid: () => modal.identityLoad === token
@@ -11880,7 +11880,7 @@ async function submitSignedTx({ buildTx, beforeBroadcast, label, button, busyTex
 let treasuryData = null;
 function bindTreasuryControls(root) {
     const ui = mountTreasuryMaintenance(root, {
-        getContext: () => ({ api: globalApi, address: getStoredWallet(), source: walletSession.source(), revision: walletSession.revision(), error: capabilitySession.error() }),
+        getContext: () => ({ api: globalApi, address: getStoredWallet(), source: walletSession.source(), revision: walletSession.revision(), open: openResults, error: capabilitySession.error() }),
         getSigner: async () => (await resolveWalletSigner(message => { throw new Error(message); })).signer,
         watch: reset => {
             const offWallet = walletSession.onActiveAccountChange(reset), offRuntime = capabilitySession.subscribe(reset);
