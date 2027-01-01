@@ -14,6 +14,7 @@ import { REVIEW_CHANGED } from '../lib/call-review.js';
 import { createOpenResults, UNKNOWN_MS } from '../lib/open-result.js';
 import { createOpenStore, STORE_KEY } from '../lib/open-result-store.js';
 import { showTxResult } from '../lib/sign-wait.js';
+import { SIGNING_CAP_MS } from '../lib/tx-status.js';
 import { HELP_TOPICS } from '../lib/help-topics.js';
 import { chainFixture, reviewWorld, addr } from './helpers/call-review-world.js';
 import { readRepo } from './helpers/source.js';
@@ -66,10 +67,12 @@ function bench({ storage = memoryStorage(), memory = true } = {}) {
 }
 const line = (r) => { const win = new Window(); windows.push(win); const p = win.document.createElement('p'); p.setAttribute('role', 'status'); showTxResult(p, r.end, r.error); return p; };
 const links = (el) => [...el.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.textContent]);
+// The look costs nothing that was typed: the link opens a new tab, and its name says so.
+const newTab = (el) => { for (const a of el.querySelectorAll('a')) assert.deepEqual(['target', 'rel', 'aria-label'].map(k => a.getAttribute(k)), ['_blank', 'noopener', a.textContent + ' (opens in a new tab)']); };
 function isNote(r, href, label) {
     const el = line(r);
     assert.equal(el.getAttribute('data-state'), 'note'); assert.equal(el.querySelectorAll('i.bx-info-circle').length, 1);
-    assert.deepEqual(links(el), [[href, label]]);
+    assert.deepEqual(links(el), [[href, label]]); newTab(el);
 }
 const SENT = 'You already sent exactly this at 14:25', AGAIN = 'Press the button again to send another one.', NONE = 'Nothing was signed now.';
 const OPEN = SENT + ' and the result is not known yet. It can still go through, so it is not sent a second time.';
@@ -130,6 +133,28 @@ describe('the press when an earlier one of the same transaction is there', () =>
         assert.equal((await b.press()).error, null);
         assert.deepEqual(b.counts(), [2, 2, 2]);
     });
+    test('the edges of the full search: one possible block that was not searched, at either end, and it is over, not gone', async () => {
+        for (const [low, high, gone] of [[0, 0, true], [1, 0, false], [0, 1, false]]) {
+            const b = bench(); await b.openEnd();
+            const { block, after } = JSON.parse(b.storage.m.get(STORE_KEY))[0];   // it can be in a block from after + 1 to block - 1
+            b.final = { height: 400, nonce: 5 }; b.found = { found: false, fromBlock: block - 1 - high, toBlock: after + low };
+            const r = await b.press();
+            assert.equal(r.error, gone ? null : OVER, JSON.stringify([low, high])); assert.deepEqual(b.counts(), gone ? [2, 2, 2] : [1, 1, 1], JSON.stringify([low, high]));
+        }
+    });
+    test('two earlier ones: the one that can still go through is told first, then the one in a block, then the one that is over', async () => {
+        const one = bench(); await one.openEnd();
+        const row = JSON.parse(one.storage.m.get(STORE_KEY))[0], H = (c) => '0x' + c.repeat(64), storage = memoryStorage();
+        storage.setItem(STORE_KEY, JSON.stringify([5, 6, 7].map(nonce => ({ ...row, id: 'earlier-' + nonce, nonce, hash: H(String(nonce)) }))));
+        const b = bench({ storage }), link = async (words) => { const r = await b.press(); assert.ok(r.error.includes(words), r.error); assert.deepEqual(b.counts(), [0, 0, 0]); return links(line(r))[0][0]; };
+        b.final = { height: 260, nonce: 7 }; b.found = () => (b.lookups.at(-1) === H('6') ? { found: true, block: 258 } : { found: false, fromBlock: 260, toBlock: 61 });
+        assert.equal(await link(OPEN), '/search?q=' + H('7'));
+        b.final = { height: 260, nonce: 8 };
+        assert.equal(await link('It is in block 258.'), '/tx/258/' + H('6'));
+        assert.equal(await link('It is over'), '/account/' + b.w.pair.address);
+        assert.equal(await link('It is over'), '/account/' + b.w.pair.address);
+        assert.equal((await b.press()).error, null); assert.deepEqual(b.counts(), [1, 1, 1]);
+    });
     test('30 minutes end the look at one that was found and never told', async () => {
         const b = bench(); await b.openEnd(); b.height = () => 250;
         b.final = { height: 260, nonce: 6 };
@@ -168,6 +193,9 @@ describe('the hand over', () => {
         assert.equal(b.asked, 2); assert.equal(b.w.submitted.length, 1);
         const errors = [one.error, two.error].filter(Boolean);
         assert.deepEqual(errors, ['Another copy of this transaction from this account was handed to the network a moment ago. This one was not sent. Your signature was not used.']);
+        const el = line(one.error ? one : two);
+        assert.equal(el.getAttribute('data-state'), 'note', 'nothing failed'); assert.equal(el.querySelectorAll('i.bx-info-circle').length, 1); assert.equal(el.querySelectorAll('i').length, 1);
+        assert.equal(el.textContent, errors[0]); assert.deepEqual(links(el), []);
         assert.ok((await b.press()).error.startsWith(OPEN), 'the one that was sent is still remembered');
     });
     test('a memory that refuses stops the sending, whatever it says', async () => {
@@ -175,6 +203,24 @@ describe('the hand over', () => {
         b.open = { ...b.open, attempt: (o) => { const once = attempt(o); return { entry: once.entry, wrap: (g) => { const x = once.wrap(g); return { ...x, beforeBroadcast: async (s) => { await x.beforeBroadcast(s); throw Object.assign(new Error('Stop.'), { preflight: true }); } }; } }; } };
         const r = await b.press();
         assert.match(r.error, /^Stop\./); assert.deepEqual([b.asked, b.w.submitted.length], [1, 0]);
+        assert.equal(line(r).getAttribute('data-state'), 'error', 'only the refusal of two at once is a note');
+    });
+    test('a check that refuses after the signature stays an error', async () => {
+        const b = bench(), sign = b.signer.signPayload;
+        const r = await b.press({ signer: { signPayload: async (p) => { const x = await sign(p); b.w.state.nonce = '6'; return x; } } });
+        assert.ok(r.error); assert.equal(b.w.submitted.length, 0); assert.equal(line(r).getAttribute('data-state'), 'error');
+    });
+    test('the tracker stops waiting for a silent wallet: the review closes too, and a late signature sends nothing', async (t) => {
+        const b = bench(); let signal, entered, reply;
+        const started = new Promise(r => { entered = r; }), late = new Promise(r => { reply = r; });
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const done = b.press({ timeoutMs: 2 * SIGNING_CAP_MS, confirm: async (review, o) => { signal = o.signal; return true; }, signer: { signPayload: async (p) => { entered(); await late; return b.signer.signPayload(p); } } });
+            await started; assert.equal(signal.aborted, false);
+            t.mock.timers.tick(SIGNING_CAP_MS);
+            assert.equal(b.models.at(-1).stage, 'waiting'); assert.equal(signal.aborted, true);
+            reply(); await done; assert.equal(b.w.submitted.length, 0); assert.equal(b.storage.m.size, 0);
+        } finally { t.mock.timers.reset(); }
     });
     test('an attempt that ends before it leaves nothing behind: declined, review closed, a check that refused, the wallet too late', async () => {
         const b = bench(), clean = () => { assert.equal(b.storage.m.size, 0); assert.equal(b.w.submitted.length, 0); };
@@ -288,11 +334,11 @@ for (const form of FORMS) test(`${form.name}: the same press again after an open
     await x.until(() => x.line().textContent.includes(SENT));
     assert.deepEqual([tries, b.counts()], [2, [1, 1, 1]]);
     assert.equal(x.line().getAttribute('data-state'), 'note'); assert.equal(x.line().querySelectorAll('i.bx-info-circle').length, 1);
-    assert.deepEqual(links(x.line()), [['/search?q=' + hash, 'Look up the transaction']]);
+    assert.deepEqual(links(x.line()), [['/search?q=' + hash, 'Look up the transaction']]); newTab(x.line());
     assert.equal(typed(), before);
     await x.until(() => !x.q(form.press).disabled);
     b.final = { height: 260, nonce: 6 }; await press(); await x.until(() => x.line().textContent.includes('It is over'));
-    assert.deepEqual(links(x.line()).map(l => l[1]), ['Your account']);
+    assert.deepEqual(links(x.line()).map(l => l[1]), ['Your account']); newTab(x.line());
     await press(); assert.deepEqual(b.counts(), [2, 2, 2], 'the press after it goes on');
 });
 
@@ -331,7 +377,8 @@ describe('the pages', () => {
     });
     test('the Cookie and Storage Notice and the help page say it', () => {
         const row = INDEX_HTML.split('\n').find(l => l.includes('<code>pdex_open_results</code>'));
-        assert.match(row, /, or anything you sent from a form \(asset, bounty, proposal, proxy and others\), for which only a fingerprint of the transaction is kept/);
+        assert.match(row, /, or a transaction from a form \(asset, bounty, proposal, proxy and others\), that you sent in the last 30 minutes and whose result was not known yet: /);
+        assert.match(row, /Of a form transaction only a fingerprint is kept in place of what it was\. No signature\./); assert.match(row, /A transfer or a form transaction can stay for the full 30 minutes/);
         const topic = JSON.stringify(HELP_TOPICS), item = topic.slice(topic.indexOf('<li><b>Not confirmed</b>'));
         assert.match(item.slice(0, item.indexOf('</li>')), /Send, Stake and the forms do not send the same thing again until the result is known\./);
     });

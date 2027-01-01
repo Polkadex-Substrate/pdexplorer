@@ -145,6 +145,17 @@ describe('the pair in lib/sign-wait.js', () => {
         signWait.showTxResult(el, { ...end, links: undefined }, 'Not confirmed.');
         assert.deepEqual(linksOf(el), []);
     });
+    test('the links that say where to look open a new tab and say so; a link that the form adds itself stays as it is', () => {
+        const el = line(), look = (a) => ['target', 'rel', 'aria-label'].map((k) => a.getAttribute(k));
+        for (const [name, { end }] of OPEN_ENDS) {
+            signWait.showTxResult(el, end, 'Not confirmed.'); signWait.addTxResult(el, { href: '/block/5', label: 'Block' });
+            const all = [...el.querySelectorAll('a')], own = all.pop();
+            assert.ok(all.length > 0, name);
+            for (const a of all) assert.deepEqual(look(a), ['_blank', 'noopener', `${a.textContent} (opens in a new tab)`], name);
+            assert.deepEqual(look(own), [null, null, null], name);
+            assert.equal(end.links.some((l) => 'tab' in l), false, 'the model is not changed');
+        }
+    });
     test('the links stand in one row under the words, whatever is added later; the words stay one sentence', () => {
         const el = line();
         signWait.showTxResult(el, OPEN_ENDS[0][1].end, 'Not confirmed. Look first.');
