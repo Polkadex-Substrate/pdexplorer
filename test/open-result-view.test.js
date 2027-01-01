@@ -160,6 +160,7 @@ describe('Stake, Unstake, Second', () => {
         const t = setup(); await t.hand('ledger', { action: 'Unstake', amount: '1250' }); t.c.nonce = 8;
         assert.equal(await manage(t), null, 'said there'); assert.deepEqual([t.c.refreshed, t.open.list('ledger').entries().length], [0, 0]);
         assert.ok(await manage(t), 'the next press there signs');
+        assert.ok(await t.notes.press({ group: 'send', address: ME, what: pay() }), 'a transfer is not asked about the stake'); assert.equal(t.c.refreshed, 0);
         t.w.run.openUnstakeModal(); await flush(); assert.equal(t.c.refreshed, 1, 'read when the dialog opens'); assert.match(t.note('unstake-open-note'), /An earlier unstake of 1,250 PDEX is settled.*The amounts here were read from the chain again\. Check them before you sign\./s);
         t.w.el('unstake-amount-input').value = '10'; t.w.press('submit-unstake-tx-btn'); await flush(); assert.deepEqual([t.c.refreshed, t.w.signers.length], [1, 1], 'once');
     });

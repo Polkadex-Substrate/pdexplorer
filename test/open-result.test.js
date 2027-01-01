@@ -717,6 +717,7 @@ describe('the words', () => {
             for (const text of [...(x === p ? [w.open.question(x, { state: 'open' }).body] : []), ...['open', 'gone', 'used', 'landed'].filter(s => x === p || s !== 'landed').map(state => w.open.text(x, { state, checked: true, block: 1005 }))]) { assert.ok(text.includes(said), text); assert.doesNotMatch(text, /\d{4,}/); }
         }
         assert.match(openWords({ action: 'Stake again', amount: '1,250', at: 1, kind: 'sent' }), /Stake again of 1,250 PDEX,/, 'grouped once');
+        assert.match(openWords({ what: { action: 'Unstake', amount: '+12500' }, at: 1, kind: 'sent' }), /unstake of 12,500 PDEX,/, 'a typed plus sign is no part of the amount');
         assert.deepEqual([p.what, u.what.amount], [what, '1234567.001']); p.failed = false;
         assert.deepEqual(await Promise.all(['12500.50', '12500.6'].map(async (amount) => (await w.open.state(ME, 'send', { ...what, amount }))[0].press)), ['refuse', 'ask']);
     });
