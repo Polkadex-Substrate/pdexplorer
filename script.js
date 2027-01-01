@@ -118,6 +118,8 @@ import { transferColumns, mountAccountLoadOlder, createKeptTransfers } from './l
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
+import { txModel } from './lib/tx-page-model.js';
+import { txLoadingHtml, txPageHtml, txFailedHtml, txNotFoundHtml, wireTxNotFound, drawTxPage, wireTxPage, shownAnchor, TX_NOT_FOUND_SEO } from './lib/tx-page-view.js';
 import { LISTS, latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
@@ -680,6 +682,7 @@ const eventCountEl = document.querySelector('.event-count');
 const accountDetailsContainer = document.getElementById('account-details-container');
 const blockDetailsContainer = document.getElementById('block-details-container');
 const txDetailsContainer = document.getElementById('tx-details-container');
+wireTxPage(txDetailsContainer, { write: (text) => navigator.clipboard.writeText(text) });
 
 const navItems = document.querySelectorAll('.nav-item');
 const pageSections = document.querySelectorAll('.page-section');
@@ -3743,7 +3746,7 @@ function bootSeoRouter() {
             // element with that id exists on the page, the author meant "scroll
             // to it". Anything else keeps the old routing behaviour, so legacy
             // fragment links still work.
-            const anchored = document.getElementById(t);
+            const anchored = shownAnchor(document, t);
             if (anchored) {
                 e.preventDefault();
                 anchored.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5722,181 +5725,44 @@ async function fetchBlockDetails(id) {
 }
 
 async function fetchTxDetails(block, hash) {
+    const box = txDetailsContainer, page = { block, hash, depth: spaNavDepth };
     const generation = routeGeneration;   // a late answer draws nothing over the next transaction, and leaves its address alone
-    const mountPager = () => itemPager.mount(txDetailsContainer, 'tx', `${block}/${hash}`);
-    // Guard rail: when the URL segment can't possibly be a tx hash (e.g., an
-    // event ID copied into the tx route), skip the server round-trip and go
-    // straight to the recovery card with a tailored message. Common path:
-    // user clicks an event-derived row whose hash is 'event-<block>-<idx>'.
-    if (!looksLikeTxHash(hash)) {
-        renderTxNotFoundCard(block, hash, { reason: 'invalid-format' });
-        return;
-    }
-    if (txDetailsContainer) txDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching transaction details...</div>';
-    mountPager();
-    const shortHash = (hash || '').substring(0, 12);
-    updateSeoMeta('tx-details', {
-        title: `Transaction ${shortHash}… — Polkadex Explorer`,
+    const draw = (html) => { drawTxPage(box, html); itemPager.mount(box, 'tx', `${block}/${hash}`); };
+    // badHash: the address cannot be a transaction hash (an event id, a cut link), so nothing is asked for it.
+    const notFound = (badHash) => {
+        updateSeoMeta('tx-details', TX_NOT_FOUND_SEO);
+        draw(txNotFoundHtml({ ...page, badHash }));
+        wireTxNotFound(box, { ...page, badHash, go: navigateTo, stillHere: () => generation === routeGeneration, find: (h) => fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(h)) });
+    };
+    if (!looksLikeTxHash(hash)) { notFound(true); return; }
+    const shortHash = hash.substring(0, 12);
+    updateSeoMeta('tx-details', {   // the words of the served page (tools/og/shells.mjs), not for an index until the result is known
+        title: `Transaction ${shortHash}… - Polkadex Explorer`,
         description: `Polkadex Mainnet transaction ${hash} in block #${block}.`,
-        canonicalPath: `/tx/${block}/${hash}`
+        canonicalPath: `/tx/${block}/${hash}`,
+        noindex: true
     });
+    draw(txLoadingHtml(page));
     try {
-        const data = await fetchApiJson(`/api/extrinsic/${block}/${hash}`);
+        const answer = await fetchApiJson(`/api/extrinsic/${block}/${hash}`);
         if (generation !== routeGeneration) return;
-
-        // The backend's ±2 fallback may have located the tx in a neighbour
-        // block. Quietly correct the URL via replaceState so the user can
-        // share the right link without seeing a flash of "not found" first.
-        // We also flag the correction in a small banner above the table so
-        // they know what happened.
-        let correctionBanner = '';
-        if (data.correctedFrom != null && Number.isFinite(data.block) && data.block !== data.correctedFrom) {
-            try { history.replaceState(history.state, '', '/tx/' + data.block + '/' + data.hash); } catch (_) {}
-            correctionBanner = `<div class="ui-page-body">${linePanelHtml('is-info', 'bx-info-circle', stakingEscapeHtml(`The link pointed at block #${data.correctedFrom}, but the transaction is actually in block #${data.block}. The URL has been corrected \u2014 likely a chain reorg between when the link was generated and when it was opened.`))}</div>`;
-        }
-
-        updateSeoMeta('tx-details', {
-            title: `Transaction ${shortHash}… (${data.event || 'extrinsic'}) — Polkadex Explorer`,
-            description: `Polkadex Mainnet transaction ${data.hash || hash} in block #${data.block}: ${data.event || 'extrinsic'} from ${data.from || 'unknown'} to ${data.to || 'unknown'}, status: ${data.status || 'unknown'}.`,
-            canonicalPath: '/tx/' + data.block + '/' + (data.hash || hash)
-        });
-
-        let html = `
-            <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center;">
-                <h1 class="ui-detail-title">Tx: ${data.hash}</h1>
-                <a href="#" data-close-detail="transactions" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
-            </div>
-            ${correctionBanner}
-            <div style="padding: 20px;">
-                <table class="ui-kv" style="margin-bottom: 30px; text-align: left;">
-                    <tr><td>Time</td><td>${stakingEscapeHtml(formatLocalDateTime(data.time))}</td></tr>
-                    <!-- Audit F-122: every chain-derived field escaped; from/to
-                         also URL-encoded in the href attribute context. -->
-                    <tr><td>event</td><td>${stakingEscapeHtml(data.event)}</td></tr>
-                    <tr><td>from</td><td><a href="/account/${encodeURIComponent(data.from)}" class="item-link address-cell">${stakingEscapeHtml(data.from)}</a></td></tr>
-                    <tr><td>to</td><td><a href="/account/${encodeURIComponent(data.to)}" class="item-link address-cell">${stakingEscapeHtml(data.to)}</a></td></tr>
-                    <tr><td>status</td><td>${statusBadge(data.status)}</td></tr>
-                    <tr><td>block</td><td><a href="/block/${encodeURIComponent(data.block)}" class="item-link">${stakingEscapeHtml(String(data.block))}</a></td></tr>
-                </table>
-                ${data.call ? `<h3 class="tx-h3">Decoded call</h3>${renderCallHtml(data.call, {})}` : ''}
-                ${(data.eventTrees || []).length ? `<h3 class="tx-h3">Events</h3>${data.eventTrees.map(ev => renderCallHtml(ev, {}, { raw: false })).join('')}` : ''}
-                <div class="json-container">
-                    ${renderJSONTree({ hash: data.hash, signer: data.from, method: data.event, extrinsic: data.extrinsic, events: data.events })}
-                </div>
-            </div>
-        `;
-        txDetailsContainer.innerHTML = html;
-        mountPager();
+        const model = txModel(answer), path = `/tx/${answer.block}/${answer.hash || hash}`;
+        // The server also looks in the blocks beside the one asked for: the address is put right, and the page says so.
+        if (model.correction) { try { history.replaceState(history.state, '', path + window.location.hash); } catch (_) { /* sandboxed */ } }
+        // Not for an index while the block can be replaced, or when the result is not known.
+        updateSeoMeta('tx-details', { ...model.seo, canonicalPath: path, noindex: answer.finalized !== true || model.result === 'unknown' });
+        draw(txPageHtml(model, { answer, json: renderJSONTree, time: formatLocalDateTime, depth: page.depth }));
+        const part = shownAnchor(document, window.location.hash.slice(1));
+        if (part && box.contains(part)) part.scrollIntoView({ block: 'start' });
     } catch (e) {
         if (generation !== routeGeneration) return;
-        // Special case: "Extrinsic not found in block" (after the backend's
-        // own ±2 neighbour-block fallback already failed). Render a recovery
-        // card with a button that scans recent blocks for the hash. Common
-        // cause: a stale link from before a chain reorg moved the tx more
-        // than 2 blocks away, or a hand-edited URL with the wrong block.
-        if (e && e.status === 404 && /Extrinsic not found/i.test(e.message || '')) {
-            renderTxNotFoundCard(block, hash);
-            mountPager();
-            return;
-        }
-        // The server's code for a bad hash: same card as the client-side
-        // looksLikeTxHash guard above. Defensive: if a future
-        // call path bypasses the route-level guard, the recovery card still
-        // shows instead of a red error line.
-        if (e && e.code === 'INVALID_HASH') {
-            renderTxNotFoundCard(block, hash, { reason: 'invalid-format' });
-            return;
-        }
-        renderApiError(txDetailsContainer, e, () => fetchTxDetails(block, hash));
-        mountPager();
+        const badHash = !!e && e.code === 'INVALID_HASH';
+        if (badHash || (e && e.status === 404 && /Extrinsic not found/i.test(e.message || ''))) { notFound(badHash); return; }
+        const unread = !!e && e.status === 503 && e.code !== 'RPC_NOT_READY', again = () => fetchTxDetails(block, hash);
+        draw(txFailedHtml({ ...page, unread }));
+        if (unread) box.querySelector('#tx-retry').addEventListener('click', again);
+        else renderApiError(box.querySelector('[data-tx-error]'), e, again);
     }
-}
-
-// Recovery UX for the "Extrinsic not found in block N" 404. Offers a button
-// that calls /api/extrinsic-by-hash/:txHash to scan recent blocks. On a hit
-// the user is redirected to the corrected /tx/<actual_block>/<hash> URL;
-// on a miss we direct them to the deep search as a final escape.
-function renderTxNotFoundCard(block, hash, opts) {
-    if (!txDetailsContainer) return;
-    const reason = (opts && opts.reason) || 'not-found';
-    const blockSafe = stakingEscapeHtml(String(block));
-
-    // Why we landed here, and the one useful way on:
-    //   1. an event id: its block, where the event lives.
-    //   2. not a hash (hand-edited or cut short): the search, with what was typed.
-    //   3. not in the block (the server also tried two either side): scan recent blocks for it.
-    const badHash = reason === 'invalid-format', eventId = badHash && /^event-/i.test(String(hash));
-    let headline, body, primaryButtonHtml, primaryAction;
-    if (eventId) {
-        headline = 'An event, not a transaction';
-        body = 'Events are listed in their block.';
-        primaryButtonHtml = `${icon('bx-cube')}View block #${blockSafe}`;
-        primaryAction = () => navigateTo('block/' + block);
-    } else if (badHash) {
-        headline = 'Not a transaction hash';
-        body = 'A transaction hash has 64 characters (0 to 9, a to f), with or without 0x. Check the link.';
-        primaryButtonHtml = `${icon('bx-search')}Search for it`;
-        primaryAction = () => navigateTo('search?q=' + encodeURIComponent(hash || ''));
-    } else {
-        headline = `Not in block #${blockSafe}`;
-        body = `This hash is not in block #${blockSafe} or the two blocks either side. The link may be old.`;
-        primaryButtonHtml = `${icon('bx-search')}Search recent blocks`;
-        primaryAction = 'scan-recent'; // sentinel — wired below
-    }
-
-    txDetailsContainer.innerHTML = `
-        <div class="list-container glass" style="padding: 40px 28px;">
-            <div style="text-align: center; max-width: 580px; margin: 0 auto;">
-                <span class="ui-tile is-lg is-neutral"><i class='bx bx-search-alt' aria-hidden="true"></i></span>
-                <h2 style="margin: 14px 0 8px;">${headline}</h2>
-                <p class="ui-lede">${body}</p>
-                <div style="display: flex; gap: 10px; justify-content: center; margin-top: 22px; flex-wrap: wrap;">
-                    <button type="button" id="tx-recover-btn" class="ui-action" data-busy-read>
-                        ${primaryButtonHtml}
-                    </button>
-                    ${badHash && !eventId ? '' : `<a href="/search?q=${encodeURIComponent(hash || '')}" class="validate-secondary">${icon('bx-search')}Search for this hash</a>`}
-                </div>
-                <div id="tx-recover-status" class="ui-lede" role="status" style="margin-top: 16px;"></div>
-            </div>
-        </div>`;
-
-    const btn = document.getElementById('tx-recover-btn');
-    const status = document.getElementById('tx-recover-status');
-    if (!btn) return;
-
-    // For the two "invalid-format" branches, the primary CTA navigates within
-    // the SPA — wire that and skip the recent-blocks scan path entirely.
-    if (typeof primaryAction === 'function') {
-        btn.addEventListener('click', () => primaryAction());
-        return;
-    }
-    const idle = btn.innerHTML;
-    btn.addEventListener('click', async () => {
-        const hadFocus = document.activeElement === btn;
-        btn.disabled = true;
-        btn.setAttribute('aria-busy', 'true');
-        btn.innerHTML = `${icon('bx-loader-alt bx-spin')}Searching…`;
-        status.textContent = '';
-        let said;
-        try {
-            const data = await fetchApiJson('/api/extrinsic-by-hash/' + encodeURIComponent(hash));
-            if (!btn.isConnected) return;   // the reader has left the card
-            if (data.found && Number.isFinite(data.block)) {
-                status.textContent = `Found in block #${data.block}. Opening…`;
-                navigateTo('tx/' + data.block + '/' + data.txHash);
-                return;
-            }
-            const n = Number(data.scanned) || 200, all = n + (Number(data.unread) || 0);
-            said = `Not in ${all > n ? `${n.toLocaleString('en-US')} of ` : ''}the last ${all.toLocaleString('en-US')} blocks${all > n ? '; the others could not be read' : ''}. Search for this hash also checks block hashes and loaded transfers.`;
-        } catch (err) {
-            said = err.status === 429 ? err.message : 'Search failed. Try again.';
-        }
-        status.textContent = said;
-        btn.disabled = false;
-        btn.setAttribute('aria-busy', 'false');
-        btn.innerHTML = idle;
-        if (hadFocus && (document.activeElement === document.body || document.activeElement === btn)) btn.focus();
-    });
 }
 
 // Kept for backward compatibility — if a third-party link still drops a "#X"
@@ -5918,7 +5784,7 @@ function renderTxNotFoundCard(block, hash, opts) {
 window.addEventListener('hashchange', () => {
     const hash = window.location.hash.substring(1).trim();
     if (!hash) return;
-    const anchored = document.getElementById(hash);
+    const anchored = shownAnchor(document, hash);
     if (anchored) {
         anchored.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;

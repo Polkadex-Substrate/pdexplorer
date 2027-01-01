@@ -2,6 +2,7 @@
 // page's own functions lifted from script.js (entry, load, frame, sections, forms, multisig, proxies, router clicks) over
 // happy-dom, with the real modules they import. Only the network, the wallet, the clock and the dialogs are stand-ins.
 // Every address is a test account (32 repeated bytes).
+import { shownAnchor } from '../../lib/tx-page-view.js';
 import vm from 'node:vm';
 import { Window } from 'happy-dom';
 import { readRepo, bodyOf } from './source.js';
@@ -102,6 +103,7 @@ export async function tabsPage({ start = `/wallet/${ME}`, wallet = staker(), rew
         getStakeableBalance: (d) => Number(((d && d.balance) || {}).transferable || 0), getDiscussSession: () => null, payoutReview: { look: () => null }, lockActionDeps: () => ({}),
         makeTable: (c) => { c.container.innerHTML = `<p>TABLE ${c.summarySuffix} ${c.rows.length}</p>`; return { getState: () => ({}) }; },
         mountWalletRecentTx: ({ data, buildTable }) => buildTable(data.recentTransactions || []),
+        shownAnchor,
         mountBalanceLocks: (el) => { if (el) el.innerHTML = renderBalanceLocks(locksModel(), { helpIcon: () => '', canSign: true, connected: ME, isSame: (a, b) => a === b, page: 'wallet', unstake: true }) + '<a id="k26" href="#wallet-advanced-section" class="item-link">Manage proxies</a>'; },
         fetchApiJson: async (u) => (await fetch(u)).json(), renderApiError: (el, e) => { el.textContent = 'ERR ' + e.message; },
         buildViewOnlyCallout: () => '<div class="wallet-readonly-callout">READ-ONLY</div>', bindViewOnlyCalloutHandlers() {}, scheduleWalletSigningRechecks() {}, walletViewingSlotHtml: () => '',

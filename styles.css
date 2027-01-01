@@ -460,6 +460,11 @@ label.scale-field, .scale-field label, .scale-field > span { color: var(--text-s
 }
 /* A page drawn into one element of its section: its blocks keep the gap of the page. */
 .ui-page-stack { display: flex; flex-direction: column; gap: inherit; }
+/* The link back of an inner page, the first thing on it (pageBackHtml, lib/close-control.js). */
+.ui-page-back { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; min-height: 44px; margin: -8px 0 -16px; padding-right: 8px; box-sizing: border-box; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.ui-page-back > .bx { font-size: 20px; }
+.ui-page-back:hover, .ui-page-back:active { color: var(--text-primary); text-decoration: underline; }
+.ui-page-back:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 #governance-notice-zone:empty { display: none; }
 
 /* Stats Grid */
@@ -5169,6 +5174,10 @@ textarea.ui-input { resize: vertical; font-family: monospace; font-size: 0.82rem
 .list-header.has-pager { flex-wrap: wrap; gap: 8px 16px; }
 .list-header.has-pager > :first-child { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .ui-page-head.has-pager { display: flex; }
+.tx-details-page .ui-page-head.has-pager { display: grid; align-items: center; }   /* a meta line and a pager: the steps beside both */
+.tx-details-page .ui-page-head > .ui-pager { grid-column: 2; grid-row: 1 / span 2; }
+.tx-details-page .ui-page-head > .ui-pager-live.is-note { grid-column: 1 / -1; }
+@media (max-width: 1100px) { .tx-details-page .ui-page-head.has-pager { grid-template-columns: minmax(0, 1fr); } .tx-details-page .ui-page-head > .ui-pager { grid-column: 1; grid-row: auto; margin-top: 8px; } }
 .ui-pager { display: flex; align-items: center; gap: 8px; }
 .list-header.has-pager > .discussion-head ~ .item-link { display: none; }   /* All discussions: the link back of the pager */
 .ui-pager-pos { padding: 0 4px; color: var(--text-secondary); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
@@ -5196,6 +5205,46 @@ table.ui-kv tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
 table.ui-kv td { padding: 12px 20px; }
 table.ui-kv td:first-child { color: var(--text-secondary); }
 .ui-kv-wrap { margin-bottom: 20px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); overflow: hidden; }
+/* The summary list (docs/design-standards.md, "Tables and lists"): table.ui-kv with row headers, a long value wraps, and on a
+   phone each row stacks and the list has no frame of its own. Drawn by lib/tx-page-view.js. */
+table.tx-kv th { width: 176px; padding: 12px 20px; text-align: left; vertical-align: top; font-weight: 400; font-size: 0.9rem; color: var(--text-secondary); }
+table.tx-kv td, table.tx-kv td:first-child { min-width: 0; vertical-align: top; overflow-wrap: anywhere; font-size: 0.9rem; color: var(--text-primary); }
+table.tx-kv .address-cell { font-size: 0.82rem; }
+table.tx-kv .ui-chip { margin-bottom: 4px; }
+table.tx-kv tbody[hidden] { display: none; }
+.tx-figure { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tx-name, .tx-line, .tx-note { display: block; }
+.tx-name { font-weight: 600; overflow-wrap: anywhere; }
+.tx-copyline { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tx-copyline > :first-child { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1025px) { .tx-copyline { margin-block: -6px; } }   /* the button is higher than the line: the value stays level with its label */
+.ui-panel + .ui-kv-wrap, .ui-panel + .ui-panel.is-line { margin-top: 16px; }
+.ui-section > .ui-kv-wrap:last-child { margin-bottom: 0; }
+.tx-details-page .ui-chip { flex-shrink: 0; height: auto; min-height: 24px; padding-block: 2px; }   /* grows with the reader's text size */
+.tx-details-page h1:focus:not(:focus-visible) { outline: none; }
+.tx-details-page .item-link:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.tx-details-page .ui-disclosure { scroll-margin-top: 88px; }   /* below the top bar when a link opens it */
+@media (prefers-reduced-motion: reduce) { .tx-details-page .bx-spin { animation: none; } }
+.tx-final { flex-basis: 100%; }
+.tx-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.tx-actions > * { min-height: 44px; box-sizing: border-box; }
+@media (min-width: 641px) and (max-width: 1100px) { table.tx-kv th { width: 144px; } table.tx-kv :is(th, td) { padding-inline: 12px; } }   /* a whole address on one line */
+@media (max-width: 640px) {
+    .tx-details-page .ui-section { padding: 16px 0; }
+    .tx-details-page .ui-section:first-of-type { padding-top: 0; }
+    .tx-details-page .ui-section:last-of-type { padding-bottom: 0; }
+    .tx-details-page .ui-kv-wrap { border: 0; border-radius: 0; background: none; }
+    table.tx-kv, table.tx-kv tbody, table.tx-kv tr, table.tx-kv th, table.tx-kv td { display: block; width: auto; }
+    .tx-details-page table.ui-kv.tx-kv tr { background: none; }
+    table.tx-kv tr + tr, table.tx-kv tbody + tbody { border-top: 1px solid var(--border-color); }
+    table.tx-kv th { padding: 10px 0 0; font-size: 0.82rem; }
+    table.tx-kv td { padding: 2px 0 10px; }
+    .tx-more .validate-secondary, .tx-actions > * { width: 100%; justify-content: center; }
+}
+@media (max-width: 1024px), (pointer: coarse) {
+    .tx-details-page :is(td a.address-cell, .tx-link, .ca-acct, .ca-copy, .ca-raw-view > summary, .tx-more .validate-secondary) { display: inline-flex; align-items: center; min-height: 44px; }
+    .tx-details-page .ui-icon-btn { width: 44px; height: 44px; }
+}
 .ui-readout { padding: 12px 16px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-family: monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
 .ui-chart-box { height: 250px; padding: 16px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .ui-fieldset { margin: 0 0 16px; padding: 0; border: 0; }
@@ -5634,7 +5683,6 @@ a.ui-action { text-decoration: none; }
 .motion-args > .ca-call { display: block; }
 .motion-args .ca-call span { min-width: 0; font-weight: inherit; }
 .motion-args .ca-call code { font-size: 0.75rem; }
-.tx-h3 { font-size: 0.95rem; margin: 18px 0 8px; color: var(--text-primary); }
 
 /* Load older / Load 50 more bar: full-width, touch-sized button on phones, count above and status below. */
 @media (max-width: 640px) {

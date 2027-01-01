@@ -29,6 +29,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 
 - Start the page with `pageHeadHtml`: one `h1`, one line of meta, actions at the right.
 - Never put the header inside a card.
+- A page of one item starts with a link back above its title, in every state: `pageBackHtml` (`lib/close-control.js`). It replaces the X, and the item pager uses it instead of its own link back. **New from 2027-01-01**, so far on the transaction page.
 
 ### Layout and spacing
 
@@ -47,6 +48,8 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 ### Tables and lists
 
 - Build every list with `makeTable` (`script.js`; helpers in `lib/table-parts.js`): stacked rows and a sort select on phones, a count line, paging.
+- The facts of one item are a summary list: `table.ui-kv.tx-kv` with a `th scope="row"` per row, an exact figure, a short note under it, a whole address with its copy button and a name above it. Model first, markup second: `lib/tx-page-model.js`, `lib/tx-page-view.js`. **New from 2027-01-01.**
+- An amount of another asset carries its number, "5 USDT (asset 7)": whoever makes an asset chooses its symbol, so the symbol alone can read as PDEX. So far on the transaction page.
 - Page by 50 (some older lists use 25). Leave out a column that is empty in every row.
 - Do not repeat a chip on every row. Say it once above the list, or mark only the exceptions. **New from 2026-12-24.**
 - Show times with `timeAgo` and counts with `plural` (`lib/relative-time.js`).
@@ -146,6 +149,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 | Tabs | `tabsHtml` | `lib/ui-parts.js` |
 | Copy an address | `copyBtnHtml` | `lib/ui-parts.js` |
 | Close | `closeControlHtml` | `lib/close-control.js` |
+| Link back above the title | `pageBackHtml` | `lib/close-control.js` |
 | Confirm | `createConfirmDialog` | `lib/confirm-dialog.js` |
 | Wallet wait | `createSignWait` | `lib/sign-wait.js` |
 | Transaction progress | `showTxStatus` | `lib/tx-status-card.js` |
