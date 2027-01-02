@@ -21,7 +21,7 @@ const lift = (name) => (SERVER.includes(`async function ${name}(`) ? 'async ' : 
 async function serve(t, { at = null, unread = () => null } = {}) {
     const app = express(), reads = [], logs = [];
     const names = {
-        app, chainScans: { lookup: () => () => {} }, requireRpc: () => true, RPC_NOT_READY, console: { error: (...a) => logs.push(a.join(' ')) },
+        app, chainScans: { lookup: () => () => {} }, txLookup: { hints: () => [], covered: () => null }, requireRpc: () => true, RPC_NOT_READY, console: { error: (...a) => logs.push(a.join(' ')) },
         serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }),
         globalApi: { rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => HEAD } }) } } },
         getBlockHashCached: async (n) => { reads.push(n); if (unread(n) === 'hash') throw new Error('no answer'); return n; },
@@ -49,7 +49,7 @@ async function serveNode(t, { at = null, lost = () => null, head = HEAD } = {}) 
     const chain = { getHeader: async () => ({ number: number(head) }),
         getBlockHash: async (n) => (c.lost(n) === 'hash' ? api.rpc.chain.getBlockHash(n) : api.registry.createType('BlockHash', '0x' + (n + 1).toString(16).padStart(64, '0'))),
         getBlock: async (hash) => { c.blocks++; const n = Number(hash.toString()) - 1, how = n < 0 || n > head ? 'body' : c.lost(n); return how === 'body' ? api.rpc.chain.getBlock(hash) : how === 'bare' ? api.registry.createType('SignedBlock', { block: { header: { number: n } } }) : block(how === 'other' ? n - 1 : n); } };
-    const names = { app, chainScans: { lookup: () => () => {} }, requireRpc: () => true, isRpcReady: () => true, RPC_NOT_READY, console: { error() {} }, serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }), globalApi: { rpc: { chain } },
+    const names = { app, chainScans: { lookup: () => () => {} }, txLookup: { hints: () => [], covered: () => null }, requireRpc: () => true, isRpcReady: () => true, RPC_NOT_READY, console: { error() {} }, serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }), globalApi: { rpc: { chain } },
         blockHashCache: new Map(), blockCache: c.kept, getEventsAtBlock: async () => null };
     new Function(...Object.keys(names), [bodyOf(SERVER, 'normalizeExtrinsicHash'), lift('getBlockHashCached'), lift('getBlockCached'), lift('findExtrinsicInBlock'), slice('/api/extrinsic/:block/:txHash'), slice('/api/extrinsic-by-hash/:txHash')].join('\n'))(...Object.values(names));
     const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -165,5 +165,16 @@ describe('the words of the search page', () => {
         assert.deepEqual(await say(only('hash', 1000)), ['none', 'Checked: block hashes, the transfers loaded here and 199 of the newest 200 blocks. 1 block could not be read, so the transaction can be in it. Try again in a minute. An older transaction opens from its block or from the sender\'s account page.']);
         assert.match((await say(only('hash', 1000, 1001)))[1], /198 of the newest 200 blocks\. 2 blocks could not be read, so the transaction can be in one of them\. Try again in a minute\./);
         assert.equal((await say(() => 'hash'))[0], 'failed');
+    });
+    test('with the table of all transactions: no such transaction only when it is complete and every block was read', () => {
+        const say = (indexed, unread = 0) => { const s = scanState(200, { found: false, scanned: 200 - unread, unread, indexed }); return checkedText(0, s.scanned, s.unread, s.indexed); };
+        assert.equal(say({ from: 1, to: 13803248, complete: true }), 'No transaction with this hash from block 1 to 13,803,248. Check that you copied the right hash. A transaction sent in the last minute may not be in a block yet. Check the account before you send again.');
+        const filling = say({ from: 9000000, to: 13803248, complete: false });
+        assert.equal(filling, 'Checked: block hashes, the transfers loaded here and the newest 200 blocks. The explorer is still adding older transactions to the search. Try again later, or open it from its block or from the sender\'s account page.');
+        assert.equal(say({ from: 1, to: 13803248, complete: false }), 'Checked: block hashes, the transfers loaded here and the newest 200 blocks. Some older blocks are missing in the search, so the transaction can be in one of them. Open it from its block or from the sender\'s account page.');
+        const part = say({ from: 1, to: 13803248, complete: true }, 2);
+        assert.match(part, /198 of the newest 200 blocks\. 2 blocks could not be read, so the transaction can be in one of them\. Try again in a minute\.$/);
+        assert.doesNotMatch(part, /No transaction/);
+        for (const odd of [undefined, null, {}, { from: 1, complete: true }, { from: '1', to: 'x', complete: true }]) assert.match(say(odd), /An older transaction opens from its block/);
     });
 });
