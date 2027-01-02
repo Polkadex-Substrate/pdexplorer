@@ -4662,8 +4662,8 @@ app.get('/api/search/:query', async (req, res) => {
 const ACCOUNT_PAGE = 200;
 // One page of each account list, newest first, below the `before` cursor when one is given.
 const ACCOUNT_LISTS = {
-    transactions: (acct, before, limit) => db.getTransactionsByAddress(acct.address, limit, acct.raw, before),
-    events: (acct, before, limit) => db.getEventsByAddress(acct.address, limit, before)
+    transactions: (acct, before, limit = ACCOUNT_PAGE) => db.getTransactionsByAddress(acct.address, limit, acct.raw, before),
+    events: (acct, before, limit = ACCOUNT_PAGE) => db.getEventsByAddress(acct.address, limit, before)
 };
 // The :address gate both account routes share; raw also finds rows indexed before normalisation (F-080).
 function gateAccountAddress(req, res) {
@@ -4700,7 +4700,7 @@ app.get('/api/account/:address', async (req, res) => {
             evs = ACCOUNT_LISTS.events(acct);
             totals.transactions = db.countTransactionsByAddress(address, raw);
             totals.events = db.countEventsByAddress(address);
-        } catch (e) { }
+        } catch (e) { console.error('[account] /api/account: the lists could not be read:', e && e.message ? e.message : e); }
         const txPage = cursorPage(txs, ACCOUNT_PAGE), evPage = cursorPage(evs, ACCOUNT_PAGE);
 
         // Audit F-136 (round 2). `balanceFrozen` used to be the RESERVED value.
