@@ -43,7 +43,7 @@ Classes are in `styles.css`. Builders are in `lib/ui-parts.js` unless another fi
 - Tiles, list or card: amounts of one kind that can be read in any order are tiles; mixed facts about one item, read in order, are a list; a card is the box around one subject. **New from 2027-01-01.** The transaction page is a list. The account page has its four balances as tiles and the rest as lists.
 - Use `.ui-tiles` with `data-tiles` equal to the tile count (2, 3, 4, 5, 6 or 8, never 7).
 - Format PDEX in tiles with `tileAmount`; the exact figure goes in `title`.
-- A figure never wraps, overflows or shows a sign the data does not have. Balance tiles (`lib/account-page-view.js`) say what each figure is in a visible sentence, switch to all decimals, and wrap a figure after a comma instead of cutting it. Their icon colours are an exception in BRAND.md.
+- A figure never wraps, overflows or shows a sign the data does not have. Balance tiles (`lib/balance-tile-view.js`, on the account page and My Account) say what each figure is in a visible sentence, switch to all decimals, and wrap a figure after a comma instead of cutting it. Their icon colours are an exception in BRAND.md.
 - One number format per page: `formatPlanck` in `lib/call-args-format.js`. **New from 2026-12-24.**
 
 ### Tables and lists

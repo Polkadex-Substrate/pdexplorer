@@ -321,6 +321,8 @@ describe('the balance tiles of My Account', () => {
         assert.equal(line(...REAL), 'Locked and reserved can cover the same PDEX, so these figures do not add up to the total.');
         assert.equal(line(5n * PDEX, 3n * PDEX, 0n), null);
         assert.equal(line(5n * PDEX, 0n, 3n * PDEX), null);
+        const ids = Array.from(wallet(5n * PDEX, 3n * PDEX, 90n * PDEX).querySelectorAll('.lock-note'), (n) => n.getAttribute('data-lock-note'));
+        assert.deepEqual(ids.slice(0, 2), ['W1', 'W5'], 'the warning about the fee stands first');
     });
     test('a later read writes the figure, its exact value and its unit into the same tile', async () => {
         const d = new Window({ settings: { disableJavaScriptEvaluation: true } }).document; d.body.innerHTML = '<div id="slot"></div>';

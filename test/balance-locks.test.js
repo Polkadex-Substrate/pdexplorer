@@ -573,12 +573,13 @@ describe('democracyLockPlan: when the democracy lock can come off', () => {
 
 describe('renderBalanceLocks: the panel', () => {
     const help = (slug, label) => `<a href="/help/${slug}" title="${label.replace(/"/g, '&quot;')}">?</a>`;
-    test('the four figures, each with a "?", and the ED note', () => {
+    test('the four figures, each with its sentence, a "?" in the heading, and the ED note', () => {
         const html = renderBalanceLocks(describeAccountLocks(snap()), { helpIcon: help });
         for (const label of ['Total', 'Transferable', 'Locked', 'Reserved']) assert.match(html, new RegExp(label));
-        assert.equal((html.match(/href="\/help\/locked-balance"/g) || []).length >= 4, true);
+        assert.equal((html.match(/class="ui-caption acct-tile-note">[^<]{20,}</g) || []).length, 4);
+        assert.ok(html.indexOf('href="/help/locked-balance"') < html.indexOf('</h2>'));
         assert.match(html, /existential deposit/);
-        assert.match(html, /99 PDEX/);
+        assert.match(html, /title="99 PDEX">99 <span class="unit">PDEX</);
     });
     test('the orphan row is shown with its warning and the help link', () => {
         const html = renderBalanceLocks(describeAccountLocks(snap({
