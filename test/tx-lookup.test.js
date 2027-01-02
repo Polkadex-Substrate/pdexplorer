@@ -106,6 +106,15 @@ describe('the filling', () => {
         assert.equal(rows().length, 30);
         assert.deepEqual(again.covered(), { from: 1, to: 30, complete: true });
     });
+    test('complete only while the index itself misses no block', () => {
+        for (let n = 1; n <= 9; n++) put(n, [H(n)]);
+        let whole = false;
+        const l = make({ whole: () => whole }); l.start(); fill(l);
+        assert.deepEqual(l.covered(), { from: 1, to: 9, complete: false });
+        whole = true;
+        assert.deepEqual(l.covered(), { from: 1, to: 9, complete: true });
+        assert.match(SERVER, /whole: \(\) => \{ const s = db\.getSyncState\('chain_index'\) \|\| \{\}; return s\.status === 'Synced' && !s\.decodeFailures; \}/, 'no gap, no failed block, no transaction that could not be read');
+    });
     test('it waits while the indexer is behind, and stops after five faults in a row', () => {
         for (let n = 1; n <= 30; n++) put(n, [H(n)]);
         const wait = make({ ready: () => false }); wait.start();

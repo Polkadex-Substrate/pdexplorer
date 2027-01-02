@@ -30,6 +30,7 @@ import { planTxPage, readBlocksWithin, cutAtUnread, cursorPage, parseCursor } fr
 import { parseHistoryLimit, walletRecentFields } from './lib/wallet-recent-tx.js';
 import { buildTxRowFromEventRow, eventTxId, rewardId } from './lib/tx-from-event.js';
 import { attachAccounts, backfillAccountLinks, LINKS_STATE } from './lib/account-links.js';
+import { createTxLookup } from './lib/tx-lookup.js';
 import { checkUserText } from './lib/user-text.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { chooseGap, recordAttempt, shouldRetire, exhaustedGapCount, DEFAULT_MAX_GAP_ATTEMPTS } from './lib/gap-scheduling.js';
@@ -526,6 +527,11 @@ const TX_BACKFILL_CHUNK = readPositiveInteger(process.env.TX_BACKFILL_CHUNK, 500
 // Account-links backfill (lib/account-links.js): blocks of stored events per tick, and the tick interval.
 const ACCOUNT_LINKS_CHUNK = readPositiveInteger(process.env.ACCOUNT_LINKS_CHUNK, 5000);
 const ACCOUNT_LINKS_INTERVAL_MS = readPositiveInteger(process.env.ACCOUNT_LINKS_INTERVAL_MS, 2000);
+// Every transaction by its hash (lib/tx-lookup.js). Off unless switched on by hand.
+const TX_LOOKUP_INTERVAL_MS = readPositiveInteger(process.env.TX_LOOKUP_INTERVAL_MS, 2000);
+const txLookup = createTxLookup({ db, on: process.env.TX_LOOKUP === '1', chunk: readPositiveInteger(process.env.TX_LOOKUP_CHUNK, 5000),
+    ready: () => ['Synced', 'Degraded'].includes((db.getSyncState('chain_index') || {}).status),   // Degraded: a block that was given up does not hold the others back
+    whole: () => { const s = db.getSyncState('chain_index') || {}; return s.status === 'Synced' && !s.decodeFailures; } });
 // #196: the era_ends walk (db.js backfillEraEnds): blocks read per tick, and how often it ticks until it is done.
 const ERA_ENDS_CHUNK = 2000;
 const ERA_ENDS_INTERVAL_MS = 2000;
@@ -4326,16 +4332,28 @@ app.get('/api/extrinsic/:block/:txHash', async (req, res) => {
 // from fromBlock was read, null when fromBlock itself was not. Only for those blocks a miss says that it is not there.
 // When no block could be read nothing was found out: 503, as for a node that does not answer.
 //
-// Note: deliberately scans the chain (RPC) rather than the SQLite index
-// because the tx might exist on chain but not yet in our event index
-// (e.g. during a backfill gap). The chain is the source of truth here.
+// With TX_LOOKUP=1 the table of lib/tx-lookup.js is asked first, which knows older blocks too. It only says where to look:
+// the block is read from the node, and found means the node has it there. When the node does not give that block, the answer
+// is 503. indexed: the blocks the table covers, in the answer that nothing was found.
+//
+// The scan stays: a transaction can be on chain and not yet in our event index. The chain is the source of truth here.
 app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
     const txHash = normalizeExtrinsicHash(req.params.txHash);
     if (!txHash) return res.status(400).json({ error: 'Not a transaction hash.', code: 'INVALID_HASH', txHash: req.params.txHash.trim(), hint: 'invalid-format' });
     if (!requireRpc(res)) return;
     const release = chainScans.lookup(req, res);
     if (!release) return;
+    const notReadable = (r) => { r.set('Retry-After', '5'); r.set('Cache-Control', 'no-store'); return r.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code }); };
     try {
+        let hinted = 0, unreadable = false, hints = [];
+        try { hints = txLookup.hints(txHash); } catch (err) { console.warn('[tx-lookup] could not be read:', err && err.message ? err.message : err); }
+        for (const block of hints) {
+            const hit = await findExtrinsicInBlock(String(block), txHash);
+            hinted++;
+            if (hit && hit.targetExt) return res.json({ found: true, block: hit.blockNumber, txHash, scanned: hinted });
+            if (hit === undefined) unreadable = true;
+        }
+        if (unreadable) return notReadable(res);
         // Cap the scan so a runaway query can't burn through the RPC node.
         // 200 blocks ≈ 40 minutes of chain history at 12s/block — covers
         // the "stale link" use case without scanning forever. Raise via
@@ -4365,12 +4383,9 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
                 return res.json({ found: true, block: found.blockNumber, txHash, scanned });
             }
         }
-        if (!scanned && unread) {
-            res.set('Retry-After', '5');
-            res.set('Cache-Control', 'no-store');
-            return res.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code });
-        }
-        res.json({ found: false, txHash, scanned, unread, fromBlock, toBlock });
+        if (!scanned && unread) return notReadable(res);
+        const indexed = txLookup.covered();
+        res.json({ found: false, txHash, scanned, unread, fromBlock, toBlock, ...(indexed ? { indexed } : {}) });
     } catch (err) {
         console.error('API Error /api/extrinsic-by-hash/:txHash:', err);
         serverError(res, err, req.path);
@@ -12158,6 +12173,8 @@ function startIndexerLoops() {
     setInterval(syncPrice, PRICE_SYNC_INTERVAL);
     // Links and treasury payout rows for events stored before they existed; the timer stops once the walk is done.
     const accountLinksTimer = setInterval(() => { if (syncAccountLinks()) clearInterval(accountLinksTimer); }, ACCOUNT_LINKS_INTERVAL_MS);
+    // Older transactions by their hash, in small steps. It keeps running: a step with nothing to do only looks at two numbers.
+    if (process.env.TX_LOOKUP === '1') { txLookup.start(); setInterval(() => txLookup.step(), TX_LOOKUP_INTERVAL_MS); }
     // #196: era ends for eras stored before era_ends existed; the timer stops once the walk is done.
     const eraEndsTimer = setInterval(() => { if (syncEraEnds()) clearInterval(eraEndsTimer); }, ERA_ENDS_INTERVAL_MS);
 }

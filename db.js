@@ -30,6 +30,7 @@ import { parsePayoutStarted, aggregateUnpaid } from './lib/unpaid-index.js';
 import { parseEraPaid, isEraPaid } from './lib/era-ends.js';
 // payout-health's parser returns { era }, era-ends' returns the number; both stay, under distinct names.
 import { parseEraPaid as parseHealthEraPaid, HEALTH_KEY, HEALTH_WATERMARK_KEY } from './lib/payout-health.js';
+import { txKey } from './lib/tx-lookup.js';
 
 let db = null;
 
@@ -1854,12 +1855,47 @@ function linkEvent(stmt, e, rowid) {
     if (e.block != null && rowid != null) for (const a of e.accounts || []) added += stmt.run(a, e.block, rowid, e.hash).changes;
     return added;
 }
+// --- every transaction by its hash (lib/tx-lookup.js) ---
+// Made only when TX_LOOKUP is switched on, so it is not in SCHEMA. Without a second index: a row is found by its hash, and
+// rows of a replaced block do no harm, because each is compared with the events when it is read.
+let keepTxBlocks = false;
+const TX_PUT_SQL = 'INSERT OR IGNORE INTO tx_blocks(tx, block) VALUES(?,?)';
+// Only blocks with more than the time stamp are looked into. CROSS JOIN keeps that order: first the blocks, then their events.
+export const TX_FILL_SQL = `SELECT DISTINCT e.tx_hash AS hash, e.block FROM blocks b CROSS JOIN events e ON e.block = b.number
+    WHERE b.number BETWEEN ? AND ? AND b.extrinsics_count IS NOT 1 AND e.extrinsic_index > 0 AND e.tx_hash != ''`;
+export function hasTxBlocks() { return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tx_blocks'").get(); }
+// Returns whether the table is new.
+export function startTxBlocks() {
+    const made = !hasTxBlocks();
+    if (made) db.exec('CREATE TABLE IF NOT EXISTS tx_blocks(tx INTEGER NOT NULL, block INTEGER NOT NULL, PRIMARY KEY(tx, block)) WITHOUT ROWID');
+    keepTxBlocks = true;
+    return made;
+}
+export function stopTxBlocks() { keepTxBlocks = false; }
+// The read stands outside the write lock.
+export function fillTxBlocks(from, to) {
+    const rows = db.prepare(TX_FILL_SQL).all(from, to);
+    if (rows.length) runTx(() => { const put = db.prepare(TX_PUT_SQL); for (const r of rows) put.run(txKey(r.hash), r.block); });
+    return rows.length;
+}
+// The blocks whose stored events carry this very hash, newest first.
+export function getTxBlocks(hash, limit = 8) {
+    if (!hasTxBlocks()) return [];
+    const same = db.prepare('SELECT 1 FROM events WHERE block = ? AND tx_hash = ? LIMIT 1'), found = [];
+    for (const { block } of db.prepare('SELECT block FROM tx_blocks WHERE tx = ? ORDER BY block DESC').iterate(txKey(hash))) {
+        if (same.get(block, hash)) found.push(block);
+        if (found.length >= limit) break;
+    }
+    return found;
+}
+
 const LINK_SQL = 'INSERT OR IGNORE INTO event_accounts(address,block,event_rowid,event_hash) VALUES(?,?,?,?)';
 export function insertEvents(list) {
     if (!list || !list.length) return;
     runTx(() => {
         const stmt = db.prepare('INSERT OR IGNORE INTO events(hash,tx_hash,block_hash,block,event_index,extrinsic_index,section,method,data,signer_address,signer_name,timestamp,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
         const link = db.prepare(LINK_SQL), stored = db.prepare('SELECT rowid FROM events WHERE hash = ?');
+        const byHash = keepTxBlocks ? db.prepare(TX_PUT_SQL) : null;
         let eraEnd = null;
         for (const e of list) {
             if (!e || !e.hash) continue;
@@ -1872,6 +1908,7 @@ export function insertEvents(list) {
             const r = stmt.run(e.hash, e.txHash ?? null, e.blockHash ?? null, e.block ?? null, e.eventIndex ?? null,
                 e.extrinsicIndex ?? null, e.section ?? null, e.method ?? null, JSON.stringify(e.data ?? null),
                 e.signerAddress ?? null, e.signerName ?? null, e.timestamp ?? null, e.status ?? null);
+            if (byHash && e.txHash && e.extrinsicIndex > 0 && e.block != null) byHash.run(txKey(e.txHash), e.block);
             // An event already stored keeps its rowid, so its links are keyed by that one.
             if (e.accounts?.length) linkEvent(link, e, r.changes ? r.lastInsertRowid : stored.get(e.hash)?.rowid);
         }

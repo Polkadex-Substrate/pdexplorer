@@ -163,6 +163,7 @@ transaction or shows amounts is MONEY; a pure display view is not.
   `lib/child-bounty.js`, `lib/child-bounty-view.js`.
 - **Amounts, prices and transaction rows:** `lib/tx-from-event.js`,
   `lib/account-transfers.js`, `lib/merge-rows.js`, `lib/account-links.js`,
+  `lib/tx-lookup.js`,
   `lib/tx-paging.js`, `lib/stored-events.js`, `lib/reorg.js`.
 - **Input safety and request limits:** `lib/html-escape.js`,
   `lib/discussion-markdown.js`, `lib/user-text.js`, `lib/scan-limits.js`,

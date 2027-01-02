@@ -21,7 +21,7 @@ const lift = (name) => (SERVER.includes(`async function ${name}(`) ? 'async ' : 
 async function serve(t, { at = null, unread = () => null } = {}) {
     const app = express(), reads = [], logs = [];
     const names = {
-        app, chainScans: { lookup: () => () => {} }, requireRpc: () => true, RPC_NOT_READY, console: { error: (...a) => logs.push(a.join(' ')) },
+        app, chainScans: { lookup: () => () => {} }, txLookup: { hints: () => [], covered: () => null }, requireRpc: () => true, RPC_NOT_READY, console: { error: (...a) => logs.push(a.join(' ')) },
         serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }),
         globalApi: { rpc: { chain: { getHeader: async () => ({ number: { toNumber: () => HEAD } }) } } },
         getBlockHashCached: async (n) => { reads.push(n); if (unread(n) === 'hash') throw new Error('no answer'); return n; },
@@ -49,7 +49,7 @@ async function serveNode(t, { at = null, lost = () => null, head = HEAD } = {}) 
     const chain = { getHeader: async () => ({ number: number(head) }),
         getBlockHash: async (n) => (c.lost(n) === 'hash' ? api.rpc.chain.getBlockHash(n) : api.registry.createType('BlockHash', '0x' + (n + 1).toString(16).padStart(64, '0'))),
         getBlock: async (hash) => { c.blocks++; const n = Number(hash.toString()) - 1, how = n < 0 || n > head ? 'body' : c.lost(n); return how === 'body' ? api.rpc.chain.getBlock(hash) : how === 'bare' ? api.registry.createType('SignedBlock', { block: { header: { number: n } } }) : block(how === 'other' ? n - 1 : n); } };
-    const names = { app, chainScans: { lookup: () => () => {} }, requireRpc: () => true, isRpcReady: () => true, RPC_NOT_READY, console: { error() {} }, serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }), globalApi: { rpc: { chain } },
+    const names = { app, chainScans: { lookup: () => () => {} }, txLookup: { hints: () => [], covered: () => null }, requireRpc: () => true, isRpcReady: () => true, RPC_NOT_READY, console: { error() {} }, serverError: (res, e) => res.status(500).json({ error: String(e && e.message) }), globalApi: { rpc: { chain } },
         blockHashCache: new Map(), blockCache: c.kept, getEventsAtBlock: async () => null };
     new Function(...Object.keys(names), [bodyOf(SERVER, 'normalizeExtrinsicHash'), lift('getBlockHashCached'), lift('getBlockCached'), lift('findExtrinsicInBlock'), slice('/api/extrinsic/:block/:txHash'), slice('/api/extrinsic-by-hash/:txHash')].join('\n'))(...Object.values(names));
     const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
