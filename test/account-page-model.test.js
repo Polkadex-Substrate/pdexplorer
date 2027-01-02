@@ -283,3 +283,12 @@ describe('the module', () => {
         }
     });
 });
+
+test('one figure that was not read is enough: the page does not say that it knows the balance', () => {
+    for (const k of ['total', 'transferable', 'locked', 'reserved']) {
+        const b = accountModel(answer({ balance: { ...balanceOf(...REAL), [k]: undefined } })).balance;
+        assert.equal(b.known, false, k);
+        assert.equal(tile(b, k).figure, null, k);
+        assert.equal(b.tiles.filter(t => t.figure).length, 3, k);
+    }
+});

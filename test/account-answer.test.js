@@ -121,6 +121,7 @@ describe('the role, from what the server already holds', () => {
     });
     test('half of it: no seat alone does not say "not a validator"', async () => {
         assert.deepEqual(await role({ roles: { 'session.validators': kept(new Set()) } }), [undefined, undefined, false, false]);
+        assert.deepEqual(await role({ roles: ROLES(kept(false), kept(null), kept(null)) }), [undefined, undefined, false, false], 'not standing, but the seats were not read');
         assert.deepEqual(await role({ roles: { 'session.validators': kept(new Set([ACCOUNT])) } }), [true, undefined, true, false]);
     });
     test('the stored list of validators says yes while it is fresh, and never says no', async () => {

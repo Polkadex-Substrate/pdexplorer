@@ -35,6 +35,9 @@ describe('the account page', () => {
             failed: { path, api: api({ __seq: [{ __status: 500, error: 'boom' }, answer()] }), steps: [DUMP, META, { click: '#account-retry', wait: 250 }, DUMP, META] },
             starting: { path, api: api({ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }), steps: [DUMP, META] },
             started: { path, api: api({ __seq: [{ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }, answer()] }), steps: [DUMP, { js: '1', wait: 5600 }, DUMP] },
+            hidden: { path, api: api({ __seq: [{ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }, answer()] }), steps: [{ js: `(() => { window.__off = true; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__off ? 'hidden' : 'visible') }); return '~'; })()`, wait: 5600 }, DUMP,
+                { js: `(() => { window.__off = false; document.dispatchEvent(new window.Event('visibilitychange')); return '~'; })()`, wait: 300 }, DUMP] },
+            quiet: { path, api: api(answer(ACCOUNT, { transactions: [], events: [], index: { ...answer().index, totals: { transactions: 0, events: 0 } } })), steps: [{ js: '1', wait: 200 }, DUMP] },
             limited: { path, api: api({ __status: 429, error: 'Too many requests. Wait a minute, then try again.' }), steps: [DUMP, META] },
             foreign: { path: `account/${FOREIGN}?tab=events`, api: api(answer(), FOREIGN), steps: [DUMP, META] },
             own: { path, api: api(), ...wallet, steps: [{ js: '1', wait: 200 }, DUMP, { js: `(() => { const b = document.getElementById('disconnect-wallet-btn'); b.click(); return '~'; })()`, wait: 400 }, DUMP] },
@@ -102,8 +105,25 @@ describe('the account page', () => {
         for (const [k, words] of [['starting', /Connecting to the Polkadex node/], ['limited', /Too many requests/]]) {
             const d = box(k);
             assert.equal(text(d.querySelector('.ui-page-head .address-cell')), ACCOUNT, k);
-            assert.match(text(d.querySelector('.api-error')), words, k);
+            assert.match(text(d.querySelector('.list-container')), words, k);
         }
+    });
+    test('a node that is starting: it says that the page loads by itself, and asks for nothing to be pressed', () => {
+        const d = box('starting').querySelector('.list-container');
+        assert.match(text(d), /This page loads by itself as soon as the node answers\./);
+        assert.doesNotMatch(text(d), /refresh|try again/i);
+        assert.ok(d.querySelector('[role="status"]'));
+    });
+    test('in a tab nobody sees it waits, and reads when the tab is looked at again', () => {
+        assert.equal(box('hidden').querySelectorAll('[data-acct-tile]').length, 0);
+        assert.equal(box('hidden', 1).querySelectorAll('[data-acct-tile]').length, 4);
+    });
+    test('no transfers and no events: the sentence, and no search, filter or sort above it', () => {
+        const d = box('quiet');
+        assert.equal(d.querySelectorAll('.table-filter-bar').length, 0);
+        assert.match(text(d.querySelector('#acct-panel-transactions')), /No transfers found for this account\./);
+        assert.ok(box('found').querySelector('#account-tx-table .table-filter-bar'));
+        assert.match(text(box('found').querySelector('#account-tx-table .table-filter-bar')), /All directions.*All results/);
     });
     test('the page of a node that was starting comes by itself', () => {
         assert.equal(box('started').querySelectorAll('[data-acct-tile]').length, 0);
