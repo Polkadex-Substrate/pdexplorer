@@ -11,7 +11,7 @@ import * as db from '../db.js';
 import { RPC_NOT_READY, API_SECTIONS } from '../lib/api-reference.js';
 import { readRepo, bodyOf } from './helpers/source.js';
 
-const { createTxLookup, txKey, TX_LOOKUP_STATE } = await import('../lib/tx-lookup.js').then(m => m, () => ({ createTxLookup: () => ({ start() {}, step() {}, hints: () => [], covered: () => null }), txKey: () => 0 }));   // new here
+const { createTxLookup, txKey, TX_LOOKUP_STATE, indexIsWhole } = await import('../lib/tx-lookup.js').then(m => m, () => ({ createTxLookup: () => ({ start() {}, step() {}, hints: () => [], covered: () => null }), txKey: () => 0 }));   // new here
 const SERVER = readRepo('server.js', import.meta.url);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdex-txlookup-'));
 let raw;
@@ -106,6 +106,38 @@ describe('the filling', () => {
         assert.equal(rows().length, 30);
         assert.deepEqual(again.covered(), { from: 1, to: 30, complete: true });
     });
+    test('a block that was missing comes in while it is off: switched on again it starts over, so nothing is left out', () => {
+        for (let n = 1; n <= 40; n++) if (n !== 20) put(n, [H(n)]);
+        const first = make(); first.start(); fill(first);
+        assert.equal(first.covered().complete, true);
+        db.stopTxBlocks();
+        make({ on: false }).start();
+        put(20, [H(20)]); put(41, [H(41)]);
+        const l = make(); l.start();
+        assert.equal(l.covered(), null);
+        fill(l);
+        assert.deepEqual([l.covered(), l.hints(H(20)), l.hints(H(41))], [{ from: 1, to: 41, complete: true }, [20], [41]]);
+        assert.match(SERVER, /\n {4}txLookup\.start\(\);/, 'also called when it is off');
+    });
+    test('the table is dropped while the explorer runs: every block still keeps its events', () => {
+        for (let n = 1; n <= 5; n++) put(n, [H(n)]);
+        const l = make(); l.start(); fill(l);
+        raw.exec('DROP TABLE tx_blocks');
+        put(6, [H(6), H(6, 2)]); put(7, [H(7)]);
+        assert.deepEqual(raw.prepare('SELECT block, COUNT(*) AS n FROM events WHERE block > 5 GROUP BY block').all().map(r => [r.block, r.n]), [[6, 6], [7, 4]]);
+        assert.deepEqual([l.covered(), l.hints(H(6))], [null, []]);
+    });
+    test('the start fails: the explorer goes on, the next step starts it, and what was filled before is not trusted', () => {
+        for (let n = 1; n <= 10; n++) put(n, [H(n)]);
+        const first = make(); first.start(); fill(first);
+        db.stopTxBlocks(); raw.exec('DROP TABLE tx_blocks');
+        let busy = true;
+        const l = make({ db: { ...db, setSyncState: (...a) => { if (busy) throw new Error('database is locked'); return db.setSyncState(...a); } } });
+        assert.doesNotThrow(() => l.start());
+        assert.equal(l.covered(), null, 'no empty table beside an old state');
+        busy = false; fill(l);
+        assert.deepEqual([l.covered(), rows().length], [{ from: 1, to: 10, complete: true }, 10]);
+    });
     test('complete only while the index itself misses no block', () => {
         for (let n = 1; n <= 9; n++) put(n, [H(n)]);
         let whole = false;
@@ -113,7 +145,11 @@ describe('the filling', () => {
         assert.deepEqual(l.covered(), { from: 1, to: 9, complete: false });
         whole = true;
         assert.deepEqual(l.covered(), { from: 1, to: 9, complete: true });
-        assert.match(SERVER, /whole: \(\) => \{ const s = db\.getSyncState\('chain_index'\) \|\| \{\}; return s\.status === 'Synced' && !s\.decodeFailures; \}/, 'no gap, no failed block, no transaction that could not be read');
+const now = (over) => indexIsWhole({ status: 'Synced', decodeFailures: db.countDecodeFailures(), ...over });
+        assert.equal(now(), true, 'the shape the indexer stores');
+        for (const over of [{ status: 'Repairing' }, { status: 'Degraded' }, { decodeFailures: { extrinsicDecode: 1, blockDecodeRecovered: 0 } }, { decodeFailures: { extrinsicDecode: 0, blockDecodeRecovered: 1 } }, { decodeFailures: undefined }]) assert.equal(now(over), false, JSON.stringify(over));
+        assert.equal(indexIsWhole(undefined), false);
+        assert.match(SERVER, /whole: \(\) => indexIsWhole\(db\.getSyncState\('chain_index'\)\)/);
     });
     test('it waits while the indexer is behind, and stops after five faults in a row', () => {
         for (let n = 1; n <= 30; n++) put(n, [H(n)]);
@@ -195,6 +231,12 @@ describe('the search by hash', () => {
         assert.deepEqual([r.body.found, r.body.block], [true, 8999]);
         assert.equal(r.logs.length, 1);
         assert.ok(!r.logs[0].includes(H(1)));
+        assert.equal('indexed' in (await serve(t, { fault: true })).body, false, 'a miss does not say that the table was searched');
+    });
+    test('blocks between the table and the newest ones that were read: not complete', async (t) => {
+        const complete = async (to) => (await serve(t, { covered: { from: 1, to, complete: true } })).body.indexed.complete;
+        assert.deepEqual([await complete(8799), await complete(8800), await complete(HEAD)], [false, true, true]);
+        assert.equal((await serve(t, { covered: { from: 1, to: HEAD, complete: true }, unread: [HEAD] })).body.indexed.complete, false);
     });
     test('switched off: the answer has the fields it had', async (t) => {
         assert.deepEqual((await serve(t, { covered: null })).body, { found: false, txHash: H(1), scanned: 200, unread: 0, fromBlock: HEAD, toBlock: 8801 });

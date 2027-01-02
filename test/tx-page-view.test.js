@@ -255,7 +255,7 @@ test('not found, searching: what a miss says, with and without the table of all 
     };
     assert.equal(await say({}), 'Not in the last 200 blocks. Search for this hash also checks block hashes and loaded transfers.');
     assert.equal(await say({ indexed: { from: 1, to: 13803248, complete: true } }), 'No transaction with this hash from block 1 to 13,803,248. Check that you copied the right hash.');
-    assert.equal(await say({ indexed: { from: 9000000, to: 13803248, complete: false } }), 'Not in the last 200 blocks. The explorer is still adding older transactions to the search. Try again later, or open it from its block or from the sender\'s account page.');
+    assert.equal(await say({ indexed: { from: 9000000, to: 13803248, complete: false } }), 'Not in the last 200 blocks. The explorer is still adding older transactions to the search. Try again later, or open it from the sender\'s account page.');
     assert.equal(await say({ scanned: 198, unread: 2, indexed: { from: 1, to: 13803248, complete: true } }), 'Not in 198 of the last 200 blocks; the others could not be read. Try again in a minute.');
 });
 

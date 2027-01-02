@@ -168,7 +168,7 @@ describe('the words of the search page', () => {
     });
     test('with the table of all transactions: no such transaction only when it is complete and every block was read', () => {
         const say = (indexed, unread = 0) => { const s = scanState(200, { found: false, scanned: 200 - unread, unread, indexed }); return checkedText(0, s.scanned, s.unread, s.indexed); };
-        assert.equal(say({ from: 1, to: 13803248, complete: true }), 'No transaction with this hash from block 1 to 13,803,248. Check that you copied the right hash.');
+        assert.equal(say({ from: 1, to: 13803248, complete: true }), 'No transaction with this hash from block 1 to 13,803,248. Check that you copied the right hash. A transaction sent in the last minute may not be in a block yet. Check the account before you send again.');
         const filling = say({ from: 9000000, to: 13803248, complete: false });
         assert.equal(filling, 'Checked: block hashes, the transfers loaded here and the newest 200 blocks. The explorer is still adding older transactions to the search. Try again later, or open it from its block or from the sender\'s account page.');
         assert.equal(say({ from: 1, to: 13803248, complete: false }), 'Checked: block hashes, the transfers loaded here and the newest 200 blocks. Some older blocks are missing in the search, so the transaction can be in one of them. Open it from its block or from the sender\'s account page.');
