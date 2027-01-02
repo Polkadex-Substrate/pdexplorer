@@ -329,10 +329,13 @@ describe('the balance tiles of My Account', () => {
         const slot = d.getElementById('slot'); let now = REAL;
         const opts = { page: 'wallet', fetchJson: async () => locksOf(...now) };
         await mountBalanceLocks(slot, ME, opts);
-        const before = cells(slot);
+        const before = cells(slot), washed = () => cells(slot).map(c => c.querySelector('.value').classList.contains('is-value-changed'));
+        await mountBalanceLocks(slot, ME, opts);
+        assert.deepEqual(washed(), [false, false, false], 'the same figures again: nothing is marked as changed');
         now = [1279758461234567n, 17357052891234567n, 15000n * PDEX];
         await mountBalanceLocks(slot, ME, opts);
         assert.deepEqual(cells(slot), before, 'the same tiles');
+        assert.deepEqual(washed(), [true, false, false], 'only the figure that changed');
         const v = before[0].querySelector('.value');
         assert.equal(v.innerHTML, '1,<wbr>278.7584 <span class="unit">PDEX</span>');
         assert.equal(v.getAttribute('title'), '1,278.758461234567 PDEX');
