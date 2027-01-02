@@ -431,7 +431,7 @@ describe('server and script wiring', () => {
         assert.match(body, /ACCOUNT_LISTS\[list\]\(acct, cursor, limit\)/);
         assert.match(body, /cursorPage\([^;]*, limit\)/);
         assert.match(body, /cacheShort\(res\);\s*res\.json\(/);
-        assert.match(server, /transactions: \(acct, before, limit\) => db\.getTransactionsByAddress\(acct\.address, limit, acct\.raw, before\)/);
+        assert.match(server, /transactions: \(acct, before, limit = ACCOUNT_PAGE\) => db\.getTransactionsByAddress\(acct\.address, limit, acct\.raw, before\)/);
     });
 
     test('renderWalletDashboard mounts the shared bar once per live render, keeps the store outside, and renames the link', () => {
