@@ -1,9 +1,13 @@
 // The exact balance, the role and the source of the name in the answer of /api/account/:address (lib/account-answer.js),
 // and the real handler in server.js around them: what is not at hand is left out, no extra read of the node is made,
 // and an extra that fails never costs the answer.
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
+import * as realDb from '../db.js';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { registryFromMetadata, loadFixture } from './helpers/extrinsic-builders.js';
 import { ME, OTHER, V1 } from './helpers/payout-events.js';
@@ -28,7 +32,7 @@ const accountInfo = (data) => registry.createType('FrameSystemAccountInfo', { da
 const older = (free, reserved, miscFrozen, feeFrozen) => ({ free, reserved, miscFrozen, feeFrozen });
 
 const gone = (x) => new Error('not here: ' + x);
-function world({ data = accountInfo(REAL).data, ed = ED, identity = null, identityFails = false, roles = {}, validators = { validators: [], lastSync: 0 }, dbFails = false, given = [], account } = {}) {
+function world({ data = accountInfo(REAL).data, ed = ED, identity = null, identityFails = false, roles = {}, validators = { validators: [], lastSync: 0 }, dbFails = false, given = [], account, store = null, out = console } = {}) {
     const calls = [];
     const read = (name, answer) => async (...args) => { calls.push(name); return answer(...args); };
     const none = { isSome: false, toHuman: () => null };
@@ -49,12 +53,12 @@ function world({ data = accountInfo(REAL).data, ed = ED, identity = null, identi
     const line = (s) => { const i = SERVER.indexOf(s); assert.ok(i >= 0, 'server.js has no line ' + s); return SERVER.slice(i, SERVER.indexOf('\n', i)); };
     const optional = (name) => { try { return bodyOf(SERVER, name); } catch { return ''; } };
     const ctx = {
-        app: { get: (p, fn) => { handlers[p] = fn; } }, requireRpc: () => true, globalApi: api, decodeAddress, encodeAddress, chainSS58: 88, cursorPage, LINKS_STATE: 'links', console, accountExtras,
+        app: { get: (p, fn) => { handlers[p] = fn; } }, requireRpc: () => true, globalApi: api, decodeAddress, encodeAddress, chainSS58: 88, cursorPage, LINKS_STATE: 'links', console: out, accountExtras,
         serverError: (res, err) => { res.failed = err; },
         db: {
             getHolderRank: () => { if (dbFails) throw gone('db'); return 221; }, getTransactionsByAddress: () => [], getEventsByAddress: () => [],
             countTransactionsByAddress: () => 0, countEventsByAddress: () => 0, getSyncState: () => ({ complete: true, backfillComplete: true, status: 'Synced' }),
-            getValidators: () => { if (dbFails) throw gone('db'); return validators; }
+            getValidators: () => { if (dbFails) throw gone('db'); return validators; }, ...store
         },
         identityCache: cache, DISPLAY_NAME_OVERRIDES: overrides,
         identityResolver: createIdentityResolver({ cache, overrides, readChain: (a, address, hooks) => getOnChainIdentity(a, address, hooks) })
@@ -189,5 +193,32 @@ describe('the documents', () => {
             const src = readRepo(f, import.meta.url), at = src.search(/\/api\/account\/:address(?:', summary|` -|` \u2014| -| \u2014)/), entry = src.slice(at, src.indexOf('/api/account/:address/locks', at));
             for (const k of ['balance', 'transferable', 'planck', 'isValidator', 'isNominator', 'nameSource']) assert.ok(entry.includes(k), `${f}: ${k}`);
         }
+    });
+});
+
+// Over a real database file: a stand-in accepts a list asked for without its size, the database does not.
+describe('the activity of the account', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdex-account-answer-'));
+    after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    realDb.initDb(dir, true, { awaitMigrator: false });
+    const FEW = at88(OTHER), rows = (n, who, from) => Array.from({ length: n }, (_, i) => ({ hash: `${who}-${i}`, from: who, to: 'esThird', block: from + i, eventIndex: 1, section: 'balances', method: 'Transfer', signerAddress: who }));
+    for (const r of [rows(250, ACCOUNT, 1000), rows(3, FEW, 5000)]) { realDb.insertTransactions(r); realDb.insertEvents(r); }
+    const { getTransactionsByAddress, getEventsByAddress, countTransactionsByAddress, countEventsByAddress } = realDb;
+    const store = { getTransactionsByAddress, getEventsByAddress, countTransactionsByAddress, countEventsByAddress };
+    const shape = (a) => [a.transactions.length, a.events.length, a.index.totals, !!a.index.next.transactions, !!a.index.next.events];
+
+    test('the first page of transfers and events, how many there are, and where the next page starts', async () => {
+        const a = await world({ store }).get();
+        assert.deepEqual(shape(a), [200, 200, { transactions: 250, events: 250 }, true, true]);
+        assert.deepEqual([a.transactions[0].block, a.events[0].block, a.index.truncated], [1249, 1249, true]);
+        assert.deepEqual(shape(await world({ store }).get(FEW)), [3, 3, { transactions: 3, events: 3 }, false, false]);
+    });
+    test('lists that cannot be read: the balance still comes, no count is made up, and the log says why, without the address', async () => {
+        const said = [];
+        const a = await world({ store: { ...store, getEventsByAddress: () => { throw new Error('database is locked'); } }, out: { ...console, error: (...x) => said.push(x.join(' ')) } }).get();
+        assert.deepEqual([a.balance, a.index.totals], [REAL_BALANCE, { transactions: null, events: null }]);
+        assert.equal(said.length, 1);
+        assert.match(said[0], /\/api\/account.*database is locked/);
+        assert.ok(!said[0].includes(ACCOUNT));
     });
 });
