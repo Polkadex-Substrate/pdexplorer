@@ -320,6 +320,12 @@ its README, prioritized backlog and new comments on the items being worked.
 `docs/cto/README.md` explains the process. Issue #171 and the old handoff files
 are historical records, not daily inboxes.
 
+Questions and updates for the Group CTO go to the private CTO repository, as comments
+on one issue per topic (CEO, 2027-01-01). Start each comment with "Explorer: QUESTION",
+"Explorer: UPDATE" or "Explorer: DONE", and look there for answers at the start of each
+working block. Nothing from that repository is copied here. A comment is never the
+CEO's yes: that comes only from the CEO, in chat.
+
 For each iteration:
 1. Select the highest-priority ready issues and verify their dependencies against
    current code. Move selected items to In progress in the current iteration.
