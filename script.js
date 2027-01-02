@@ -122,6 +122,7 @@ import { txModel } from './lib/tx-page-model.js';
 import { txLoadingHtml, txPageHtml, txFailedHtml, txNotFoundHtml, wireTxNotFound, drawTxPage, wireTxPage, shownAnchor, TX_NOT_FOUND_SEO } from './lib/tx-page-view.js';
 import { accountModel, accountSeo } from './lib/account-page-model.js';
 import { accountLoadingHtml, accountPageHtml, accountInvalidHtml, accountStartingHtml, accountFailedHtml, followBalance, drawAccountRoles, showAccountTab, wireAccountPage, ACCOUNT_INVALID_SEO } from './lib/account-page-view.js';
+import { readAgainLater } from './lib/starting-node.js';
 import { LISTS, latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
@@ -5538,9 +5539,7 @@ async function fetchAccountDetails(address, place = accountPlace(address), waiti
             if (unread) box.querySelector('#account-retry').addEventListener('click', again);
             else renderApiError(box.querySelector('[data-acct-error]'), e, again);
         }
-        // The node of the explorer is starting: the page comes by itself. Every 5 seconds for a minute, then every 15; in a tab nobody sees, when it is looked at again.
-        const next = () => { if (here()) fetchAccountDetails(address, place, waiting + 1); };
-        if (starting) setTimeout(() => { if (document.visibilityState === 'hidden') document.addEventListener('visibilitychange', next, { once: true }); else next(); }, waiting < 12 ? 5000 : 15000);
+        if (starting) readAgainLater(waiting, { doc: document, here, read: () => fetchAccountDetails(address, place, waiting + 1) });
     }
 }
 

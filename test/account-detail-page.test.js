@@ -37,7 +37,9 @@ describe('the account page', () => {
             started: { path, api: api({ __seq: [{ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }, answer()] }), steps: [DUMP, { js: '1', wait: 5600 }, DUMP] },
             hidden: { path, api: api({ __seq: [{ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }, answer()] }), steps: [{ js: `(() => { window.__off = true; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__off ? 'hidden' : 'visible') }); return '~'; })()`, wait: 5600 }, DUMP,
                 { js: `(() => { window.__off = false; document.dispatchEvent(new window.Event('visibilitychange')); return '~'; })()`, wait: 300 }, DUMP] },
+            still: { path, api: api({ __status: 503, error: 'Starting.', code: 'RPC_NOT_READY' }), steps: [{ js: `(() => { window.__card = document.querySelector('${BOX} .ui-panel'); return '~'; })()`, wait: 5600 }, { js: `!!window.__card && window.__card === document.querySelector('${BOX} .ui-panel')` }] },
             quiet: { path, api: api(answer(ACCOUNT, { transactions: [], events: [], index: { ...answer().index, totals: { transactions: 0, events: 0 } } })), steps: [{ js: '1', wait: 200 }, DUMP] },
+            older: { path, api: api(answer(ACCOUNT, { transactions: [], events: [], index: { ...answer().index, next: { transactions: '5-1' }, totals: { transactions: 40, events: 0 } } })), steps: [{ js: '1', wait: 200 }, DUMP] },
             limited: { path, api: api({ __status: 429, error: 'Too many requests. Wait a minute, then try again.' }), steps: [DUMP, META] },
             foreign: { path: `account/${FOREIGN}?tab=events`, api: api(answer(), FOREIGN), steps: [DUMP, META] },
             own: { path, api: api(), ...wallet, steps: [{ js: '1', wait: 200 }, DUMP, { js: `(() => { const b = document.getElementById('disconnect-wallet-btn'); b.click(); return '~'; })()`, wait: 400 }, DUMP] },
@@ -118,6 +120,7 @@ describe('the account page', () => {
         assert.doesNotMatch(text(d), /refresh|try again/i);
         assert.ok(d.querySelector('[role="status"]'));
     });
+    test('it stays as it is while the page reads again: nothing is drawn a second time', () => assert.deepEqual(R.still.dumps.filter(d => typeof d === 'boolean'), [true]));
     test('in a tab nobody sees it waits, and reads when the tab is looked at again', () => {
         assert.equal(box('hidden').querySelectorAll('[data-acct-tile]').length, 0);
         assert.equal(box('hidden', 1).querySelectorAll('[data-acct-tile]').length, 4);
@@ -127,6 +130,7 @@ describe('the account page', () => {
         assert.equal(d.querySelectorAll('.table-filter-bar').length, 0);
         assert.match(text(d.querySelector('#acct-panel-transactions')), /No transfers found for this account\./);
         assert.ok(box('found').querySelector('#account-tx-table .table-filter-bar'));
+        assert.ok(box('older').querySelector('#account-tx-table .table-filter-bar'), 'older rows can still be loaded into it');
         assert.match(text(box('found').querySelector('#account-tx-table .table-filter-bar')), /All directions.*All results/);
     });
     test('the page of a node that was starting comes by itself', () => {

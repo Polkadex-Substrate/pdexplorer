@@ -170,8 +170,8 @@ describe('check 5: the total is shown once', () => {
         assert.deepEqual(p.qa('#wallet-dashboard [data-lock-figure]').map(e => e.getAttribute('data-lock-figure')), ['transferable', 'locked', 'reserved']);
         assert.equal(t(p.q('#wallet-total-value')), '300.0000 PDEX');
     });
-    test('the account page keeps its four tiles', () => {
-        for (const o of [{}, { page: 'account' }]) assert.match(renderBalanceLocks(locksModel(), { helpIcon: () => '', ...o }), /data-lock-figure="total">300 PDEX/);
+    test('without the page of the wallet: all four tiles', () => {
+        for (const o of [{}, { page: 'account' }]) assert.match(renderBalanceLocks(locksModel(), { helpIcon: () => '', ...o }), /data-lock-figure="total" title="300 PDEX">300 <span class="unit">PDEX</);
     });
 });
 
@@ -197,12 +197,12 @@ describe('check 6: an even rhythm on a 4 px grid', () => {
         assert.equal(slot.childNodes.length, 0);
         for (const w of WIDTHS) assert.ok(undrawn(slot, w));
     });
-    world('the tiles: 24 px in at 1280; flush with the card on a phone, two columns at 375, one at 320', (p) => {
+    world('the tiles: 24 px in at 1280; flush with the card on a phone, two columns at 375, one at 320; a balance tile with its sentence has the whole width', (p) => {
         for (const g of p.qa('#wallet-dashboard .staking-summary-grid')) {
             assert.deepEqual(sides(declared(g, 'padding', 1280)), [24, 24, 24, 24]);
             for (const w of WIDTHS) assert.equal(declared(g, 'gap', w), '12px');
             for (const w of [375, 320]) assert.deepEqual(sides(declared(g, 'padding', w)), [16, 0, 16, 0]);
-            assert.equal(declared(g, 'grid-template-columns', 375), 'repeat(2, minmax(0, 1fr))');
+            assert.equal(declared(g, 'grid-template-columns', 375), g.classList.contains('acct-tiles') ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))');
             assert.equal(declared(g, 'grid-template-columns', 320), 'minmax(0, 1fr)');
         }
     });
