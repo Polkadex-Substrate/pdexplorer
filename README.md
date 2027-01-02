@@ -496,7 +496,7 @@ does not change email delivery, local error logs or retry limits.
 | `GOV_FORWARD_MAX`                | `50000` | Max blocks per governance crawl                                    |
 | `TX_INITIAL_SCAN_BLOCKS`         | `20000` | Initial (RPC) transaction crawl depth; history older than this is derived from the local events table by the automatic backfill (F-008) |
 | `TX_BACKFILL_CHUNK`              | `5000`  | Blocks of local events per tick the transactions backfill derives — zero RPC |
-| `TX_LOOKUP`                      | `0`     | `1`: search finds every transaction by its hash, from a small table (`tx_blocks`) filled in the background from local events — zero RPC. Take a backup before the first start with it. Back: `0` and a restart, then `DROP TABLE tx_blocks` if the table should go too |
+| `TX_LOOKUP`                      | `0`     | `1`: search finds every transaction by its hash, from a small table (`tx_blocks`) filled in the background from the stored events, without RPC. Take a backup before the first start with it. Back: `0` and a restart, then `DROP TABLE tx_blocks` if the table should go too. After a time with a version that does not have this setting, drop the table before switching it on again. Left out: the time stamp at the start of each block. A search reads the block found from the node, so the node has to keep old blocks; if it cannot give the block, the answer is 503 |
 | `TX_LOOKUP_CHUNK`                | `5000`  | The most blocks of one filling step; a slow step makes the next ones smaller |
 | `TX_LOOKUP_INTERVAL_MS`          | `2000`  | Time between two filling steps |
 | `REORG_SWEEP_MAX`                | `200`   | Newly-finalized heights re-verified per tick against their canonical hash (F-007) |

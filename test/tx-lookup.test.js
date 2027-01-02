@@ -124,7 +124,7 @@ describe('the filling', () => {
         const l = make(); l.start(); fill(l);
         raw.exec('DROP TABLE tx_blocks');
         put(6, [H(6), H(6, 2)]); put(7, [H(7)]);
-        assert.deepEqual(raw.prepare('SELECT block, COUNT(*) AS n FROM events WHERE block > 5 GROUP BY block').all().map(r => [r.block, r.n]), [[6, 6], [7, 4]]);
+        assert.deepEqual(raw.prepare('SELECT block, COUNT(*) AS n FROM events WHERE block > 5 GROUP BY block ORDER BY block').all().map(r => [r.block, r.n]), [[6, 6], [7, 4]]);
         assert.deepEqual([l.covered(), l.hints(H(6))], [null, []]);
     });
     test('the start fails: the explorer goes on, the next step starts it, and what was filled before is not trusted', () => {

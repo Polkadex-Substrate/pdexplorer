@@ -30,7 +30,7 @@ import { planTxPage, readBlocksWithin, cutAtUnread, cursorPage, parseCursor } fr
 import { parseHistoryLimit, walletRecentFields } from './lib/wallet-recent-tx.js';
 import { buildTxRowFromEventRow, eventTxId, rewardId } from './lib/tx-from-event.js';
 import { attachAccounts, backfillAccountLinks, LINKS_STATE } from './lib/account-links.js';
-import { createTxLookup } from './lib/tx-lookup.js';
+import { createTxLookup, indexIsWhole } from './lib/tx-lookup.js';
 import { checkUserText } from './lib/user-text.js';
 import { summarizeExtrinsicAmount } from './lib/extrinsic-summary.js';
 import { chooseGap, recordAttempt, shouldRetire, exhaustedGapCount, DEFAULT_MAX_GAP_ATTEMPTS } from './lib/gap-scheduling.js';
@@ -531,7 +531,7 @@ const ACCOUNT_LINKS_INTERVAL_MS = readPositiveInteger(process.env.ACCOUNT_LINKS_
 const TX_LOOKUP_INTERVAL_MS = readPositiveInteger(process.env.TX_LOOKUP_INTERVAL_MS, 2000);
 const txLookup = createTxLookup({ db, on: process.env.TX_LOOKUP === '1', chunk: readPositiveInteger(process.env.TX_LOOKUP_CHUNK, 5000),
     ready: () => ['Synced', 'Degraded'].includes((db.getSyncState('chain_index') || {}).status),   // Degraded: a block that was given up does not hold the others back
-    whole: () => { const s = db.getSyncState('chain_index') || {}; return s.status === 'Synced' && !s.decodeFailures; } });
+    whole: () => indexIsWhole(db.getSyncState('chain_index')) });
 // #196: the era_ends walk (db.js backfillEraEnds): blocks read per tick, and how often it ticks until it is done.
 const ERA_ENDS_CHUNK = 2000;
 const ERA_ENDS_INTERVAL_MS = 2000;
@@ -4345,8 +4345,8 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
     if (!release) return;
     const notReadable = (r) => { r.set('Retry-After', '5'); r.set('Cache-Control', 'no-store'); return r.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code }); };
     try {
-        let hinted = 0, unreadable = false, hints = [];
-        try { hints = txLookup.hints(txHash); } catch (err) { console.warn('[tx-lookup] could not be read:', err && err.message ? err.message : err); }
+        let hinted = 0, unreadable = false, asked = true, hints = [];
+        try { hints = txLookup.hints(txHash); } catch (err) { asked = false; console.warn('[tx-lookup] could not be read:', err && err.message ? err.message : err); }
         for (const block of hints) {
             const hit = await findExtrinsicInBlock(String(block), txHash);
             hinted++;
@@ -4384,7 +4384,9 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
             }
         }
         if (!scanned && unread) return notReadable(res);
-        const indexed = txLookup.covered();
+        const known = asked ? txLookup.covered() : null;
+        // Complete only when the table and the blocks read here meet: between them nobody looked.
+        const indexed = known && { ...known, complete: known.complete && toBlock != null && known.to >= toBlock - 1 };
         res.json({ found: false, txHash, scanned, unread, fromBlock, toBlock, ...(indexed ? { indexed } : {}) });
     } catch (err) {
         console.error('API Error /api/extrinsic-by-hash/:txHash:', err);
@@ -12174,7 +12176,8 @@ function startIndexerLoops() {
     // Links and treasury payout rows for events stored before they existed; the timer stops once the walk is done.
     const accountLinksTimer = setInterval(() => { if (syncAccountLinks()) clearInterval(accountLinksTimer); }, ACCOUNT_LINKS_INTERVAL_MS);
     // Older transactions by their hash, in small steps. It keeps running: a step with nothing to do only looks at two numbers.
-    if (process.env.TX_LOOKUP === '1') { txLookup.start(); setInterval(() => txLookup.step(), TX_LOOKUP_INTERVAL_MS); }
+    txLookup.start();
+    if (process.env.TX_LOOKUP === '1') setInterval(() => txLookup.step(), TX_LOOKUP_INTERVAL_MS);
     // #196: era ends for eras stored before era_ends existed; the timer stops once the walk is done.
     const eraEndsTimer = setInterval(() => { if (syncEraEnds()) clearInterval(eraEndsTimer); }, ERA_ENDS_INTERVAL_MS);
 }

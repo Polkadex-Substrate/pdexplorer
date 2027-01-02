@@ -1864,14 +1864,17 @@ const TX_PUT_SQL = 'INSERT OR IGNORE INTO tx_blocks(tx, block) VALUES(?,?)';
 export const TX_FILL_SQL = `SELECT DISTINCT e.tx_hash AS hash, e.block FROM blocks b CROSS JOIN events e ON e.block = b.number
     WHERE b.number BETWEEN ? AND ? AND b.extrinsics_count IS NOT 1 AND e.extrinsic_index > 0 AND e.tx_hash != ''`;
 export function hasTxBlocks() { return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tx_blocks'").get(); }
-// Returns whether the table is new.
 export function startTxBlocks() {
-    const made = !hasTxBlocks();
-    if (made) db.exec('CREATE TABLE IF NOT EXISTS tx_blocks(tx INTEGER NOT NULL, block INTEGER NOT NULL, PRIMARY KEY(tx, block)) WITHOUT ROWID');
+    db.exec('CREATE TABLE IF NOT EXISTS tx_blocks(tx INTEGER NOT NULL, block INTEGER NOT NULL, PRIMARY KEY(tx, block)) WITHOUT ROWID');
     keepTxBlocks = true;
-    return made;
 }
 export function stopTxBlocks() { keepTxBlocks = false; }
+// For insertEvents: writes one transaction. A table dropped while the explorer runs never costs a block its events.
+function txBlockWriter() {
+    const safe = (f) => { try { return f(); } catch (err) { if (!/no such table/.test(err.message)) throw err; keepTxBlocks = false; return null; } };
+    const put = keepTxBlocks ? safe(() => db.prepare(TX_PUT_SQL)) : null;
+    return (e) => { if (put && keepTxBlocks && e.txHash && e.extrinsicIndex > 0 && e.block != null) safe(() => put.run(txKey(e.txHash), e.block)); };
+}
 // The read stands outside the write lock.
 export function fillTxBlocks(from, to) {
     const rows = db.prepare(TX_FILL_SQL).all(from, to);
@@ -1895,7 +1898,7 @@ export function insertEvents(list) {
     runTx(() => {
         const stmt = db.prepare('INSERT OR IGNORE INTO events(hash,tx_hash,block_hash,block,event_index,extrinsic_index,section,method,data,signer_address,signer_name,timestamp,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
         const link = db.prepare(LINK_SQL), stored = db.prepare('SELECT rowid FROM events WHERE hash = ?');
-        const byHash = keepTxBlocks ? db.prepare(TX_PUT_SQL) : null;
+        const putTx = txBlockWriter();
         let eraEnd = null;
         for (const e of list) {
             if (!e || !e.hash) continue;
@@ -1908,7 +1911,7 @@ export function insertEvents(list) {
             const r = stmt.run(e.hash, e.txHash ?? null, e.blockHash ?? null, e.block ?? null, e.eventIndex ?? null,
                 e.extrinsicIndex ?? null, e.section ?? null, e.method ?? null, JSON.stringify(e.data ?? null),
                 e.signerAddress ?? null, e.signerName ?? null, e.timestamp ?? null, e.status ?? null);
-            if (byHash && e.txHash && e.extrinsicIndex > 0 && e.block != null) byHash.run(txKey(e.txHash), e.block);
+            putTx(e);
             // An event already stored keeps its rowid, so its links are keyed by that one.
             if (e.accounts?.length) linkEvent(link, e, r.changes ? r.lastInsertRowid : stored.get(e.hash)?.rowid);
         }
