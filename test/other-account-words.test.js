@@ -50,13 +50,15 @@ describe('no "you" on somebody else\'s account', () => {
     });
     const model = { address: ME, balance: { total: '5', free: '5', reserved: '0', locked: String(150n * PDEX), transferable: '0', ed: '1' },
         items: [{ kind: 'lock', id: 'phrelect', amount: String(150n * PDEX), reason: 'Council election vote: you back 5 candidates with 150 PDEX.', votes: 5 },
-            { kind: 'hold', id: 'Staking.Staking', amount: String(9n * PDEX), unbonding: [{ value: String(9n * PDEX), era: 9, eta: NOW + 86400000 * 3, basis: 'start' }] },
+            { kind: 'hold', id: 'Staking.Staking', amount: String(9n * PDEX) },
             { kind: 'deposit', what: 'identity', amount: String(PDEX), reason: 'Refundable deposit for your on-chain identity.', unlock: 'Released when you clear your identity (identity.clearIdentity).' }],
-        actions: { elections: { votes: 5 } } };
+        actions: { elections: { votes: 5 }, withdraw: { withdrawable: '0', active: '0', pending: [{ value: String(9n * PDEX), era: 9, eta: NOW + 86400000 * 3, basis: 'start' }] } } };
     test('the breakdown as part of the account page: neutral for others, "your" for the owner, and My Account as it was', () => {
         const of = (o) => renderBalanceLocks(model, { now: NOW, ...o });
         assert.doesNotMatch(of({ figures: false }).replace(/<[^>]*>/g, ' '), YOU);
         assert.match(of({ figures: false }), /for as long as the vote stands/);
+        assert.match(of({ figures: false }), /data-cd-form="line"[^>]*data-cd-who="other"[^>]*>The owner can withdraw it here in about/, 'the clock that writes it again knows it too');
+        assert.match(of({ figures: false, canSign: true }), /You can withdraw it here in about/);
         assert.match(of({ figures: false, canSign: true }), /for as long as your vote stands/);
         assert.match(of({ page: 'wallet' }), /for as long as your vote stands/);
     });
@@ -72,7 +74,8 @@ describe('the nominations of somebody else', () => {
             const plain = (o) => renderNominationStatus(m, o).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
             assert.ok(m.banners.length);
             assert.doesNotMatch(plain({ own: false, title: 'Validators this account nominates' }), YOU);
-            assert.match(plain({}), YOU, 'the default stays as it is on My Account');
+            for (const b of m.banners) { assert.ok(plain({}).includes(b.title), b.title); assert.ok(plain({}).includes(b.text), 'the default stays as it is on My Account'); }
+            assert.ok(m.banners.some(b => YOU.test(b.title + b.text)));
         });
     }
     test('the title of no rewards, and a name somebody chose is escaped in the heading, the banner and the row', () => {

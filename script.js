@@ -121,7 +121,7 @@ import { createItemPager } from './lib/item-pager-view.js';
 import { txModel } from './lib/tx-page-model.js';
 import { txLoadingHtml, txPageHtml, txFailedHtml, txNotFoundHtml, wireTxNotFound, drawTxPage, wireTxPage, shownAnchor, TX_NOT_FOUND_SEO } from './lib/tx-page-view.js';
 import { accountModel, accountSeo } from './lib/account-page-model.js';
-import { accountLoadingHtml, accountPageHtml, accountInvalidHtml, accountFailedHtml, followBalance, drawAccountRoles, showAccountTab, wireAccountPage, ACCOUNT_INVALID_SEO } from './lib/account-page-view.js';
+import { accountLoadingHtml, accountPageHtml, accountInvalidHtml, accountStartingHtml, accountFailedHtml, followBalance, drawAccountRoles, showAccountTab, wireAccountPage, ACCOUNT_INVALID_SEO } from './lib/account-page-view.js';
 import { LISTS, latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
@@ -5476,7 +5476,8 @@ function accountPlace(address) {
     return from && isSameAddress(from.state.address, address) ? from.state : null;
 }
 let accountRead = 0;   // Try again and the wait for a starting node ask for the same account: only the newest read draws
-async function fetchAccountDetails(address, place = accountPlace(address), waiting = false) {
+// waiting: how often the page has read again while the node of the explorer starts; it stays as it is until the first answer.
+async function fetchAccountDetails(address, place = accountPlace(address), waiting = 0) {
     const box = accountDetailsContainer, page = { address, depth: spaNavDepth }, generation = routeGeneration, read = ++accountRead;
     const here = () => generation === routeGeneration && read === accountRead;   // a late answer draws nothing over the next account
     const draw = (html) => { drawTxPage(box, html); itemPager.mount(box, 'account', address); };
@@ -5502,16 +5503,18 @@ async function fetchAccountDetails(address, place = accountPlace(address), waiti
         const at = (id) => box.querySelector('#' + id);
         mountBalanceLocks(at('account-locks-slot'), model.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch(),
             figures: false, behind: box.querySelector('[data-acct-behind]'), onModel: followBalance(box, data) });
-        mountNominationStatus(at('account-nominations-slot'), model.address, { fetchJson: fetchApiJson, helpIcon, title: model.own ? undefined : 'Validators this account nominates',
+        mountNominationStatus(at('account-nominations-slot'), model.address, { fetchJson: fetchApiJson, helpIcon, own: model.own, title: model.own ? undefined : 'Validators this account nominates',
             onModel: (staking) => { if (here()) drawAccountRoles(box, accountModel(data, { ...said, staking })); } });
         ensureAddressLabel(model.address);
         renderAccountLabelEditor(model.address);
         // Active accounts collect thousands of rows over their lifetime: show more first, page numbers above 200.
-        const list = (container, more) => makeTable({ container: at(container), defaultSort: { key: 'timestamp', dir: 'desc' }, globalSearch: true, pagination: { pageSize: 50, showMoreMax: 200 }, ...more });
+        // A list with nothing in it, and nothing older to load, has nothing to search, filter or sort.
+        const list = (container, next, more) => { const empty = !more.rows.length && !next; return makeTable({ container: at(container), defaultSort: { key: 'timestamp', dir: 'desc' }, globalSearch: !empty, pagination: { pageSize: 50, showMoreMax: 200 }, ...more,
+            columns: empty ? more.columns.map(({ filter, sort, ...column }) => column) : more.columns }); };
         const transfers = accountTransfers.open(model.address, data.transactions || [], data.index?.next?.transactions), events = { rows: data.events || [], next: data.index?.next?.events };
-        transfers.table = list('account-tx-table', { rows: transfers.rows, state: place, summarySuffix: 'transfers', emptyMessage: model.activity.transfers.empty,
+        transfers.table = list('account-tx-table', transfers.next, { rows: transfers.rows, state: place, summarySuffix: 'transfers', emptyMessage: model.activity.transfers.empty,
             columns: transferColumns(model.address, { same: isSameAddress, link: shortAddressLink, timeAgo, statusBadge }) });
-        events.table = list('account-ev-table', { rows: events.rows, summarySuffix: 'events', emptyMessage: model.activity.events.empty, columns: eventColumns(events.rows, { timeAgo, time: formatLocalDateTime }) });
+        events.table = list('account-ev-table', events.next, { rows: events.rows, summarySuffix: 'events', emptyMessage: model.activity.events.empty, columns: eventColumns(events.rows, { timeAgo, time: formatLocalDateTime }) });
         for (const [key, kept, noun] of [['transactions', transfers, 'transfers'], ['events', events, 'events']]) {
             kept.bar = mountAccountLoadOlder(at(`acct-panel-${key}`), { address: model.address, list: key, noun, table: kept.table,
                 rows: kept.rows, next: kept.next, total: data.index?.totals?.[key], fetchJson: fetchApiJson,
@@ -5529,13 +5532,15 @@ async function fetchAccountDetails(address, place = accountPlace(address), waiti
         if (e && e.status === 400) { updateSeoMeta('account-details', ACCOUNT_INVALID_SEO); draw(accountInvalidHtml({ ...page, asked: address })); return; }
         const starting = !!e && e.code === 'RPC_NOT_READY', unread = !starting && !(e && e.status === 429);
         updateSeoMeta('account-details', accountSeo(address, { noindex: true }));
-        if (!starting || !waiting) {
+        if (starting && !waiting) draw(accountStartingHtml(page));
+        if (!starting) {
             draw(accountFailedHtml({ ...page, unread }));
             if (unread) box.querySelector('#account-retry').addEventListener('click', again);
             else renderApiError(box.querySelector('[data-acct-error]'), e, again);
         }
-        // The node of the explorer is starting: the page comes by itself, and stays as it is until then.
-        if (starting) setTimeout(() => { if (here()) fetchAccountDetails(address, place, true); }, 5000);
+        // The node of the explorer is starting: the page comes by itself. Every 5 seconds for a minute, then every 15; in a tab nobody sees, when it is looked at again.
+        const next = () => { if (here()) fetchAccountDetails(address, place, waiting + 1); };
+        if (starting) setTimeout(() => { if (document.visibilityState === 'hidden') document.addEventListener('visibilitychange', next, { once: true }); else next(); }, waiting < 12 ? 5000 : 15000);
     }
 }
 

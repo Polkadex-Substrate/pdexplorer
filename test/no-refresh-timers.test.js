@@ -82,7 +82,7 @@ export const ALLOW = [
     { file: 'script.js', has: /statusEl\.textContent = ''; \}, 2500/, why: 'ui: the email preferences "Saved" line clears (no re-read)' },
     { file: 'script.js', has: /URL\.revokeObjectURL\(url\)/, why: 'ui: a CSV download URL is released' },
     { file: 'script.js', has: /fetchStakingRewards\(address, true\); \}, 6000/, why: 'retry: /staking-rewards polls only while the server says the unpaid list is still being computed (page load, max 12), not after an action' },
-    { file: 'script.js', has: /if \(starting\) setTimeout\(\(\) => \{ if \(here\(\)\) fetchAccountDetails\(address, place, true\)/, why: 'retry: the account page while the node of the explorer is starting; there is nothing to follow yet, and it stops at the first answer' },
+    { file: 'script.js', has: /if \(starting\) setTimeout\(\(\) => \{ if \(document\.visibilityState === 'hidden'\)/, why: 'retry: the account page while the node of the explorer is starting; there is nothing to follow yet, and it stops at the first answer' },
     { file: 'script.js', has: /setTimeout\(r, retryDelayMs\)/, why: 'retry: a wallet extension that injects late on mobile browsers' },
     { file: 'script.js', has: /Copy URL/, why: 'ui: the copy button label comes back' },
     { file: 'script.js', has: /_walletSigningRecheckTimer = setTimeout\(tick/, n: 2, why: 'retry: a wallet extension that injects after the dashboard painted (connect, not an action)' },

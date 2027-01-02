@@ -13,7 +13,7 @@ const tx = (n, over = {}) => ({ hash: `event-${H(n)}-1`, txHash: H(n), extrinsic
 const ev = (n) => ({ hash: `${H(n)}-4`, block: 100 - n, section: 'staking', method: 'Bonded', timestamp: 1e12 - n });
 const answer = (a = ACCOUNT, over = {}) => ({ account: a, display: 'Nordlicht Staking', nameSource: 'chain', balance, balanceTotal: 300, balanceFree: 200, balanceReserved: 100, balanceFrozen: 150, roles: 'User', rank: '221', isValidator: false, isNominator: true,
     transactions: [tx(1), tx(2, { from: ACCOUNT, to: OTHER })], events: [ev(3)], index: { truncated: false, rowLimit: 200, backfillComplete: true, next: {}, totals: { transactions: 2, events: 1 } }, ...over });
-const NOM = { address: ACCOUNT, nominating: true, targets: [{ address: OTHER, name: 'Alpha', label: 'Active' }], banners: [] };
+const NOM = { address: ACCOUNT, nominating: true, targets: [{ address: OTHER, name: 'Alpha', label: 'Active this era' }], banners: [{ kind: 'no-rewards', title: 'You are earning no rewards this era', text: 'None of your 1 nominated validators is earning this era.' }] };
 const api = (x = answer(), a = ACCOUNT, over = {}) => ({ [`/api/account/${a}/locks`]: LOCKS(ACCOUNT), [`/api/account/${ACCOUNT}/locks`]: LOCKS(ACCOUNT), [`/api/account/${ACCOUNT}/staking-status`]: NOM, [`/api/account/${a}`]: x, '/api/labels/': { labels: [] }, ...over });
 const path = 'account/' + ACCOUNT, DUMP = { dump: BOX };
 const META = { js: `JSON.stringify([document.title, document.querySelector('meta[name="description"]').content, document.querySelector('meta[name="robots"]').content, document.querySelector('link[rel=canonical]').getAttribute('href'), location.pathname + location.search])` };
@@ -63,6 +63,10 @@ describe('the account page', () => {
         assert.equal(d.querySelectorAll('.close-control').length, 0);
         assert.equal(d.querySelectorAll('#account-tx-table tbody tr').length, 2);
         assert.deepEqual(Array.from(d.querySelectorAll('#account-tx-table tbody td.is-lead'), text), ['Received Extrinsic #99-1', 'Sent Extrinsic #98-1']);
+    });
+    test('the words about the nominations: without "you" for a visitor, as they are for the owner', () => {
+        assert.match(text(box('found').querySelector('.nom-banner')), /^This account earns no staking rewards this era None of the 1 nominated/);
+        assert.match(text(box('own').querySelector('.nom-banner')), /^You are earning no rewards this era None of your 1 nominated/);
     });
     test('found: a search engine is told the address, never the name or a figure', () => {
         const [title, description, robots, canonical] = meta('found'), seo = accountSeo(ACCOUNT);
