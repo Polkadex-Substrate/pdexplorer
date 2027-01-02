@@ -19,6 +19,7 @@ async function serve(t, { workers = 1, rpc = () => true, block = async () => nul
     let heads = 0;
     const names = {
         app, chainScans: limits.createScanLimits && limits.createScanLimits({ limiter: createKeyCheckLimiter, workers: () => workers, clientIp: (req) => req.get('x-test-ip') || 'a' }),
+        txLookup: { hints: () => [], covered: () => null },
         requireRpc: (res) => { if (rpc()) return true; res.status(503).json({ code: 'RPC_NOT_READY' }); return false; },
         readPositiveInteger: (v, d) => (Number.parseInt(v, 10) > 0 ? Number.parseInt(v, 10) : d), TX_OLDER_SCAN_BLOCKS: 20000, TX_OLDER_SCAN_MS: 1000, TX_OLDER_HEAD_MS: 1000, withTimeout: (p) => p, db: { withEventExtrinsic: (r) => r },
         globalApi: { rpc: { chain: { getHeader: async () => { heads++; return { number: { toNumber: () => 9000 } }; } } } },

@@ -4343,7 +4343,6 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
     if (!requireRpc(res)) return;
     const release = chainScans.lookup(req, res);
     if (!release) return;
-    const notReadable = (r) => { r.set('Retry-After', '5'); r.set('Cache-Control', 'no-store'); return r.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code }); };
     try {
         let hinted = 0, unreadable = false, asked = true, hints = [];
         try { hints = txLookup.hints(txHash); } catch (err) { asked = false; console.warn('[tx-lookup] could not be read:', err && err.message ? err.message : err); }
@@ -4353,7 +4352,11 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
             if (hit && hit.targetExt) return res.json({ found: true, block: hit.blockNumber, txHash, scanned: hinted });
             if (hit === undefined) unreadable = true;
         }
-        if (unreadable) return notReadable(res);
+        if (unreadable) {
+            res.set('Retry-After', '5');
+            res.set('Cache-Control', 'no-store');
+            return res.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code });
+        }
         // Cap the scan so a runaway query can't burn through the RPC node.
         // 200 blocks ≈ 40 minutes of chain history at 12s/block — covers
         // the "stale link" use case without scanning forever. Raise via
@@ -4383,7 +4386,11 @@ app.get('/api/extrinsic-by-hash/:txHash', async (req, res) => {
                 return res.json({ found: true, block: found.blockNumber, txHash, scanned });
             }
         }
-        if (!scanned && unread) return notReadable(res);
+        if (!scanned && unread) {
+            res.set('Retry-After', '5');
+            res.set('Cache-Control', 'no-store');
+            return res.status(503).json({ error: RPC_NOT_READY.error, code: RPC_NOT_READY.code });
+        }
         const known = asked ? txLookup.covered() : null;
         // Complete only when the table and the blocks read here meet: between them nobody looked.
         const indexed = known && { ...known, complete: known.complete && toBlock != null && known.to >= toBlock - 1 };
