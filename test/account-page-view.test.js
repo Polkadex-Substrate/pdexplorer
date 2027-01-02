@@ -262,19 +262,20 @@ describe('the breakdown inside the card (figures: false)', () => {
         assert.equal(text(behind), '');
         assert.equal(d.activeElement, slot.querySelector('#balance-locks-h'), 'the focus is lost with the button');
     });
-    test('My Account: the same markup with and without the new option left out, and its own tiles, words and order', () => {
+    test('My Account: the option changes nothing there, the notes stand before the rows, and its three figures keep their order', () => {
         for (const o of [{}, { canSign: true, connected: ME }, { connected: OTHER }]) {
             const html = renderBalanceLocks(locksOf(...REAL), { helpIcon: () => '', page: 'wallet', now: 0, ...o });
             assert.equal(renderBalanceLocks(locksOf(...REAL), { helpIcon: () => '', page: 'wallet', now: 0, figures: true, ...o }), html);
-            assert.match(html, /^<section class="list-container glass balance-locks" aria-labelledby="balance-locks-h"><div class="list-header"><h2 id="balance-locks-h" tabindex="-1">Balance breakdown <\/h2><\/div><div class="staking-summary-grid"><div class="staking-summary-card">/);
+            assert.match(html, /^<section class="list-container glass balance-locks" aria-labelledby="balance-locks-h"><div class="list-header"><h2 id="balance-locks-h" tabindex="-1">Balance breakdown <\/h2><\/div><div class="staking-summary-grid ui-tiles acct-tiles" data-tiles="3"><div class="staking-summary-card"/);
             assert.ok(html.indexOf('data-lock-note="W2"') < html.indexOf('class="lock-groups"'));
             assert.match(html, /Nothing here needs you right now\./);
             assert.deepEqual(Array.from(html.matchAll(/data-lock-figure="(\w+)"/g), (m) => m[1]), ['transferable', 'locked', 'reserved']);
         }
     });
-    // The sha256 of what the panel drew for My Account before the option came: as markup and mounted, also loading and failed.
-    test('My Account is byte for byte what it was', async () => {
+    // Everything but the tiles and the line under them, as the panel drew it before the tiles of both pages became one.
+    test('My Account: under the tiles it is byte for byte what it was', async () => {
         const at = (who) => ({ helpIcon: (slug, tip) => `<i data-help="${slug}">${tip}</i>`, page: 'wallet', now: 1e12, unstake: true, isSame: (x, y) => x === y, ...(who ? { connected: who, canSign: who === ME } : {}) });
+        const rest = (html) => html.replace(/<div class="staking-summary-grid[\s\S]*?(?=<p class="ui-panel|<p class="lock-summary|<div class="lock-actions-msg)/, '').replace(/<p class="ui-panel is-info is-line lock-note" data-lock-note="W5">.*?<\/p>/, '');
         const seen = [];
         for (const a of [REAL, [0n, 0n, 0n], [5n * PDEX, 0n, 0n], [5n * PDEX, 3n * PDEX, 9n * PDEX]]) for (const who of [null, ME, OTHER]) seen.push(renderBalanceLocks(locksOf(...a), at(who)));
         for (const fetchJson of [async () => locksOf(...REAL), async () => { throw new Error('no answer'); }]) {
@@ -282,7 +283,57 @@ describe('the breakdown inside the card (figures: false)', () => {
             const slot = d.getElementById('slot'), done = mountBalanceLocks(slot, ME, { page: 'wallet', fetchJson, actions: actions(ME), now: () => 1e12 });
             seen.push(slot.innerHTML); await done; seen.push(slot.innerHTML);
         }
-        assert.equal(createHash('sha256').update(seen.join('\n')).digest('hex'), '04979107855a32b55023d8c1392770fc04375bc92601b88dc6af52e2186930c2');
+        assert.equal(createHash('sha256').update(seen.map(rest).join('\n')).digest('hex'), 'b307494382dfc88cceca923e08698396a55a63872a56d93d1017466a3018cd2f');
+    });
+});
+
+describe('the balance tiles of My Account', () => {
+    const wallet = (...a) => boxOf(renderBalanceLocks(locksOf(...a), { helpIcon: (slug) => `<a class="help-icon" href="/help/${slug}"></a>`, page: 'wallet', now: 0 }));
+    const cells = (b) => Array.from(b.querySelectorAll('.staking-summary-card')), IDS = ['transferable', 'locked', 'reserved'];
+    test('each is the tile of the account page: the same icon, colour, name, sentence and figure', () => {
+        const here = cells(wallet(...REAL)), there = IDS.map(id => page().box.querySelector(`[data-acct-tile="${id}"]`));
+        assert.equal(here.length, 3);
+        here.forEach((c, i) => {
+            for (const part of ['.label', '.acct-tile-note']) assert.equal(c.querySelector(part).outerHTML, there[i].querySelector(part).outerHTML, IDS[i]);
+            assert.equal(c.querySelector('.value').innerHTML, there[i].querySelector('.value').innerHTML, IDS[i]);
+            assert.equal(c.querySelector('.value').getAttribute('title'), there[i].querySelector('.value').getAttribute('title'), IDS[i]);
+        });
+        assert.deepEqual(here.map(c => c.querySelector('.ui-tile').className), ['ui-tile is-sm is-green', 'ui-tile is-sm is-amber', 'ui-tile is-sm is-blue']);
+        assert.equal(text(here[2].querySelector('.label')), 'Reserved or held');
+        assert.equal(text(here[2].querySelector('.acct-tile-note')), 'Set aside for staking and deposits. Comes back when what it pays for ends.');
+    });
+    test('the sentence is on the page, so no tile has a question mark; the heading keeps its own', () => {
+        const b = wallet(...REAL);
+        assert.equal(b.querySelectorAll('.staking-summary-card .help-icon').length, 0);
+        assert.equal(b.querySelectorAll('h2 .help-icon').length, 1);
+    });
+    test('an amount above 0 is never shown as 0, and a big one can wrap at a comma', () => {
+        assert.equal(text(cells(wallet(5n * PDEX, 99n))[2].querySelector('.value')), 'less than 0.0001 PDEX');
+        assert.equal(text(cells(wallet(5n * PDEX, 0n))[2].querySelector('.value')), '0 PDEX');
+        assert.match(cells(wallet(1234567890n * PDEX))[0].querySelector('.value').innerHTML, /^1,<wbr>234,<wbr>567,<wbr>889 <span class="unit">PDEX<\/span>$/);
+    });
+    test('a figure that was not read is "Not known", never 0', () => {
+        const m = locksOf(...REAL); delete m.balance.locked;
+        assert.equal(text(cells(boxOf(renderBalanceLocks(m, { page: 'wallet' })))[1].querySelector('.value')), 'Not known');
+    });
+    test('locked and reserved can cover the same PDEX: said only when both are above 0', () => {
+        const line = (...a) => text(wallet(...a).querySelector('[data-lock-note="W5"]'));
+        assert.equal(line(...REAL), 'Locked and reserved can cover the same PDEX, so these figures do not add up to the total.');
+        assert.equal(line(5n * PDEX, 3n * PDEX, 0n), null);
+        assert.equal(line(5n * PDEX, 0n, 3n * PDEX), null);
+    });
+    test('a later read writes the figure, its exact value and its unit into the same tile', async () => {
+        const d = new Window({ settings: { disableJavaScriptEvaluation: true } }).document; d.body.innerHTML = '<div id="slot"></div>';
+        const slot = d.getElementById('slot'); let now = REAL;
+        const opts = { page: 'wallet', fetchJson: async () => locksOf(...now) };
+        await mountBalanceLocks(slot, ME, opts);
+        const before = cells(slot);
+        now = [1279758461234567n, 17357052891234567n, 15000n * PDEX];
+        await mountBalanceLocks(slot, ME, opts);
+        assert.deepEqual(cells(slot), before, 'the same tiles');
+        const v = before[0].querySelector('.value');
+        assert.equal(v.innerHTML, '1,<wbr>278.7584 <span class="unit">PDEX</span>');
+        assert.equal(v.getAttribute('title'), '1,278.758461234567 PDEX');
     });
 });
 
