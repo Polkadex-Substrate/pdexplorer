@@ -31,6 +31,7 @@ const ROUTE_SEO = extractRouteSeo(read('script.js'));
 
 const ADDR = 'esm4teFDTrvy4VJ8msKTQmAywumeinGjzsrFzmTEB5FBiiekE';
 const SHORT = `${ADDR.slice(0, 8)}\u2026${ADDR.slice(-6)}`;
+const ACCT = `${ADDR.slice(0, 6)}\u2026${ADDR.slice(-5)}`;
 const HASH = '0x' + '8e336bf80856779eb72122e029a4c60c0b7298892a91c972cf52b65d1dfe6884';
 const E = ' \u2014 Polkadex Explorer';
 const G = ' - Polkadex Governance';
@@ -42,7 +43,7 @@ const ITEMS = {
     '/block/0': { title: 'Block #0' + E, description: 'Polkadex Mainnet block #0: extrinsics, events, author, and timestamp.' },
     '/block/13766525': { title: 'Block #13766525' + E, description: 'Polkadex Mainnet block #13766525: extrinsics, events, author, and timestamp.' },
     [`/validator/${ADDR}`]: { title: `Validator ${SHORT}` + E, description: `Polkadex validator ${ADDR}: era history, commission, stake, and nominators.` },
-    [`/account/${ADDR}`]: { title: `Account ${SHORT}` + E, description: `Polkadex account ${ADDR}: balance, transactions, and events.` },
+    [`/account/${ADDR}`]: { title: `Account ${ACCT} - Polkadex Explorer`, description: `Polkadex account ${ADDR}: balance, what is locked or reserved, transfers and events.` },
     [`/tx/13749078/${HASH}`]: { title: `Transaction ${HASH.slice(0, 12)}\u2026 - Polkadex Explorer`, description: `Polkadex Mainnet transaction ${HASH} in block #13749078.` },
     '/democracy/referendum/40': gov('Referendum #40'),
     '/democracy/referendum/0': gov('Referendum #0'),
@@ -163,7 +164,7 @@ describe('the scripts and the server say the same of an item', () => {
         for (const [page, uri, v] of [
             ['block-details', '/block/100', { id: '100' }],
             ['validator-details', `/validator/${ADDR}`, { address: ADDR, shortAddr: SHORT }],
-            ['account-details', `/account/${ADDR}`, { address: ADDR, shortAddr: SHORT }],
+            ['account-details', `/account/${ADDR}`, { address: ADDR, shortAddr: ACCT }],
             ['tx-details', `/tx/13749078/${HASH}`, { block: '13749078', hash: HASH, shortHash: HASH.slice(0, 12) }],
         ]) {
             const [title, description, canonical] = provisional(page).map(s => fill(s, v));

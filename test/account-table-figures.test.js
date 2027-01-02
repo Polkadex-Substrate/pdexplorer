@@ -1,4 +1,7 @@
-// The balance table at the top of /account/<address> follows the Balance breakdown under it (#283): after an own action
+// Amended 2027-01-01 (the account page with balance tiles): the figures at the top are the tiles Total, Reserved or held and
+// Locked and the row Free balance, cut after 4 decimals where the old table rounded; "the table" below means them. The
+// breakdown has no tiles of its own there any more, so it is read by its rows. Every scenario is the one it was.
+// The balance figures at the top of /account/<address> follow the Balance breakdown under it (#283): after an own action
 // (or a transfer to the account on screen) total, reserved, frozen and free change in the same paint as the breakdown,
 // go back with a replaced block, and never show an older copy or another account's figures.
 //
@@ -25,7 +28,11 @@ import { describeAccountLocks } from '../lib/balance-locks.js';
 import { escapeHtml } from '../lib/html-escape.js';
 import { ME, OTHER, REGISTRY, success } from './helpers/payout-events.js';
 
-const tableModule = await import('../lib/account-balance-table.js').then((m) => ({ ...m }), () => ({}));   // new here
+import * as pageView from '../lib/account-page-view.js';
+import { accountModel, accountSeo } from '../lib/account-page-model.js';
+import { accountExtras } from '../lib/account-answer.js';
+import { drawTxPage } from '../lib/tx-page-view.js';
+
 const SCRIPT = readRepo('script.js', import.meta.url);
 const line = (start) => { const i = SCRIPT.indexOf(start); assert.ok(i >= 0, 'script.js has no line ' + start); return SCRIPT.slice(i, SCRIPT.indexOf('\n', i)); };
 const formatPDEX = vm.runInNewContext(`(${bodyOf(readRepo('server.js', import.meta.url), 'formatPDEX')})`);
@@ -47,9 +54,9 @@ const CONSTS = { balances: { existentialDeposit: num(PDEX) }, babe: { expectedBl
 const st = (free, reserved, frozen) => ({ free: P(free), reserved: P(reserved), frozen: P(frozen) });
 const START = st(900, 500, 60), THEIRS = st(20, 0, 0);
 // What the page must show for it: the table's four rows and the breakdown's figures.
-const four = (s) => ({ total: (Number(s.free + s.reserved) / 1e12).toFixed(4), reserved: (Number(s.reserved) / 1e12).toFixed(4), frozen: (Number(s.frozen) / 1e12).toFixed(4), free: (Number(s.free) / 1e12).toFixed(4) });
-const short = (v) => `${(Number(v) / 1e12).toLocaleString('en-US', { maximumFractionDigits: 4 })} PDEX`;
-const shown = (s) => ({ table: four(s), panel: { total: short(s.free + s.reserved), reserved: short(s.reserved), locked: short(s.frozen) } });
+const short = (v) => (Number(v) / 1e12).toLocaleString('en-US', { maximumFractionDigits: 4 });
+const four = (s) => ({ total: short(s.free + s.reserved), reserved: short(s.reserved), frozen: short(s.frozen), free: short(s.free) });
+const shown = (s) => ({ table: four(s), panel: [s.frozen, s.reserved].filter(v => v > 0n).map(v => `${short(v)} PDEX`).sort() });
 
 // states: block -> { address: balance }; a block without an account keeps the one below it.
 function world(states = {}) {
@@ -78,7 +85,8 @@ function world(states = {}) {
         const [, a, locks] = /^\/api\/account\/([^/?]+)(\/locks)?/.exec(url), n = srv.head;
         if (!locks) {
             const s = at(n, a), free = formatPDEX(s.free), reserved = formatPDEX(s.reserved);
-            return json({ account: a, display: 'Unknown', balanceTotal: free + reserved, balanceFree: free, balanceReserved: reserved, balanceFrozen: formatPDEX(s.frozen), roles: 'User', rank: null, transactions: [], events: [] });
+            const extras = accountExtras({ address: a, data: s, name: 'Unknown' }, { ed: () => PDEX, role: () => ({}), validators: () => ({ validators: [] }), cached: () => null, label: () => null });
+            return json({ account: a, display: 'Unknown', ...extras, balanceTotal: free + reserved, balanceFree: free, balanceReserved: reserved, balanceFrozen: formatPDEX(s.frozen), roles: 'User', rank: null, transactions: [], events: [] });
         }
         const { locksGate, locksFail, edit } = srv;
         srv.reads++;
@@ -91,22 +99,22 @@ function world(states = {}) {
     const ctx = {
         console: { log: none, warn: none, error: none }, window: win, document: doc, setTimeout: (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; }, clearTimeout: (t) => { if (t) t.live = false; },
         globalApi: api, routeGeneration: 0, accountDetailsContainer: doc.getElementById('account-details-container'), isSameAddress: (a, b) => String(a) === String(b), getDiscussSession: () => null,
-        createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, createAccountFigures, ...locksView, ...tableModule, fetchApiJson,
+        createKnownResults, createPostAction, effectsFor, caughtUp, pollDeadlineMs, samePayload, createAccountFigures, ...locksView, ...pageView, accountModel, accountSeo, drawTxPage, accountRead: 0, spaNavDepth: 0, getStoredWallet: () => null, fetchApiJson,
         stakeRefresh: { known: none, fresh: none, forget: none, expect: none }, walletSections: { claimed: none, unclaimed: none, paintClaimed: none, timer: (f, ms) => ctx.setTimeout(f, ms) },
         stakingEscapeHtml: escapeHtml, itemPager: { mount: none, takePlace: () => null }, updateSeoMeta: none, copyBtnHtml: () => '', watchlistStarButton: () => '', tabsHtml: () => '', helpIcon: () => '', lockActionDeps: () => ({}),
         countdownTick: { touch: none }, mountNominationStatus: none, ensureAddressLabel: none, renderAccountLabelEditor: none, copyToClipboard: none, stakingShortAddress: String, shortAddressLink: String, timeAgo: String, statusBadge: String,
-        accountTransfers: { open: (a, rows) => ({ rows }) }, transferColumns: () => [], makeTable: () => ({}), mountAccountLoadOlder: none, formatLocalDateTime: String, renderApiError: (el, e) => { throw e; }
+        accountTransfers: { open: (a, rows) => ({ rows }) }, transferColumns: () => [], eventColumns: () => [], makeTable: () => ({}), mountAccountLoadOlder: none, formatLocalDateTime: String, renderApiError: (el, e) => { throw e; }
     };
     vm.createContext(ctx);
     vm.runInContext(['let currentWalletData = null;', line('const knownResults = createKnownResults('), line('const postAction = createPostAction('), line('const accountFigures = createAccountFigures('),
         line('function accountPlace(') + bodyOf(SCRIPT, 'accountPlace').split('\n').slice(1).map(l => '\n' + l).join(''), 'async ' + bodyOf(SCRIPT, 'fetchAccountDetails'), 'globalThis.__g = { post: postAction };'].join('\n'), ctx);
-    const cell = (name) => Array.from(doc.querySelectorAll('.ui-kv tr')).find(tr => tr.children[0].textContent === 'balance ' + name).children[1];
+    const cell = (name) => doc.querySelector(name === 'free' ? '[data-acct-free]' : `[data-acct-tile="${name === 'frozen' ? 'locked' : name}"] .value`);
     let sent = 0;
     const w = {
         doc, ctx, node, srv, timers, cell,
         // The two of them, as a user reads them.
-        now: () => ({ table: Object.fromEntries(['total', 'reserved', 'frozen', 'free'].map(k => [k, cell(k).textContent.trim().split(' ')[0]])),
-            panel: Object.fromEntries(['total', 'reserved', 'locked'].map(k => [k, (doc.querySelector(`[data-lock-figure="${k}"]`) || { textContent: null }).textContent])) }),
+        now: () => ({ table: Object.fromEntries(['total', 'reserved', 'frozen', 'free'].map(k => [k, cell(k) ? cell(k).textContent.trim().split(' ')[0] : cell('total').textContent === '0 PDEX' ? '0' : null])),   // an empty account has the tile Total only
+            panel: Array.from(doc.querySelectorAll('li.lock-row .lock-row-head .lock-amount'), e => e.textContent).sort() }),
         open: async (a = ME) => { ctx.routeGeneration++; const p = ctx.fetchAccountDetails(a); await flush(); await p; },
         // A transfer from ME that is in a block when in() is called.
         send: async () => {
@@ -134,12 +142,12 @@ describe('an own action in a block', () => {
         const w = world({ 42: { [ME]: AFTER } });
         await w.open();
         assert.deepEqual(w.now(), shown(START));
-        const cells = ['total', 'reserved', 'frozen', 'free'].map(w.cell), words = cells.map(c => Array.from(c.querySelectorAll('.ui-caption')).map(x => x.textContent));
+        const cells = ['total', 'reserved', 'frozen', 'free'].map(w.cell), words = cells.map(c => c.parentElement.querySelector('.ui-caption').textContent);
         const tx = await w.send();
         assert.deepEqual(await w.watch(() => tx.in(IN1)), [shown(START), shown(AFTER)], 'the two did not change together, once');
         assert.deepEqual(['total', 'reserved', 'frozen', 'free'].map(w.cell), cells, 'a cell was replaced');
-        assert.deepEqual(cells.map(c => Array.from(c.querySelectorAll('.ui-caption')).map(x => x.textContent)), words);
-        assert.equal(w.cell('frozen').textContent.trim(), '75.5000 (PDEX) locks (vesting, staking): part of free, not added to it');
+        assert.deepEqual(cells.map(c => c.parentElement.querySelector('.ui-caption').textContent), words);
+        assert.equal(w.cell('frozen').textContent.trim(), '75.5 PDEX');
     });
     test('the page of the account the PDEX goes to', async () => {
         const got = st(120.5, 0, 0), w = world({ 42: { [ME]: AFTER, [OTHER]: got } });
@@ -226,7 +234,7 @@ describe('a second visit', () => {
         await w.open();
         assert.deepEqual(w.now(), { table: four(NEXT), panel: shown(START).panel });
         await open();
-        assert.deepEqual(w.now().table, { ...four(NEXT), free: '650.0000' }, 'the /locks answer did not decide');
+        assert.deepEqual(w.now().table, { ...four(NEXT), free: '650' }, 'the /locks answer did not decide');
     });
     test('/locks fails there: the table keeps the page\'s own answer, also after an own action whose block is replaced', async () => {
         const w = world({ 43: { [ME]: NEXT }, 44: { [ME]: AFTER } });
@@ -357,11 +365,11 @@ describe('answers that say nothing', () => {
     });
     test('a missing or malformed amount leaves its cell alone; the good ones beside it are drawn', async () => {
         for (const bad of [undefined, null, '', ' ', 'NaN', '-5000000000000', '1.5', '0x10', '1e12', 5e12, {}, [], true]) {
-            for (const key of ['total', 'reserved', 'frozen', 'free']) {
+            for (const [key, field] of [['total', 'total'], ['reserved', 'reserved'], ['frozen', 'locked'], ['free', 'free']]) {
                 const w = world();
-                w.srv.edit = (m) => ({ ...m, balance: { ...m.balance, total: String(P(7)), reserved: String(P(5)), frozen: String(P(1)), free: String(P(2)), [key]: bad } });
+                w.srv.edit = (m) => ({ ...m, balance: { ...m.balance, total: String(P(7)), reserved: String(P(5)), locked: String(P(1)), free: String(P(2)), [field]: bad } });
                 await w.open();
-                assert.deepEqual(w.now().table, { total: '7.0000', reserved: '5.0000', frozen: '1.0000', free: '2.0000', [key]: four(START)[key] }, `${key}: ${JSON.stringify(bad)}`);
+                assert.deepEqual(w.now().table, { total: '7', reserved: '5', frozen: '1', free: '2', [key]: four(START)[key] }, `${key}: ${JSON.stringify(bad)}`);
             }
         }
     });
@@ -390,7 +398,7 @@ describe('another account opened meanwhile', () => {
         const w = world({ 42: { [ME]: AFTER } });
         const [p, open] = gate(); w.srv.locksGate = p;
         await w.open();
-        const old = w.cell('total').closest('table');
+        const old = w.cell('total').closest('.ui-tiles');
         const [q, answer] = gate(); w.node.gate = q;
         const tx = await w.send();
         await tx.in(IN1);
@@ -398,7 +406,7 @@ describe('another account opened meanwhile', () => {
         await w.open(OTHER);
         await answer(); await open(); await flush();
         assert.deepEqual(w.now(), shown(THEIRS));
-        assert.ok(!old.isConnected && old !== w.cell('total').closest('table'));
+        assert.ok(!old.isConnected && old !== w.cell('total').closest('.ui-tiles'));
         await tx.replaced('0xb1');
         assert.deepEqual(w.now(), shown(THEIRS));
     });
@@ -416,14 +424,15 @@ describe('another account opened meanwhile', () => {
 
 describe('the table by itself', () => {
     test('it writes only into the cells it was made for', () => {
-        const w = world(), root = w.doc.createElement('div'), rows = (v) => `<b data-account-figure="free">${v}</b>`;
-        w.doc.body.innerHTML = rows('other');
+        const w = world(), root = w.doc.createElement('div'), free = (el) => el.querySelector('[data-acct-free]');
+        const answer = (v) => ({ account: ME, balance: { total: String(P(v)), free: String(P(v)), reserved: '0', locked: '0', transferable: '0' } }), rows = (v) => pageView.accountPageHtml(accountModel(answer(v)), { depth: 0 });
+        w.doc.body.innerHTML = rows(3);
         w.doc.body.appendChild(root);
-        root.innerHTML = rows('1.0000');
-        const draw = tableModule.balanceTable(root), old = root.firstChild;
-        root.innerHTML = rows('2.0000');
+        root.innerHTML = rows(1);
+        const draw = pageView.followBalance(root, answer(1)), old = free(root);
+        root.innerHTML = rows(2);
         draw({ balance: { free: String(P(7)) } });
-        assert.deepEqual([old.textContent, root.textContent, w.doc.body.firstChild.textContent], ['7.0000', '2.0000', 'other']);
+        assert.deepEqual([old, free(root), free(w.doc.body)].map(e => e.textContent), ['7 PDEX', '2 PDEX', '3 PDEX']);
     });
 });
 
@@ -445,15 +454,15 @@ describe('the amounts', () => {
         for (const [free, reserved] of [[3683089550000000n, 3074757200000000n], [3086454078750000000n, 0n], [9007199254740993n, 0n], [19999999000050000000n, 50000000n]])
             { const [before, after] = await both(free, reserved); assert.deepEqual(after, before, String(free)); }
     });
-    test('a balance larger than a double holds keeps every digit, rounded to the nearest', async () => {
-        for (const [planck, want] of [[1234567890123456789012345n, '1234567890123.4568'], [99999999999999999999999999n, '100000000000000.0000'], [98765432109876000649999999n, '98765432109876.0006'], [98765432109876000650000000n, '98765432109876.0007'], [20000000000050000000n, '20000000.0001']])
-            { const [, after] = await both(planck); assert.deepEqual(after, { total: want, reserved: '0.0000', frozen: want, free: want }); }
+    test('a balance larger than a double holds keeps every digit, cut and never rounded up', async () => {
+        for (const [planck, want] of [[1234567890123456789012345n, '1,234,567,890,123.4567'], [99999999999999999999999999n, '99,999,999,999,999.9999'], [98765432109876000649999999n, '98,765,432,109,876.0006'], [98765432109876000650000000n, '98,765,432,109,876.0006'], [20000000000050000000n, '20,000,000']])
+            { const [, after] = await both(planck); assert.deepEqual(after, { total: want, reserved: '0', frozen: want, free: want }); }
     });
 });
 
 describe('wiring', () => {
     test('the account page hands its table to the panel; My Account hands it nothing', () => {
-        const code = stripComments(SCRIPT), calls = code.split('mountBalanceLocks(document.').slice(1).map(c => c.slice(0, c.indexOf('});')));
+        const code = stripComments(SCRIPT), calls = code.split('mountBalanceLocks(').slice(1).map(c => c.slice(0, c.indexOf('});')));
         assert.equal(calls.length, 2);
         const [account, wallet] = ['account-locks-slot', 'wallet-locks-slot'].map(id => calls.find(c => c.includes(id)));
         assert.match(account, /onModel:/);

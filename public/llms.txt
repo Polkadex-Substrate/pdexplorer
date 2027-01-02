@@ -102,7 +102,12 @@ Access notes:
   line (public keys only) per key against Session.KeyOwner and QueuedKeys:
   free, own or other. 400 with a code for bad input, 409 LAYOUT_MISMATCH, 429
 - GET /api/holders — top-balance accounts
-- GET /api/account/:address — account-level summary
+- GET /api/account/:address - account-level summary: live balances, and the
+  indexed transfers and events of the address. balance: the exact total, free,
+  reserved, locked and transferable (planck strings, equal to /locks); the older
+  number fields are rounded. isValidator, isNominator: what the account does now.
+  nameSource: where display comes from: chain, explorer (its own label) or none.
+  Each of the four is left out when the server does not have it at hand.
 - GET /api/account/:address/locks - live balance breakdown (total, transferable,
   locked, reserved, existential deposit; planck strings) and one row per lock,
   freeze, hold and known deposit with source, reason, how to release it and a

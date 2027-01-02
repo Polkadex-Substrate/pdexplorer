@@ -277,12 +277,13 @@ describe('on the real page: holders', () => {
         const [rows, a, len, failed, loading, , drawn, len2, hrefs, back] = r.dumps;
         assert.deepEqual(rows, ['#4', '#3', '#2', '#1']);
         assert.deepEqual([a, failed, loading, drawn].map(x => x.slice(1, 3)), [['2 of 4', '/account/' + addr(2)], ['3 of 4', '/account/' + addr(1)], ['4 of 4', '/account/' + addr(0)], ['4 of 4', '/account/' + addr(0)]]);
-        assert.deepEqual([loading[0], drawn[0]], ['Account Ann', 'Account details']);
+        assert.deepEqual([loading[0], drawn[0]], ['Account', 'Account']);   // amended 2027-01-01: the title of the page in every state
         assert.deepEqual([len2, hrefs, back], [len, ['/holders', '/account/' + addr(1)], rows]);
     });
     test('a late account draws nothing over the next one and leaves its title', async () => {
         const r = await page({ path: 'holders', api: holderApi({ ['/api/account/' + addr(0)]: { ...account(HOLDERS[0]), __after: 250 } }), steps: [holderLink(0), next, next, next, { js: '1', wait: 400 }, SEEN(ACC), { js: `document.querySelector('#${ACC}').textContent` }] });
-        assert.equal(r.dumps[1][2], '/account/' + addr(3)); assert.match(r.dumps[1][3], /Dan/); assert.ok(!r.dumps[2].includes(addr(0)));
+        assert.equal(r.dumps[1][2], '/account/' + addr(3)); assert.ok(r.dumps[1][3].includes(`${addr(3).slice(0, 6)}…${addr(3).slice(-5)}`), r.dumps[1][3]);   // amended 2027-01-01: a title has the address, never the name
+        assert.ok(!r.dumps[2].includes(addr(0)));
     });
     test('locks that still load hold nothing; a label that is being saved does; a typed one is asked about', async () => {
         const expiresAt = Date.now() + 864e5, session = { ...seed, pdex_discuss_session: JSON.stringify({ v: 3, token: 't', address: ACCOUNT, expiresAt }) };
@@ -404,7 +405,7 @@ describe('by a direct link', () => {
     test('an account and a thread have no pager, and nothing is written', async () => {
         const a = await page({ path: 'account/' + addr(0), api: holderApi(), steps: [SEEN(ACC), HREFS(ACC), KEYS] });
         const t = await page({ path: 'discussions/referendum-5', api: threadApi(), steps: [SEEN(DISC), HREFS(DISC), KEYS] });
-        assert.deepEqual([a.dumps[0][0], a.dumps[1], a.dumps[2]], ['Account details', [], null]);
+        assert.deepEqual([a.dumps[0][0], a.dumps[1], a.dumps[2]], ['Account', [], null]);
         assert.match(t.dumps[0][0], /^Raise the cap/); assert.deepEqual(t.dumps.slice(1), [[], null]);
     });
 });

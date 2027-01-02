@@ -114,12 +114,14 @@ import { createPayoutReview } from './lib/payout-review.js';
 import { payoutLimits, planPayoutPart, unpaidNow, payoutBonded, createPayoutSequence, payoutPartTitle, payoutPartLine, payoutNotBondedText, notBondedLinkHtml, payoutStopText, PAYOUT_SPLIT_TEXT } from './lib/payout-split.js';
 import { createGovRefresh } from './lib/gov-post-action.js';
 import { motionDataId, patchMotionCards } from './lib/motion-patch.js';
-import { transferColumns, mountAccountLoadOlder, createKeptTransfers } from './lib/account-transfers.js';
+import { transferColumns, eventColumns, mountAccountLoadOlder, createKeptTransfers } from './lib/account-transfers.js';
 import { looksLikeTxHash, transferTxHash, transferHashLink, transferCountText } from './lib/tx-list.js';
 import { addOlder, mountTransactionsOlder } from './lib/transactions-older.js';
 import { createItemPager } from './lib/item-pager-view.js';
 import { txModel } from './lib/tx-page-model.js';
 import { txLoadingHtml, txPageHtml, txFailedHtml, txNotFoundHtml, wireTxNotFound, drawTxPage, wireTxPage, shownAnchor, TX_NOT_FOUND_SEO } from './lib/tx-page-view.js';
+import { accountModel, accountSeo } from './lib/account-page-model.js';
+import { accountLoadingHtml, accountPageHtml, accountInvalidHtml, accountStartingHtml, accountFailedHtml, followBalance, drawAccountRoles, showAccountTab, wireAccountPage, ACCOUNT_INVALID_SEO } from './lib/account-page-view.js';
 import { LISTS, latestIndex, drawnRows } from './lib/item-pager.js';
 import { createDemocracyTables, motionList } from './lib/gov-lists.js';
 import { byTime, noEndText, undatedCaption, undatedLast } from './lib/governance-calendar.js';
@@ -138,7 +140,6 @@ import { walletEntryQuery, pickerHash } from './lib/wallet-tabs.js';
 import { advancedShellHtml, multisigToolsHtml, proxyAddFormHtml, proxyUnavailableHtml, showFieldError, clearFieldErrors, calculatorHtml, bindCalculator, publicShellHtml, showPublicPart, pendingFrame, pendingHtml, ADVANCED_TEXT } from './lib/wallet-advanced-view.js';
 import { FEE_MARGIN } from './lib/fee-preflight.js';
 import { mountBalanceLocks } from './lib/balance-locks-view.js';
-import { balanceTable } from './lib/account-balance-table.js';
 import { createCountdownTick } from './lib/countdown-tick.js';
 import { readUnstakeChunks, unstakePopupView } from './lib/unstake-popup.js';
 import { RESTAKE_COPY, buildRestakeTx, createUnknownResults } from './lib/restake.js';
@@ -682,7 +683,8 @@ const eventCountEl = document.querySelector('.event-count');
 const accountDetailsContainer = document.getElementById('account-details-container');
 const blockDetailsContainer = document.getElementById('block-details-container');
 const txDetailsContainer = document.getElementById('tx-details-container');
-wireTxPage(txDetailsContainer, { write: (text) => navigator.clipboard.writeText(text) });
+const writeClipboard = (text) => navigator.clipboard.writeText(text);
+wireTxPage(txDetailsContainer, { write: writeClipboard });
 
 const navItems = document.querySelectorAll('.nav-item');
 const pageSections = document.querySelectorAll('.page-section');
@@ -5457,18 +5459,15 @@ function renderJSONTree(obj, indent = 0) {
 }
 
 window.switchAccountTab = function (tabName) {
-    // Toggle the .active class on the .account-tab buttons — visual treatment
-    // (pink underline, hover, transitions) is handled entirely by CSS.
-    document.querySelectorAll('.account-tab-btn').forEach(btn => {
-        const isActive = (btn.dataset.accountTab || btn.innerText.trim().toLowerCase()) === tabName.toLowerCase();
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-selected', String(isActive));
-    });
-    revealActiveTab(document.getElementById('account-details-container'));
-
-    document.getElementById('account-tab-transactions').style.display = tabName === 'transactions' ? 'block' : 'none';
-    document.getElementById('account-tab-events').style.display = tabName === 'events' ? 'block' : 'none';
+    showAccountTab(accountDetailsContainer, tabName);
+    revealActiveTab(accountDetailsContainer);
 };
+wireAccountPage(accountDetailsContainer, { write: writeClipboard, openTab: (key) => window.switchAccountTab(key), search: () => {
+    const top = document.getElementById('search-input');   // the top bar has none on a phone: the Search page
+    if (top.getClientRects().length) { top.focus(); return; }
+    navigateTo('search');
+    document.getElementById('inline-search-input').focus();
+} });
 
 const accountTransfers = createKeptTransfers();   // the older rows that were loaded, and the table of each account, for the item pager
 // Back from a transfer of this account: the state its table was left in. Any other visit: none.
@@ -5476,209 +5475,72 @@ function accountPlace(address) {
     const from = itemPager.takePlace(['account-transfers']);
     return from && isSameAddress(from.state.address, address) ? from.state : null;
 }
-async function fetchAccountDetails(address, place = accountPlace(address)) {
-    const generation = routeGeneration, mountPager = () => itemPager.mount(accountDetailsContainer, 'account', address);
-    if (accountDetailsContainer) accountDetailsContainer.innerHTML = '<div style="text-align:center; padding: 20px;">Fetching account details...</div>';
-    mountPager();
-    const shortAddr = address ? (address.substring(0, 8) + '…' + address.substring(address.length - 6)) : '';
-    updateSeoMeta('account-details', {
-        title: `Account ${shortAddr} — Polkadex Explorer`,
-        description: `Polkadex account ${address}: balance, transactions, and events.`,
-        canonicalPath: `/account/${address}`
-    });
+let accountRead = 0;   // Try again and the wait for a starting node ask for the same account: only the newest read draws
+// waiting: how often the page has read again while the node of the explorer starts; it stays as it is until the first answer.
+async function fetchAccountDetails(address, place = accountPlace(address), waiting = 0) {
+    const box = accountDetailsContainer, page = { address, depth: spaNavDepth }, generation = routeGeneration, read = ++accountRead;
+    const here = () => generation === routeGeneration && read === accountRead;   // a late answer draws nothing over the next account
+    const draw = (html) => { drawTxPage(box, html); itemPager.mount(box, 'account', address); };
+    const again = () => fetchAccountDetails(address, place);
+    const shortAddr = `${address.slice(0, 6)}…${address.slice(-5)}`;
+    if (!waiting) {
+        updateSeoMeta('account-details', {   // the words of the served page (tools/og/shells.mjs) and of accountSeo
+            title: `Account ${shortAddr} - Polkadex Explorer`,
+            description: `Polkadex account ${address}: balance, what is locked or reserved, transfers and events.`,
+            canonicalPath: `/account/${address}`,
+            noindex: true
+        });
+        draw(accountLoadingHtml(page));
+    }
     try {
         const data = await fetchApiJson(`/api/account/${address}`);
-        if (generation !== routeGeneration) return;
-        const label = (data.display && data.display !== 'Unknown') ? data.display : shortAddr;
-        updateSeoMeta('account-details', {
-            title: `Account ${label} — Polkadex Explorer`,
-            description: `Polkadex account ${address}${data.display && data.display !== 'Unknown' ? ' (' + data.display + ')' : ''}: balance ${data.balanceTotal != null ? data.balanceTotal.toFixed ? data.balanceTotal.toFixed(2) + ' PDEX' : data.balanceTotal + ' PDEX' : ''}, transactions, and events.`,
-            canonicalPath: `/account/${address}`
-        });
-
-        // Transactions + Events tables are now rendered by makeTable into
-        // dedicated container divs after the outer chrome is in place. We
-        // just leave placeholders in the markup here and wire them up below.
-        const txEmptyMessage = data.status === 'Syncing'
-            ? 'Crawling deep history (up to 30 days)… Please refresh in a minute.'
-            : 'No recent transactions.';
-        const evEmptyMessage = data.status === 'Syncing'
-            ? 'Crawling deep history (up to 30 days)… Please refresh in a minute.'
-            : 'No recent events.';
-        const tabCount = list => (data.index?.totals?.[list] ?? (data[list] || []).length).toLocaleString();   // indexed total, else rows loaded
-
-        let html = `
-            <div class="list-header is-ruled" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h1 class="ui-detail-title">Account details</h1>
-                <a href="#" data-close-detail="holders" class="close-control" title="Close" aria-label="Close"><i class='bx bx-x' aria-hidden="true"></i></a>
-            </div>
-            <div class="ui-kv-wrap">
-                <table class="ui-kv" style="text-align: left; font-size: 14px;">
-                    <tr>
-                        <td>account</td>
-                        <td class="address-cell address-with-label" data-address="${stakingEscapeHtml(data.account)}">${stakingEscapeHtml(data.account)} ${copyBtnHtml('Copy address')} ${watchlistStarButton('address', data.account, (data.display && data.display !== 'Unknown') ? data.display : data.account)}
-                            <div id="account-label-editor"></div>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td>display</td>
-                        <!-- Audit F-013: data.display is pallet_identity text — anyone
-                             can set it on-chain, so it MUST be escaped or an identity
-                             string becomes stored XSS on /account/<addr>. -->
-                        <td><span class="ui-strong">${stakingEscapeHtml(data.display)}</span></td>
-                    </tr>
-                    <tr>
-                        <td>balance total</td>
-                        <td><span data-account-figure="total">${data.balanceTotal.toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
-                    </tr>
-                    <tr>
-                        <td>balance reserved</td>
-                        <!-- F-136: the '?? data.balanceFrozen' fallback that used to be
-                             here is GONE, and removing it was required, not tidying.
-                             balanceFrozen used to be an alias of reserved; it now
-                             carries the real frozen amount, which is a different
-                             quantity, so the fallback would print locks under a
-                             "reserved" label — the exact confusion F-136 is about. -->
-                        <td><span data-account-figure="reserved">${Number(data.balanceReserved ?? 0).toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
-                    </tr>
-                    <tr>
-                        <td>balance frozen</td>
-                        <td><span data-account-figure="frozen">${Number(data.balanceFrozen ?? 0).toFixed(4)}</span> <span class="ui-caption">(PDEX)</span> <span class="ui-caption">locks (vesting, staking): part of free, not added to it</span></td>
-                    </tr>
-                    <tr>
-                        <td>balance free</td>
-                        <td><span data-account-figure="free">${data.balanceFree.toFixed(4)}</span> <span class="ui-caption">(PDEX)</span></td>
-                    </tr>
-                    <tr>
-                        <td>roles</td>
-                        <td>${stakingEscapeHtml(data.roles)}</td>
-                    </tr>
-                    <tr>
-                        <td>Rating(top)</td>
-                        <td>${(data.rank == null || data.rank === "0") ? "outside the top 500" : '#' + stakingEscapeHtml(String(data.rank))}</td>
-                    </tr>
-                </table>
-            </div>
-            <div id="account-locks-slot" style="margin-bottom: 20px;"></div>
-            <div id="account-nominations-slot" style="margin-bottom: 20px;"></div>
-            <div style="margin-bottom: 20px;">
-                ${tabsHtml([
-                    { key: 'transactions', label: `Transfers (${tabCount('transactions')})` }, { key: 'events', label: `Events (${tabCount('events')})` }
-                ], 'transactions', 'data-account-tab', { label: 'Account activity', extra: 'account-tab-btn' })}
-                
-                <div id="account-tab-transactions">
-                    <div id="account-tx-table"></div>
-                </div>
-
-                <div id="account-tab-events" style="display: none;">
-                    <div id="account-ev-table"></div>
-                </div>
-            </div>
-        `;
-        accountDetailsContainer.innerHTML = html;
-        mountPager();
-        mountBalanceLocks(document.getElementById('account-locks-slot'), data.account, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch(), onModel: balanceTable(accountDetailsContainer) });
-        mountNominationStatus(document.getElementById('account-nominations-slot'), data.account, { fetchJson: fetchApiJson, helpIcon });
-
-        // Audit F-122: bind copy with addEventListener and read the address
-        // from the already-escaped data-address attribute. An inline
-        // onclick="copyToClipboard(this, '${address}')" puts a raw string
-        // inside a JavaScript-in-HTML context — a second injection sink even
-        // after the visible text is escaped.
-        // Tab switching — the buttons already carried data-account-tab; the
-        // inline onclick= beside it is gone for the same CSP reason as above.
-        accountDetailsContainer.querySelectorAll('.account-tab-btn').forEach(el => {
-            el.addEventListener('click', () => window.switchAccountTab(el.getAttribute('data-account-tab')));
-        });
-
-        accountDetailsContainer.querySelectorAll('.js-copy-address').forEach(el => {
-            el.addEventListener('click', function () {
-                const holder = this.closest('[data-address]');
-                if (holder) copyToClipboard(this, holder.getAttribute('data-address'));
-            });
-        });
-
-        // Now that the container divs exist, mount the two makeTable
-        // instances. Re-running fetchAccountDetails creates new instances
-        // each time; that's fine because the outer DOM was replaced.
-        // Pull the self-label for this address (if any) and render the
-        // inline editor when the viewer is the owner. Both are async and
-        // independent of the makeTable mounts below.
-        ensureAddressLabel(data.account);
-        renderAccountLabelEditor(data.account);
-        const transfers = accountTransfers.open(data.account, data.transactions || [], data.index?.next?.transactions);
-        const txTable = transfers.table = makeTable({
-            container: document.getElementById('account-tx-table'),
-            rows: transfers.rows,
-            state: place,
-            defaultSort: { key: 'timestamp', dir: 'desc' },
-            globalSearch: true,
-            summarySuffix: 'transfers',
-            emptyMessage: txEmptyMessage,
-            // Active accounts can accumulate hundreds-to-thousands of txs over
-            // their lifetime; show-more first, page numbers above 200.
-            pagination: { pageSize: 50, showMoreMax: 200 },
-            columns: transferColumns(data.account, { same: isSameAddress, short: stakingShortAddress, link: shortAddressLink, timeAgo, statusBadge })
-        });
-
-        const eventSections = Array.from(new Set((data.events || []).map(e => e.section).filter(Boolean))).sort();
-        const eventMethods  = Array.from(new Set((data.events || []).map(e => e.method).filter(Boolean))).sort();
-        const evTable = makeTable({
-            container: document.getElementById('account-ev-table'),
-            rows: data.events || [],
-            defaultSort: { key: 'timestamp', dir: 'desc' },
-            globalSearch: true,
-            summarySuffix: 'events',
-            emptyMessage: evEmptyMessage,
-            // Events per account outpace transactions (staking, rewards,
-            // governance vote casts, etc.) — paginate on the same cadence.
-            pagination: { pageSize: 50, showMoreMax: 200 },
-            columns: [
-                {
-                    key: 'hash', label: 'Event Hash', searchable: true,
-                    format: row => `<span class="mono">${stakingEscapeHtml((row.hash || '').substring(0, 25))}…</span>`
-                },
-                {
-                    key: 'section', label: 'Section',
-                    sort: (a, b) => String(a.section || '').localeCompare(String(b.section || '')),
-                    filter: { type: 'select', options: eventSections },
-                    format: row => stakingEscapeHtml(row.section || '')
-                },
-                {
-                    key: 'method', label: 'Method', searchable: true,
-                    sort: (a, b) => String(a.method || '').localeCompare(String(b.method || '')),
-                    filter: { type: 'select', options: eventMethods },
-                    format: row => `<span class="ui-caption">${stakingEscapeHtml(row.method || '')}</span>`
-                },
-                {
-                    key: 'timestamp', label: 'Age',
-                    sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => stakingEscapeHtml(timeAgo(row.timestamp))
-                },
-                {
-                    key: 'timestampDate', label: 'Date',
-                    sort: (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
-                    format: row => row.timestamp ? stakingEscapeHtml(formatLocalDateTime(row.timestamp)) : '—'
-                }
-            ]
-        });
-        for (const [list, table, noun] of [['transactions', txTable, 'transfers'], ['events', evTable, 'events']]) {
-            const kept = list === 'transactions' ? transfers : { rows: data[list] || [], next: data.index?.next?.[list] };
-            kept.bar = mountAccountLoadOlder(document.getElementById(`account-tab-${list}`), { address: data.account, list, noun, table,
-                rows: kept.rows, next: kept.next, total: data.index?.totals?.[list], fetchJson: fetchApiJson,
+        if (!here()) return;
+        const said = { viewer: getStoredWallet(), asked: address, isSame: isSameAddress }, model = accountModel(data, said), name = model.name;
+        // The server answers for the Polkadex form of the address: the link is put right, and the page says so.
+        if (model.corrected) { try { history.replaceState(history.state, '', `/account/${model.address}${window.location.search}${window.location.hash}`); } catch (_) { /* sandboxed */ } }
+        updateSeoMeta('account-details', model.seo);
+        draw(accountPageHtml(model, { depth: page.depth, star: watchlistStarButton('address', model.address, ['none', 'unread'].includes(name.state) ? model.address : name.text) }));
+        const at = (id) => box.querySelector('#' + id);
+        mountBalanceLocks(at('account-locks-slot'), model.address, { fetchJson: fetchApiJson, helpIcon, actions: lockActionDeps(), post: postAction, page: 'account', touch: () => countdownTick.touch(),
+            figures: false, behind: box.querySelector('[data-acct-behind]'), onModel: followBalance(box, data) });
+        mountNominationStatus(at('account-nominations-slot'), model.address, { fetchJson: fetchApiJson, helpIcon, own: model.own, title: model.own ? undefined : 'Validators this account nominates',
+            onModel: (staking) => { if (here()) drawAccountRoles(box, accountModel(data, { ...said, staking })); } });
+        ensureAddressLabel(model.address);
+        renderAccountLabelEditor(model.address);
+        // Active accounts collect thousands of rows over their lifetime: show more first, page numbers above 200.
+        // A list with nothing in it, and nothing older to load, has nothing to search, filter or sort.
+        const list = (container, next, more) => { const empty = !more.rows.length && !next; return makeTable({ container: at(container), defaultSort: { key: 'timestamp', dir: 'desc' }, globalSearch: !empty, pagination: { pageSize: 50, showMoreMax: 200 }, ...more,
+            columns: empty ? more.columns.map(({ filter, sort, ...column }) => column) : more.columns }); };
+        const transfers = accountTransfers.open(model.address, data.transactions || [], data.index?.next?.transactions), events = { rows: data.events || [], next: data.index?.next?.events };
+        transfers.table = list('account-tx-table', transfers.next, { rows: transfers.rows, state: place, summarySuffix: 'transfers', emptyMessage: model.activity.transfers.empty,
+            columns: transferColumns(model.address, { same: isSameAddress, link: shortAddressLink, timeAgo, statusBadge }) });
+        events.table = list('account-ev-table', events.next, { rows: events.rows, summarySuffix: 'events', emptyMessage: model.activity.events.empty, columns: eventColumns(events.rows, { timeAgo, time: formatLocalDateTime }) });
+        for (const [key, kept, noun] of [['transactions', transfers, 'transfers'], ['events', events, 'events']]) {
+            kept.bar = mountAccountLoadOlder(at(`acct-panel-${key}`), { address: model.address, list: key, noun, table: kept.table,
+                rows: kept.rows, next: kept.next, total: data.index?.totals?.[key], fetchJson: fetchApiJson,
                 onAppend: (rows, next) => Object.assign(kept, { rows, next }), isCurrent: () => generation === routeGeneration });
         }
         if (/[?&]tab=events(&|$)/.test(window.location.search)) {   // a link to the events of this account
             window.switchAccountTab('events');
-            const tab = accountDetailsContainer.querySelector('[data-account-tab="events"]');
+            const tab = box.querySelector('[data-account-tab="events"]');
             tab.focus({ preventScroll: true });
-            const show = () => { if (generation === routeGeneration) tab.closest('.account-tabs').scrollIntoView({ block: 'start' }); };
+            const show = () => { if (here()) tab.closest('.account-tabs').scrollIntoView({ block: 'start' }); };
             requestAnimationFrame(() => requestAnimationFrame(show));   // after the router's own scroll to the top
         }
     } catch (e) {
-        if (generation !== routeGeneration) return;
-        renderApiError(accountDetailsContainer, e, () => fetchAccountDetails(address, place));
-        mountPager();
+        if (!here()) return;
+        if (e && e.status === 400) { updateSeoMeta('account-details', ACCOUNT_INVALID_SEO); draw(accountInvalidHtml({ ...page, asked: address })); return; }
+        const starting = !!e && e.code === 'RPC_NOT_READY', unread = !starting && !(e && e.status === 429);
+        updateSeoMeta('account-details', accountSeo(address, { noindex: true }));
+        if (starting && !waiting) draw(accountStartingHtml(page));
+        if (!starting) {
+            draw(accountFailedHtml({ ...page, unread }));
+            if (unread) box.querySelector('#account-retry').addEventListener('click', again);
+            else renderApiError(box.querySelector('[data-acct-error]'), e, again);
+        }
+        // The node of the explorer is starting: the page comes by itself. Every 5 seconds for a minute, then every 15; in a tab nobody sees, when it is looked at again.
+        const next = () => { if (here()) fetchAccountDetails(address, place, waiting + 1); };
+        if (starting) setTimeout(() => { if (document.visibilityState === 'hidden') document.addEventListener('visibilitychange', next, { once: true }); else next(); }, waiting < 12 ? 5000 : 15000);
     }
 }
 
@@ -12539,6 +12401,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
     const slot = document.getElementById('account-label-editor');
     if (!slot || !address) return;
     slot.dataset.address = address;   // R6: which account's labels this editor draws (lib/server-refresh.js)
+    const gone = () => slot.isConnected === false;   // the reader left: the ids below would be those of the next account
     // The wallet this panel is drawn for; every action re-checks it (liveLabelSession).
     const openedFor = getStoredWallet();
     const session = getDiscussSession();
@@ -12548,10 +12411,11 @@ async function renderAccountLabelEditor(address, opts = {}) {
     let data;
     try { data = await fetchLabelsJson(address); }
     catch (e) {
-        if (opts.hold && opts.hold()) return;
+        if (gone() || (opts.hold && opts.hold())) return;
         slot.innerHTML = `<div class="ui-caption label-block">Couldn't load labels: ${stakingEscapeHtml(e.message)}</div>`;
         return;
     }
+    if (gone()) return;
     if (opts.hold && opts.hold()) return;   // another tab's re-read: a label typed while it was in flight stays (lib/server-refresh.js)
     const labels = Array.isArray(data.labels) ? data.labels : [];
     addressLabelsCache.set(address, labels);
@@ -12616,7 +12480,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
     let suggestForm;
     if (session) {
         suggestForm = `<div class="ui-ruled-top label-block">
-                <h4 class="ui-section-title">${isOwner ? 'Set your label' : 'Suggest a label'}</h4>
+                <h3 class="ui-section-title">${isOwner ? 'Set your label' : 'Suggest a label'}</h3>
                 <div class="label-form-row">
                     <input type="text" id="account-label-input" data-input-kind="text" maxlength="64" placeholder="${isOwner ? 'Foundation Wallet, Cold Storage #1, …' : 'Binance hot wallet, Polkadex Sudo, …'}" value="${stakingEscapeHtml(mineLabel ? mineLabel.label : '')}" class="ui-input">
                     <button type="button" id="account-label-save" class="ui-action"><i class='bx bx-check' aria-hidden="true"></i>${mineLabel ? 'Update' : (isOwner ? 'Set label' : 'Suggest')}</button>
@@ -12628,7 +12492,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
             </div>`;
     } else if (connectedAddress) {
         suggestForm = `<div class="ui-ruled-top label-block">
-                <h4 class="ui-section-title">Sign in to suggest &amp; vote</h4>
+                <h3 class="ui-section-title">Sign in to suggest &amp; vote</h3>
                 <div class="label-form-row">
                     <button type="button" id="account-label-signin" class="ui-action"><i class='bx bx-log-in' aria-hidden="true"></i>Sign in with wallet</button>
                     <span class="ui-caption">connected as <code class="ui-code">${stakingEscapeHtml(stakingShortAddress(connectedAddress))}</code></span>
@@ -12650,7 +12514,7 @@ async function renderAccountLabelEditor(address, opts = {}) {
     // ─ Layout ─────────────────────────────────────────────────────────────
     slot.innerHTML = `
         <div class="label-block">
-            <h4 class="ui-section-title">Labels ${helpIcon('community-labels', 'About community labels')} <span class="ui-quiet">(${labels.length})</span></h4>
+            <h2 class="ui-section-title">Labels ${helpIcon('community-labels', 'About community labels')} <span class="ui-quiet">(${labels.length})</span></h2>
             ${selfRow ? renderLabelRow(selfRow) : ''}
             ${community.length
                 ? community.map(renderLabelRow).join('')

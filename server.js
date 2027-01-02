@@ -60,6 +60,7 @@ import { telemetryConfig, telemetryHostName, startTelemetryRelay, receiveTelemet
 import { registerTreasurySpendsRoute } from './lib/treasury-payout-api.js';
 import { argEntries, callToTree, eventToTree, collectAssetIds } from './lib/call-tree.js';
 import { answerExtras, FINALIZED_KEY } from './lib/tx-answer.js';
+import { accountExtras } from './lib/account-answer.js';
 import { describeCall, readReferendumInfo, readDepositOf, readNextExternal, readPublicProp, readCollectiveVoting, notedPreimageLen } from './lib/gov-chain-read.js';
 import { summarizeCommissionHistory, describeCommissionHistory, raisedRecently, pendingRaise, wasElectedInEra } from './lib/commission-history.js';
 import { readEraSummary, missingEras, buildChoiceSnapshot, readConst, FALLBACK_HISTORY_DEPTH } from './lib/stake-choice-sync.js';
@@ -4745,9 +4746,14 @@ app.get('/api/account/:address', async (req, res) => {
         const chainState = db.getSyncState('chain_index') || {};
         const blocksState = db.getSyncState('blocks') || {};
         const linksState = db.getSyncState(LINKS_STATE);
+        // The exact balance, the role and where the name comes from: from what is at hand, no read of the node.
+        const extras = accountExtras({ address, data: accountInfo.data, name }, {
+            ed: () => globalApi.consts.balances.existentialDeposit, role: stakingRoleAtHand, validators: () => db.getValidators(),
+            cached: (a) => identityCache.getEntry(a), label: (a) => DISPLAY_NAME_OVERRIDES.get(a)
+        });
         cacheShort(res);
         res.json({
-            account: address, display: name,
+            account: address, display: name, ...extras,
             balanceTotal: free + reserved, balanceFree: free,
             balanceReserved: reserved, balanceFrozen: frozen,
             roles: "User", rank: rank,
@@ -4879,6 +4885,15 @@ async function stakingRole(address) {
         roleRead('staking.nominators ' + address, async () => !!(await globalApi.query.staking.nominators(address)).isSome)]);
     if (intent === null || seats === null || nominates === null) return { isValidator: null, isNominator: null };
     return { isValidator: intent || seats.has(address), isNominator: nominates };
+}
+// What the reads above brought within the last minute, for the account page: no read of its own. undefined: not at hand.
+function roleAtHand(key) {
+    const seen = roleSeen.get(key);
+    return seen && !seen.pending && Date.now() < seen.until && seen.value !== null ? seen.value : undefined;
+}
+function stakingRoleAtHand(address) {
+    const seats = roleAtHand('session.validators');
+    return { intent: roleAtHand('staking.validators ' + address), seat: seats && seats.has(address), nominates: roleAtHand('staking.nominators ' + address) };
 }
 
 app.get('/api/staking-rewards-status', (req, res) => {

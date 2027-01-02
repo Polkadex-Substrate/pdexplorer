@@ -49,7 +49,7 @@ describe('the account page', () => {
     });
     const tabs = (r) => {
         const doc = parse(r.dumps[0]).document, on = doc.querySelector('.account-tab-btn[aria-selected="true"]');
-        return [on.getAttribute('data-account-tab'), doc.getElementById('account-tab-events').style.display !== 'none', doc.getElementById('account-tab-transactions').style.display !== 'none'];
+        return [on.getAttribute('data-account-tab'), !doc.getElementById('acct-panel-events').hidden, !doc.getElementById('acct-panel-transactions').hidden];   // amended 2027-01-01: panels use hidden
     };
     test('?tab=events opens at the events: the tab is chosen and has the focus; Stake again is in the list as staking Bonded', () => {
         assert.deepEqual(tabs(R.events), ['events', true, false]);

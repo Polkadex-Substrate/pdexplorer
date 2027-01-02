@@ -301,17 +301,19 @@ describe('I12, I14, I23, I24, I25, I26, I27, I28, P5, P10, P15, P16: the transac
         for (const k of ['validator', 'account']) {
             const b = need(k, '.js-copy-address', 1);
             assert.equal(b.tagName, 'BUTTON');
-            assert.equal(b.getAttribute('aria-label'), 'Copied', `${k}: ${b.outerHTML}`);
+            // Amended 2027-01-01: on the account page the status line says it, once, and the button keeps its name.
+            assert.equal(k === 'account' ? need(k, '[data-acct-said]', 1).textContent : b.getAttribute('aria-label'), 'Copied', `${k}: ${b.outerHTML}`);
             assert.equal(b.hasAttribute('style'), false, `${k}: ${b.getAttribute('style')}`);
         }
     });
-    test('P16, I24, P4: the account summary is table.ui-kv in .ui-kv-wrap; the display name is .ui-strong; units are .ui-caption', () => {
+    // Amended 2027-01-01 (the account page): the name is in the page head, the balances are tiles, and the list holds what is left.
+    test('P16, I24, P4: the account facts are table.ui-kv in .ui-kv-wrap; the name is a bdi in the page head; notes are .ui-caption', () => {
         const c = need('account', '#account-details-container');
         assert.ok(c.querySelector('.ui-kv-wrap > table.ui-kv'));
         assert.equal(c.querySelector('table.ui-kv').querySelectorAll('tr[style], td[style]').length, 0);
-        assert.ok(c.querySelector('table.ui-kv .ui-strong'));
-        assert.ok(c.querySelectorAll('table.ui-kv .ui-caption').length >= 4);
-        assert.ok(c.querySelector('.list-header.is-ruled'));
+        assert.ok(c.querySelector('.ui-page-head bdi'));
+        assert.ok(c.querySelectorAll(':is(table.ui-kv, .ui-tiles) .ui-caption').length >= 4);
+        assert.ok(c.querySelector('.list-header.ui-page-head'));
     });
     test('I39: the star beside an address is .watchlist-star with aria-pressed and no inline style', () => {
         for (const k of ['validator', 'account']) {
