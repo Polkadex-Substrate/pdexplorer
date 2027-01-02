@@ -97,6 +97,47 @@ test('the shared service checks again after signAsync returns and before broadca
     assert.equal(w.submitted.length, 0, 'nonce changed after the wallet returned');
     assert.ok(out.errors.length);
 });
+// The signer of the review as the transaction calls it: use(signer, payload) stands between the two.
+function between(w, use) {
+    const original = w.api.tx;
+    const tx = call => {
+        const result = original(call), signAsync = result.signAsync.bind(result);
+        result.signAsync = (who, options) => signAsync(who, { ...options, signer: { ...options.signer, signPayload: p => use(options.signer, p) } });
+        return result;
+    };
+    Object.assign(tx, original); w.api.tx = tx;
+}
+test('one review gives one signature: asked a second time it opens neither the review nor the wallet', async () => {
+    const w = reviewWorld(chain); let second;
+    between(w, async (signer, payload) => {
+        const first = await signer.signPayload(payload);
+        second = await signer.signPayload(payload).then(() => 'signed', e => e.message);
+        return first;
+    });
+    const out = await run(w);
+    assert.match(second, /already used/);
+    assert.equal(out.reviews.length, 1); assert.equal(out.asked, 1); assert.equal(w.submitted.length, 1, JSON.stringify(out.errors));
+});
+test('a payload for another call than the reviewed one reaches neither the review nor the wallet', async () => {
+    const w = reviewWorld(chain), other = w.api.tx.system.remark('0xab').method.toHex();
+    assert.notEqual(other, w.callHex);
+    between(w, (signer, payload) => signer.signPayload({ ...payload, method: other }));
+    const out = await run(w);
+    assert.equal(out.reviews.length, 0); assert.equal(out.asked, 0); assert.equal(w.submitted.length, 0);
+    assert.deepEqual(out.errors, [REVIEW_CHANGED]);
+});
+for (const [what, change] of [['signer', () => ({ address: addr(7) })], ['chain', () => ({ genesisHash: '0x' + '77'.repeat(32) })]]) test(`a payload for another ${what} than the reviewed one reaches neither the review nor the wallet`, async () => {
+    const w = reviewWorld(chain);
+    between(w, (signer, payload) => signer.signPayload({ ...payload, ...change() }));
+    const out = await run(w);
+    assert.equal(out.reviews.length, 0); assert.equal(out.asked, 0); assert.equal(w.submitted.length, 0);
+    assert.deepEqual(out.errors, [REVIEW_CHANGED]);
+});
+test('a signature of something else than the reviewed payload is never sent', async () => {
+    const w = reviewWorld(chain);
+    const out = await run(w, { signer: { signPayload: async p => ({ id: 0, signature: sign(w, { ...p, nonce: '0x06' }) }) } });
+    assert.equal(out.reviews.length, 1); assert.equal(w.submitted.length, 0); assert.ok(out.errors.length);
+});
 test('WalletConnect metadata-hash mode is approved explicitly and preserved in the submitted bytes', async () => {
     const w = reviewWorld(chain), hash = '0x' + '33'.repeat(32);
     const signer = createWalletConnectSigner({ getRegistry: () => w.api.registry, getMetadataHash: async () => hash,
