@@ -76,6 +76,12 @@ describe('balanceBreakdown: Total, Transferable, Locked, Reserved', () => {
         assert.equal(b.total, 150n * PDEX);
         assert.equal(b.transferable, 70n * PDEX);
     });
+    test('reserved PDEX counts toward a freeze for the existential deposit too: only what the free part of the lock leaves over is kept back', () => {
+        const kept = (frozen) => balanceBreakdown({ free: 100n * PDEX, reserved: 50n * PDEX, frozen, ed: ED }).edWithheld;
+        assert.equal(kept(50n * PDEX), ED, 'reserved PDEX covers the whole lock');
+        assert.equal(kept(50n * PDEX + PDEX / 4n), PDEX - PDEX / 4n, 'a quarter of the lock lies on free PDEX');
+        assert.equal(kept(52n * PDEX), 0n, 'the lock keeps more free PDEX than the deposit');
+    });
     test('frozen above free: transferable is zero, never negative', () => {
         const b = balanceBreakdown({ free: 5n * PDEX, reserved: 0n, frozen: 8n * PDEX, ed: ED });
         assert.equal(b.transferable, 0n);
